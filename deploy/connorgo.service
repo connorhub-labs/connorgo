@@ -1,0 +1,17 @@
+# Example systemd unit for running ConnorGo on an always-on Linux box (a Raspberry Pi works well).
+# Install: pip install "connorgo[playgo]" as user "go", then copy this to /etc/systemd/system/ and
+#   sudo systemctl enable --now connorgo
+[Unit]
+Description=ConnorGo web client for online Go servers
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=go
+Environment=CONNORGO_PORT=8101
+ExecStart=/home/go/.local/bin/connorgo
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
