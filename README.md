@@ -38,7 +38,8 @@ If you have [Claude Code](https://claude.com/claude-code) or the Claude desktop 
 
 It follows [INSTALL_WITH_CLAUDE.md](INSTALL_WITH_CLAUDE.md): installs it (no admin rights needed), sets it to start when
 you log in, opens it, and sets up phone access with Tailscale if you want. You then add your server logins yourself in
-the page; the instructions tell Claude never to handle your passwords.
+the page; the instructions tell Claude never to handle your passwords. If something goes wrong, Claude offers to file a bug report for
+you, showing it to you first, with personal details removed.
 
 ### One command
 
@@ -51,7 +52,7 @@ connorgo autostart on        # start now and every time you log in
 
 Then open **http://localhost:8101**. To just try it without installing: `uvx --from git+https://github.com/OWNER/connorgo connorgo --open`.
 
-Other commands: `connorgo status`, `connorgo autostart off`, `uv tool upgrade connorgo`, `uv tool uninstall connorgo`.
+Other commands: `connorgo status`, `connorgo doctor` (diagnostics to paste into a bug report), `connorgo autostart off`, `uv tool upgrade connorgo`, `uv tool uninstall connorgo`.
 (Plain `pip install` works too; drop `[playgo]` if you won't use PlayGo.)
 
 ### Docker

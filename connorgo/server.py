@@ -1169,13 +1169,17 @@ async def on_startup(app):
 
 
 def main():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     for d in (HOME_DIR, CRED_DIR):
         d.mkdir(parents=True, exist_ok=True)
         try:
             os.chmod(d, 0o700)
         except OSError:
             pass
+    # log to the terminal and to ~/.connorgo/connorgo.log (read by `connorgo doctor` for bug reports)
+    from logging.handlers import RotatingFileHandler
+    fh = RotatingFileHandler(HOME_DIR / "connorgo.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
+                        handlers=[logging.StreamHandler(), fh])
     app = web.Application(middlewares=[guard])
     app["hub"] = Hub()
     app.router.add_get("/", index)

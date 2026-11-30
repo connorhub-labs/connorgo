@@ -6,6 +6,7 @@
     connorgo autostart off   stop starting it at login (and stop the running copy)
     connorgo autostart       show whether it starts at login
     connorgo status          is ConnorGo running? prints its address
+    connorgo doctor          a diagnostic summary for bug reports (no passwords, usernames or tokens)
     connorgo --version
 """
 import json
@@ -65,7 +66,7 @@ def autostart(action):
 
 def _mac(action):
     plist = pathlib.Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
-    log = pathlib.Path.home() / ".connorgo" / "connorgo.log"
+    log = pathlib.Path.home() / ".connorgo" / "connorgo-stdout.log"
     if action == "status":
         print("on" if plist.exists() else "off")
         return 0
@@ -156,6 +157,65 @@ WantedBy=default.target
     return 0
 
 
+# ---------- diagnostics for bug reports ----------
+def redact(text):
+    """Strip things a public bug report must not contain: home folder paths, emails, tokens, login names."""
+    import re
+    home = str(pathlib.Path.home())
+    text = text.replace(home, "~")
+    user = os.environ.get("USER") or os.environ.get("USERNAME") or ""
+    if len(user) > 2:
+        text = re.sub(re.escape(user), "<user>", text, flags=re.I)
+    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "<email>", text)
+    text = re.sub(r"\b(eyJ[\w-]+\.[\w-]+\.[\w-]+|[A-Za-z0-9_\-]{40,})\b", "<token>", text)
+    text = re.sub(r"\(user [^)]*\)", "(user <name>)", text)
+    text = re.sub(r"(?i)\b(signed in as|logged in as|connected as|watching as)\s+[^\s,;)]+", r"\1 <name>", text)
+    text = re.sub(r"(?i)\b(username|user|login|uid)\s*[:=]\s*[^\s,;)]+", r"\1=<name>", text)
+    text = re.sub(r"(?i)\buid\s+\d+", "uid <n>", text)
+    text = re.sub(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", lambda m: m.group(0) if m.group(0).startswith(("127.", "0.")) else "<ip>", text)
+    return text
+
+
+def doctor():
+    import platform
+    import shutil
+    lines = ["## ConnorGo diagnostics", ""]
+    try:
+        from importlib.metadata import version
+        v = version("connorgo")
+    except Exception:
+        v = "unknown"
+    lines += [f"- ConnorGo: {v}", f"- OS: {platform.platform()}", f"- Python: {platform.python_version()} ({sys.executable})",
+              f"- Port: {PORT}", f"- Running: {'yes' if running() else 'no'}"]
+    try:
+        print_ = sys.stdout
+        import io
+        buf = io.StringIO()
+        sys.stdout = buf
+        autostart("status")
+        sys.stdout = print_
+        lines.append(f"- Autostart: {buf.getvalue().strip()}")
+    except Exception as e:
+        sys.stdout = print_
+        lines.append(f"- Autostart: unknown ({e})")
+    lines.append(f"- uv: {'yes' if shutil.which('uv') else 'no'} · Tailscale: {'yes' if shutil.which('tailscale') else 'no'}")
+    if running():
+        try:
+            with urllib.request.urlopen(URL + "/api/settings", timeout=3) as r:
+                lines.append(f"- Experimental servers on: {', '.join(json.load(r).get('experimental') or []) or 'none'}")
+        except Exception:
+            pass
+    log = pathlib.Path.home() / ".connorgo" / "connorgo.log"
+    tail = []
+    for p in (log, log.with_name("connorgo-stdout.log")):
+        if p.exists():
+            tail = p.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
+            break
+    lines += ["", "### Last log lines", "```", *(tail or ["(no log yet)"]), "```"]
+    print(redact("\n".join(lines)))
+    return 0
+
+
 def main():
     args = sys.argv[1:]
     if args[:1] in (["-h"], ["--help"], ["help"]):
@@ -174,6 +234,8 @@ def main():
             return 0
         print("ConnorGo is not running")
         return 1
+    if args[:1] == ["doctor"]:
+        return doctor()
     if args[:1] == ["autostart"]:
         action = args[1] if len(args) > 1 else "status"
         if action not in ("on", "off", "status"):

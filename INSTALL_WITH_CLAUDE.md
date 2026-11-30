@@ -89,6 +89,27 @@ Confirm `connorgo status` says it's running, then tell the person:
 - Remove: `connorgo autostart off`, then `uv tool uninstall connorgo`. Their data stays in `~/.connorgo`; delete that
   folder only if they ask, since it holds their saved logins and game logs.
 
+## If something doesn't work: offer a bug report
+
+Try the troubleshooting steps below first. If you still can't get it working, offer to report it to the ConnorGo
+project so it gets fixed:
+
+1. Run `connorgo doctor` (if ConnorGo installed at all). It prints a summary that leaves out passwords, usernames,
+   email addresses, tokens and home-folder paths.
+2. Write the report: what step failed, the command, the exact error (trim it to the relevant lines), the OS, how far
+   the install got, and the `connorgo doctor` output. **Re-read it and remove anything personal it still contains**:
+   names, email addresses, account names, IP addresses, file paths with their name in them, and anything from
+   `~/.connorgo/logins/`. Never include passwords or tokens.
+3. **Show the person the full report and ask whether to send it.** Only send it if they say yes.
+4. Send it:
+   - If the GitHub CLI is installed and signed in (`gh auth status`):
+     `gh issue create --repo OWNER/connorgo --label install --title "<short summary>" --body-file <report file>`
+   - Otherwise, open a pre-filled issue page for them to submit (they need a free GitHub account):
+     `https://github.com/OWNER/connorgo/issues/new?template=install.yml&labels=install&title=<summary>&body=<report>`
+     (URL-encode the title and body; if the report is very long, shorten the log part so the address stays under
+     about 6,000 characters.)
+5. Give them the issue link so they can follow it.
+
 ## Troubleshooting
 
 - `connorgo status` says not running: run `connorgo` in a terminal to see the error.
