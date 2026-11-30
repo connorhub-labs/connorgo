@@ -31,7 +31,26 @@ when you send a problem report after seeing it.
 
 ## Install
 
-### The easy way: ask an AI assistant
+### Download (Windows and Mac)
+
+- **Windows:** [ConnorGo-Setup.exe](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe)
+- **Mac:** [ConnorGo.pkg](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg)
+
+Open it and follow the steps. It sets ConnorGo up for your account (no administrator password on Windows), starts it
+now and every time you log in, puts a Go stone icon in the tray / menu bar, and opens **http://localhost:8101**. It
+downloads about 60 MB the first time, so stay online; it takes a minute or two.
+
+The installers aren't signed yet, so the first time your computer asks whether to trust them:
+
+- **Windows** shows "Windows protected your PC": click **More info**, then **Run anyway**.
+- **Mac** says it can't verify the installer: open **System Settings → Privacy & Security**, scroll down to the
+  message about ConnorGo.pkg, click **Open Anyway**, and confirm. (On older macOS, right-click the file and choose
+  **Open**.)
+
+To remove it: **Windows** Settings → Apps → ConnorGo → Uninstall; **Mac** run `connorgo uninstall` in Terminal. Your
+logins and game logs stay in the `.connorgo` folder in your home folder until you delete it.
+
+### Ask an AI assistant
 
 Any AI assistant can install it for you. Say:
 
@@ -61,7 +80,8 @@ connorgo autostart on        # start now and every time you log in
 
 Then open **http://localhost:8101**. To just try it without installing: `uvx --from https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip connorgo --open`.
 
-Other commands: `connorgo status`, `connorgo doctor` (diagnostics), `connorgo report "what went wrong"` (send a problem report, shown to you first), `connorgo autostart off`, `uv tool install --force --refresh --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"` (update), `uv tool uninstall connorgo`.
+Other commands: `connorgo status`, `connorgo doctor` (diagnostics), `connorgo tray` (the tray / menu-bar icon; add the
+`tray` extra, as in `connorgo[playgo,tray]`), `connorgo uninstall`, `connorgo report "what went wrong"` (send a problem report, shown to you first), `connorgo autostart off`, `uv tool install --force --refresh --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"` (update), `uv tool uninstall connorgo`.
 (Plain `pip install` works too; drop `[playgo]` if you won't use PlayGo.)
 
 ### Docker
@@ -74,10 +94,6 @@ docker run -d --name connorgo --restart unless-stopped -p 127.0.0.1:8101:8101 -v
 Publish the port to `127.0.0.1` as shown: ConnorGo has no password of its own (see [Security](#security)).
 To keep it running on a Linux box or Raspberry Pi without Docker, `connorgo autostart on` works there too
 (add `sudo loginctl enable-linger $USER` so it starts at boot), or see `deploy/connorgo.service`.
-
-### Coming next
-
-Download-and-double-click apps for Windows, macOS and Linux that sit in the menu bar / system tray.
 
 ### Settings
 

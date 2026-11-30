@@ -25,6 +25,14 @@ Repository: `https://github.com/connorhub-labs/connorgo`
 - Ask before anything that needs an administrator password (`sudo`, a UAC prompt).
 - Tell the person in one line what you're about to install before you install it.
 
+## 0. Windows or Mac, and the person just wants it installed?
+
+Point them to the downloads first; they need no command line:
+Windows https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe and Mac
+https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg (unsigned: on Windows "More info → Run
+anyway", on a Mac System Settings → Privacy & Security → Open Anyway). Continue with the steps below if they'd rather
+you did it, they're on Linux or a server, or the download doesn't work for them.
+
 ## 1. Find out where you are
 
 Check the operating system (macOS, Windows or Linux) and whether ConnorGo is already installed:

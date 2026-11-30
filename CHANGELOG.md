@@ -5,6 +5,14 @@ To release: on a branch, add a `## x.y.z` section at the top with short bullet p
 `version` in `pyproject.toml` to match, then open a pull request into `main` and merge it once its checks pass. Every
 install sees it within a day.
 
+## 0.9.8
+
+- Download and install: ConnorGo-Setup.exe for Windows and ConnorGo.pkg for Mac. They set ConnorGo up for your
+  account, start it at login, and add a Go stone icon to the tray / menu bar (open ConnorGo, see whether it's running,
+  restart it). Links are in the README's Download section.
+- `connorgo uninstall` stops ConnorGo, removes it from login and uninstalls it (your logins and game logs stay).
+- Updates keep the tray icon installed, and on Windows the tray is paused during an update so it can't block it.
+
 ## 0.9.7
 
 The rest of the code review: many small fixes across ConnorGo.

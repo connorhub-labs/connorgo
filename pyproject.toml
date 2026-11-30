@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "connorgo"
-version = "0.9.7"
+version = "0.9.8"
 description = "A self-hosted web client for the online Go (baduk/weiqi) servers: OGS, KGS, IGS, DGS, plus experimental PlayGo, Fox and Tygem"
 readme = "README.md"
 license = { text = "MIT" }
@@ -13,6 +13,7 @@ dependencies = ["aiohttp>=3.9"]
 
 [project.optional-dependencies]
 playgo = ["pycognito"]
+tray = ["pystray>=0.19", "Pillow>=10"]       # the tray / menu-bar icon (the setup apps install it)
 
 [project.scripts]
 connorgo = "connorgo.__main__:main"

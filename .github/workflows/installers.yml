@@ -1,0 +1,164 @@
+# Builds the download installers (ConnorGo-Setup.exe for Windows, ConnorGo.pkg for Mac), installs each one on a real
+# machine, checks ConnorGo runs with its login items and tray icon, and uninstalls it again. On a version bump that
+# reaches main, it publishes both on a GitHub release (vX.Y.Z), where these links always point to the newest:
+#   https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe
+#   https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg
+# The test installs use a zip of the commit being tested; the published installers download that same commit.
+name: Installers
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version
+        run: |
+          $v = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          "VERSION=$v" >> $env:GITHUB_ENV
+          git archive --format=zip --prefix=connorgo-main/ -o "$env:RUNNER_TEMP\current.zip" HEAD
+
+      - name: Find Inno Setup
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup not found" }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+
+      - name: Build ConnorGo-Setup.exe
+        run: |
+          $spec = "connorgo[playgo,tray] @ https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip"
+          & $env:ISCC /Qp "/DAppVersion=$env:VERSION" "/DSpec=$spec" "/O$env:RUNNER_TEMP\out" installer\windows\connorgo.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          Get-Item "$env:RUNNER_TEMP\out\ConnorGo-Setup.exe" | Select-Object Name, Length
+
+      - name: Install it (silently, from this commit)
+        run: |
+          $env:CONNORGO_INSTALL_SPEC = "connorgo[playgo,tray] @ " + ([Uri]"$env:RUNNER_TEMP\current.zip").AbsoluteUri
+          $p = Start-Process "$env:RUNNER_TEMP\out\ConnorGo-Setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          Get-Content "$env:LOCALAPPDATA\ConnorGo\install.log" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
+
+      - name: Check it
+        run: |
+          $r = Invoke-WebRequest -UseBasicParsing http://localhost:8101/api/update
+          Write-Output $r.Content
+          $startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
+          foreach ($f in 'ConnorGo.vbs', 'ConnorGo Tray.vbs') { if (-not (Test-Path (Join-Path $startup $f))) { throw "missing login item $f" } }
+          if (-not (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\ConnorGo.lnk'))) { throw "missing Start menu shortcut" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\ConnorGo\unins000.exe")) { throw "missing uninstaller" }
+          & "$env:USERPROFILE\.local\bin\connorgo.exe" tray --check
+          if ($LASTEXITCODE -ne 0) { throw "tray check failed" }
+
+      - name: Uninstall it
+        run: |
+          $p = Start-Process "$env:LOCALAPPDATA\ConnorGo\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          Start-Sleep -Seconds 5
+          $up = $true; try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://localhost:8101/api/settings | Out-Null } catch { $up = $false }
+          if ($up) { throw "ConnorGo is still running after uninstall" }
+          $startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
+          if (Test-Path (Join-Path $startup 'ConnorGo.vbs')) { throw "login item left behind" }
+          if (Test-Path "$env:USERPROFILE\.local\bin\connorgo.exe") { throw "connorgo.exe left behind" }
+          Write-Output "uninstalled cleanly"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: ${{ runner.temp }}\out\ConnorGo-Setup.exe
+
+  mac:
+    name: Mac installer
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version
+        run: |
+          echo "VERSION=$(sed -nE 's/^version *= *"([^"]+)".*/\1/p' pyproject.toml)" >> "$GITHUB_ENV"
+          git archive --format=zip --prefix=connorgo-main/ -o "$RUNNER_TEMP/current.zip" HEAD
+
+      - name: Build ConnorGo.pkg (test copy from this commit, and the one to publish)
+        run: |
+          bash installer/mac/build.sh "$VERSION" "connorgo[playgo,tray] @ file://$RUNNER_TEMP/current.zip" "$RUNNER_TEMP/test"
+          bash installer/mac/build.sh "$VERSION" "connorgo[playgo,tray] @ https://github.com/${{ github.repository }}/archive/${{ github.sha }}.zip" "$RUNNER_TEMP/out"
+          ls -la "$RUNNER_TEMP/out"
+
+      - name: Install it
+        run: |
+          sudo installer -pkg "$RUNNER_TEMP/test/ConnorGo.pkg" -target / || { cat ~/Library/Logs/ConnorGo-install.log; exit 1; }
+          cat ~/Library/Logs/ConnorGo-install.log
+
+      - name: Check it
+        run: |
+          curl -fsS http://localhost:8101/api/update; echo
+          test -f ~/Library/LaunchAgents/com.connorgo.plist || { echo "missing LaunchAgent"; exit 1; }
+          test -f ~/Library/LaunchAgents/com.connorgo.tray.plist || { echo "missing tray LaunchAgent"; exit 1; }
+          ~/.local/bin/connorgo tray --check
+
+      - name: Uninstall it
+        run: |
+          ~/.local/bin/connorgo uninstall
+          sleep 5
+          if curl -fsS -m 3 http://localhost:8101/api/settings >/dev/null 2>&1; then echo "still running"; exit 1; fi
+          test ! -f ~/Library/LaunchAgents/com.connorgo.plist || { echo "LaunchAgent left behind"; exit 1; }
+          test ! -e ~/.local/bin/connorgo || { echo "connorgo left behind"; exit 1; }
+          echo "uninstalled cleanly"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-installer
+          path: ${{ runner.temp }}/out/ConnorGo.pkg
+
+  release:
+    name: Publish release
+    needs: [windows, mac]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Is this version already released?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(sed -nE 's/^version *= *"([^"]+)".*/\1/p' pyproject.toml)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then echo "new=no" >> "$GITHUB_OUTPUT"; else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/download-artifact@v7
+        if: steps.check.outputs.new == 'yes'
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish v${{ steps.check.outputs.version }}
+        if: steps.check.outputs.new == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.check.outputs.version }}
+        run: |
+          # the release notes are this version's section of CHANGELOG.md, plus the download note
+          awk -v v="$V" '$0 ~ "^## "v"$" {on=1; next} /^## / {if (on) exit} on' CHANGELOG.md > notes.md
+          cat >> notes.md <<'EOF'
+
+          **Download:** Windows: `ConnorGo-Setup.exe` · Mac: `ConnorGo.pkg` (below). They aren't signed yet, so your computer
+          asks once whether to trust them; the README's Download section shows the steps.
+          EOF
+          ls -la dist
+          gh release create "v$V" dist/ConnorGo-Setup.exe dist/ConnorGo.pkg --target "${{ github.sha }}" \
+            --title "ConnorGo $V" --notes-file notes.md
