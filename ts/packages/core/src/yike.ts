@@ -5,7 +5,8 @@
  * REST at https://api.yikeweiqi.com, signed the way the web page (home.yikeweiqi.com) signs requests:
  *   AppKey, Nonce, CurTime (ms), CheckSum = sha1(appSecret + Nonce + CurTime), timestamp (ms),
  *   accesstoken = md5("@1%e$5*f@3" + md5(timestamp) + "web"), usertoken "" for a visitor, Platform H5, uuid web.
- *   GET /v2/golive/list?p=1&since=0&official=0&version=2&usertoken=   the broadcasts, newest first
+ *   GET /v2/golive/list?p=1&since=0&official=1&version=2&usertoken=   the broadcasts, newest first ("official" is the
+ *       list's tab: 1 is the main one, the default on Yike's site; 0 is an older archive; others are records and quizzes)
  *   GET /v2/golive/dtl/?id=<id>                                       one broadcast: live.Content is the SGF
  * A game being broadcast is checked again every 10 s while someone has it open.
  */
@@ -33,8 +34,8 @@ export async function yikeHeaders(now = Date.now(), nonce = Math.floor(Math.rand
   };
 }
 
-/** Yike's status: 3 is finished; 1 with no moves yet hasn't started. */
-const LIVE = 2, FINISHED = 3;
+/** Yike's status: 3 is finished; 1 is scheduled, 2 is being played. */
+const FINISHED = 3;
 
 export class Yike implements Adapter {
   readonly name = "yike";
@@ -80,7 +81,7 @@ export class Yike implements Adapter {
     const out: Json[] = [];
     let since: Json = 0;
     for (let p = 1; p <= 2; p++) {
-      const r = await this.get("/v2/golive/list", { p, since, official: 0, version: 2, usertoken: "" });
+      const r = await this.get("/v2/golive/list", { p, since, official: 1, version: 2, usertoken: "" });
       const l = Array.isArray(r?.list) ? r.list : [];
       out.push(...l);
       if (!l.length) break;
@@ -96,7 +97,7 @@ export class Yike implements Adapter {
     const games: Json[] = [];
     for (const g of await this.list()) {
       const st = Number(g.Status), n = Number(g.HandsCount) || 0;
-      if (st !== FINISHED && st !== LIVE && n === 0) continue;   // not started yet
+      if (n === 0) continue;                              // not started yet, or not a Go game (Yike lists quizzes too)
       if (st === FINISHED && games.filter((x) => x.finished).length >= 30) continue;
       games.push({
         id: String(g.Id), size: "19x19", moves: n, finished: st === FINISHED,
