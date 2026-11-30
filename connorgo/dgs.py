@@ -201,7 +201,7 @@ class DGS:
                                                                "owned_comments": "N"}) as r:
             sgf = await r.text()
             status = r.status
-        if status != 200 or not sgf.lstrip().startswith("(;"):
+        if status != 200 or not re.match(r"\(\s*;", sgf.lstrip()):     # DGS writes "(" and ";" on separate lines
             # an error page instead of a game record: keep what we had rather than show an empty board
             if gid in self.games:
                 return self.games[gid]

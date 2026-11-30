@@ -291,6 +291,68 @@
   null
  ],
  [
+  "(\n;FF[4]GM[1]\nSZ[19]PB[Rolle]PW[aoeui1]\n;B[pd]\n;W[dd])\n",
+  {
+   "server": "ogs",
+   "id": 123,
+   "name": null,
+   "width": 19,
+   "height": 19,
+   "black": {
+    "id": "Rolle",
+    "name": "Rolle",
+    "rank": ""
+   },
+   "white": {
+    "id": "aoeui1",
+    "name": "aoeui1",
+    "rank": ""
+   },
+   "initial": {
+    "black": [],
+    "white": []
+   },
+   "initial_player": "black",
+   "handicap": 0,
+   "free_handicap": false,
+   "komi": 0.0,
+   "rules": "",
+   "moves": [
+    [
+     15,
+     3
+    ],
+    [
+     3,
+     3
+    ]
+   ],
+   "phase": "finished",
+   "removed": [],
+   "outcome": "",
+   "winner": null,
+   "clock": {
+    "to_move": null,
+    "black": {
+     "main": 0
+    },
+    "white": {
+     "main": 0
+    },
+    "elapsed": 0,
+    "paused": true
+   },
+   "speed": "",
+   "time": "",
+   "me": null,
+   "url": "https://x/game/123",
+   "can_mark": false,
+   "date": "",
+   "archived": true
+  },
+  null
+ ],
+ [
   "not an sgf",
   null,
   "not an SGF game record"

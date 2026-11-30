@@ -37,6 +37,7 @@ SGFS = [
     "(;SZ[9:13]PB[Black]AB[aa:bb][cc]AW[ee]HA[2]KM[]RE[B+3.5];W[ff](;B[gg])(;B[hh]))",
     "(;SZ[13]C[comment with \\] bracket];AB[dd][jj];B[gg]TM[90x])",
     "(;GM[1]SZ[19];B[pd]PB[late];W[qq]RE[B+T])",
+    "(\n;FF[4]GM[1]\nSZ[19]PB[Rolle]PW[aoeui1]\n;B[pd]\n;W[dd])\n",     # DGS: "(" and ";" on separate lines
     "not an sgf",
 ]
 snaps = []

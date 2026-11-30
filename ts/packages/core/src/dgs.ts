@@ -288,7 +288,7 @@ export class DGS implements Adapter {
   async load(gid: number, push = false): Promise<DgsGame> {
     const info = await this.q({ obj: "game", cmd: "info", gid: String(gid), with: "user_id" });
     const r = await this.get(DGS_BASE + "sgf.php?" + qs({ gid: String(gid), quick_mode: "1", no_cache: "1", owned_comments: "N" }));
-    if (r.status !== 200 || !r.text.trimStart().startsWith("(;")) {
+    if (r.status !== 200 || !/^\(\s*;/.test(r.text.trimStart())) {      // DGS writes "(" and ";" on separate lines
       // an error page instead of a game record: keep what we had rather than show an empty board
       const had = this.games.get(gid);
       if (had) return had;

@@ -42,7 +42,8 @@ function props(chunk: string): Node {
 
 /** Main-line nodes as {prop: [values]} (sgf.py _nodes). */
 export function nodes(sgf: string): Node[] {
-  const s = sgf.includes("(;") ? sgf.slice(sgf.indexOf("(;") + 1) : sgf;
+  const start = /\(\s*;/.exec(sgf);                   // "(;" — some servers (DGS) put a line break between them
+  const s = start ? sgf.slice(start.index + 1) : sgf;
   // The main line is everything up to the first ')': SGF lists the main branch first at every fork
   const out: string[] = [];
   let inVal = false;
@@ -103,7 +104,7 @@ const INFO = ["RE", "PB", "PW", "BR", "WR", "KM", "RU", "DT", "GN", "HA", "TM"];
 const isDigits = (s: string) => /^\d+$/.test(s);
 
 export function toSnapshot(sgf: string, server: string, gid: Json, meName?: string | null, url?: string | null): Json {
-  if (!sgf.includes("(;")) throw new Error("not an SGF game record");
+  if (!/\(\s*;/.test(sgf)) throw new Error("not an SGF game record");
   const ns = nodes(sgf);
   if (!ns.length) throw new Error("empty SGF");
   const root = ns[0];
