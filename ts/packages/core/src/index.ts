@@ -9,6 +9,12 @@ export * from "./sgf";
 export * from "./dgs";
 export * from "./kgs";
 export * from "./igs";
+export * from "./playgo";
+export * from "./fox";
+export * from "./tygem";
+export * from "./tygem_ai";
+export * from "./tygem_play";
+export * from "./experimental";
 export * as api from "./api";
 
 import { Hub } from "./hub";
@@ -16,6 +22,7 @@ import { OGS } from "./ogs";
 import { DGS } from "./dgs";
 import { KGS } from "./kgs";
 import { IGS } from "./igs";
+import { startExperimental } from "./experimental";
 import type { Platform } from "./platform";
 
 /** Make the hub with every ported adapter and start them. Each platform calls this once. */
@@ -25,8 +32,10 @@ export async function startCore(platform: Platform): Promise<Hub> {
   hub.adapters.set("kgs", new KGS(hub));
   hub.adapters.set("igs", new IGS(hub));
   hub.adapters.set("dgs", new DGS(hub));
-  // still in Python only: the experimental playgo, fox, tygem
   for (const a of hub.adapters.values()) await a.start();
+  // the experimental servers run only if the person turned them on
+  const on: string[] = (await hub.store.settings()).experimental ?? [];
+  for (const k of ["playgo", "fox", "tygem"]) if (on.includes(k)) await startExperimental(hub, k);
   return hub;
 }
 

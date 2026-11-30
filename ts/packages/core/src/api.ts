@@ -4,6 +4,7 @@
  * Each returns {status, body}, or {status: 302, location} for a redirect.
  */
 import { EXPERIMENTAL, type Hub } from "./hub";
+import { startExperimental } from "./experimental";
 import { OGS_OAUTH } from "./ogs";
 import { parseJson, HttpSession } from "./session";
 import { LOGIN_SERVERS } from "./store";
@@ -40,7 +41,7 @@ export async function login(hub: Hub, body: Json): Promise<ApiResult> {
   return ok({ ok: true });
 }
 
-/** Experimental servers and the update check. Experimental adapters aren't ported yet: the setting is stored only. */
+/** Experimental servers and the update check. Turning one on starts it now; turning one off takes effect after a restart. */
 export async function settings(hub: Hub, method: string, body?: Json): Promise<ApiResult> {
   const st = await hub.store.settings();
   if (method !== "POST") return ok({ experimental: st.experimental ?? [], update_check: st.update_check ?? true });
@@ -55,10 +56,11 @@ export async function settings(hub: Hub, method: string, body?: Json): Promise<A
   const on = (Array.isArray(body.experimental) ? body.experimental : []).filter((k: Json) => k in EXPERIMENTAL);
   st.experimental = on;
   await hub.store.saveSettings(st);
+  const started: string[] = [];
+  for (const k of on) if (await startExperimental(hub, k)) started.push(k);
   await hub.broadcast(hub.status());
   const offRunning = [...hub.adapters.keys()].filter((k) => k in EXPERIMENTAL && !on.includes(k));
-  return ok({ ok: true, started: [], restart_needed: offRunning,
-              not_available: on.filter((k: string) => !hub.adapters.has(k)) });
+  return ok({ ok: true, started, restart_needed: offRunning });
 }
 
 // ---------- OGS sign-in with OGS's own OAuth (accounts made with Google, GitHub or Facebook) ----------
