@@ -1,8 +1,9 @@
 # Changelog
 
 ConnorGo checks this file and the version in `pyproject.toml` to tell you about updates (Me → Updates).
-To release: add a `## x.y.z` section at the top with short bullet points people will read, then bump `version` in
-`pyproject.toml` to match. Every install sees it within a day.
+To release: on a branch, add a `## x.y.z` section at the top with short bullet points people will read and bump
+`version` in `pyproject.toml` to match, then open a pull request into `main` and merge it once its checks pass. Every
+install sees it within a day.
 
 ## 0.9.7
 
