@@ -485,8 +485,10 @@ export class KGS implements Adapter {
       this.myChallenge = (m.game || {}).channelId ?? null;
       this.hub.platform.log.info(`KGS our challenge is channel ${this.myChallenge}`);
     } else if (ty === "CHALLENGE_SUBMIT" && cid === this.myChallenge) {
-      // someone answered our open game: offer them the game as proposed (KGS then asks them to accept)
-      await this.post({ type: "CHALLENGE_SUBMIT", channelId: cid, ...upstream(m.proposal || {}) });
+      // someone answered our open game: offer them the game as proposed; they answer with CHALLENGE_ACCEPT.
+      // Only the owner sends CHALLENGE_PROPOSAL; CHALLENGE_SUBMIT is the challenger's message, and KGS ignores it
+      // from the owner (open games posted from ConnorGo never started until this was fixed).
+      await this.post({ type: "CHALLENGE_PROPOSAL", channelId: cid, ...upstream(m.proposal || {}) });
       await this.hub.broadcast({ ev: "notice", server: this.name,
                                  text: `${pyStr((m.user || {}).name)} answered your KGS game — starting` });
     } else if (ty === "CHALLENGE_PROPOSAL" && this.pendingAccept.has(cid)) {

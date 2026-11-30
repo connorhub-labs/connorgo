@@ -439,7 +439,7 @@ class KGS:
         elif ty == "CHALLENGE_SUBMIT" and cid == self.my_challenge:
             # someone answered our open game: offer them the game as proposed (KGS then asks them to accept)
             prop = m.get("proposal") or {}
-            await self.post(dict({"type": "CHALLENGE_SUBMIT", "channelId": cid}, **upstream(prop)))
+            await self.post(dict({"type": "CHALLENGE_PROPOSAL", "channelId": cid}, **upstream(prop)))
             await self.hub.broadcast({"ev": "notice", "server": self.name,
                                       "text": f"{(m.get('user') or {}).get('name')} answered your KGS game — starting"})
         elif ty == "CHALLENGE_PROPOSAL" and cid in self.pending_accept:

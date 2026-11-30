@@ -112,3 +112,42 @@ test("KGS: signed in on another device, it steps aside until this one is used ag
     await k.stop();
   }
 });
+
+test("KGS: when someone answers our open game we send the owner's CHALLENGE_PROPOSAL, and they accept it", async () => {
+  const queue: any[][] = [];
+  const f = fakePlatform([
+    (r) => {
+      if (r.method !== "POST") return undefined;
+      const msg = JSON.parse(r.body!);
+      if (msg.type === "LOGIN") {
+        queue.push([{ type: "LOGIN_SUCCESS", you: { name: msg.name, rank: "5k" }, rooms: [{ channelId: 7, name: "English Game Room" }] }]);
+        return { setCookies: ["JSESSIONID=k1; Path=/json"] };
+      }
+      if (msg.type === "CHALLENGE_CREATE")
+        queue.push([{ type: "CHALLENGE_CREATED", callbackKey: msg.callbackKey, game: { channelId: 555, gameType: "challenge", initialProposal: msg.proposal } }]);
+      return {};
+    },
+    (r) => r.method === "GET" ? { text: JSON.stringify({ messages: queue.shift() || [] }) } : undefined,
+  ]);
+  f.files.set("logins/kgs.cred", "chris\npw\n");
+  const hub = new Hub(f.platform);
+  const k = new KGS(hub);
+  await k.start();
+  try {
+    await until(() => k.connected);
+    (k as any).roomId = (k as any).roomId || 7;
+    const r = await k.act("create_seek", { size: 9, time: "live", ranked: false, color: "black" });
+    assert.equal(r.challenge_id, 555);
+    const proposal = { gameType: "free", nigiri: false, rules: { rules: "japanese", size: 9, komi: 6.5 },
+                       players: [{ role: "black", user: { name: "chris" } }, { role: "white", user: { name: "xenograph" } }] };
+    queue.push([{ type: "CHALLENGE_SUBMIT", channelId: 555, user: { name: "xenograph" }, proposal }]);
+    const posted = () => f.requests.filter((q) => q.method === "POST").map((q) => JSON.parse(q.body!));
+    await until(() => posted().some((m) => m.type === "CHALLENGE_PROPOSAL"));
+    const p = posted().find((m) => m.type === "CHALLENGE_PROPOSAL");
+    assert.equal(p.channelId, 555);
+    assert.deepEqual(p.players, [{ role: "black", name: "chris" }, { role: "white", name: "xenograph" }]);
+    assert.ok(!posted().some((m) => m.type === "CHALLENGE_SUBMIT"), "the owner never sends the challenger's message");
+  } finally {
+    await k.stop();
+  }
+});
