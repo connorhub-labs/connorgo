@@ -18,7 +18,7 @@ body:
     id: how
     attributes:
       label: How was it installed?
-      options: ["Asked an AI assistant (INSTALL_WITH_CLAUDE.md)", "uv tool install", "pip", "Docker", "Other"]
+      options: ["Asked an AI assistant (INSTALL_WITH_AI.md)", "uv tool install", "pip", "Docker", "Other"]
   - type: textarea
     id: doctor
     attributes:

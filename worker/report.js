@@ -1,5 +1,5 @@
-// ConnorGo report relay: a Cloudflare Worker that turns a problem report from the app (or from Claude during an
-// install) into an issue in the project's private reports repo, so people don't need a GitHub account.
+// ConnorGo report relay: a Cloudflare Worker that turns a problem report from the app (or from an AI assistant
+// during an install) into an issue in the project's private reports repo, so people don't need a GitHub account.
 //
 // Secrets / vars (wrangler.toml + `wrangler secret put GITHUB_TOKEN`):
 //   GITHUB_TOKEN  fine-grained token with "Issues: read and write" on the reports repo ONLY

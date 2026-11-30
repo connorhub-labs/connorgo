@@ -2,7 +2,7 @@
 
 A small Cloudflare Worker that files ConnorGo problem reports as issues in the private `connorgo-reports` repo, so
 people can report problems without a GitHub account. The app's **Me → Report a problem** button, `connorgo report`,
-and Claude-assisted installs all send to it, and only after the person has seen the report and agreed.
+and AI-assisted installs all send to it, and only after the person has seen the report and agreed.
 
 ## Set it up (maintainers)
 

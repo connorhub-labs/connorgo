@@ -29,17 +29,24 @@ there, and nothing is sent anywhere except to the Go servers themselves.
 
 ## Install
 
-### The easy way: ask Claude
+### The easy way: ask an AI assistant
 
-If you have [Claude Code](https://claude.com/claude-code) or the Claude desktop app with access to your computer, say:
+Any AI assistant can install it for you. Say:
 
-> Install ConnorGo from https://github.com/connorhub-labs/connorgo on this computer, set it to start automatically, and help me
-> use it on my phone.
+> Install ConnorGo from https://github.com/connorhub-labs/connorgo on this computer by following its INSTALL_WITH_AI.md,
+> set it to start automatically, and help me use it on my phone.
 
-It follows [INSTALL_WITH_CLAUDE.md](INSTALL_WITH_CLAUDE.md): installs it (no admin rights needed), sets it to start when
-you log in, opens it, and sets up phone access with Tailscale if you want. You then add your server logins yourself in
-the page; the instructions tell Claude never to handle your passwords. If something goes wrong, Claude offers to file a bug report for
-you, showing it to you first, with personal details removed.
+- **Assistants that can use your computer** do it all themselves: [Claude Code](https://claude.com/claude-code) or the
+  Claude desktop app, OpenAI Codex, Gemini CLI, GitHub Copilot in agent mode, Cursor and similar.
+- **Chat assistants** (ChatGPT, Claude or Gemini in a browser or on your phone) can't run anything on your computer, so
+  they walk you through it instead: one command at a time to paste into Terminal or PowerShell. If one says it can't
+  open the link, give it the plain-text guide:
+  `https://raw.githubusercontent.com/connorhub-labs/connorgo/main/INSTALL_WITH_AI.md`
+
+Either way it follows [INSTALL_WITH_AI.md](INSTALL_WITH_AI.md): installs it (no admin rights needed), sets it to start
+when you log in, opens it, and sets up phone access with Tailscale if you want. You then add your server logins yourself
+in the page; the instructions tell the assistant never to handle your passwords. If something goes wrong, it offers to
+send a problem report for you, showing it to you first, with personal details removed.
 
 ### One command
 
