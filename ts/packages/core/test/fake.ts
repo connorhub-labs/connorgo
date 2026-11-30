@@ -1,0 +1,61 @@
+/** A fake platform for tests: scripted HTTP, WebSockets we can push messages into, in-memory storage. */
+import type { HttpRequest, HttpResponse, Platform, WebSocketConn } from "../src/platform";
+
+export class FakeWs implements WebSocketConn {
+  sent: unknown[] = [];
+  closed = false;
+  private msgFns: ((t: string) => void)[] = [];
+  private closeFns: ((r: string) => void)[] = [];
+  constructor(public url: string, public headers: Record<string, string>) {}
+  send(text: string) { this.sent.push(JSON.parse(text)); }
+  close() { if (this.closed) return; this.closed = true; for (const f of this.closeFns) f("closed"); }
+  onMessage(fn: (t: string) => void) { this.msgFns.push(fn); }
+  onClose(fn: (r: string) => void) { this.closeFns.push(fn); }
+  push(msg: unknown) { for (const f of this.msgFns) f(JSON.stringify(msg)); }
+}
+
+export type Route = (req: HttpRequest) => Partial<HttpResponse> | undefined;
+
+export function fakePlatform(routes: Route[]) {
+  const files = new Map<string, string>();
+  const requests: HttpRequest[] = [];
+  const sockets: FakeWs[] = [];
+  const logs: string[] = [];
+  const platform: Platform = {
+    kind: "desktop", version: "9.9.9-test",
+    http: {
+      async request(req) {
+        requests.push(req);
+        for (const r of routes) {
+          const res = r(req);
+          if (res) return { status: 200, headers: {}, setCookies: [], text: "", ...res };
+        }
+        return { status: 404, headers: {}, setCookies: [], text: "not found" };
+      },
+    },
+    ws: { async connect(url, headers) { const s = new FakeWs(url, headers || {}); sockets.push(s); return s; } },
+    sockets: { async connect() { throw new Error("no sockets in tests"); } },
+    storage: {
+      async get(k) { return files.get(k) ?? null; },
+      async set(k, v) { files.set(k, v); },
+      async remove(k) { files.delete(k); },
+      async list(p) { return [...files.keys()].filter((k) => k.startsWith(p)); },
+    },
+    log: { info: (m) => logs.push(m), warn: (m) => logs.push(m), error: (m) => logs.push(m) },
+  };
+  return { platform, files, requests, sockets, logs };
+}
+
+export async function until(cond: () => boolean, ms = 2000): Promise<void> {
+  const t0 = Date.now();
+  while (!cond()) {
+    if (Date.now() - t0 > ms) throw new Error("timed out waiting");
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+/** A page connected to the hub, keeping what it was sent. */
+export function fakeClient() {
+  const got: any[] = [];
+  return { got, closed: false, send(t: string) { got.push(JSON.parse(t)); }, close() { this.closed = true; } };
+}

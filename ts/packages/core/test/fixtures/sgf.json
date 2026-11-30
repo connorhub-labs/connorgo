@@ -1,0 +1,298 @@
+[
+ [
+  "(;GM[1]FF[4]SZ[19]PB[alice]PW[bob]BR[3k]WR[2k]KM[6.5]RE[W+R]DT[2026-11-01]RU[Japanese]TM[600];B[pd];W[dp];B[pp];W[tt];B[dd])",
+  {
+   "server": "ogs",
+   "id": 123,
+   "name": null,
+   "width": 19,
+   "height": 19,
+   "black": {
+    "id": "alice",
+    "name": "alice",
+    "rank": "3k"
+   },
+   "white": {
+    "id": "bob",
+    "name": "bob",
+    "rank": "2k"
+   },
+   "initial": {
+    "black": [],
+    "white": []
+   },
+   "initial_player": "black",
+   "handicap": 0,
+   "free_handicap": false,
+   "komi": 6.5,
+   "rules": "Japanese",
+   "moves": [
+    [
+     15,
+     3
+    ],
+    [
+     3,
+     15
+    ],
+    [
+     15,
+     15
+    ],
+    [
+     -1,
+     -1
+    ],
+    [
+     3,
+     3
+    ]
+   ],
+   "phase": "finished",
+   "removed": [],
+   "outcome": "Resignation",
+   "winner": "white",
+   "clock": {
+    "to_move": null,
+    "black": {
+     "main": 0
+    },
+    "white": {
+     "main": 0
+    },
+    "elapsed": 0,
+    "paused": true
+   },
+   "speed": "",
+   "time": "10 min",
+   "me": "black",
+   "url": "https://x/game/123",
+   "can_mark": false,
+   "date": "2026-11-01",
+   "archived": true
+  },
+  null
+ ],
+ [
+  "(;SZ[9:13]PB[Black]AB[aa:bb][cc]AW[ee]HA[2]KM[]RE[B+3.5];W[ff](;B[gg])(;B[hh]))",
+  {
+   "server": "ogs",
+   "id": 123,
+   "name": null,
+   "width": 9,
+   "height": 13,
+   "black": {
+    "id": "Black",
+    "name": "Black",
+    "rank": ""
+   },
+   "white": {
+    "id": "White",
+    "name": "White",
+    "rank": ""
+   },
+   "initial": {
+    "black": [
+     [
+      0,
+      0
+     ],
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      0
+     ],
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ]
+    ],
+    "white": [
+     [
+      4,
+      4
+     ]
+    ]
+   },
+   "initial_player": "white",
+   "handicap": 2,
+   "free_handicap": false,
+   "komi": 0.0,
+   "rules": "",
+   "moves": [
+    [
+     5,
+     5
+    ],
+    [
+     6,
+     6
+    ]
+   ],
+   "phase": "finished",
+   "removed": [],
+   "outcome": "3.5 points",
+   "winner": "black",
+   "clock": {
+    "to_move": null,
+    "black": {
+     "main": 0
+    },
+    "white": {
+     "main": 0
+    },
+    "elapsed": 0,
+    "paused": true
+   },
+   "speed": "",
+   "time": "",
+   "me": null,
+   "url": "https://x/game/123",
+   "can_mark": false,
+   "date": "",
+   "archived": true
+  },
+  null
+ ],
+ [
+  "(;SZ[13]C[comment with \\] bracket];AB[dd][jj];B[gg]TM[90x])",
+  {
+   "server": "ogs",
+   "id": 123,
+   "name": null,
+   "width": 13,
+   "height": 13,
+   "black": {
+    "id": "Black",
+    "name": "Black",
+    "rank": ""
+   },
+   "white": {
+    "id": "White",
+    "name": "White",
+    "rank": ""
+   },
+   "initial": {
+    "black": [
+     [
+      3,
+      3
+     ],
+     [
+      9,
+      9
+     ]
+    ],
+    "white": []
+   },
+   "initial_player": "black",
+   "handicap": 0,
+   "free_handicap": false,
+   "komi": 0.0,
+   "rules": "",
+   "moves": [
+    [
+     6,
+     6
+    ]
+   ],
+   "phase": "finished",
+   "removed": [],
+   "outcome": "",
+   "winner": null,
+   "clock": {
+    "to_move": null,
+    "black": {
+     "main": 0
+    },
+    "white": {
+     "main": 0
+    },
+    "elapsed": 0,
+    "paused": true
+   },
+   "speed": "",
+   "time": "",
+   "me": null,
+   "url": "https://x/game/123",
+   "can_mark": false,
+   "date": "",
+   "archived": true
+  },
+  null
+ ],
+ [
+  "(;GM[1]SZ[19];B[pd]PB[late];W[qq]RE[B+T])",
+  {
+   "server": "ogs",
+   "id": 123,
+   "name": null,
+   "width": 19,
+   "height": 19,
+   "black": {
+    "id": "late",
+    "name": "late",
+    "rank": ""
+   },
+   "white": {
+    "id": "White",
+    "name": "White",
+    "rank": ""
+   },
+   "initial": {
+    "black": [],
+    "white": []
+   },
+   "initial_player": "black",
+   "handicap": 0,
+   "free_handicap": false,
+   "komi": 0.0,
+   "rules": "",
+   "moves": [
+    [
+     15,
+     3
+    ],
+    [
+     16,
+     16
+    ]
+   ],
+   "phase": "finished",
+   "removed": [],
+   "outcome": "Time",
+   "winner": "black",
+   "clock": {
+    "to_move": null,
+    "black": {
+     "main": 0
+    },
+    "white": {
+     "main": 0
+    },
+    "elapsed": 0,
+    "paused": true
+   },
+   "speed": "",
+   "time": "",
+   "me": null,
+   "url": "https://x/game/123",
+   "can_mark": false,
+   "date": "",
+   "archived": true
+  },
+  null
+ ],
+ [
+  "not an sgf",
+  null,
+  "not an SGF game record"
+ ]
+]

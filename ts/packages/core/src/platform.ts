@@ -1,0 +1,85 @@
+/**
+ * Everything the core needs from the device it runs on. The core never touches the network, disk or clock-free
+ * APIs directly: a platform (desktop Node, Capacitor on phones) fills these in. Keep them small; every method here
+ * has to be written once per platform.
+ */
+
+/** One HTTP request. The core keeps its own cookies (see cookies.ts), so the platform must not add or store any. */
+export interface HttpRequest {
+  method: string;
+  url: string;
+  headers?: Record<string, string>;
+  /** A string body is sent as-is; set Content-Type yourself. */
+  body?: string;
+  timeoutMs?: number;
+}
+
+export interface HttpResponse {
+  status: number;
+  /** Lower-case header names. */
+  headers: Record<string, string>;
+  /** Every Set-Cookie header, unjoined. */
+  setCookies: string[];
+  text: string;
+}
+
+export interface Http {
+  request(req: HttpRequest): Promise<HttpResponse>;
+}
+
+/** A WebSocket the core opened to a Go server. Text frames only (no Go server we use sends binary on these). */
+export interface WebSocketConn {
+  send(text: string): void;
+  close(): void;
+  onMessage(fn: (text: string) => void): void;
+  /** Called once, whether the server closed it, the network failed or close() was called. */
+  onClose(fn: (reason: string) => void): void;
+}
+
+export interface WebSockets {
+  connect(url: string, headers?: Record<string, string>): Promise<WebSocketConn>;
+}
+
+/** A raw TCP (optionally TLS) connection, for IGS (telnet), Fox and Tygem. Bytes in, bytes out. */
+export interface SocketConn {
+  write(data: Uint8Array): void;
+  close(): void;
+  onData(fn: (data: Uint8Array) => void): void;
+  onClose(fn: (reason: string) => void): void;
+}
+
+export interface Sockets {
+  connect(host: string, port: number, opts?: { tls?: boolean; timeoutMs?: number }): Promise<SocketConn>;
+}
+
+/**
+ * Small named records: settings, logins, OAuth tokens, game logs. Desktop keeps them as files in ~/.connorgo (logins
+ * in ~/.connorgo/logins, mode 0600, same files as the Python version); phones keep secrets in Keychain/Keystore.
+ * Keys are like "settings", "logins/ogs" or "gamelogs/ogs/123".
+ */
+export interface Storage {
+  get(key: string): Promise<string | null>;
+  /** Atomic: a reader never sees half a value. */
+  set(key: string, value: string): Promise<void>;
+  remove(key: string): Promise<void>;
+  /** Keys under a prefix ("gamelogs/"), for listing. */
+  list(prefix: string): Promise<string[]>;
+}
+
+export interface Logger {
+  info(msg: string): void;
+  warn(msg: string): void;
+  error(msg: string, err?: unknown): void;
+}
+
+export interface Platform {
+  http: Http;
+  ws: WebSockets;
+  sockets: Sockets;
+  storage: Storage;
+  log: Logger;
+  /** "desktop" or "mobile": a few features (phone access, tray, updater) only exist on one. */
+  kind: "desktop" | "mobile";
+  /** ConnorGo's own version, sent to the Go servers as the client version. */
+  version: string;
+}

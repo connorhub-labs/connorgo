@@ -10,3 +10,7 @@ venv/
 settings.json
 gamelogs/
 ci-logs/
+ts/node_modules/
+ts/packages/*/dist/
+ts/packages/*/node_modules/
+*.tsbuildinfo

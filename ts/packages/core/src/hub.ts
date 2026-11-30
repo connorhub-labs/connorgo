@@ -1,0 +1,299 @@
+/**
+ * The page protocol (unchanged from the Python version, so the same index.html works):
+ *   page -> core:  {"id": n, "op": "...", "server": "ogs", ...}   answered with {"re": n, "ok": bool, "error"?, "data"?}
+ *   core -> page:  {"ev": "status"|"games"|"game"|"move"|"clock"|"phase"|"removed"|"seeks"|"bots"|"gameerror"|"notice", ...}
+ * On desktop these travel over the /ws WebSocket; in the phone app they are plain function calls.
+ */
+import type { Platform } from "./platform";
+import { Store, LOGIN_SERVERS } from "./store";
+import { errText, rankStr, withTimeout, type Json } from "./util";
+
+export const PROTOCOL_VERSION = 1;
+
+/** Servers ConnorGo reaches by copying how their own apps talk to them. Off until turned on in Me > Experimental. */
+export const EXPERIMENTAL: Record<string, string> = { playgo: "PlayGo", fox: "Fox", tygem: "Tygem" };
+
+export interface Adapter {
+  readonly name: string;
+  readonly label: string;
+  overview: Json[];
+  status(): Record<string, Json>;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  relogin(): Promise<void>;
+  act(op: string, m: Json): Promise<Json>;
+  seeksMsg?(): Json;
+  botsMsg?(): Json;
+  history?(): Promise<Json[]>;
+  profile?(): Promise<Json>;
+  historyGame?(gid: Json): Promise<Json>;
+}
+
+/** One open page (a browser tab over /ws, or the phone app's own page). */
+export interface Client {
+  send(text: string): Promise<void> | void;
+  close(): void;
+  readonly closed: boolean;
+}
+
+/** Game logs (gamelog.py). Not ported yet: the Python version keeps them; this one records nothing for now. */
+export interface GameLog {
+  onBroadcast(msg: Json): void;
+  raw(server: string, gameId: Json, dir: "in" | "out", data: Json): void;
+  client(server: Json, gameId: Json, text: string, extra: Json): void;
+  onAction(req: Json, ok: boolean, res: Json, err: string | null, ms: number): void;
+  history(): Json[];
+  snapshot(server: Json, gameId: Json): Json;
+}
+
+export const nullGameLog: GameLog = {
+  onBroadcast() {}, raw() {}, client() {}, onAction() {},
+  history: () => [], snapshot: () => null,
+};
+
+export interface UpdateInfo {
+  current: string; latest: string | null; available: boolean; notes: Json[]; checked: number | null;
+  error: string | null; can_update: boolean; why_not: string;
+}
+
+function localTime(utc: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(utc);
+  if (!m) return null;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+const PHASES: Record<string, [number, number]> = { opening: [0, 20], early: [20, 70], late: [70, 120], end: [120, 1e9] };
+const WATCH_CAP = 400;
+
+export function phaseOf(g: Json): string | null {
+  if (g.finished) return "finished";
+  const n = g.moves;
+  if (!Number.isInteger(n)) return null;
+  return Object.entries(PHASES).find(([, [lo, hi]]) => lo <= n && n < hi)![0];
+}
+
+export class Hub {
+  readonly clients = new Set<Client>();
+  readonly adapters = new Map<string, Adapter>();
+  /** "server|game id" -> pages that have it open */
+  readonly viewers = new Map<string, Set<Client>>();
+  readonly store: Store;
+  gamelog: GameLog = nullGameLog;
+  update: UpdateInfo;
+  private watchCache = new Map<string, [number, Json[], Json, Json]>();
+
+  constructor(public platform: Platform) {
+    this.store = new Store(platform.storage, platform.log);
+    this.update = { current: platform.version, latest: null, available: false, notes: [], checked: null,
+                    error: null, can_update: false, why_not: "" };
+  }
+
+  async broadcast(msg: Json): Promise<void> {
+    try { this.gamelog.onBroadcast(msg); } catch (e) { this.platform.log.error("game log", e); }
+    const data = JSON.stringify(msg);
+    await Promise.all([...this.clients].map(async (c) => {
+      try {
+        // a page that stopped reading must not hold up everyone else
+        await withTimeout(Promise.resolve(c.send(data)), 5000);
+      } catch {
+        this.clients.delete(c);
+        if (!c.closed) c.close();
+      }
+    }));
+  }
+
+  status(): Json {
+    const servers: Json = {};
+    for (const [k, a] of this.adapters) {
+      const st = a.status();
+      if (k in EXPERIMENTAL) st.experimental = true;
+      servers[k] = st;
+    }
+    const experimental: Json = {};
+    for (const [k, v] of Object.entries(EXPERIMENTAL)) experimental[k] = { label: v, on: this.adapters.has(k) };
+    return { ev: "status", version: this.platform.version, protocol: PROTOCOL_VERSION, servers, update: this.update,
+             experimental };
+  }
+
+  /** A page connected: send it the current state. */
+  async connect(c: Client): Promise<void> {
+    this.clients.add(c);
+    await c.send(JSON.stringify(this.status()));
+    for (const a of this.adapters.values()) {
+      if (a.seeksMsg && a.botsMsg) {
+        await c.send(JSON.stringify(a.seeksMsg()));
+        await c.send(JSON.stringify(a.botsMsg()));
+      }
+      await c.send(JSON.stringify({ ev: "games", server: a.name, games: a.overview }));
+    }
+  }
+
+  disconnect(c: Client): void {
+    this.clients.delete(c);
+    for (const v of this.viewers.values()) v.delete(c);   // the subscription itself stays as before
+  }
+
+  /** One request from a page: always answers with {"re": id, ...}. */
+  async handle(c: Client, req: Json): Promise<void> {
+    const rid = req?.id;
+    const t0 = Date.now();
+    let res: Json = null, err: string | null = null;
+    const op = req?.op;
+    try {
+      if (op === "clientlog") {
+        this.gamelog.client(req.server, req.game_id, String(req.text ?? "").slice(0, 500), req.extra);
+      } else if (op === "status") {
+        res = this.status();
+      } else if (op === "history") {
+        res = await this.mergedHistory();
+      } else if (op === "profiles") {
+        res = await this.mergedProfiles();
+      } else if (op === "history_game") {
+        const a = this.adapters.get(req.server);
+        if (a?.historyGame) {
+          try { res = await a.historyGame(req.game_id); } catch (e) {
+            this.platform.log.info(`history_game ${req.server} ${req.game_id}: ${errText(e)}`);
+          }
+        }
+        if (res === null || res === undefined) res = this.gamelog.snapshot(req.server, req.game_id);
+      } else if (op === "watchlist" && (req.server === "all" || (req.phase || "all") !== "all")) {
+        res = await this.watchFiltered(req);
+      } else {
+        const server = req.server ?? "ogs";
+        const a = this.adapters.get(server);
+        if (!a) throw new Error(`unknown server ${req.server}`);
+        const key = `${server}|${String(req.game_id)}`;
+        if (op === "close") {
+          const v = this.viewers.get(key) ?? new Set<Client>();
+          v.delete(c);
+          for (const o of [...v]) if (o.closed) v.delete(o);
+          if (v.size) res = null;                         // another page still watches it: keep the subscription
+          else { this.viewers.delete(key); res = await a.act(op, req); }
+        } else {
+          res = await a.act(op, req);
+          if (op === "open") {
+            if (!this.viewers.has(key)) this.viewers.set(key, new Set());
+            this.viewers.get(key)!.add(c);
+          }
+        }
+      }
+    } catch (e) {
+      err = errText(e);
+      this.platform.log.info(`op ${op} failed: ${err}`);
+    }
+    const out = err === null ? { re: rid, ok: true, data: res ?? null } : { re: rid, ok: false, error: err };
+    if (!["status", "clientlog", "history", "history_game", "profiles"].includes(op)) {
+      try {
+        this.gamelog.onAction({ ...req, server: req.server || "ogs" }, err === null, res, err, Date.now() - t0);
+      } catch (e) { this.platform.log.error("game log action", e); }
+    }
+    try { await c.send(JSON.stringify(out)); } catch { /* page went away */ }
+  }
+
+  async mergedProfiles(): Promise<Json[]> {
+    const one = async (name: string, a: Adapter) => {
+      const st = a.status();
+      const u = st.user || {};
+      const p: Json = { server: name, label: a.label, signed_in: Boolean(st.signed_in), connected: Boolean(st.connected),
+                        username: u.username || "", rank: st.user ? (u.rank || rankStr(u.ranking)) : "", extra: [] };
+      if (!p.signed_in) { p.note = st.note || st.error || "not signed in"; return p; }
+      if (a.profile) {
+        try {
+          const got = await withTimeout(a.profile(), 20000);
+          for (const [k, v] of Object.entries(got || {})) if (v !== null && v !== undefined && v !== "") p[k] = v;
+        } catch (e) { p.error = errText(e); }
+      }
+      if ((p.wins === undefined || p.wins === null) && a.history) {
+        try {
+          const games = await withTimeout(a.history(), 20000);
+          p.recent = { games: games.length, won: games.filter((g) => g.result === "won").length,
+                       lost: games.filter((g) => g.result === "lost").length };
+        } catch { /* no record then */ }
+      }
+      return p;
+    };
+    return Promise.all([...this.adapters].map(([n, a]) => one(n, a)));
+  }
+
+  async mergedHistory(): Promise<Json> {
+    const out: Json[] = [], fromServer = new Set<string>(), errors: Json = {}, serverRows: Record<string, Json[]> = {};
+    await Promise.all([...this.adapters].filter(([, a]) => a.history).map(async ([name, a]) => {
+      try {
+        const games = await withTimeout(a.history!(), 20000);
+        fromServer.add(name);
+        for (const g of games) g.source = "server";
+        serverRows[name] = games;
+        out.push(...games);
+      } catch (e) { errors[name] = errText(e); }
+    }));
+    for (const g of this.gamelog.history()) {
+      const srv = g.server;
+      if (!fromServer.has(srv)) { g.source = "log"; out.push(g); continue; }
+      // the server's own list is only its most recent games: keep logged games older than all of them
+      const rows = serverRows[srv] || [];
+      const ids = new Set(rows.map((r) => String(r.id)));
+      const oldest = rows.map((r) => r.ended || "").sort()[0] ?? "";
+      if (!ids.has(String(g.id)) && (!rows.length || (g.ended || "") < oldest.slice(0, 19).replace("T", " "))) {
+        g.source = "log"; out.push(g);
+      }
+    }
+    for (const g of out) {                 // server lists are in UTC; show everything in this device's local time
+      const utc = g.utc; delete g.utc;
+      if (utc && g.ended) { const t = localTime(g.ended); if (t) g.ended = t; }
+    }
+    out.sort((a, b) => (a.ended || "") < (b.ended || "") ? 1 : (a.ended || "") > (b.ended || "") ? -1 : 0);
+    return { games: out, errors, from_server: [...fromServer].sort() };
+  }
+
+  private async fetchWatch(a: Adapter, m: Json): Promise<[number, Json[]]> {
+    let games: Json[] = [], total: number | null = null, frm = 0;
+    while (games.length < WATCH_CAP) {
+      const r = (await withTimeout(a.act("watchlist", { ...m, from: frm, limit: 100 }), 20000)) || {};
+      const got: Json[] = r.games || [];
+      if (total === null) total = r.total ?? got.length;
+      if (!got.length) break;
+      games = games.concat(got);
+      frm += got.length;
+      if (total !== null && frm >= total) break;
+    }
+    return [total !== null && total >= 0 ? total : games.length, games];
+  }
+
+  /** Watch list across all servers and/or filtered by how far the games have got. */
+  async watchFiltered(req: Json): Promise<Json> {
+    const srv = req.server;
+    const names = srv === "all" ? LOGIN_SERVERS.filter((k) => this.adapters.has(k) && k !== "dgs")
+                                : (this.adapters.has(srv) ? [srv] : []);
+    const phase = req.phase || "all";
+    const base = { size: req.size ?? "all", hide_bots: req.hide_bots ?? true,
+                   list: srv === "all" ? "live" : (req.list ?? "live") };
+    const key = JSON.stringify([names, phase, base]);
+    const frm = Number(req.from ?? 0) | 0, limit = Number(req.limit ?? 50) | 0;
+    let hit = this.watchCache.get(key);
+    const now = Date.now();
+    if (frm === 0 || !hit || now - hit[0] > 120000) {
+      const res = await Promise.allSettled(names.map((k) => this.fetchWatch(this.adapters.get(k)!, base)));
+      const per: Record<string, Json[]> = {}, counts: Json = {}, errors: Json = {};
+      names.forEach((k, i) => {
+        const r = res[i];
+        if (r.status === "rejected") { errors[k] = errText(r.reason); return; }
+        const [total, games] = r.value;
+        const keep = games.map((g) => ({ ...g, server: k })).filter((g) => phase === "all" || phaseOf(g) === phase);
+        per[k] = keep;
+        counts[k] = { total, fetched: games.length, match: keep.length,
+                      moves_known: games.some((g) => Number.isInteger(g.moves)) || !games.length };
+      });
+      // mix the servers' lists (each strongest first) so every server shows near the top
+      const merged: Json[] = [];
+      const lists = Object.values(per);
+      for (let i = 0; lists.some((v) => i < v.length); i++) for (const v of lists) if (i < v.length) merged.push(v[i]);
+      hit = [now, merged, counts, errors];
+      this.watchCache.set(key, hit);
+      for (const [k, v] of this.watchCache) if (now - v[0] > 600000) this.watchCache.delete(k);
+    }
+    const [, merged, counts, errors] = hit;
+    return { total: merged.length, games: merged.slice(frm, frm + limit), counts, errors };
+  }
+}

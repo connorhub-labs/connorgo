@@ -1,0 +1,563 @@
+/** OGS (online-go.com): REST + its WebSocket. Port of the OGS class in server.py; behaviour must match it. */
+import type { Adapter, Hub } from "./hub";
+import type { WebSocketConn } from "./platform";
+import { HttpSession, parseJson } from "./session";
+import { toSnapshot } from "./sgf";
+import { challengeBody, decList, enc, errText, isObj, pyInt, rankStr, sleep, tcStr, withTimeout, type Json } from "./util";
+
+export const OGS_OAUTH = "https://online-go.com/oauth2/";
+
+/** The saved OGS OAuth access token, refreshed when within a few days of expiring (tokens last 30 days). */
+export async function ogsToken(hub: Hub, session?: HttpSession): Promise<string | null> {
+  const d = await hub.store.readOauth();
+  if (!d || !d.access_token) return null;
+  if (d.refresh_token && Date.now() / 1000 > (d.expires_at || 0) - 3 * 86400) {
+    const s = session ?? new HttpSession(hub.platform.http);
+    try {
+      const r = await s.request("POST", OGS_OAUTH + "token/", {
+        form: { grant_type: "refresh_token", refresh_token: d.refresh_token, client_id: d.client_id } });
+      if (r.status === 200) {
+        const t = parseJson(r.text) as Json;
+        const oldRefresh = d.refresh_token;
+        Object.assign(d, { access_token: t.access_token, refresh_token: t.refresh_token ?? oldRefresh,
+                           expires_at: Date.now() / 1000 + Number(t.expires_in ?? 2592000) });
+        // only if still connected: a "Disconnect" that happened during the refresh must stay disconnected
+        const cur = await hub.store.readOauth();
+        if (cur && cur.refresh_token === oldRefresh) await hub.store.writeOauth(d);
+        else return null;
+      } else {
+        hub.platform.log.warn(`OGS token refresh failed: ${r.status} ${r.text.slice(0, 200)}`);
+      }
+    } catch (e) {
+      hub.platform.log.warn(`OGS token refresh failed: ${errText(e)}`);
+    }
+  }
+  return d.access_token;
+}
+
+type Pending = { resolve: (v: Json) => void; reject: (e: Error) => void };
+
+export class OGS implements Adapter {
+  readonly name = "ogs";
+  readonly label = "OGS";
+  base = "https://online-go.com";
+  wsUrl = "wss://online-go.com/";
+
+  session: HttpSession | null = null;
+  ws: WebSocketConn | null = null;
+  connected = false;
+  user: Json = null;                 // {id, username, ranking}
+  jwt = "";
+  csrf = "";
+  error: string | null = null;
+  games = new Map<number, Json>();   // game id -> gamedata (OGS shape)
+  watching = new Set<number>();
+  seeks = new Map<Json, Json>();      // challenge id -> seek
+  bots: Json = {};
+  overview: Json[] = [];
+  private reqId = 0;
+  private pending = new Map<number, Pending>();
+  keepalive = new Map<number, [Json, number]>();   // challenge id -> [game id, until (ms)]
+  private loginGen = 0;
+  private tok: string | null = null;
+  private stopped = false;
+  private wakeUp: (() => void) | null = null;
+  private timers: ReturnType<typeof setInterval>[] = [];
+
+  constructor(private hub: Hub) {}
+
+  status(): Json {
+    return { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
+  }
+
+  // ---------- connection ----------
+  async relogin(): Promise<void> {
+    this.loginGen++;
+    this.overview = [];
+    this.ws?.close();
+    this.wakeUp?.();
+  }
+
+  async start(): Promise<void> {
+    this.stopped = false;
+    void this.run();
+    this.timers.push(setInterval(() => void this.keepaliveTick(), 1000));
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+    this.ws?.close();
+    this.wakeUp?.();
+  }
+
+  async login(): Promise<void> {
+    const s = this.session!;
+    const cred = await this.hub.store.readCred(this.name);
+    this.user = null; this.jwt = ""; this.error = null;
+    if (cred) {
+      const r = await s.request("POST", `${this.base}/api/v0/login`, {
+        json: { username: cred[0], password: cred[1] }, headers: { Referer: this.base + "/" } });
+      if (r.status !== 200) {
+        this.error = `login failed (${r.status}): ${r.text.slice(0, 200)}`;
+        this.hub.platform.log.warn(`OGS ${this.error}`);
+      }
+    }
+    const r = await s.get(`${this.base}/api/v1/ui/config`);
+    const cfg = parseJson(r.text);
+    if (!isObj(cfg)) throw new Error(`OGS config: unexpected reply (${r.status})`);
+    this.csrf = cfg.csrf_token || "";
+    const u = cfg.user || {};
+    const tok = this.tok;
+    if ((cred || tok) && u.id && !u.anonymous) {
+      this.jwt = cfg.user_jwt || "";
+      this.user = { id: u.id, username: u.username, ranking: u.ranking };
+      if (tok && !this.jwt) this.error = "signed in with OGS OAuth, but OGS sent no live-game token — playing may not work";
+    } else if (tok) {
+      this.error = "OGS didn't accept the saved OAuth sign-in — connect again from Me > Logins";
+    } else if (!cred) {
+      this.error = "not signed in (no OGS login saved yet)";
+    }
+  }
+
+  /** Wait ms, or less if relogin()/stop() wakes us. */
+  private nap(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const t = setTimeout(done, ms);
+      function done() { clearTimeout(t); resolve(); }
+      this.wakeUp = () => { this.wakeUp = null; done(); };
+    });
+  }
+
+  async run(): Promise<void> {
+    let backoff = 2;
+    while (!this.stopped) {
+      let restartNow = false;
+      try {
+        const hdr: Record<string, string> = { "User-Agent": `ConnorGo/${this.hub.platform.version}` };
+        this.tok = (await this.hub.store.readCred(this.name)) ? null : await ogsToken(this.hub);
+        if (this.tok) hdr["Authorization"] = `Bearer ${this.tok}`;
+        this.session = new HttpSession(this.hub.platform.http, hdr);
+        const gen = this.loginGen;
+        await this.login();
+        const wsHeaders: Record<string, string> = { ...hdr };
+        const cookie = this.session.jar.header();
+        if (cookie) wsHeaders["Cookie"] = cookie;
+        const ws = await this.hub.platform.ws.connect(this.wsUrl, wsHeaders);
+        this.ws = ws;
+        // messages are handled one at a time, in order (like the Python `async for`)
+        let queue: Promise<void> = Promise.resolve();
+        const closed = new Promise<string>((resolve) => ws.onClose(resolve));
+        ws.onMessage((text) => {
+          queue = queue.then(async () => {
+            const msg = parseJson(text);
+            if (msg === undefined) return;
+            try { await this.onMessage(msg); } catch (e) { this.hub.platform.log.error("OGS message", e); }
+          });
+        });
+        if (gen !== this.loginGen) {
+          ws.close();          // the login was changed while this one connected: start over with it
+          restartNow = true;
+        } else {
+          await this.send("authenticate", { jwt: this.jwt, client: "connorgo", client_version: this.hub.platform.version,
+                                             device_id: "connorgo" });
+          this.connected = true;
+          backoff = 2;
+          await this.send("seek_graph/connect", { channel: "global" });
+          for (const gid of this.watching) await this.send("game/connect", { game_id: gid, chat: false });
+          await this.hub.broadcast(this.hub.status());
+          if (this.user) void this.refreshOverview();
+          const pinger = setInterval(() => {
+            this.send("net/ping", { client: Date.now(), drift: 0, latency: 0 }).catch(() => {});
+          }, 10000);
+          this.send("net/ping", { client: Date.now(), drift: 0, latency: 0 }).catch(() => {});
+          try { await closed; } finally { clearInterval(pinger); }
+          await queue;
+        }
+      } catch (e) {
+        this.hub.platform.log.warn(`OGS connection: ${errText(e)}`);
+        this.error = `connection: ${errText(e)}`.slice(0, 200);
+      }
+      this.connected = false;
+      this.ws = null;
+      for (const p of this.pending.values()) p.reject(new Error("OGS connection closed"));
+      this.pending.clear();
+      if (restartNow) continue;
+      await this.hub.broadcast(this.hub.status());
+      if (this.stopped) break;
+      await this.nap(backoff * 1000);
+      backoff = Math.min(backoff * 2, 60);
+    }
+  }
+
+  private async keepaliveTick(): Promise<void> {
+    // Live challenges we created must be kept alive about once a second until accepted.
+    const now = Date.now();
+    for (const [cid, [gid, until]] of [...this.keepalive]) {
+      if (now > until) this.keepalive.delete(cid);
+      else if (this.connected) {
+        try { await this.send("challenge/keepalive", { challenge_id: cid, game_id: gid }); }
+        catch (e) { this.hub.platform.log.info(`OGS keepalive: ${errText(e)}`); }
+      }
+    }
+  }
+
+  async send(cmd: string, data?: Json, wantReply = false, timeoutMs = 8000): Promise<Json> {
+    const ws = this.ws;
+    if (!ws) throw new Error("OGS is not connected");
+    if (isObj(data) && data.game_id !== undefined && data.game_id !== null)
+      this.hub.gamelog.raw(this.name, data.game_id, "out", { cmd, data });
+    if (wantReply) {
+      const rid = ++this.reqId;
+      const p = new Promise<Json>((resolve, reject) => this.pending.set(rid, { resolve, reject }));
+      try {
+        ws.send(JSON.stringify([cmd, data, rid]));
+        return await withTimeout(p, timeoutMs, "OGS didn't answer in time");
+      } finally {
+        this.pending.delete(rid);
+      }
+    }
+    ws.send(JSON.stringify(data !== undefined ? [cmd, data] : [cmd]));
+    return null;
+  }
+
+  async history(): Promise<Json[]> {
+    if (!this.user) return [];
+    const d = await this.rest("GET", `/api/v1/players/${this.user.id}/games/?ended__isnull=false&ordering=-ended&page_size=50`);
+    const out: Json[] = [];
+    for (const g of d.results || []) {
+      const pl = g.players || {};
+      const me = (pl.black || {}).id === this.user.id ? "black" : "white";
+      const opp = pl[me === "black" ? "white" : "black"] || {};
+      const lost = me === "black" ? g.black_lost : g.white_lost;
+      const otherLost = me === "black" ? g.white_lost : g.black_lost;
+      const res = lost && !otherLost ? "lost" : otherLost && !lost ? "won" : "";
+      const tcp = parseJson(g.time_control_parameters || "{}");
+      const tc = isObj(tcp) ? tcp : {};
+      out.push({ server: this.name, id: g.id, ended: String(g.ended || "").slice(0, 19).replace("T", " "),
+                 t: null, color: me, opponent: opp.username, opponent_rank: rankStr(opp.ranking),
+                 result: res, outcome: g.outcome || "", size: `${g.width}x${g.height}`,
+                 moves: null, ranked: g.ranked, speed: tc.speed || "", name: g.name, utc: true });
+    }
+    return out;
+  }
+
+  async profile(): Promise<Json> {
+    const d = await this.rest("GET", `/api/v1/players/${this.user.id}/`);
+    const ov = (d.ratings || {}).overall || {};
+    const out: Json = { username: d.username || this.user.username, rank: rankStr(d.ranking),
+                        url: `${this.base}/player/${this.user.id}`, extra: [] };
+    if (ov.rating) out.rating = `${Math.round(ov.rating)} ± ${Math.round(ov.deviation || 0)}`;
+    if (d.country) out.extra.push(["Country", String(d.country).toUpperCase()]);
+    return out;
+  }
+
+  async historyGame(gid: Json): Promise<Json> {
+    const id = pyInt(gid);
+    const r = await this.session!.get(`${this.base}/api/v1/games/${id}/sgf`);
+    if (r.status !== 200) throw new Error(`OGS has no record of game ${gid}`);
+    return toSnapshot(r.text, this.name, id, this.user?.username, `${this.base}/game/${id}`);
+  }
+
+  async rest(method: string, path: string, body?: Json): Promise<Json> {
+    if (!this.session) throw new Error("OGS is not connected");
+    const r = await this.session.request(method, this.base + path, {
+      json: body, headers: { "X-CSRFToken": this.csrf, Referer: this.base + "/" } });
+    const txt = r.text;
+    let data: Json = txt ? parseJson(txt) : {};
+    if (data === undefined) data = { raw: txt.slice(0, 300) };
+    if (r.status >= 400) {
+      const msg = isObj(data) ? (data.error || data.detail || data.raw || txt.slice(0, 200)) : txt.slice(0, 200);
+      throw new Error(`OGS said ${r.status}: ${typeof msg === "string" ? msg : JSON.stringify(msg)}`);
+    }
+    return data;
+  }
+
+  // ---------- incoming ----------
+  async onMessage(msg: Json): Promise<void> {
+    if (!Array.isArray(msg) || !msg.length) return;
+    const head = msg[0];
+    if (typeof head === "string" && head.startsWith("game/")) {
+      const parts = head.split("/");
+      if (parts.length > 2 && /^\d+$/.test(parts[1]))
+        this.hub.gamelog.raw(this.name, Number(parts[1]), "in", { ev: head, data: msg.length > 1 ? msg[1] : null });
+    }
+    if (typeof head === "number") {   // reply to a request
+      const p = this.pending.get(head);
+      if (p) {
+        const err = msg.length > 2 ? msg[2] : null;
+        if (err) p.reject(new Error(String(isObj(err) ? (err.message ?? JSON.stringify(err)) : err)));
+        else p.resolve(msg.length > 1 ? msg[1] : null);
+      }
+      return;
+    }
+    if (typeof head !== "string") return;
+    const ev = head, data = msg.length > 1 ? msg[1] : null;
+    if (ev === "seekgraph/global") {
+      let changed = false;
+      for (const s of data || []) {
+        const cid = s.challenge_id;
+        if (s.delete || s.game_started) {
+          if (s.game_started) this.keepalive.delete(cid);
+          changed = this.seeks.delete(cid) || changed;
+        } else if (cid) {
+          this.seeks.set(cid, s);
+          changed = true;
+        }
+      }
+      if (changed) await this.hub.broadcast(this.seeksMsg());
+    } else if (ev === "active-bots") {
+      this.bots = data || {};
+      await this.hub.broadcast(this.botsMsg());
+    } else if (ev === "active_game") {
+      void this.refreshOverview(1000);
+      const gid = (data || {}).id;       // a challenge of ours was accepted -> stop keepalive
+      for (const [cid, [g]] of [...this.keepalive]) if (g === gid) this.keepalive.delete(cid);
+    } else if (ev.startsWith("game/")) {
+      const parts = ev.split("/");
+      if (parts.length < 3 || !/^\d+$/.test(parts[1])) return;
+      const gid = Number(parts[1]), kind = parts.slice(2).join("/");
+      const g = this.games.get(gid);
+      if (kind === "gamedata") {
+        this.games.set(gid, data);
+        await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+      } else if (g === undefined) {
+        return;
+      } else if (kind === "move") {
+        const mv = data.move || [];
+        (g.moves ??= []).push(mv);
+        await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, move_number: data.move_number ?? null,
+                                   x: mv.length ? mv[0] : -1, y: mv.length > 1 ? mv[1] : -1 });
+      } else if (kind === "clock") {
+        g.clock = data;
+        await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.normClock(data) });
+      } else if (kind === "phase") {
+        g.phase = data;
+        await this.hub.broadcast({ ev: "phase", server: this.name, game_id: gid, phase: data });
+      } else if (kind === "removed_stones") {
+        if (isObj(data) && "all_removed" in data) {
+          g.removed = data.all_removed;
+          await this.hub.broadcast({ ev: "removed", server: this.name, game_id: gid, removed: decList(data.all_removed) });
+        }
+      } else if (kind === "error") {
+        await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid,
+                                   error: typeof data === "string" ? data : JSON.stringify(data) });
+      }
+    }
+  }
+
+  // ---------- normalising ----------
+  normClock(c: Json): Json {
+    if (!c) return null;
+    const cur = c.current_player;
+    const side = (t: Json) => {
+      if (typeof t === "number") return { main: t, periods: 0, period_time: 0 };
+      t = t || {};
+      return { main: t.thinking_time ?? 0, periods: t.periods ?? 0, period_time: t.period_time ?? 0,
+               moves_left: t.moves_left ?? null };
+    };
+    const toMove = cur === c.black_player_id ? "black" : cur === c.white_player_id ? "white" : null;
+    const now = Date.now();
+    return { to_move: toMove, black: side(c.black_time), white: side(c.white_time),
+             last_move: c.last_move ?? null, paused: Boolean(c.paused_since),
+             // seconds the player to move has used since their clock was last set
+             elapsed: Math.max(0, ((c.now || now) - (c.last_move || now)) / 1000) };
+  }
+
+  norm(gid: number): Json {
+    const g = this.games.get(gid) || {};
+    const players = g.players || {};
+    const pl = (color: string) => {
+      const p = players[color] || {};
+      return { id: p.id ?? null, name: p.username ?? null, rank: rankStr(p.ranking || p.rank) };
+    };
+    const init = g.initial_state || {};
+    const tcp = g.time_control || {};
+    const bid = (players.black || {}).id, wid = (players.white || {}).id;
+    return {
+      server: this.name, id: gid, name: g.game_name ?? null,
+      width: g.width ?? 19, height: g.height ?? 19,
+      black: pl("black"), white: pl("white"),
+      initial: { black: decList(init.black ?? ""), white: decList(init.white ?? "") },
+      initial_player: g.initial_player ?? "black",
+      handicap: g.handicap ?? 0, free_handicap: Boolean(g.free_handicap_placement),
+      komi: g.komi ?? null, rules: g.rules ?? null,
+      moves: (g.moves || []).filter((m: Json) => Array.isArray(m) && m.length >= 2).map((m: Json) => [m[0], m[1]]),
+      phase: g.phase ?? null, removed: decList(g.removed || ""),
+      outcome: g.outcome ?? null,
+      winner: g.winner !== undefined && g.winner === bid ? "black" : g.winner !== undefined && g.winner === wid ? "white" : null,
+      clock: this.normClock(g.clock),
+      speed: tcp.speed ?? null, time: tcStr(tcp),
+      me: this.user && bid === this.user.id ? "black" : this.user && wid === this.user.id ? "white" : null,
+      url: `${this.base}/game/${gid}`, can_mark: true,
+    };
+  }
+
+  seeksMsg(): Json {
+    const out: Json[] = [];
+    for (const s of this.seeks.values()) {
+      const tcp = s.time_control_parameters || {};
+      out.push({ id: s.challenge_id ?? null, user: s.username ?? null, rank: rankStr(s.rank),
+                 size: `${s.width}x${s.height}`, width: s.width ?? null,
+                 ranked: s.ranked ?? null, handicap: s.handicap ?? null, rules: s.rules ?? null,
+                 speed: tcp.speed ?? null, time: tcStr(tcp), min_rank: s.min_rank ?? null,
+                 max_rank: s.max_rank ?? null, mine: Boolean(this.user && s.user_id === this.user.id),
+                 name: s.name ?? null, color: s.challenger_color ?? null });
+    }
+    return { ev: "seeks", server: this.name, seeks: out };
+  }
+
+  botsMsg(): Json {
+    const out: Json[] = [];
+    for (const b of Object.values<Json>(this.bots || {})) {
+      const cfg = b.config || {};
+      out.push({ id: b.id ?? null, name: b.username ?? null, rank: rankStr(b.ranking),
+                 sizes: cfg.allowed_board_sizes ?? null, ranking: b.ranking ?? null,
+                 speeds: cfg.allowed_time_control_speeds || cfg.allowed_speeds || null });
+    }
+    out.sort((a, b) => -(a.ranking || 0) - -(b.ranking || 0));
+    return { ev: "bots", server: this.name, bots: out };
+  }
+
+  async refreshOverview(delayMs = 0): Promise<void> {
+    if (delayMs) await sleep(delayMs);
+    if (!this.user) return;
+    let ov: Json;
+    try {
+      ov = await this.rest("GET", "/api/v1/ui/overview");
+    } catch (e) {
+      this.hub.platform.log.warn(`overview: ${errText(e)}`);
+      return;
+    }
+    const games: Json[] = [];
+    for (const e of ov.active_games || []) {
+      const gid = e.id, j = e.json || {};
+      if (gid && Object.keys(j).length) games.push(this.summary(gid, e, j));   // full state arrives via game/connect
+    }
+    this.overview = games;
+    await this.hub.broadcast({ ev: "games", server: this.name, games });
+  }
+
+  summary(gid: Json, e: Json, j: Json): Json {
+    const players = j.players || {};
+    const clock = j.clock || {};
+    let meColor: string | null = null;
+    if (this.user) {
+      if ((players.black || {}).id === this.user.id) meColor = "black";
+      else if ((players.white || {}).id === this.user.id) meColor = "white";
+    }
+    const myTurn = Boolean(this.user && clock.current_player === this.user.id && j.phase === "play");
+    const opp = players[meColor === "black" ? "white" : "black"] || {};
+    return { server: this.name, id: gid, name: e.name || j.game_name || null,
+             size: `${j.width}x${j.height}`, opponent: opp.username ?? null,
+             opponent_rank: rankStr(opp.ranking || opp.rank), color: meColor, my_turn: myTurn, phase: j.phase ?? null,
+             speed: (j.time_control || {}).speed ?? null, moves: (j.moves || []).length };
+  }
+
+  /** Games other people are playing right now (OGS gamelist, strongest first). */
+  async watchlist(m: Json): Promise<Json> {
+    const where: Json = {};
+    const size = String(m.size ?? "all");
+    if (size !== "all") for (const n of ["9x9", "13x13", "19x19", "other"]) where["hide_" + n] = n !== size;
+    if (m.hide_bots ?? true) where.hide_bot_games = true;
+    const lst = m.list === "corr" ? "corr" : "live";
+    const r = (await this.send("gamelist/query", { list: lst, sort_by: "rank", where,
+      from: pyInt(m.from, 0), limit: Math.min(100, pyInt(m.limit, 50)) }, true, 10000)) || {};
+    const out: Json[] = [];
+    for (const g of r.results || []) {
+      const pl = (p: Json) => ({ name: p.username ?? null, rank: p.professional ? "pro" : rankStr(p.rank), id: p.id ?? null });
+      out.push({ id: g.id, name: g.name ?? null, size: `${g.width}x${g.height}`,
+                 black: pl(g.black || {}), white: pl(g.white || {}), moves: g.move_number ?? null, bot: Boolean(g.bot_game),
+                 ranked: Boolean(g.ranked), handicap: g.handicap || 0,
+                 stage: g.in_beginning ? "opening" : g.in_middle ? "middle game" : g.in_end ? "endgame" : "" });
+    }
+    return { total: r.size ?? out.length, games: out };
+  }
+
+  // ---------- actions ----------
+  async act(op: string, m: Json): Promise<Json> {
+    if (["move", "pass", "resign", "accept_score", "reject_score", "cancel_game", "mark_dead"].includes(op) && !this.user)
+      throw new Error("Sign in to OGS first");
+    const gidRaw = m.game_id;
+    const need = (k: string) => { if (m[k] === undefined) throw new Error(`'${k}'`); return pyInt(m[k]); };
+    switch (op) {
+      case "open": {
+        const gid = pyInt(gidRaw);
+        this.watching.add(gid);
+        await this.send("game/connect", { game_id: gid, chat: false });
+        return this.games.has(gid) ? this.norm(gid) : null;
+      }
+      case "close":
+        this.watching.delete(pyInt(gidRaw));
+        await this.send("game/disconnect", { game_id: pyInt(gidRaw) });
+        return null;
+      case "move":
+        await this.send("game/move", { game_id: pyInt(gidRaw), move: enc(need("x"), need("y")) });
+        return null;
+      case "pass":
+        await this.send("game/move", { game_id: pyInt(gidRaw), move: ".." });
+        return null;
+      case "resign":
+        await this.send("game/resign", { game_id: pyInt(gidRaw) });
+        return null;
+      case "cancel_game":
+        await this.send("game/cancel", { game_id: pyInt(gidRaw) });
+        return null;
+      case "accept_score": {
+        const g = this.games.get(pyInt(gidRaw)) || {};
+        await this.send("game/removed_stones/accept", { game_id: pyInt(gidRaw), stones: g.removed || "", strict_seki_mode: false });
+        return null;
+      }
+      case "reject_score":
+        await this.send("game/removed_stones/reject", { game_id: pyInt(gidRaw) });
+        return null;
+      case "mark_dead": {
+        const g = this.games.get(pyInt(gidRaw)) || {};
+        const pt = enc(need("x"), need("y"));
+        const cur: string = g.removed || "";
+        let isDead = false;
+        for (let i = 0; i + 1 < cur.length; i += 2) if (cur.slice(i, i + 2) === pt) isDead = true;
+        await this.send("game/removed_stones/set", { game_id: pyInt(gidRaw), removed: !isDead, stones: pt });
+        return null;
+      }
+      case "games":
+        await this.refreshOverview();
+        return this.overview;
+      case "watchlist":
+        return this.watchlist(m);
+      case "seeks":
+        return this.seeksMsg().seeks;
+      case "bots":
+        return this.botsMsg().bots;
+      case "accept_seek": {
+        if (!this.user) throw new Error("Sign in to OGS first");
+        const r = await this.rest("POST", `/api/v1/challenges/${need("challenge_id")}/accept`, {});
+        void this.refreshOverview(1000);
+        return { game_id: (r || {}).game || (r || {}).game_id || null };
+      }
+      case "create_seek":
+      case "challenge_bot": {
+        if (!this.user) throw new Error("Sign in to OGS first");
+        const body = challengeBody(m);
+        const path = op === "create_seek" ? "/api/v1/challenges" : `/api/v1/players/${need("bot_id")}/challenge`;
+        const r = await this.rest("POST", path, body);
+        const cid = r.challenge, g = r.game;
+        if (cid && body.game.time_control_parameters.speed !== "correspondence")
+          this.keepalive.set(cid, [g, Date.now() + 900000]);
+        void this.refreshOverview(2000);
+        return { challenge_id: cid ?? null, game_id: g ?? null };
+      }
+      case "cancel_seek": {
+        const cid = need("challenge_id");
+        this.keepalive.delete(cid);
+        await this.rest("DELETE", `/api/v1/challenges/${cid}`);
+        return null;
+      }
+      case "relogin":
+        this.ws?.close();
+        return null;
+    }
+    throw new Error(`unknown op ${op}`);
+  }
+}
