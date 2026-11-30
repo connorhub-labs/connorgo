@@ -6,6 +6,10 @@
 param([Parameter(Mandatory = $true)][string]$Spec)
 
 $ErrorActionPreference = 'Stop'
+# started from PowerShell 7, Windows PowerShell inherits 7's module paths and can't load its own modules: reset them
+$env:PSModulePath = @([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'),
+                      (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules')) -join ';'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $dir = Join-Path $env:LOCALAPPDATA 'ConnorGo'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $log = Join-Path $dir 'install.log'
@@ -20,8 +24,15 @@ try {
         if ($found) {
             $uv = $found.Source
         } else {
-            Write-Output 'Installing uv'
-            & powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://astral.sh/uv/install.ps1 | iex'
+            # uv's official Windows build, straight from its GitHub releases (no second PowerShell, no policy prompts)
+            $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'aarch64' } else { 'x86_64' }
+            $url = "https://github.com/astral-sh/uv/releases/latest/download/uv-$arch-pc-windows-msvc.zip"
+            Write-Output "Installing uv from $url"
+            $zip = Join-Path $env:TEMP "uv-$([guid]::NewGuid()).zip"
+            Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip
+            New-Item -ItemType Directory -Force -Path $bin | Out-Null
+            Expand-Archive -Path $zip -DestinationPath $bin -Force
+            Remove-Item $zip -ErrorAction SilentlyContinue
             if (-not (Test-Path $uv)) { throw "uv didn't install (no $uv)" }
         }
     }
