@@ -452,6 +452,7 @@ function renderProfile(){
   const el=$("#v-profile");
   const head=`<div class="row" style="justify-content:space-between;margin-bottom:10px"><div class="sect" style="margin:0">Accounts · rank &amp; record</div><button class="b" id="pref">Refresh</button></div>`;
   if(S.profLoading && !S.profiles){ el.innerHTML=head+`<div class="empty">Asking each server…</div>`+meExtras(); bindProf(); return; }
+  if(!S.profiles && S.profFailed){ el.innerHTML=head+`<div class="empty">Couldn't load your accounts (${esc(S.profFailed)}). Tap Refresh to try again.</div>`+meExtras(); bindProf(); return; }
   if(!S.profiles){ el.innerHTML=head+`<div class="empty">Asking each server…</div>`+meExtras(); bindProf(); loadProfiles(false); return; }
   el.innerHTML=head+S.profiles.map(p=>{
     if(!p.signed_in) return `<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(p.label)}</b><span class="pill bad">not signed in</span></div><div class="sub">${esc(p.note||"")}</div></div>`;
@@ -603,8 +604,8 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
 }
 async function loadProfiles(loud){
   S.profLoading=true;
-  try{ S.profiles = loud ? await submit("Refreshing profiles","profiles",{},"Profiles updated ✓") : await call("profiles"); }
-  catch(e){ if(!loud) toast("Couldn't load profiles: "+e.message,"bad",6000); }
+  try{ S.profiles = loud ? await submit("Refreshing profiles","profiles",{},"Profiles updated ✓") : await call("profiles"); S.profFailed=null; }
+  catch(e){ S.profFailed=e.message||"failed"; if(!loud) toast("Couldn't load profiles: "+e.message,"bad",6000); }
   S.profLoading=false; if(S.tab==="profile"&&!S.game) renderProfile();
   if(S.tab==="play"&&!S.game&&$("#myrank")){ $("#myrank").outerHTML=myRankCard(S.srv);
     const nb=$("#if_near"); if(nb){ const n=rankNum(myRankFor(S.srv)); nb.disabled=n==null; if(n!=null) nb.parentNode.lastChild.textContent=` Within 2 ranks of me (${rankName(n-2)}–${rankName(n+2)})`; }
@@ -620,15 +621,15 @@ function fmtWhen(s){ if(!s) return ""; const d=new Date(s.replace(" ","T")); if(
   return same? "today "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}) : d.toLocaleDateString([], {month:"short",day:"numeric",year:d.getFullYear()===today.getFullYear()?undefined:"numeric"})+" "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}); }
 async function loadHistory(loud){
   S.histLoading=true; if(S.gtab==="done"&&S.tab==="games"&&!S.game) renderGames();
-  try{ const d = loud ? await submit("Loading finished games","history",{},"Finished games loaded ✓") : await call("history"); S.hist=d; }
-  catch(e){ if(!loud) toast("Couldn't load finished games: "+e.message,"bad",6000); }
+  try{ const d = loud ? await submit("Loading finished games","history",{},"Finished games loaded ✓") : await call("history"); S.hist=d; S.histFailed=null; }
+  catch(e){ S.histFailed=e.message||"failed"; if(!loud) toast("Couldn't load finished games: "+e.message,"bad",6000); }
   S.histLoading=false; if(S.gtab==="done"&&S.tab==="games"&&!S.game) renderGames();
 }
 function renderHistory(el){
   const d=S.hist; let h=gamesTabs();
   h+=`<div class="row" style="margin-bottom:6px"><div class="grow sub">${d?d.games.length+" finished game"+(d.games.length===1?"":"s"):S.histLoading?"Loading…":""}</div><button class="b" id="hrefresh">Refresh</button></div>`;
   if(d && Object.keys(d.errors||{}).length) h+=`<div class="card sub">Couldn't reach ${Object.keys(d.errors).map(k=>LABEL[k]||k).join(", ")} — showing what ConnorGo logged instead.</div>`;
-  if(!d){ h+=`<div class="empty">${S.histLoading?"Loading your finished games…":"No finished games loaded."}</div>`; }
+  if(!d){ h+=`<div class="empty">${S.histLoading?"Loading your finished games…":S.histFailed?"Couldn't load your finished games ("+esc(S.histFailed)+"). Tap Refresh to try again.":"No finished games loaded."}</div>`; }
   else if(!d.games.length) h+=`<div class="empty">No finished games yet.</div>`;
   else for(const g of d.games){
     const pill = g.result==="won"?`<span class="pill ok">Won</span>`:g.result==="lost"?`<span class="pill bad">Lost</span>`:`<span class="pill">Ended</span>`;
@@ -638,7 +639,7 @@ function renderHistory(el){
   el.innerHTML=h; bindGamesTabs(el);
   $("#hrefresh").onclick=()=>loadHistory(true);
   el.querySelectorAll("[data-hg]").forEach(c=>c.onclick=()=>openArchived(c.dataset.hs, c.dataset.hg));
-  if((!d || S.histStale) && !S.histLoading){ S.histStale=false; loadHistory(false); }
+  if(((!d && !S.histFailed) || S.histStale) && !S.histLoading){ S.histStale=false; loadHistory(false); }
 }
 /* a game of mine just ended: the Completed list is out of date. Servers can take a moment to file
    the game in their archive (KGS especially), so look again shortly after too. */

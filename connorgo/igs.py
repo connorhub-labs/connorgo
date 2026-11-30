@@ -178,9 +178,20 @@ class IGS:
             self.w.write((text + "\r\n").encode("latin-1"))
             await self.w.drain()
             try:
-                await asyncio.wait_for(self.prompt, timeout)
+                await asyncio.wait_for(asyncio.shield(self.prompt), timeout)
             except asyncio.TimeoutError:
-                pass
+                # keep the slot a little longer: the reply (and its prompt) may still come, and a late prompt
+                # would otherwise end the NEXT command and hand it this one's output
+                try:
+                    await asyncio.wait_for(asyncio.shield(self.prompt), 10)
+                except asyncio.TimeoutError:
+                    # still nothing: the connection is stuck, and anything it sends now could be mistaken for the
+                    # next command's reply. Drop it; the connection loop reconnects with a clean slate
+                    log.warning("IGS %r got no reply in %ds: reconnecting", text.split()[0] if text else "", timeout + 10)
+                    try:
+                        self.w.close()
+                    except Exception:
+                        pass
             out, self.collect = self.collect, None
             return out
 
@@ -246,23 +257,27 @@ class IGS:
                                           "removed": [list(p) for p in self.games[gid]["removed"]]})
             return
         if line.startswith("9 You can check your score"):
-            for gid in self.mine:
-                g = self.games.get(gid)
-                if g and g["phase"] == "play":
-                    g["phase"] = "stone removal"
-                    await self.push_game(gid)
+            playing = [gid for gid in self.mine if (self.games.get(gid) or {}).get("phase") == "play"]
+            cur = getattr(self, "current", None)
+            # with several games going, only the one whose moves just arrived; the others switch when their own
+            # "Game N ... is removing" lines arrive
+            target = playing if len(playing) == 1 else [cur] if cur in playing else []
+            for gid in target:
+                self.games[gid]["phase"] = "stone removal"
+                await self.push_game(gid)
             return
         # with 'toggle quiet' on, IGS doesn't announce results ({Game N: ...}); the players still get these lines
         m = re.match(r"^9 (\S+) has (resigned the game|run out of time)", line)
         if m:
             who, how = m.group(1), ("Resign" if "resign" in m.group(2) else "Time")
-            for gid in list(self.mine):
-                g = self.games.get(gid)
-                if g and g["phase"] != "finished" and who in (g.get("black"), g.get("white")):
-                    g["phase"] = "finished"
-                    g["result"] = f"{'W' if who == g.get('black') else 'B'}+{how}"
-                    await self.push_game(gid)
-                    self.refresh_overview()
+            cands = [gid for gid in self.mine if (g := self.games.get(gid)) and g["phase"] != "finished"
+                     and who in (g.get("black"), g.get("white"))]
+            cur = getattr(self, "current", None)
+            if len(cands) == 1 or cur in cands:
+                await self.finish(cands[0] if len(cands) == 1 else cur, who, how)
+            elif cands:
+                # several games with that player: ask IGS which one is gone instead of ending them all
+                asyncio.create_task(self.settle_result(cands, who, how))
             return
         m = RESULT.match(line)
         if m:
@@ -300,6 +315,22 @@ class IGS:
             await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "IGS: " + line[2:].strip()})
 
     # ---------- game state ----------
+    async def finish(self, gid, who, how):
+        g = self.games[gid]
+        g["phase"] = "finished"
+        g["result"] = f"{'W' if who == g.get('black') else 'B'}+{how}"
+        await self.push_game(gid)
+        self.refresh_overview()
+
+    async def settle_result(self, cands, who, how):
+        for gid in cands:
+            try:
+                still = any((e := self.parse_gameline(l)) and e["id"] == gid for l in await self.cmd(f"games {gid}"))
+            except Exception:
+                continue
+            if not still and self.games.get(gid, {}).get("phase") != "finished":
+                await self.finish(gid, who, how)
+
     async def fetch_info(self, gid):
         for line in await self.cmd(f"games {gid}"):
             self.parse_gameline(line)

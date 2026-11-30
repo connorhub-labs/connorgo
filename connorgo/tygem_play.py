@@ -429,7 +429,9 @@ class PlaySession:
     async def send(self, cmd, body=b""):
         from tygem import add_crc
         pkt = struct.pack(">HBB", 4 + len(body), 19, cmd) + body
-        if cmd not in (P["PONG"],):
+        if cmd == P["LOGIN_REQ"]:
+            self.o.hub.gamelog.write_actions(server=self.o.name, op="tygem_out", cmd=cmd, hex="(login: not logged)")
+        elif cmd not in (P["PONG"],):
             self.o.hub.gamelog.write_actions(server=self.o.name, op="tygem_out", cmd=cmd, hex=body[:240].hex())
         await self.ws.send_bytes(add_crc(pkt, self.key))
 

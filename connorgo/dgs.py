@@ -85,10 +85,12 @@ class DGS:
         asyncio.create_task(self.watch_loop())
 
     async def relogin(self):
+        self.login_gen = getattr(self, "login_gen", 0) + 1
         self.connected, self.user, self.overview = False, None, []
         self.kick.set()
 
     async def login(self):
+        gen = getattr(self, "login_gen", 0)
         cred = self.read_cred(self.name)
         if not cred:
             self.error, self.user, self.connected = "no DGS login saved yet", None, False
@@ -98,6 +100,8 @@ class DGS:
         self.session = aiohttp.ClientSession(headers={"User-Agent": "ConnorGo/0.3"})
         async with self.session.get(BASE + "login.php", params={"quick_mode": "1", "userid": cred[0], "passwd": cred[1]}) as r:
             txt = await r.text()
+        if gen != getattr(self, "login_gen", 0):
+            return None                   # the login was changed meanwhile: this result is for the old account
         if "Error" in txt[:200] or "#Error" in txt:
             self.error, self.user, self.connected = f"DGS login failed: {txt.strip()[:120]}", None, False
             return False
@@ -135,6 +139,8 @@ class DGS:
             try:
                 if not self.connected:
                     ok = await self.login()
+                    if ok is None:
+                        continue          # superseded by relogin(): sign in again right away with the new login
                     await self.hub.broadcast(self.hub.status())
                     if not ok:
                         self.kick.clear()
@@ -184,6 +190,12 @@ class DGS:
         async with self.session.get(BASE + "sgf.php", params={"gid": str(gid), "quick_mode": "1", "no_cache": "1",
                                                                "owned_comments": "N"}) as r:
             sgf = await r.text()
+            status = r.status
+        if status != 200 or not sgf.lstrip().startswith("(;"):
+            # an error page instead of a game record: keep what we had rather than show an empty board
+            if gid in self.games:
+                return self.games[gid]
+            raise RuntimeError(f"DGS didn't send the game record ({status})")
         root, moves = parse_sgf(sgf)
         old = self.games.get(gid)
         g = {"info": info, "root": root, "moves": moves}

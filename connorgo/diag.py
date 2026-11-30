@@ -124,18 +124,35 @@ def summary(running=None, autostart=None, servers=None, experimental=None, port=
     return redact("\n".join(lines))
 
 
+PAYLOAD_MAX = 36000       # bytes; the relay refuses requests over 40,000
+
+
+def payload(title, body):
+    return json.dumps({"title": title, "body": body, "version": version(), "source": "connorgo"},
+                      ensure_ascii=False).encode("utf-8")
+
+
 def build_report(what, diagnostics):
     what = redact((what or "").strip())[:4000]
     title = (what.splitlines()[0] if what else "Problem report")[:100]
-    body = f"### What happened\n\n{what or '(no description)'}\n\n{diagnostics}"
-    return title, body[:30000]
+    body = f"### What happened\n\n{what or '(no description)'}\n\n{diagnostics}"[:30000]
+    # measured as the bytes actually sent: non-English text takes several bytes per character. Trim from the end
+    # (the oldest-first log tail), so the description and the diagnostics heading stay; the preview shows the result
+    note = "\n\n(trimmed to fit)"
+    while len(payload(title, body)) > PAYLOAD_MAX and len(body) > 200:
+        body = body[:int(len(body) * 0.9)]
+        if not body.endswith(note):
+            body = body.rstrip() + note
+    return title, body
 
 
 def send_report(title, body, timeout=20):
     """Send a confirmed report to the relay. Returns the issue URL, or raises RuntimeError with a readable reason."""
     if "REPORT_RELAY_URL" in REPORT_URL:
         raise RuntimeError("this copy of ConnorGo has no report address set up yet")
-    data = json.dumps({"title": title, "body": body, "version": version(), "source": "connorgo"}).encode()
+    data = payload(title, body)
+    if len(data) > PAYLOAD_MAX + 4000:
+        raise RuntimeError("the report is too long to send; shorten the description")
     req = urllib.request.Request(REPORT_URL, data=data, method="POST",
                                  headers={"Content-Type": "application/json", "User-Agent": f"ConnorGo/{version()}"})
     try:

@@ -30,6 +30,26 @@ class GameLog:
             DIR.mkdir(parents=True, exist_ok=True)
         except Exception as e:
             log.warning("game log dir %s: %r", DIR, e)
+        self._scrub_logins()
+
+    def _scrub_logins(self):
+        """Versions before 0.9.5 wrote Tygem's login packet (account name and password, in hex) to the action log.
+        Remove those lines once."""
+        mark = DIR / ".scrubbed-tygem-login"
+        if mark.exists():
+            return
+        try:
+            for p in DIR.glob("actions-*.jsonl"):
+                lines = p.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+                keep = [l for l in lines if not ('"tygem_out"' in l and '"cmd": 165,' in l)]
+                if len(keep) != len(lines):
+                    tmp = p.with_suffix(".tmp")
+                    tmp.write_text("".join(keep), encoding="utf-8")
+                    os.replace(tmp, p)
+                    log.info("removed %d logged Tygem login packets from %s", len(lines) - len(keep), p.name)
+            mark.write_text("done\n")
+        except Exception as e:
+            log.warning("scrubbing old Tygem login lines: %r", e)
 
     def _path(self, server, gid):
         key = (server, str(gid))
@@ -104,8 +124,13 @@ class GameLog:
             self.write(server, gid, "action", op=op, args=args, ok=ok, error=error, result=res, ms=ms)
 
     # ---- completed games, read back from the logs ----
-    def _summary(self, path):
-        first = last = None
+    @staticmethod
+    def _read(path, gid=None):
+        """(first iso, iso and time of the last record, game) from one log file. The game is the last full board
+        for that game id, with the moves, phase changes and dead stones logged after it applied, so a game whose
+        end arrived as a phase event still reads as finished with all its moves."""
+        first, last_iso, last_t, game = None, None, None, None
+        want = None if gid is None else str(gid)
         with open(path, encoding="utf-8") as f:
             for line in f:
                 try:
@@ -114,16 +139,38 @@ class GameLog:
                     continue
                 if first is None:
                     first = r.get("iso")
-                if r.get("kind") == "event" and r.get("ev") == "game":
-                    last = r
-        if not last:
+                if r.get("kind") != "event":
+                    continue
+                ev = r.get("ev")
+                if ev == "game":
+                    g = r.get("game") or {}
+                    if want is not None and str(g.get("id")) != want:
+                        continue                  # a different game that landed in this file
+                    game = dict(g)
+                    last_iso, last_t = r.get("iso"), r.get("t")
+                    continue
+                if game is None or (r.get("game_id") is not None and str(r.get("game_id")) != str(game.get("id"))):
+                    continue
+                if ev == "move":
+                    game["moves"] = list(game.get("moves") or []) + [[r.get("x", -1), r.get("y", -1)]]
+                elif ev == "phase" and isinstance(r.get("phase"), str):
+                    game["phase"] = r["phase"]
+                elif ev == "removed" and "removed" in r:
+                    game["removed"] = r["removed"]
+                else:
+                    continue
+                last_iso, last_t = r.get("iso"), r.get("t")
+        return first, last_iso, last_t, game
+
+    def _summary(self, path):
+        first, last_iso, last_t, g = self._read(path)
+        if not g:
             return None
-        g = last["game"]
         me = g.get("me")
         opp = (g.get("white") if me == "black" else g.get("black")) or {}
         mine = (g.get(me) if me in ("black", "white") else None) or {}
         res = "won" if g.get("winner") and g.get("winner") == me else "lost" if g.get("winner") else ""
-        return {"server": g.get("server"), "id": g.get("id"), "started": first, "ended": last.get("iso"), "t": last.get("t"),
+        return {"server": g.get("server"), "id": g.get("id"), "started": first, "ended": last_iso, "t": last_t,
                 "phase": g.get("phase"), "color": me, "opponent": opp.get("name"), "opponent_rank": opp.get("rank", ""),
                 "my_name": mine.get("name"), "result": res, "outcome": g.get("outcome") or "", "winner": g.get("winner"),
                 "size": f"{g.get('width')}x{g.get('height')}", "moves": len(g.get("moves") or []), "name": g.get("name")}
@@ -155,18 +202,10 @@ class GameLog:
         p = self._path(server, gid) if self.is_mine(server, gid) else next(iter(sorted(DIR.glob(f"*-{_safe(server)}-{_safe(gid)}.jsonl"))), None)
         if not p or not p.exists():
             raise RuntimeError("No record of that game")
-        last = None
-        with open(p, encoding="utf-8") as f:
-            for line in f:
-                try:
-                    r = json.loads(line)
-                except ValueError:
-                    continue
-                if r.get("kind") == "event" and r.get("ev") == "game":
-                    last = r["game"]
-        if not last:
+        g = self._read(p, gid)[3]
+        if not g:
             raise RuntimeError("That game's record has no board in it")
-        return last
+        return g
 
     def raw(self, server, gid, direction, **data):
         """Adapters call this for protocol traffic of the user's own games."""

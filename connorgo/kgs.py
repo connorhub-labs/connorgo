@@ -187,6 +187,15 @@ class KGS:
         ts, w, b = str(gid).split("|", 2)
         d = datetime.datetime.strptime(ts[:19], "%Y-%m-%dT%H:%M:%S")
         base = f"https://files.gokgs.com/games/{d.year}/{d.month}/{d.day}/{w}-{b}"
+        try:
+            rev = int((self.archive.get(str(gid)) or {}).get("revision") or 0)
+        except (TypeError, ValueError):
+            rev = 0
+        if rev > 1:                       # KGS numbers repeat games -2, -3...: open this one, not the first
+            async with self.session.get(f"{base}-{rev}.sgf") as r:
+                if r.status == 200:
+                    return sgf.to_snapshot(await r.text(), self.name, gid, (self.user or {}).get("username"),
+                                           f"{base}-{rev}.sgf")
         for suffix in ("", "-2", "-3", "-4", "-5"):
             async with self.session.get(base + suffix + ".sgf") as r:
                 if r.status != 200:
@@ -232,6 +241,7 @@ class KGS:
             try:
                 self.session = aiohttp.ClientSession()
                 self.games.clear(); self.actives.clear(); self.challenges.clear()
+                self.room_id, self.my_challenge = None, None    # room membership and challenges end with a session
                 await self.post({"type": "LOGIN", "name": cred[0], "password": cred[1], "locale": "en_US"})
                 waker = asyncio.create_task(self.wake_loop())
                 try:
@@ -261,6 +271,12 @@ class KGS:
             self.user = None
             if was:
                 await self.hub.broadcast(self.hub.status())
+            if getattr(self, "displaced", False):
+                # wait for the person to ask (saving the login calls relogin), not a timer
+                self.displaced = False
+                self.kick.clear()
+                await self.kick.wait()
+                continue
             if getattr(self, "login_failed", False):
                 # don't hammer KGS with a bad password; wait for the login file to change
                 self.login_failed = False
@@ -317,6 +333,11 @@ class KGS:
         elif ty in ("LOGOUT", "RECONNECT"):
             if m.get("text"):
                 self.error = m["text"][:200]
+            if ty == "RECONNECT":
+                # another client signed in with this account; signing in again would throw that one off
+                self.displaced = True
+                self.error = ("Signed in to KGS somewhere else, so ConnorGo stepped aside. "
+                              "To use KGS here again, save the KGS login again under Me → Manage logins.")
             return "logout"
         elif ty == "ROOM_NAMES":
             for r in m.get("rooms", []):
@@ -368,10 +389,10 @@ class KGS:
             await self.game_changed(cid, full=True)
             self.refresh_overview()
         elif ty == "GAME_UPDATE" and cid in self.games:
-            before = len(self.moves(cid))
+            before = self.moves(cid)
             self.games[cid]["tree"].apply(m.get("sgfEvents"))
             mv = self.moves(cid)
-            if len(mv) == before + 1:
+            if len(mv) == len(before) + 1 and mv[:-1] == before:
                 await self.hub.broadcast({"ev": "move", "server": self.name, "game_id": cid,
                                           "x": mv[-1][0], "y": mv[-1][1]})
                 await self.hub.broadcast({"ev": "removed", "server": self.name, "game_id": cid,
@@ -406,6 +427,9 @@ class KGS:
                 else:
                     log.info("KGS submitting %s", json.dumps(self.fill_me(prop)))
                     await self.post(dict({"type": "CHALLENGE_SUBMIT", "channelId": cid}, **self.fill_me(prop)))
+        elif ty == "CHALLENGE_CREATED" and m.get("callbackKey") == getattr(self, "create_key", None):
+            self.my_challenge = (m.get("game") or {}).get("channelId")
+            log.info("KGS our challenge is channel %s", self.my_challenge)
         elif ty == "CHALLENGE_SUBMIT" and cid == self.my_challenge:
             # someone answered our open game: offer them the game as proposed (KGS then asks them to accept)
             prop = m.get("proposal") or {}
@@ -672,9 +696,19 @@ class KGS:
                     "rules": dict({"rules": "japanese", "size": size, "komi": 6.5}, **preset),
                     "players": [{"role": me_role, "name": self.user["username"]},
                                 {"role": "white" if me_role == "black" else "black"}]}
-            await self.post({"type": "CHALLENGE_CREATE", "channelId": self.room_id, "callbackKey": 1, "global": True,
-                             "text": m.get("name") or "ConnorGo game", "proposal": prop})
-            return {}
+            self.create_key = getattr(self, "create_key", 0) + 1
+            fut = asyncio.get_running_loop().create_future()
+            self.waiters.setdefault("CHALLENGE_CREATED", []).append(fut)
+            await self.post({"type": "CHALLENGE_CREATE", "channelId": self.room_id, "callbackKey": self.create_key,
+                             "global": True, "text": m.get("name") or "ConnorGo game", "proposal": prop})
+            try:
+                await asyncio.wait_for(asyncio.shield(fut), 10)
+            except asyncio.TimeoutError:
+                raise RuntimeError("KGS didn't confirm the game was posted")
+            finally:
+                if fut in self.waiters.get("CHALLENGE_CREATED", []):
+                    self.waiters["CHALLENGE_CREATED"].remove(fut)
+            return {"challenge_id": self.my_challenge} if self.my_challenge else {}
         if op == "cancel_seek":
             await self.post({"type": "UNJOIN_REQUEST", "channelId": int(m["challenge_id"])})
             return None

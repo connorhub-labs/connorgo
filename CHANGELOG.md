@@ -4,6 +4,23 @@ ConnorGo checks this file and the version in `pyproject.toml` to tell you about 
 To release: add a `## x.y.z` section at the top with short bullet points people will read, then bump `version` in
 `pyproject.toml` to match. Every install sees it within a day.
 
+## 0.9.5
+
+- Finished games: games whose end arrived as a phase change now show up in Completed with all their moves, and games
+  older than a server's own list (OGS keeps 50) no longer disappear from it.
+- One game open in two tabs or on two devices: closing it in one no longer stops updates in the other.
+- KGS: posting an open game works when someone answers it, reconnecting rejoins the room, opening the second game
+  against the same player on one day shows that game, and signing in to KGS somewhere else no longer makes ConnorGo
+  sign back in and throw the other one off.
+- IGS: resigning or scoring in one game no longer ends or changes your other IGS games, and a slow reply can't get
+  mixed up with the next one.
+- DGS: a failed download keeps the board instead of showing an empty one, and changing your DGS login can't leave the
+  old account signed in.
+- OGS: open challenges stay alive after a reconnect. A browser that stops responding can no longer slow everyone down.
+- Tygem: the login is no longer written to the action log (older lines are removed).
+- Problem reports are kept within the size the report service accepts. Profiles and finished games show an error
+  with Refresh instead of retrying in a loop when the connection is down.
+
 ## 0.9.4
 
 - Security: other websites can no longer reach ConnorGo by pointing their own name at your computer ("DNS rebinding").

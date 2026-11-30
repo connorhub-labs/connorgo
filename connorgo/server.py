@@ -60,6 +60,7 @@ class Hub:
         import gamelog
         self.clients = set()
         self.adapters = {}
+        self.viewers = {}       # (server, game id) -> browser sockets that have it open
         self.gamelog = gamelog.GameLog()
         self.update = {"current": VERSION, "latest": None, "available": False, "notes": [], "checked": None,
                        "error": None, "can_update": False, "why_not": ""}
@@ -72,9 +73,12 @@ class Hub:
         data = json.dumps(msg)
         for ws in list(self.clients):
             try:
-                await ws.send_str(data)
+                # a browser that stopped reading must not hold up everyone else (or the server's own messages)
+                await asyncio.wait_for(ws.send_str(data), 5)
             except Exception:
                 self.clients.discard(ws)
+                if not ws.closed:
+                    asyncio.create_task(ws.close())
 
     def status(self):
         servers = {}
@@ -90,11 +94,13 @@ class Hub:
 def read_cred(name):
     p = CRED_DIR / f"{name}.cred"
     try:
-        lines = p.read_text().splitlines()
+        lines = p.read_text(encoding="utf-8").splitlines()
         if len(lines) >= 2 and lines[0].strip():
             return lines[0].strip(), lines[1]
-    except (FileNotFoundError, PermissionError):
+    except FileNotFoundError:
         pass
+    except Exception as e:           # unreadable (permissions, not UTF-8): report it and keep the adapter alive
+        log.warning("can't read the saved %s login: %r", name, e.__class__.__name__)
     return None
 
 
@@ -229,7 +235,10 @@ class OGS:
                 if now > until:
                     self.keepalive.pop(cid, None)
                 elif self.connected:
-                    await self.send("challenge/keepalive", {"challenge_id": cid, "game_id": gid})
+                    try:
+                        await self.send("challenge/keepalive", {"challenge_id": cid, "game_id": gid})
+                    except Exception as e:      # the socket dropped mid-send: keep the loop for after reconnect
+                        log.info("OGS keepalive: %r", e)
 
     async def send(self, cmd, data=None, want_reply=False, timeout=8):
         if not self.ws:
@@ -693,6 +702,8 @@ async def ws_handler(request):
             asyncio.create_task(handle_req(hub, ws, req))
     finally:
         hub.clients.discard(ws)
+        for v in hub.viewers.values():      # forget this tab; the subscription itself stays as before
+            v.discard(ws)
     return ws
 
 
@@ -737,14 +748,26 @@ async def merged_history(hub):
             errors[name] = str(e) or e.__class__.__name__
             return name, None
     jobs = [one(n, a) for n, a in hub.adapters.items() if hasattr(a, "history")]
+    server_rows = {}
     for name, games in await asyncio.gather(*jobs):
         if games is not None:
             from_server.add(name)
             for g in games:
                 g["source"] = "server"
+            server_rows[name] = games
             out += games
     for g in hub.gamelog.history():
-        if g["server"] not in from_server:
+        srv = g["server"]
+        if srv not in from_server:
+            g["source"] = "log"
+            out.append(g)
+            continue
+        # the server's own list is only its most recent games (OGS: 50). Keep logged games older than all of
+        # them; newer ones are already there, possibly under another id (KGS archive vs live channel)
+        rows = server_rows.get(srv) or []
+        ids = {str(r.get("id")) for r in rows}
+        oldest = min((r.get("ended") or "" for r in rows), default="")
+        if str(g.get("id")) not in ids and (not rows or (g.get("ended") or "") < oldest[:19].replace("T", " ")):
             g["source"] = "log"
             out.append(g)
     import datetime
@@ -863,7 +886,22 @@ async def handle_req(hub, ws, req):
             a = hub.adapters.get(req.get("server", "ogs"))
             if not a:
                 raise RuntimeError(f"unknown server {req.get('server')}")
-            res = await a.act(req.get("op"), req)
+            op, key = req.get("op"), (req.get("server", "ogs"), str(req.get("game_id")))
+            if op == "close":
+                v = hub.viewers.get(key, set())
+                v.discard(ws)
+                for other in list(v):                       # drop sockets that went away without closing
+                    if other.closed:
+                        v.discard(other)
+                if v:
+                    res = None                              # another tab still watches it: keep the subscription
+                else:
+                    hub.viewers.pop(key, None)
+                    res = await a.act(op, req)
+            else:
+                res = await a.act(op, req)
+                if op == "open":
+                    hub.viewers.setdefault(key, set()).add(ws)
         out = {"re": rid, "ok": True, "data": res}
     except Exception as e:
         log.info("op %s failed: %r", req.get("op"), e)
