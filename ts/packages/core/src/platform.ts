@@ -29,11 +29,13 @@ export interface Http {
   request(req: HttpRequest): Promise<HttpResponse>;
 }
 
-/** A WebSocket the core opened to a Go server. Text frames only (no Go server we use sends binary on these). */
+/** A WebSocket the core opened to a Go server. Text frames, plus binary ones for Tygem. */
 export interface WebSocketConn {
   send(text: string): void;
+  sendBinary?(data: Uint8Array): void;
   close(): void;
   onMessage(fn: (text: string) => void): void;
+  onBinary?(fn: (data: Uint8Array) => void): void;
   /** Called once, whether the server closed it, the network failed or close() was called. */
   onClose(fn: (reason: string) => void): void;
 }

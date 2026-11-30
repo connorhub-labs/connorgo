@@ -473,3 +473,94 @@ async def fox_run():
 
 (OUT / "fox.json").write_text(json.dumps(asyncio.run(fox_run()), indent=1, ensure_ascii=False))
 print("fox fixtures written")
+
+# ---------- Tygem watching: packets in -> page messages out ----------
+import struct  # noqa: E402
+import tygem  # noqa: E402
+
+
+def ty_pkt(cmd, body):
+    return struct.pack(">HBB", 4 + len(body), 19, cmd) + body
+
+
+def ty_name(s, enc):
+    return s.encode(enc)
+
+
+def ty_game(room, w_id, w_sc, w_rank, w_nick, b_id, b_sc, b_rank, b_nick, board, watchers, comment, hidden_mode=0):
+    head = struct.pack(">HBBBBHHBB", room, hidden_mode, 0, 1, 0, watchers, 0, 3, 0)
+    def side(pid, sc, rk, nick):
+        raw = pid[:15].ljust(15, b"\0") + bytes([rk]) + nick[:10].ljust(10, b"\0") + b"\0\0"
+        return raw
+    # the text code (sCode) sits 27 bytes after each id
+    w = side(w_id, w_sc, w_rank, w_nick)
+    b = side(b_id, b_sc, b_rank, b_nick)
+    body = head + w + b + bytes(5) + bytes([1, board, len(comment)]) + comment
+    # patch the sCodes: white's at offset 12+27, black's at 12+28+27
+    body = bytearray(body)
+    body[12 + 27] = w_sc
+    body[12 + 28 + 27] = b_sc
+    return bytes(body)
+
+
+GAMES = [ty_game(101, "kim".encode(), 0, 30, "김철수".encode("euc-kr"), "李".encode("gbk"), 2, 28, "李世石".encode("gbk"), 19, 523, b"12345678901 LG Cup final "),
+         ty_game(102, b"amateur", 0, 10, b"am", b"bob", 0, 12, b"bob", 9, 0, b""),
+         ty_game(103, b"hid", 0, 5, b"h", b"x", 0, 5, b"x", 19, 0, b"", hidden_mode=1)]
+GAMES_RSP = ty_pkt(18, struct.pack(">HH", 3, 3) + b"".join(GAMES))
+MATCH_BODY = (struct.pack(">HBB", 101, 0, 1) + b"recv".ljust(15, b"\0") + bytes([30]) + b"send".ljust(15, b"\0") + bytes([28])
+              + struct.pack(">HBBBBB", 1800, 40, 3, 0, 0, 1) + bytes(5 + 8 + 3) + bytes([0]) + "김철수".encode("euc-kr").ljust(12, b"\0")
+              + "李世石".encode("gbk").ljust(12, b"\0"))
+USERINFO = (b"\0\0\0\0" + b"chris".ljust(15, b"\0") + bytes([12]) + b"Chris".ljust(12, b"\0")
+            + struct.pack(">4I", 100, 60, 38, 2) + struct.pack(">4I", 1, 1, 0, 0) * 3 + struct.pack(">4I", 10, 7, 3, 0)
+            + struct.pack(">I", 777) + bytes(24) + struct.pack(">i", -5) + bytes(16 + 2 + 2 + 4 + 1 + 1)
+            + struct.pack("<HIII", 1500, 4, 2, 0) + bytes(8))
+
+
+async def tygem_run():
+    hub = FakeHub()
+    t = tygem.Tygem(hub, lambda n: None)
+    sent = []
+    class WS:
+        async def send_bytes(self, b): sent.append(b.hex())
+        async def close(self): sent.append("close")
+    t.ws = WS()
+    total, games = tygem.parse_games(GAMES_RSP)
+    t.list = games
+    t.connected = True
+    room = 101
+    t.games[room] = {"info": games[0], "size": 19, "moves": {}, "loaded": True, "phase": "play"}
+    t.watching.add(room)
+    pkts = [ty_pkt(152, bytes([1, 0, 0, 0]) + struct.pack("<I", 0xA1B2C3D4)),
+            ty_pkt(77, struct.pack(">I", 123456789)),
+            ty_pkt(104, struct.pack(">H", room) + bytes(10) + b"STO 0 1 1 3 3\nSTO 0 2 2 15 15\r\nSTO 0 2 2 15 15\nSKI 0 3\n\0junk"),
+            ty_pkt(124, struct.pack(">HHIHH", room, (1 << 15) | (9 << 5) | 9, 7, 1, 4)),
+            ty_pkt(104, struct.pack(">H", room) + bytes(10) + b"WIT 0 5 2\0"),
+            ty_pkt(124, struct.pack(">HHIHH", room, (16 << 5) | 3, 7, 1, 5)),
+            ty_pkt(113, MATCH_BODY),
+            ty_pkt(125, struct.pack(">H", room) + b"\x01\x02"),
+            ty_pkt(112, struct.pack(">H", room) + bytes(40)),
+            ty_pkt(114, struct.pack(">HBB", room, 0, 0) + bytes(15) + struct.pack(">BBBHHBBII", 0, 1, 0, 65, 0, 0, 0, 10, 20)),
+            ty_pkt(114, struct.pack(">HBB", room, 0, 0) + bytes(15) + struct.pack(">BBBHHBBII", 0, 3, 0, 0, 0, 0, 0, 10, 20))]
+    per = []
+    for pk in pkts:
+        hub.sent.clear()
+        await t.on_data(pk[:3])
+        await t.on_data(pk[3:])
+        per.append(list(hub.sent))
+    async def fresh():
+        return [(t, g) for g in t.list]
+    t.fresh_list = fresh
+    wl = [await t.watchlist({}), await t.watchlist({"size": "9x9"}), await t.watchlist({"size": "other"})]
+    return {"crc": [[h, k, tygem.add_crc(bytes.fromhex(h), k).hex()] for h, k in [("0005130100", 0), ("000a13a5" + "41" * 6, 0x12345678), ("00041311", 0xFFFFFFFF)]],
+            "pong": [[v, tygem.pong_value(v)] for v in [0, 1, 123456789, 0xFFFFFFFF, 0x80000000]],
+            "login": [tygem.login_body("+", "").hex(), tygem.login_body("a-very-long-user-name", "pw-longer-than-13").hex()],
+            "games_rsp": GAMES_RSP.hex(), "games": [total, games], "match": tygem.parse_match(ty_pkt(113, MATCH_BODY)),
+            "userinfo_in": USERINFO.hex(), "userinfo": tygem.parse_userinfo(USERINFO),
+            "texts": [[b.hex(), tygem.text(b)] for b in ["김철수".encode("euc-kr"), "李世石".encode("gbk"), "柯潔".encode("big5"), b"plain\0rest", b"", "日本".encode("shift_jis")]],
+            "text_sc": [[b.hex(), sc, tygem.text_sc(b, sc)] for b, sc in [("柯潔".encode("big5"), 4), ("日本".encode("shift_jis"), 1), (b"abc", 2)]],
+            "ranks": [[g, tygem.rank(g)] for g in [None, 0, 17, 18, 26, 27, 35]],
+            "pkts": [p.hex() for p in pkts], "per": per, "sent": sent, "key": t.key, "connected": t.connected,
+            "norm": t.norm(room), "watchlist": wl}
+
+(OUT / "tygem.json").write_text(json.dumps(asyncio.run(tygem_run()), indent=1, ensure_ascii=False))
+print("tygem fixtures written")

@@ -102,8 +102,14 @@ export function nodePlatform(home: string, version: string, log: Logger): Platfo
           const fireClose = (why: string) => { if (closed) return; closed = true; for (const f of closeFns) f(why); };
           ws.once("open", () => resolve({
             send: (t) => ws.send(t),
+            sendBinary: (b) => ws.send(b, { binary: true }),
             close: () => { try { ws.close(); } catch { /* already */ } fireClose("closed"); },
             onMessage: (fn) => ws.on("message", (d, isBinary) => { if (!isBinary) fn(d.toString()); }),
+            onBinary: (fn) => ws.on("message", (d, isBinary) => {
+              if (!isBinary) return;
+              const b = Array.isArray(d) ? Buffer.concat(d) : Buffer.from(d as ArrayBuffer);
+              fn(new Uint8Array(b.buffer, b.byteOffset, b.length));
+            }),
             onClose: (fn) => { closeFns.push(fn); if (closed) fn("closed"); },
           }));
           ws.once("error", (e) => { reject(e); fireClose(String(e)); });
