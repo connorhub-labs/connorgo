@@ -892,10 +892,25 @@ print("report fixtures written")
 
 # ---------- update check: versions and release notes ----------
 import updater  # noqa: E402
-CL = (pathlib.Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text(encoding="utf-8")
+CL = """# Changelog
+
+## 1.0.0
+- The TypeScript version
+* Phones too
+
+## [0.9.9] - 2026-11-30
+- Windows setup waits longer
+  - nested detail
+Some prose line
+
+## v0.9.6
+- Old fix
+## 0.9.5
+- Older
+"""
 up = {"parse": [[v, list(updater.parse_version(v))] for v in ["0.9.9", "1.2", "v2.0.1-beta", "", None, "10.0.0.5"]],
       "remote": [[t, updater.remote_version(t)] for t in ['name = "x"\nversion = "0.9.9"\n', 'version="1.0"', "nothing"]],
-      "notes": [[a, b, updater.notes_between(CL, a, b)] for a, b in [("0.9.5", "0.9.9"), ("0.9.9", "0.9.9"), ("0.1.0", "9.9.9")]],
+      "notes": [[a, b, updater.notes_between(CL, a, b)] for a, b in [("0.9.5", "0.9.9"), ("0.9.9", "0.9.9"), ("0.1.0", "9.9.9"), ("0.9.6", "1.0")]],
       "changelog": CL}
 (OUT / "update.json").write_text(json.dumps(up, indent=0, ensure_ascii=False))
 print("update fixtures written")

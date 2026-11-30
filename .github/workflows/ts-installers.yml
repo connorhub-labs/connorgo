@@ -1,0 +1,238 @@
+# The TypeScript version's installers: builds each one, installs it on a real machine, checks ConnorGo runs with its
+# login items (and tray icon), and uninstalls it again.
+#   Windows: ConnorGo-Setup.exe   Mac: ConnorGo.pkg   Linux: connorgo-linux-x64.tar.gz / -arm64 (+ get-connorgo.sh)
+#   connorgo-app.tar.gz + SHA256SUMS: the app files every installed copy updates itself from
+# Each installer carries its own Node runtime (latest Node 22, checked against nodejs.org's SHA256SUMS), so nothing
+# is downloaded at install time.
+name: TS installers
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: App bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ts
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm test
+      - run: npm run bundle
+      - name: Smoke test the bundle
+        run: |
+          export CONNORGO_HOME="$RUNNER_TEMP/h" CONNORGO_PORT=8120 CONNORGO_NO_UPDATE_CHECK=1
+          node build/app/connorgo.js --version
+          node build/app/connorgo.js serve & sleep 4
+          curl -fsS http://127.0.0.1:8120/api/update; echo
+          curl -fsS -o /dev/null http://127.0.0.1:8120/
+          node build/app/connorgo.js doctor | head -12
+          kill %1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ts-app
+          path: |
+            ts/build/app
+            ts/build/connorgo-app.tar.gz
+            ts/build/SHA256SUMS
+          include-hidden-files: true
+
+  windows:
+    name: Windows installer
+    needs: app
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v7
+        with:
+          name: ts-app
+          path: ts/build
+      - name: Version and Node runtime
+        run: |
+          $v = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          "VERSION=$v" >> $env:GITHUB_ENV
+          node ts/tools/get-node.js win x64 ts/build/app/node.exe
+          if ($LASTEXITCODE -ne 0) { throw "no Node runtime" }
+      - name: Find Inno Setup
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup not found" }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+      - name: Build ConnorGo-Setup.exe
+        run: |
+          & $env:ISCC /Qp "/DAppVersion=$env:VERSION" "/DAppDir=$env:GITHUB_WORKSPACE\ts\build\app" "/O$env:RUNNER_TEMP\out" ts\installer\windows\connorgo.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          Get-Item "$env:RUNNER_TEMP\out\ConnorGo-Setup.exe" | Select-Object Name, Length
+      - name: Install it (silently)
+        run: |
+          $p = Start-Process "$env:RUNNER_TEMP\out\ConnorGo-Setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $p.WaitForExit(300000)) { throw "setup didn't finish in 5 minutes" }
+          if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
+      - name: Check it
+        run: |
+          $ok = $false
+          foreach ($i in 1..60) { try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8101/api/update; $ok = $true; break } catch { Start-Sleep 1 } }
+          if (-not $ok) { throw "ConnorGo isn't answering" }
+          Write-Output $r.Content
+          if (-not ($r.Content | ConvertFrom-Json).can_update) { throw "an installed copy should be able to update itself" }
+          $startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
+          foreach ($f in 'ConnorGo.vbs', 'ConnorGo Tray.vbs') { if (-not (Test-Path (Join-Path $startup $f))) { throw "missing login item $f" } }
+          if (-not (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\ConnorGo.lnk'))) { throw "missing Start menu shortcut" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\ConnorGo\unins000.exe")) { throw "missing uninstaller" }
+          & "$env:LOCALAPPDATA\ConnorGo\bin\connorgo.cmd" --version
+          & "$env:LOCALAPPDATA\ConnorGo\bin\connorgo.cmd" status
+          if ($LASTEXITCODE -ne 0) { throw "connorgo status failed" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\ConnorGo\app\tray\tray-windows.ps1" --check
+          if ($LASTEXITCODE -ne 0) { throw "tray check failed" }
+          $tray = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*tray-windows.ps1*' -and $_.CommandLine -notlike '*--check*' -and $_.CommandLine -notlike '*Get-CimInstance*' }).Count
+          Write-Output "tray processes: $tray"
+          if ($tray -lt 1) { throw "the tray icon isn't running" }
+      - name: Restart through the login item (what an update does)
+        run: |
+          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*connorgo.js*serve*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          wscript "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\ConnorGo.vbs"
+          $ok = $false
+          foreach ($i in 1..30) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8101/api/settings | Out-Null; $ok = $true; break } catch { Start-Sleep 1 } }
+          if (-not $ok) { throw "didn't come back" }
+      - name: Uninstall it
+        run: |
+          $p = Start-Process "$env:LOCALAPPDATA\ConnorGo\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $p.WaitForExit(300000)) { throw "uninstall didn't finish" }
+          foreach ($i in 1..60) { if (-not (Test-Path "$env:LOCALAPPDATA\ConnorGo\app\connorgo.js")) { break }; Start-Sleep -Seconds 2 }
+          Start-Sleep -Seconds 3
+          $up = $true; try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8101/api/settings | Out-Null } catch { $up = $false }
+          if ($up) { throw "ConnorGo is still running after uninstall" }
+          $startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
+          if (Test-Path (Join-Path $startup 'ConnorGo.vbs')) { throw "login item left behind" }
+          if (Test-Path "$env:LOCALAPPDATA\ConnorGo\app\connorgo.js") { throw "program left behind" }
+          Write-Output "uninstalled cleanly"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ts-windows-installer
+          path: ${{ runner.temp }}\out\ConnorGo-Setup.exe
+
+  mac:
+    name: Mac installer
+    needs: app
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v7
+        with:
+          name: ts-app
+          path: ts/build
+      - name: Version and a universal Node runtime (Apple silicon + Intel)
+        run: |
+          echo "VERSION=$(sed -nE 's/^version *= *"([^"]+)".*/\1/p' pyproject.toml)" >> "$GITHUB_ENV"
+          node ts/tools/get-node.js darwin arm64 "$RUNNER_TEMP/arm/node"
+          node ts/tools/get-node.js darwin x64 "$RUNNER_TEMP/x64/node"
+          mkdir -p "$RUNNER_TEMP/node"
+          lipo -create "$RUNNER_TEMP/arm/node" "$RUNNER_TEMP/x64/node" -output "$RUNNER_TEMP/node/node"
+          cp "$RUNNER_TEMP/arm/NODE-LICENSE" "$RUNNER_TEMP/node/"
+          lipo -info "$RUNNER_TEMP/node/node"
+      - name: Build ConnorGo.pkg
+        run: bash ts/installer/mac/build.sh "$VERSION" ts/build/app "$RUNNER_TEMP/node/node" "$RUNNER_TEMP/out"
+      - name: Install it
+        run: |
+          sudo installer -pkg "$RUNNER_TEMP/out/ConnorGo.pkg" -target / || { cat ~/Library/Logs/ConnorGo-install.log; exit 1; }
+          cat ~/Library/Logs/ConnorGo-install.log
+      - name: Check it
+        run: |
+          curl -fsS http://127.0.0.1:8101/api/update | tee /tmp/u.json; echo
+          grep -q '"can_update":true' /tmp/u.json || { echo "an installed copy should be able to update itself"; exit 1; }
+          test -f ~/Library/LaunchAgents/com.connorgo.plist || { echo "missing LaunchAgent"; exit 1; }
+          test -f ~/Library/LaunchAgents/com.connorgo.tray.plist || { echo "missing tray LaunchAgent"; exit 1; }
+          test -x /Applications/ConnorGo.app/Contents/MacOS/ConnorGo || { echo "missing app"; exit 1; }
+          connorgo --version
+          connorgo status
+          osascript -l JavaScript /Applications/ConnorGo.app/Contents/Resources/app/tray/tray-mac.js --check
+          # KeepAlive: killing the server brings it back (what an update relies on)
+          pkill -f "connorgo.js serve"; sleep 8
+          curl -fsS -o /dev/null http://127.0.0.1:8101/api/settings || { echo "launchd didn't restart it"; exit 1; }
+      - name: Uninstall it
+        run: |
+          connorgo uninstall
+          sleep 5
+          if curl -fsS -m 3 http://127.0.0.1:8101/api/settings >/dev/null 2>&1; then echo "still running"; exit 1; fi
+          test ! -f ~/Library/LaunchAgents/com.connorgo.plist || { echo "LaunchAgent left behind"; exit 1; }
+          test ! -e /Applications/ConnorGo.app || { echo "app left behind"; exit 1; }
+          echo "uninstalled cleanly"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ts-mac-installer
+          path: ${{ runner.temp }}/out/ConnorGo.pkg
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v7
+        with:
+          name: ts-app
+          path: ts/build
+      - name: Build connorgo-linux-${{ matrix.arch }}.tar.gz
+        run: |
+          node ts/tools/get-node.js linux ${{ matrix.arch }} "$RUNNER_TEMP/node/node"
+          sh ts/installer/linux/build.sh ts/build/app "$RUNNER_TEMP/node/node" ${{ matrix.arch }} "$RUNNER_TEMP/out"
+      - name: Install it the one-line way (from this build)
+        run: |
+          mkdir -p "$RUNNER_TEMP/dl" && cp "$RUNNER_TEMP/out/connorgo-linux-${{ matrix.arch }}.tar.gz" "$RUNNER_TEMP/dl/"
+          (cd "$RUNNER_TEMP/dl" && python3 -m http.server 8199 >/dev/null 2>&1 &) ; sleep 1
+          CONNORGO_DOWNLOAD=http://127.0.0.1:8199 sh ts/installer/linux/get-connorgo.sh
+      - name: Check it
+        run: |
+          if systemctl --user show-environment >/dev/null 2>&1; then
+            systemctl --user is-active connorgo
+          else
+            echo "no systemd user session on this runner: starting it by hand"
+            ~/.local/bin/connorgo serve & sleep 4
+          fi
+          for i in $(seq 1 30); do curl -fsS -m 3 -o /dev/null http://127.0.0.1:8101/api/settings && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8101/api/update; echo
+          ~/.local/bin/connorgo --version
+          ~/.local/bin/connorgo status
+          test -f ~/.local/share/applications/connorgo.desktop
+      - name: Uninstall it
+        run: |
+          ~/.local/bin/connorgo uninstall || sh ~/.local/share/connorgo/uninstall.sh
+          pkill -f "connorgo.js serve" || true
+          test ! -e ~/.local/bin/connorgo && test ! -e ~/.local/share/connorgo && echo "uninstalled cleanly"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ts-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/connorgo-linux-${{ matrix.arch }}.tar.gz

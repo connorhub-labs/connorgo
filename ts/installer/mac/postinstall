@@ -1,0 +1,47 @@
+#!/bin/bash
+# ConnorGo.pkg: runs after "Install", as root. ConnorGo belongs to the person signed in, so: give them the app (so it
+# can update itself), put `connorgo` on their PATH, and as them, in their login session: start it now and at login
+# with the menu-bar icon, then open it. A Python copy of ConnorGo, if there is one, is replaced at login.
+# Log: ~/Library/Logs/ConnorGo-install.log
+APP=/Applications/ConnorGo.app
+USER_NAME="$(stat -f%Su /dev/console)"
+if [ -z "$USER_NAME" ] || [ "$USER_NAME" = "root" ] || [ "$USER_NAME" = "loginwindow" ]; then
+    echo "ConnorGo: nobody is signed in to the desktop; sign in and run the installer again" >&2
+    exit 1
+fi
+USER_ID="$(id -u "$USER_NAME")"
+USER_HOME="$(dscl . -read "/Users/$USER_NAME" NFSHomeDirectory | awk '{print $2}')"
+LOG="$USER_HOME/Library/Logs/ConnorGo-install.log"
+chown -R "$USER_NAME":staff "$APP"
+mkdir -p /usr/local/bin
+cat > /usr/local/bin/connorgo <<'SH'
+#!/bin/bash
+exec /Applications/ConnorGo.app/Contents/Resources/app/node /Applications/ConnorGo.app/Contents/Resources/app/connorgo.js "$@"
+SH
+chmod 755 /usr/local/bin/connorgo
+
+launchctl asuser "$USER_ID" sudo -u "$USER_NAME" -H env LOG="$LOG" /bin/bash <<'SH'
+mkdir -p "$(dirname "$LOG")"
+exec >"$LOG" 2>&1
+set -e
+echo "ConnorGo install $(date)"
+CG=/usr/local/bin/connorgo
+# a Python copy (uv tool) still running on the same port: stop it; its LaunchAgents are rewritten below
+launchctl unload -w "$HOME/Library/LaunchAgents/com.connorgo.plist" 2>/dev/null || true
+launchctl unload -w "$HOME/Library/LaunchAgents/com.connorgo.tray.plist" 2>/dev/null || true
+pkill -f -- "-m connorgo" 2>/dev/null || true
+"$CG" autostart on
+for i in $(seq 1 90); do
+    if curl -fsS -m 5 -o /dev/null http://127.0.0.1:8101/api/settings; then
+        echo "ConnorGo is installed and running."
+        "$CG" open || true
+        exit 0
+    fi
+    sleep 1
+done
+echo "ConnorGo is installed but was still starting after 90 seconds; it may take a moment to open."
+exit 0
+SH
+status=$?
+[ $status -ne 0 ] && echo "ConnorGo setup failed; details in $LOG" >&2
+exit $status

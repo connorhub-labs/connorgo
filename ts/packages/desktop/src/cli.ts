@@ -10,7 +10,8 @@
  *   connorgo uninstall       stop it and remove it from login (your data in ~/.connorgo stays)
  *   connorgo --version
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { homedir } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { autostart, windowsStopAll, winVbs } from "./autostart";
 import { openApp } from "./appwindow";
@@ -127,10 +128,17 @@ export async function cli(args: string[]): Promise<number | null> {
     return autostart(a);
   }
   if (cmd === "uninstall") {
+    // the platform's own uninstaller: it stops ConnorGo, removes it from login and deletes the program
+    const win = join(process.env.LOCALAPPDATA || "", "ConnorGo", "unins000.exe");
+    const mac = "/Applications/ConnorGo.app/Contents/Resources/uninstall.sh";
+    const lin = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "connorgo", "uninstall.sh");
+    console.log("Uninstalling ConnorGo… (your logins and game logs in ~/.connorgo stay; delete that folder to remove them)");
+    if (process.platform === "win32" && existsSync(win)) { spawn(win, [], { detached: true, stdio: "ignore" }).unref(); return 0; }
+    if (process.platform === "darwin" && existsSync(mac)) return spawnSync("/bin/bash", [mac], { stdio: "inherit" }).status ?? 1;
+    if (process.platform === "linux" && existsSync(lin)) return spawnSync("/bin/sh", [lin], { stdio: "inherit" }).status ?? 1;
     await autostart("off");
     if (process.platform === "win32") windowsStopAll();
-    console.log("Removed from login. Remove the program with your system's uninstaller (Windows: Settings > Apps; Mac: the uninstall " +
-                "command in ConnorGo's folder; Linux: ~/.local/share/connorgo/uninstall.sh). Your logins and game logs in ~/.connorgo stay.");
+    console.log("Removed from login. This copy wasn't installed with a ConnorGo installer: delete its folder yourself.");
     return 0;
   }
   // run the server (`serve`, or no command, or --open)

@@ -68,18 +68,9 @@ null
 "0.9.5",
 "0.9.9",
 [
-"Windows setup no longer says \"could not be set up\" when ConnorGo installed fine. Its last check timed out because",
-"No more console windows flashing on Windows when the Me tab checks Tailscale (for example after turning on the",
-"ConnorGo opens in its own window with the Go stone icon and no address bar (Start menu shortcut, tray icon,",
-"The phone link in Me → Phone or tablet now has a QR code to scan with the phone's camera.",
-"Download and install: ConnorGo-Setup.exe for Windows and ConnorGo.pkg for Mac. They set ConnorGo up for your",
-"`connorgo uninstall` stops ConnorGo, removes it from login and uninstalls it (your logins and game logs stay).",
-"Updates keep the tray icon installed, and on Windows the tray is paused during an update so it can't block it.",
-"Problem reports: work for people whose computer username is part of \"ConnorGo\" (like \"connor\"), only read the end",
-"Finished games: game records with large or rectangular boards, setup ranges, results on later nodes or a move in",
-"KGS: accepting a score only approves the dead stones you were shown. IGS: a rejected resign, \"done\" or watch",
-"PlayGo, Fox and Tygem: open, search and bot-game edge cases; Tygem passes are credited to the right player, and",
-"The page: game cards work from the keyboard, a game that fails to open says so with Try again, late replies can't"
+"Windows setup waits longer",
+"nested detail",
+"Old fix"
 ]
 ],
 [
@@ -91,20 +82,24 @@ null
 "0.1.0",
 "9.9.9",
 [
-"Windows setup no longer says \"could not be set up\" when ConnorGo installed fine. Its last check timed out because",
-"No more console windows flashing on Windows when the Me tab checks Tailscale (for example after turning on the",
-"ConnorGo opens in its own window with the Go stone icon and no address bar (Start menu shortcut, tray icon,",
-"The phone link in Me → Phone or tablet now has a QR code to scan with the phone's camera.",
-"Download and install: ConnorGo-Setup.exe for Windows and ConnorGo.pkg for Mac. They set ConnorGo up for your",
-"`connorgo uninstall` stops ConnorGo, removes it from login and uninstalls it (your logins and game logs stay).",
-"Updates keep the tray icon installed, and on Windows the tray is paused during an update so it can't block it.",
-"Problem reports: work for people whose computer username is part of \"ConnorGo\" (like \"connor\"), only read the end",
-"Finished games: game records with large or rectangular boards, setup ranges, results on later nodes or a move in",
-"KGS: accepting a score only approves the dead stones you were shown. IGS: a rejected resign, \"done\" or watch",
-"PlayGo, Fox and Tygem: open, search and bot-game edge cases; Tygem passes are credited to the right player, and",
-"The page: game cards work from the keyboard, a game that fails to open says so with Try again, late replies can't"
+"The TypeScript version",
+"Phones too",
+"Windows setup waits longer",
+"nested detail",
+"Old fix",
+"Older"
+]
+],
+[
+"0.9.6",
+"1.0",
+[
+"The TypeScript version",
+"Phones too",
+"Windows setup waits longer",
+"nested detail"
 ]
 ]
 ],
-"changelog": "# Changelog\n\nConnorGo checks this file and the version in `pyproject.toml` to tell you about updates (Me → Updates).\nTo release: on a branch, add a `## x.y.z` section at the top with short bullet points people will read and bump\n`version` in `pyproject.toml` to match, then open a pull request into `main` and merge it once its checks pass. Every\ninstall sees it within a day.\n\n## 0.9.9\n\n- Windows setup no longer says \"could not be set up\" when ConnorGo installed fine. Its last check timed out because\n  Windows tries IPv6 first for \"localhost\"; it now checks 127.0.0.1, waits longer, and treats a slow first start as\n  success. The Mac installer and the tray icon got the same fix.\n- No more console windows flashing on Windows when the Me tab checks Tailscale (for example after turning on the\n  experimental servers).\n- ConnorGo opens in its own window with the Go stone icon and no address bar (Start menu shortcut, tray icon,\n  the end of setup, and the new `connorgo open`), using Edge or Chrome. Without either it opens a normal browser tab.\n- The phone link in Me → Phone or tablet now has a QR code to scan with the phone's camera.\n\n## 0.9.8\n\n- Download and install: ConnorGo-Setup.exe for Windows and ConnorGo.pkg for Mac. They set ConnorGo up for your\n  account, start it at login, and add a Go stone icon to the tray / menu bar (open ConnorGo, see whether it's running,\n  restart it). Links are in the README's Download section.\n- `connorgo uninstall` stops ConnorGo, removes it from login and uninstalls it (your logins and game logs stay).\n- Updates keep the tray icon installed, and on Windows the tray is paused during an update so it can't block it.\n\n## 0.9.7\n\nThe rest of the code review: many small fixes across ConnorGo.\n\n- Problem reports: work for people whose computer username is part of \"ConnorGo\" (like \"connor\"), only read the end\n  of long logs, and say plainly to check the preview for anything private before sending.\n- Finished games: game records with large or rectangular boards, setup ranges, results on later nodes or a move in\n  the first node now replay correctly; DGS records with variations show only the main line; a game whose only board\n  came from opening it can be replayed.\n- KGS: accepting a score only approves the dead stones you were shown. IGS: a rejected resign, \"done\" or watch\n  request shows the error instead of pretending it worked. DGS: a move that went through isn't reported as failed\n  when the board refresh after it fails.\n- PlayGo, Fox and Tygem: open, search and bot-game edge cases; Tygem passes are credited to the right player, and\n  finished AI games no longer pile up in memory.\n- The page: game cards work from the keyboard, a game that fails to open says so with Try again, late replies can't\n  replace a newer screen (Watch filters, game records, logins, move confirmations), a problem report you're writing\n  survives the Me screen refreshing, and turning on two experimental servers quickly keeps both on.\n- Security: the live connection now requires ConnorGo's own page (like everything else), OGS sign-in links expire\n  properly and an older one can't replace a newer one, and saved account names no longer appear in ConnorGo's log.\n- Start at login works with home folders that contain spaces (Linux) or symbols (Mac).\n- Report service: exact daily limits and no sender tag in reports (the service has to be redeployed for this).\n\n## 0.9.6\n\nFixes for the experimental servers (PlayGo, Fox, Tygem), from the code review:\n\n- Tygem games: a second tap can't send two moves, a move after your time ran out stays refused, a failed send keeps\n  it your turn, accepted dead stones can't be changed by accident, and a count rejected and redone can't report the\n  old result. A lost connection ends the game in ConnorGo (finish it in the Tygem app) instead of blocking new games.\n  Handicap offers say ConnorGo can't play them yet instead of starting an even game. If two players accept your\n  challenge at once, only the first gets the room.\n- Tygem AI games: double taps, an AI that stops answering, or an AI error end cleanly instead of leaving the game stuck.\n- Tygem watching: games keep updating after a reconnect, and the games list can't lose rooms to an overlapping refresh.\n- PlayGo and Fox: switching accounts clears the old account's games, cancelling a search that didn't reach the server\n  keeps it visible, and a slow sign-in can't put the previous account back (PlayGo).\n- Fox: a reply that arrives too late can't be taken for the next request, and stuck connections are closed properly.\n- The experimental servers now say plainly that Fox and Tygem connections aren't encrypted.\n\n## 0.9.5\n\n- Finished games: games whose end arrived as a phase change now show up in Completed with all their moves, and games\n  older than a server's own list (OGS keeps 50) no longer disappear from it.\n- One game open in two tabs or on two devices: closing it in one no longer stops updates in the other.\n- KGS: posting an open game works when someone answers it, reconnecting rejoins the room, opening the second game\n  against the same player on one day shows that game, and signing in to KGS somewhere else no longer makes ConnorGo\n  sign back in and throw the other one off.\n- IGS: resigning or scoring in one game no longer ends or changes your other IGS games, and a slow reply can't get\n  mixed up with the next one.\n- DGS: a failed download keeps the board instead of showing an empty one, and changing your DGS login can't leave the\n  old account signed in.\n- OGS: open challenges stay alive after a reconnect. A browser that stops responding can no longer slow everyone down.\n- Tygem: the login is no longer written to the action log (older lines are removed).\n- Problem reports are kept within the size the report service accepts. Profiles and finished games show an error\n  with Refresh instead of retrying in a loop when the connection is down.\n\n## 0.9.4\n\n- Security: other websites can no longer reach ConnorGo by pointing their own name at your computer (\"DNS rebinding\").\n  ConnorGo now only answers to localhost, IP addresses, Tailscale and `.local` names and this computer's name.\n  **Using your own domain through a reverse proxy?** Add it to `CONNORGO_HOSTS` (for example\n  `CONNORGO_HOSTS=go.example.com`) before updating, or ConnorGo will refuse that name.\n- Security: ConnorGo also refuses visitors from the internet arriving through ngrok, nginx or other proxies on your\n  computer, not just Tailscale Funnel and Cloudflare.\n- Problem reports also remove your saved logins wherever they appear, labeled passwords, IPv6 addresses and @mentions.\n- Disconnecting OGS can no longer be undone by a token refresh that was already running.\n- Updates use a fresh, private helper file. The page and the DGS game-record reader handle hostile data safely.\n\n## 0.9.3\n\n- Mac: installing works on a Mac that only has Apple's built-in Python. The install command now asks uv for\n  Python 3.12, which uv downloads by itself.\n- One-tap update works when ConnorGo starts at login on a Mac, and on Linux when a setting has a space in it.\n- Tested on real macOS, Windows and Linux machines on every change (install, start at login, update, stop).\n\n## 0.9.2\n\n- Home-screen icon: ConnorGo now has its own icon, a black stone on teal. On your phone, open ConnorGo in Chrome, tap\n  ⋮ → Add to home screen → Install, and it opens full-screen like an app. On iPhone or iPad: Safari → Share → Add to\n  Home Screen. (Already added it? Remove the old icon and add it again to get the new one.)\n\n## 0.9.1\n\n- Phone or tablet: when you already open ConnorGo from another address (like your own domain), it says phone access\n  already works and gives you the link, instead of offering a Tailscale setup that can't work there.\n\n## 0.9.0\n\n- Updates: ConnorGo now tells you when a new version is out (Me → Updates) and updates itself with one tap.\n- Report a problem (Me → Help) sends a report to the developers without a GitHub account. You see it before it's sent.\n- Installs from a zip, so Git isn't needed, and works with any AI assistant (INSTALL_WITH_AI.md).\n- Windows fixes: the log file works when ConnorGo starts at login, and diagnostics find uv and Tailscale.\n\n## 0.8.0\n\n- First public version.\n"
+"changelog": "# Changelog\n\n## 1.0.0\n- The TypeScript version\n* Phones too\n\n## [0.9.9] - 2026-11-30\n- Windows setup waits longer\n  - nested detail\nSome prose line\n\n## v0.9.6\n- Old fix\n## 0.9.5\n- Older\n"
 }
