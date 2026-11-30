@@ -561,6 +561,7 @@ function expCard(){
   return `<div class="sect">Experimental servers</div><div class="card"><div class="sub" style="margin-bottom:8px">
     These servers have no public way for other apps to connect, so ConnorGo talks to them the way their own apps do.
     That can stop working whenever they update their apps, and they <b>may suspend accounts</b> that sign in this way.
+    <b>Fox and Tygem connections aren't encrypted</b> (their apps connect the same way): use a password you don't use anywhere else.
     Turn one on only if you accept that for your account. Turning one off takes effect after ConnorGo restarts.</div>
     ${Object.entries(ex).map(([k,v])=>`<div class="row" style="margin-top:8px"><div class="grow"><b>${esc(v.label)}</b> <span class="sub">${v.on?"on":"off"}</span></div>
       <button class="sw${v.on?" on":""}" data-exp="${k}" role="switch" aria-checked="${!!v.on}" aria-label="${esc(v.label)} (experimental)"></button></div>`).join("")}</div>`;
@@ -592,7 +593,7 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   document.querySelectorAll("[data-exp]").forEach(b=>b.onclick=async()=>{
     const k=b.dataset.exp, ex=S.status?.experimental||{}, on=Object.keys(ex).filter(x=>ex[x].on&&x!==k);
     const turnOn=!ex[k]?.on;
-    if(turnOn && !confirm(`Turn on ${LABEL[k]}? ConnorGo connects to ${LABEL[k]} the unofficial way. It can break without notice, and ${LABEL[k]} may suspend accounts that sign in this way.`)) return;
+    if(turnOn && !confirm(`Turn on ${LABEL[k]}? ConnorGo connects to ${LABEL[k]} the unofficial way. It can break without notice, and ${LABEL[k]} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${LABEL[k]}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
     if(turnOn) on.push(k);
     b.disabled=true; toast((turnOn?"Turning on ":"Turning off ")+LABEL[k]+"…","wait",0);
     try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({experimental:on})})).json();

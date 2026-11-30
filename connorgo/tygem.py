@@ -287,6 +287,13 @@ class Tygem:
                 log.warning("Tygem connection: %r", e)
                 self.error = f"connection: {e!r}"[:200]
             self.connected, self.ws = False, None
+            for g in self.games.values():           # the new connection hasn't joined these rooms
+                if isinstance(g, dict):
+                    g["loaded"] = False
+            for fut in self.join_wait.values():
+                if not fut.done():
+                    fut.set_exception(RuntimeError("Tygem disconnected"))
+            self.join_wait.clear()
             await self.hub.broadcast(self.hub.status())
             try:
                 await asyncio.wait_for(self.kick.wait(), backoff)
@@ -299,8 +306,7 @@ class Tygem:
             await asyncio.sleep(60)
             if self.connected:
                 try:
-                    self._acc = None
-                    await self.send(PK["GAMES_REQ"])
+                    await self.fresh_list()
                 except Exception:
                     pass
 
@@ -745,6 +751,13 @@ class Tygem:
         raise RuntimeError(f"{op} isn't available on Tygem")
 
     async def fresh_list(self):
+        # one refresh in flight per lobby: a second caller shares it instead of restarting the half-built list
+        t = getattr(self, "_list_task", None)
+        if t is None or t.done():
+            t = self._list_task = asyncio.create_task(self._fresh_list())
+        return await asyncio.shield(t)
+
+    async def _fresh_list(self):
         if not self.connected:
             return []
         self.list_wait = asyncio.get_running_loop().create_future()
@@ -787,18 +800,26 @@ class Tygem:
         if room in self.games and self.games[room]["loaded"]:
             self.watching.add(room)
             return self.norm(room)
-        info = next((g for g in self.list if g["room"] == room), {})
-        self.games[room] = {"info": info, "size": info.get("board") or 19, "moves": {}, "loaded": False, "phase": "play"}
-        fut = asyncio.get_running_loop().create_future()
-        self.join_wait[room] = fut
-        await self.send(PK["JOIN_REQ"], struct.pack(">HBB", room, 0, 0) + bytes(12))
+        pending = self.join_wait.get(room)
+        if pending is not None and not pending.done():
+            entry, fut = self.games.get(room), pending          # another open is joining this room: wait with it
+        else:
+            info = next((g for g in self.list if g["room"] == room), {})
+            entry = self.games[room] = {"info": info, "size": info.get("board") or 19, "moves": {}, "loaded": False,
+                                        "phase": "play"}
+            fut = asyncio.get_running_loop().create_future()
+            self.join_wait[room] = fut
+            await self.send(PK["JOIN_REQ"], struct.pack(">HBB", room, 0, 0) + bytes(12))
+        def drop_mine():
+            if self.games.get(room) is entry:                   # never another open's board
+                self.games.pop(room, None)
         try:
-            bok = await asyncio.wait_for(fut, 10)
+            bok = await asyncio.wait_for(asyncio.shield(fut), 10)
         except asyncio.TimeoutError:
-            self.games.pop(room, None)
+            drop_mine()
             raise RuntimeError("Tygem didn't answer the request to watch that game")
         if bok != 1:
-            self.games.pop(room, None)
+            drop_mine()
             raise RuntimeError("Tygem: " + JOIN_ERRORS.get(bok, f"couldn't open that game (code {bok})"))
         await asyncio.sleep(2.5)            # the game so far streams in as move packets
         g = self.games.get(room)

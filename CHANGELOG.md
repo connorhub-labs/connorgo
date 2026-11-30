@@ -4,6 +4,22 @@ ConnorGo checks this file and the version in `pyproject.toml` to tell you about 
 To release: add a `## x.y.z` section at the top with short bullet points people will read, then bump `version` in
 `pyproject.toml` to match. Every install sees it within a day.
 
+## 0.9.6
+
+Fixes for the experimental servers (PlayGo, Fox, Tygem), from the code review:
+
+- Tygem games: a second tap can't send two moves, a move after your time ran out stays refused, a failed send keeps
+  it your turn, accepted dead stones can't be changed by accident, and a count rejected and redone can't report the
+  old result. A lost connection ends the game in ConnorGo (finish it in the Tygem app) instead of blocking new games.
+  Handicap offers say ConnorGo can't play them yet instead of starting an even game. If two players accept your
+  challenge at once, only the first gets the room.
+- Tygem AI games: double taps, an AI that stops answering, or an AI error end cleanly instead of leaving the game stuck.
+- Tygem watching: games keep updating after a reconnect, and the games list can't lose rooms to an overlapping refresh.
+- PlayGo and Fox: switching accounts clears the old account's games, cancelling a search that didn't reach the server
+  keeps it visible, and a slow sign-in can't put the previous account back (PlayGo).
+- Fox: a reply that arrives too late can't be taken for the next request, and stuck connections are closed properly.
+- The experimental servers now say plainly that Fox and Tygem connections aren't encrypted.
+
 ## 0.9.5
 
 - Finished games: games whose end arrived as a phase change now show up in Completed with all their moves, and games

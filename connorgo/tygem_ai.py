@@ -256,6 +256,12 @@ class AIGame:
         return "black" if len(self.moves) % 2 == 0 else "white"
 
     async def play_mine(self, x, y):
+        if not hasattr(self, "move_lock"):
+            self.move_lock = asyncio.Lock()
+        async with self.move_lock:      # a second tap waits, then sees the first move and is refused
+            await self._play_mine(x, y)
+
+    async def _play_mine(self, x, y):
         if self.phase != "play":
             raise RuntimeError("The game isn't in play")
         if self.to_move() != self.me:
@@ -270,7 +276,13 @@ class AIGame:
                 raise RuntimeError(err)
         if not self.stop_my_clock():
             raise RuntimeError("Your time ran out")
-        r = await self.gtp(f"play {self.me[0]} {gtp_vertex(x, y, self.n)}")
+        try:
+            r = await self.gtp(f"play {self.me[0]} {gtp_vertex(x, y, self.n)}")
+        except Exception as e:
+            if self.phase == "play":
+                self.error = f"lost touch with Tygem's AI ({e})"
+                await self.finish(None, "AI stopped answering", report=False)
+            raise RuntimeError("Tygem's AI stopped answering — the game was ended without a result")
         if not r.startswith("="):
             self.start_my_clock(resume=True)
             raise RuntimeError(self.gtp_error(r))
@@ -295,8 +307,14 @@ class AIGame:
         if not r.startswith("="):
             self.error = self.gtp_error(r)
             await self.o.notice(self.error)
+            await self.finish(None, "AI error", report=False)
             return
-        v = parse_vertex(r[1:], self.n)
+        try:
+            v = parse_vertex(r[1:], self.n)
+        except Exception:
+            self.error = f"Tygem's AI sent a move ConnorGo couldn't read ({r[:40]!r})"
+            await self.finish(None, "AI error", report=False)
+            return
         if v is None:                                       # the AI resigned
             await self.finish(self.me, "resignation")
             return
@@ -306,6 +324,9 @@ class AIGame:
             err = self.board.play(x, y, c)
             if err:
                 log.warning("Tygem AI move %s rejected locally: %s", r, err)
+                self.error = "ConnorGo's board and Tygem's AI disagree"
+                await self.finish(None, "board out of sync", report=False)
+                return
         else:
             self.board.ko = None
         self.moves.append([x, y])

@@ -169,8 +169,19 @@ class HumanGame:
     async def play(self, x, y):
         if self.phase != "play":
             raise RuntimeError("The game isn't in play")
+        if getattr(self, "expired", False):
+            raise RuntimeError("Your time ran out")
+        if getattr(self, "sending", False):
+            raise RuntimeError("Your last move is still being sent")
         if self.to_move() != self.me:
             raise RuntimeError("It's your opponent's turn")
+        self.sending = True             # claim the turn before any network wait, so a second tap can't send too
+        try:
+            await self._play(x, y)
+        finally:
+            self.sending = False
+
+    async def _play(self, x, y):
         c = 1 if self.me == "black" else 2
         if x >= 0:
             test = tygem_ai.Board(self.n)
@@ -180,16 +191,26 @@ class HumanGame:
             if err:
                 raise RuntimeError(err)
         if not self.clocks[self.me].stop():
+            self.expired = True         # stays expired: a retry must not slip the move through
             raise RuntimeError("Your time ran out")
         num = len(self.moves) + 1
+        try:
+            if x >= 0:
+                data = (0 if c == 1 else 1) << 15 | 1024 | (x & 31) << 5 | (y & 31)
+                await self.s.send(P["MOVE_EX"], struct.pack(">HHIHH", self.room, data, self.s.unique.get(self.room, 0), num, num + 1))
+            else:
+                txt = f"SKI 0 {num + 1}\n".encode()
+                await self.s.send(P["MOVE"], struct.pack(">HBBIHH", self.room, self.owner, 1, self.s.unique.get(self.room, 0), num, 0) + txt + b"\0")
+        except Exception:
+            self.clocks[self.me].run()  # nothing went out: it's still your turn
+            raise
         if x >= 0:
-            data = (0 if c == 1 else 1) << 15 | 1024 | (x & 31) << 5 | (y & 31)
-            await self.s.send(P["MOVE_EX"], struct.pack(">HHIHH", self.room, data, self.s.unique.get(self.room, 0), num, num + 1))
             self.board.play(x, y, c)
         else:
-            txt = f"SKI 0 {num + 1}\n".encode()
-            await self.s.send(P["MOVE"], struct.pack(">HBBIHH", self.room, self.owner, 1, self.s.unique.get(self.room, 0), num, 0) + txt + b"\0")
-            await self.s.send(P["PASS"], self.cvn(self.opp))
+            try:
+                await self.s.send(P["PASS"], self.cvn(self.opp))
+            except Exception as e:      # the pass itself (SKI) went out; this is only the notice to the opponent
+                log.warning("Tygem game %s: pass notice not sent: %r", self.room, e)
             self.board.ko = None
         self.moves.append([x, y])
         self.clocks[self.opp_color].run()
@@ -220,6 +241,13 @@ class HumanGame:
         if self.done_sent:
             return
         self.done_sent = True
+        try:
+            await self._send_done(winner, how, margin)
+        except Exception:
+            self.done_sent = False      # didn't go out: a later notice or the fallback can try again
+            raise
+
+    async def _send_done(self, winner, how, margin=0):
         if how == "resignation":
             code = WIN[f"{winner}_resign"]
         elif how == "time":
@@ -259,6 +287,8 @@ class HumanGame:
     def toggle_dead(self, x, y):
         if self.phase != "stone removal":
             raise RuntimeError("Not counting yet")
+        if self.result_mine:
+            raise RuntimeError("You've already accepted this count — reject it first to change the dead stones")
         if not self.board.b[y][x]:
             raise RuntimeError("Tap a stone")
         g, _ = self.board.group(x, y)
@@ -287,11 +317,12 @@ class HumanGame:
 
     async def check_both(self):
         if self.result_mine and self.result_partner and self.phase == "stone removal":
-            s = self.score or self.board.score(self.removed, self.komi)
-            diff = s["black"] - s["white"]
-            winner = None if diff == 0 else ("black" if diff > 0 else "white")
             await asyncio.sleep(1.5)          # usually the other client's DONE_IND arrives first; it decides
-            if self.phase == "stone removal":
+            # look again after the wait: a rejection and a new count may have happened meanwhile
+            if self.phase == "stone removal" and self.result_mine and self.result_partner:
+                s = self.score or self.board.score(self.removed, self.komi)
+                diff = s["black"] - s["white"]
+                winner = None if diff == 0 else ("black" if diff > 0 else "white")
                 await self.send_done(winner, "score", abs(diff))
 
     async def back_to_play(self, why):
@@ -337,7 +368,13 @@ class HumanGame:
         if x >= 0:
             err = self.board.play(x, y, col)
             if err:
+                # ConnorGo's board and Tygem's disagree: playing on would show a wrong board and count it wrong
                 log.warning("Tygem game %s: opponent move %s,%s rejected locally: %s", self.room, x, y, err)
+                await self.s.notice("ConnorGo lost track of this Tygem board — please finish the game in the Tygem app")
+                self.phase, self.outcome, self.winner = "finished", "board out of sync — see the Tygem app", None
+                self.watch.cancel()
+                await self.s.push(self)
+                return
         else:
             self.board.ko = None
         self.moves.append([x, y])
@@ -473,7 +510,15 @@ class PlaySession:
                 self.ready.set_exception(RuntimeError(self.error or "Tygem closed the connection"))
             for g in list(self.games.values()):
                 if g.phase in ("play", "stone removal", "ending"):
-                    await self.notice("Lost the connection to Tygem during your game — reconnect by opening it again")
+                    # ConnorGo can't rejoin a Tygem room, so end it here; Tygem decides the real result
+                    g.phase, g.outcome, g.winner = "finished", "connection lost — see the Tygem app for the result", None
+                    g.watch.cancel()
+                    await self.notice("Lost the connection to Tygem during your game. ConnorGo can't rejoin it: "
+                                      "finish it in the Tygem app if it's still going")
+                    try:
+                        await self.push(g)
+                    except Exception:
+                        pass
             await self.o.hub.broadcast(self.o.seeks_msg())
 
     async def idle_loop(self):
@@ -564,13 +609,14 @@ class PlaySession:
             await self.on_invite_rsp(d)
         elif cmd == P["CREATE_RSP"]:
             room, bok, _ch, uid = struct.unpack_from(">HBBI", d, 4)
+            who, self.creating = getattr(self, "creating", None), None      # the room is for this player
             if bok != 1:
                 await self.notice("Tygem couldn't create the game room")
                 self.fixed = None
                 return
             self.unique[room] = uid
             self.host_rooms.add(room)
-            opp = self.outgoing.get(self.fixed or "")
+            opp = self.outgoing.get(who or self.fixed or "")
             if not opp:
                 await self.send(P["UNJOIN_REQ"], struct.pack(">HBB", room, 0, 0))
                 return
@@ -752,7 +798,12 @@ class PlaySession:
             await self.notice(f"{frm.nick} {why}")
             await self.o.hub.broadcast(self.o.seeks_msg())
             return
-        self.fixed = frm.nick
+        if getattr(self, "creating", None) and self.creating != frm.nick and time.time() - self.creating_t < 30:
+            self.outgoing.pop(frm.nick, None)
+            await self.notice(f"{frm.nick} also accepted, but you're already starting a game with {self.creating}")
+            return
+        self.fixed = self.creating = frm.nick
+        self.creating_t = time.time()
         size = out["settings"].get("size", 19)
         setup = LINE_SETUP.get(size, 0)
         userdef = (0 | setup << 8) << 16
@@ -833,7 +884,7 @@ class PlaySession:
         # Show the host's settings and let you decide (Accept / Decline in the Play tab).
         size = self.fixed_size
         if m["rule"] > 1:
-            colour, extra = "White" if m["dolsel"] == 0 else "Black", f"{m['rule']} handicap stones"
+            colour, extra = "White" if m["dolsel"] == 0 else "Black", f"{m['rule']} handicap stones (ConnorGo can't play handicap games yet: decline)"
         else:
             colour, extra = "White" if m["dolsel"] == 0 else "Black", f"komi {6.5 - m['dum']:g}"
         if m["dolsel"] not in (0, 1):
@@ -851,6 +902,9 @@ class PlaySession:
             raise RuntimeError("Those settings are no longer on offer")
         d = off["d"]
         m = self.parse_qcn(d)
+        if accept and m["rule"] > 1:
+            self.offers[nick] = off     # keep it so Decline still works
+            raise RuntimeError("ConnorGo can't play handicap games on Tygem yet — decline, or play it in the Tygem app")
         body = bytearray(d[4:])
         # swap sender and receiver: id+geuk blocks and nick blocks, flip the colour, response 1
         body[0:16], body[16:32] = d[4 + 16:4 + 32], d[4:4 + 16]

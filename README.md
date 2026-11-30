@@ -127,6 +127,9 @@ apps and websites do. They are **off by default**; turn them on under **Me → E
 - They can stop working at any time when those services change their apps.
 - **Those services may suspend accounts that sign in through an unofficial client.** Use them only if you accept that
   risk for your account.
+- **Fox and Tygem connections aren't encrypted** (their own apps connect the same way). Your Tygem password and Fox's
+  session token travel in readable form, so someone on the same network could see them. Use a password you don't use
+  anywhere else. PlayGo uses an encrypted connection. Watching as a guest sends no login at all.
 - ConnorGo never works around paid features or limits, and it doesn't automate play. Please keep it that way in forks.
 
 ## Updates

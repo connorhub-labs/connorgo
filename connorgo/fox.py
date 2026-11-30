@@ -46,6 +46,8 @@ def md5(s):
 
 # ---------- tiny protobuf ----------
 def varint(n):
+    if not -(1 << 63) <= n < (1 << 64):
+        raise ValueError(f"number out of range for Fox: {n}")    # would never terminate below
     if n < 0:
         n += 1 << 64
     out = bytearray()
@@ -273,6 +275,11 @@ class Fox:
             lst = self.pending.get((msg_id, server_type), [])
             if fut in lst:
                 lst.remove(fut)
+            # its reply may still come and would be taken as the answer to the next request of this kind:
+            # start a fresh connection instead (rare: Fox normally answers within a second)
+            log.warning("Fox didn't answer message %s: reconnecting", msg_id)
+            if self.writer:
+                self.writer.close()
             raise RuntimeError("Fox didn't answer")
 
     async def read_frame(self, reader):
@@ -290,6 +297,13 @@ class Fox:
             try:
                 async with aiohttp.ClientSession(headers={"User-Agent": "UnityPlayer"}) as session:
                     d = await self.http_login(session)
+                if getattr(self, "uid", None) not in (None, int(d["uid"])):
+                    # a different account: the previous one's games, sync state and search aren't ours
+                    for gid in list(self.mine):
+                        self.watching.discard(gid)
+                        self.games.pop(gid, None)
+                    self.mine.clear(); self.syn.clear()
+                    self.overview, self.seeking = [], None
                 self.uid = int(d["uid"])
                 # keep the account fields of the login reply (never the tokens) for the Profile tab
                 self.login_info = {k: v for k, v in d.items()
@@ -330,6 +344,11 @@ class Fox:
                 log.warning("Fox: %r", e)
                 self.error = str(e)[:200]
             self.connected = False
+            if self.writer:
+                try:
+                    self.writer.close()
+                except Exception:
+                    pass
             self.writer = None
             for lst in self.pending.values():
                 for f in lst:
@@ -735,6 +754,9 @@ class Fox:
             self.hub.gamelog.raw(self.name, gid, "out", op=op, x=m.get("x"), y=m.get("y"), syn=self.syn.get(gid, 0),
                                  my_color=g["uids"].get(self.uid), moves=len(g["moves"]), svr=st, sid=sid)
             if op == "move":
+                n = int(g.get("size") or 19)
+                if not (0 <= int(m["x"]) < n and 0 <= int(m["y"]) < n):
+                    raise RuntimeError("That point isn't on the board")
                 col = 1 if g["uids"].get(self.uid) == "black" else 2
                 await self.send(201, st, f_int(1, int(m["x"])) + f_int(2, int(m["y"])) + f_int(3, col)
                                 + f_bytes(4, f_int(1, self.syn.get(gid, 0))) + f_bytes(6, key), sid)
@@ -791,11 +813,9 @@ class Fox:
             await self.hub.broadcast(self.seeks_msg())
             return {"field": field}
         if op == "cancel_seek":
-            try:
-                await self.request(100139, SVR_GAME_MGR, b"")
-            finally:
-                self.seeking = None
-                await self.hub.broadcast(self.seeks_msg())
+            await self.request(100139, SVR_GAME_MGR, b"")   # on failure the search stays visible to retry
+            self.seeking = None
+            await self.hub.broadcast(self.seeks_msg())
             return None
         if op in ("mark_dead", "accept_score", "reject_score"):
             raise RuntimeError("Scoring requests on Fox aren't supported yet — finish by resignation or let Fox count")

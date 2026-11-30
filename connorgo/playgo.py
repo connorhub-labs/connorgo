@@ -58,6 +58,7 @@ class PlayGo:
         asyncio.create_task(self.run())
 
     async def relogin(self):
+        self.login_gen = getattr(self, "login_gen", 0) + 1
         self.user = self.id_token = self.cognito = None
         self.overview = []
         if self.ws:
@@ -89,14 +90,20 @@ class PlayGo:
             return {}
 
     async def login(self):
+        gen = getattr(self, "login_gen", 0)
         cred = self.read_cred(self.name)
         if not cred:
             self.user, self.id_token, self.error = None, None, None
             return
         loop = asyncio.get_running_loop()
         try:
-            self.cognito = await loop.run_in_executor(None, self._cognito_login, cred[0], cred[1])
+            cognito = await loop.run_in_executor(None, self._cognito_login, cred[0], cred[1])
+            if gen != getattr(self, "login_gen", 0):
+                return                    # the login was changed while this one ran: don't publish the old account
+            self.cognito = cognito
         except Exception as e:
+            if gen != getattr(self, "login_gen", 0):
+                return
             msg = str(e)
             if "NotAuthorized" in msg or "Incorrect" in msg:
                 msg = "wrong email/username or password (try the email you signed up with)"
@@ -111,6 +118,14 @@ class PlayGo:
         self.token_exp = cl.get("exp", time.time() + 3000)
         self.user = {"id": cl.get("sub"), "username": cl.get("preferred_username") or cl.get("cognito:username") or (cred[0] if cred[0] != "refresh-token" else "")}
         self.error = None
+        if getattr(self, "owner_id", None) not in (None, self.user["id"]):
+            # a different account: its games and search aren't ours any more (public watches stay)
+            mine = [gid for gid, g in self.games.items() if g.get("color") in (1, 2)]
+            for gid in mine:
+                self.games.pop(gid, None)
+                self.watching.discard(gid)
+            self.overview, self.seeking = [], None
+        self.owner_id = self.user["id"]
         try:
             me = await self.rest("GET", "/me")
             u = (me or {}).get("user") or me or {}
@@ -502,7 +517,10 @@ class PlayGo:
             gid = d.get("gameId")
             if gid:
                 self.watching.add(gid)
-                await self.connect_game(gid)
+                try:
+                    await self.connect_game(gid)
+                except Exception as e:      # the game exists: return it; opening it again subscribes
+                    log.info("PlayGo: created %s but couldn't subscribe yet: %r", gid, e)
                 self.refresh_overview_soon()
             return {"game_id": gid}
         if op == "create_seek":
@@ -514,11 +532,9 @@ class PlayGo:
             await self.hub.broadcast(self.seeks_msg())
             return {"status": d.get("status")}
         if op == "cancel_seek":
-            try:
-                await self.rest("POST", "/matchmaking/cancel", {})
-            finally:
-                self.seeking = None
-                await self.hub.broadcast(self.seeks_msg())
+            await self.rest("POST", "/matchmaking/cancel", {})   # on failure the search stays visible to retry
+            self.seeking = None
+            await self.hub.broadcast(self.seeks_msg())
             return None
         if op == "accept_seek":
             raise RuntimeError("PlayGo pairs players automatically — use Post game to search")
