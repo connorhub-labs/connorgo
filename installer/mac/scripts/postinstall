@@ -32,7 +32,7 @@ CG="$(uv tool dir --bin)/connorgo"
 for i in $(seq 1 90); do
     if curl -fsS -m 5 -o /dev/null http://127.0.0.1:8101/api/settings; then
         echo "ConnorGo is installed and running."
-        open http://localhost:8101 || true
+        "$CG" open || open http://localhost:8101 || true
         exit 0
     fi
     sleep 1

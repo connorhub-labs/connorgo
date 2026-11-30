@@ -10,7 +10,6 @@ import sys
 import threading
 import time
 import urllib.request
-import webbrowser
 
 HERE = pathlib.Path(__file__).resolve().parent
 PORT = int(os.environ.get("CONNORGO_PORT", "8101"))
@@ -62,7 +61,8 @@ def main():
     state = {"up": running()}
 
     def open_page(icon=None, item=None):
-        webbrowser.open(URL)
+        from appwindow import open_app
+        open_app(URL)
 
     def restart(icon, item):
         threading.Thread(target=restart_server, daemon=True).start()

@@ -12,6 +12,8 @@ install sees it within a day.
   success. The Mac installer and the tray icon got the same fix.
 - No more console windows flashing on Windows when the Me tab checks Tailscale (for example after turning on the
   experimental servers).
+- ConnorGo opens in its own window with the Go stone icon and no address bar (Start menu shortcut, tray icon,
+  the end of setup, and the new `connorgo open`), using Edge or Chrome. Without either it opens a normal browser tab.
 - The phone link in Me → Phone or tablet now has a QR code to scan with the phone's camera.
 
 ## 0.9.8

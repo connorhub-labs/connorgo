@@ -1,7 +1,8 @@
 """ConnorGo command line.
 
     connorgo                 run ConnorGo (open http://localhost:8101)
-    connorgo --open          run it and open the page in your browser
+    connorgo --open          run it and open the page
+    connorgo open            open ConnorGo in its own app window (Edge/Chrome), or a browser tab
     connorgo autostart on    start ConnorGo now and every time you log in (Mac, Windows, Linux)
     connorgo autostart off   stop starting it at login (and stop the running copy)
     connorgo autostart       show whether it starts at login
@@ -41,8 +42,8 @@ if HERE not in sys.path:
 def run(open_browser=False):
     if open_browser:
         import threading
-        import webbrowser
-        threading.Timer(2.0, lambda: webbrowser.open(URL)).start()
+        from appwindow import open_app
+        threading.Timer(2.0, lambda: open_app(URL)).start()
     import server
     server.main()
 
@@ -284,6 +285,10 @@ def main():
             return 0
         print("ConnorGo is not running")
         return 1
+    if args[:1] == ["open"]:
+        from appwindow import open_app
+        open_app(URL)
+        return 0
     if args[:1] == ["doctor"]:
         return doctor()
     if args[:1] == ["report"]:
