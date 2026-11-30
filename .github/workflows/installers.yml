@@ -46,7 +46,9 @@ jobs:
       - name: Install it (silently, from this commit)
         run: |
           $env:CONNORGO_INSTALL_SPEC = "connorgo[playgo,tray] @ " + ([Uri]"$env:RUNNER_TEMP\current.zip").AbsoluteUri
-          $p = Start-Process "$env:RUNNER_TEMP\out\ConnorGo-Setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          # wait for the setup program itself: Start-Process -Wait would also wait for ConnorGo, which keeps running
+          $p = Start-Process "$env:RUNNER_TEMP\out\ConnorGo-Setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $p.WaitForExit(600000)) { throw "setup didn't finish in 10 minutes" }
           Get-Content "$env:LOCALAPPDATA\ConnorGo\install.log" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
 
@@ -63,8 +65,11 @@ jobs:
 
       - name: Uninstall it
         run: |
-          $p = Start-Process "$env:LOCALAPPDATA\ConnorGo\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
-          Start-Sleep -Seconds 5
+          $p = Start-Process "$env:LOCALAPPDATA\ConnorGo\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+          if (-not $p.WaitForExit(300000)) { throw "uninstall didn't finish in 5 minutes" }
+          # the uninstaller hands over to a copy of itself in TEMP and exits: wait for the program to be gone
+          foreach ($i in 1..60) { if (-not (Test-Path "$env:USERPROFILE\.local\bin\connorgo.exe")) { break }; Start-Sleep -Seconds 2 }
+          Start-Sleep -Seconds 3
           $up = $true; try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://localhost:8101/api/settings | Out-Null } catch { $up = $false }
           if ($up) { throw "ConnorGo is still running after uninstall" }
           $startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
