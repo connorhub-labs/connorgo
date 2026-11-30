@@ -800,17 +800,19 @@ export class KGS implements Adapter {
         const me = this.meRole(g.summary.players);
         if (!me) throw new Error("You're not playing in this game");
         if (!this.moves(gid).some((x) => x[2] === me)) throw new Error("There's no move of yours to take back yet");
-        await this.post({ type: "GAME_UNDO_REQUEST", channelId: gid });
         g.undo = { by: this.user?.username ?? null, role: me, state: "asked" };
-        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: g.undo });
+        try { await this.post({ type: "GAME_UNDO_REQUEST", channelId: gid }); } catch (e) { g.undo = null; throw e; }
+        if (g.undo) await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: g.undo });
         return null;
       }
       case "undo_accept": {
         const gid = pyInt(gidRaw), g = this.games.get(gid);
         if (!g?.undo || g.undo.by === this.user?.username) throw new Error("No undo request to answer");
-        await this.post({ type: "GAME_UNDO_ACCEPT", channelId: gid });
+        // mark it first: KGS can deliver the take-back before post() returns, and that clears the request
+        const was = g.undo;
         g.undo = { ...g.undo, state: "accepted" };
-        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: g.undo });
+        try { await this.post({ type: "GAME_UNDO_ACCEPT", channelId: gid }); } catch (e) { g.undo = was; throw e; }
+        if (g.undo) await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: g.undo });
         return null;
       }
       case "undo_decline": {
