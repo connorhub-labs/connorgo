@@ -64,7 +64,9 @@ test("KGS signs in over the long poll, and stops for a wrong password", async ()
   try {
     await until(() => k.connected);
     assert.deepEqual(k.status(), { label: "KGS", connected: true, user: { id: "chris", username: "chris", rank: "5k" }, error: null, signed_in: true });
-    const sent = f.requests.filter((r) => r.method === "POST").map((r) => JSON.parse(r.body!).type);
+    const posts = () => f.requests.filter((r) => r.method === "POST").map((r) => JSON.parse(r.body!).type);
+    await until(() => posts().length >= 3);              // the two list joins go out right after LOGIN_SUCCESS
+    const sent = posts();
     assert.deepEqual(sent.slice(0, 3), ["LOGIN", "GLOBAL_LIST_JOIN_REQUEST", "GLOBAL_LIST_JOIN_REQUEST"]);
     loginOk = false;
     await k.relogin();
