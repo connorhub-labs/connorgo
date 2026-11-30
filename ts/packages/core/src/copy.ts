@@ -116,13 +116,15 @@ export async function receive(hub: Hub, code: unknown) {
   for (const [k, v] of Object.entries(files)) await hub.platform.storage.set(k, v);
   const d = describe(files);
   hub.platform.log.info(`copy received: ${d.servers.length} logins${d.ogs_oauth ? " + OGS sign-in" : ""}${d.settings ? " + settings" : ""}`);
+  const started = new Set<string>();
   if (d.settings) {
     const on: string[] = (await hub.store.settings()).experimental ?? [];
-    for (const k of on) await startExperimental(hub, k).catch(() => false);
+    for (const k of on) if (await startExperimental(hub, k).catch(() => false)) started.add(k);
   }
   const relog = new Set(d.servers);
   if (d.ogs_oauth) relog.add("ogs");
-  for (const s of relog) await hub.adapters.get(s)?.relogin().catch(() => {});
+  // servers just started read the copied login as they start; the others sign in again with it
+  for (const s of relog) if (!started.has(s)) await hub.adapters.get(s)?.relogin().catch(() => {});
   await hub.broadcast(hub.status());
   return { status: 200, body: { ok: true, ...d } };
 }

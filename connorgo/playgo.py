@@ -198,7 +198,10 @@ class PlayGo:
                 if self.session:
                     await self.session.close()
                 self.session = aiohttp.ClientSession(headers=HEADERS)
+                gen = getattr(self, "login_gen", 0)
                 await self.login()
+                if gen != getattr(self, "login_gen", 0):
+                    continue                  # the login changed while signing in: sign in again with the new one
                 url = f"{WS}?idToken={self.id_token}" if self.id_token else f"{WS}?guestId={self.guest}"
                 async with self.session.ws_connect(url, heartbeat=None, max_msg_size=0) as ws:
                     self.ws = ws

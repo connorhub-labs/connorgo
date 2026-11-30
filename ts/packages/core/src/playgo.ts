@@ -196,7 +196,9 @@ export class PlayGo implements Adapter {
     while (!this.stopped) {
       try {
         this.session = new HttpSession(this.hub.platform.http, { ...HEADERS });
+        const gen = this.loginGen;
         await this.login();
+        if (gen !== this.loginGen) continue;     // the login changed while signing in: sign in again with the new one
         const url = this.idToken ? `${PLAYGO_WS}?idToken=${this.idToken}` : `${PLAYGO_WS}?guestId=${this.guest}`;
         const ws = await this.hub.platform.ws.connect(url, { ...HEADERS });
         this.ws = ws;
