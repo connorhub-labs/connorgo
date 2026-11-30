@@ -31,78 +31,66 @@ when you send a problem report after seeing it.
 
 ## Install
 
-### Download
+Download ConnorGo for your device from the [latest release](https://github.com/connorhub-labs/connorgo/releases/latest).
+Everything it needs is in the download, so installing takes a moment. Your logins and game history stay on your device.
+The downloads aren't signed by Apple or Microsoft yet, so the first time your device asks whether to trust them; the
+steps below show what to tap.
 
-- **Windows:** [ConnorGo-Setup.exe](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe)
-- **Mac:** [ConnorGo.pkg](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg) (Apple silicon and Intel)
-- **Linux** (x64 or ARM64, e.g. a Raspberry Pi): `curl -fsSL https://github.com/connorhub-labs/connorgo/releases/latest/download/get-connorgo.sh | sh`
-- **Android:** [ConnorGo.apk](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.apk), when the latest release lists it
-- **iPhone and iPad:** coming through TestFlight; until then use the page from a computer running ConnorGo (below)
+### Windows
 
-Open it and follow the steps. On a computer it sets ConnorGo up for your account (no administrator password on
-Windows or Linux), starts it now and every time you log in, puts a Go stone icon in the tray / menu bar, and opens it
-in its own window (or **http://localhost:8101**). Everything it needs is in the download, so it only takes a moment.
-On a phone, ConnorGo runs inside the app itself: no computer needed.
+1. Download [ConnorGo-Setup.exe](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe) and open it.
+2. If you see "Windows protected your PC", click **More info**, then **Run anyway**.
+3. Click through the setup. No administrator password is needed.
 
-The installers aren't signed yet, so the first time your device asks whether to trust them:
+ConnorGo opens in its own window, starts by itself when you log in, and has a Go stone icon in the tray. Open it later
+from the Start menu. To remove it: Settings → Apps → ConnorGo → Uninstall.
 
-- **Windows** shows "Windows protected your PC": click **More info**, then **Run anyway**.
-- **Mac** says it can't verify the installer: open **System Settings → Privacy & Security**, scroll down to the
-  message about ConnorGo.pkg, click **Open Anyway**, and confirm. (On older macOS, right-click the file and choose
-  **Open**.)
-- **Android** asks to allow installing apps from your browser or Files app: allow it for this install.
+### Mac
 
-To remove it: **Windows** Settings → Apps → ConnorGo → Uninstall; **Mac and Linux** run `connorgo uninstall` in a
-terminal; **Android** like any app. Your logins and game logs stay in the `.connorgo` folder in your home folder until
-you delete it.
+1. Download [ConnorGo.pkg](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg) (Apple silicon and Intel) and open it.
+2. If the Mac says it can't verify the installer, open **System Settings → Privacy & Security**, scroll down to the
+   message about ConnorGo.pkg, click **Open Anyway**, and confirm. (On older macOS, right-click the file and choose
+   **Open**.)
+3. Click through the installer; it asks for your Mac password once.
 
-Coming from the Python version? Install over it, or use **Me → Updates → Update now**: it moves to this version with
-your logins, settings and game logs.
+ConnorGo opens in its own window, starts by itself when you log in, and has a Go stone in the menu bar. It's also in
+your Applications folder. To remove it, run `connorgo uninstall` in Terminal.
 
-### Ask an AI assistant
+### Linux (x64 or ARM64, including a Raspberry Pi)
 
-Any AI assistant can install it for you. Say:
+1. Download [connorgo-linux-x64.tar.gz](https://github.com/connorhub-labs/connorgo/releases/latest/download/connorgo-linux-x64.tar.gz)
+   (most PCs) or [connorgo-linux-arm64.tar.gz](https://github.com/connorhub-labs/connorgo/releases/latest/download/connorgo-linux-arm64.tar.gz)
+   (Raspberry Pi and other ARM computers).
+2. Unpack it, then run `connorgo/install.sh` from the unpacked folder. It installs for your account only (no `sudo`).
 
-> Install ConnorGo from https://github.com/connorhub-labs/connorgo on this computer by following its INSTALL_WITH_AI.md,
-> set it to start automatically, and help me use it on my phone.
+ConnorGo starts now and when you log in, and appears in your app menu. On a Raspberry Pi with no one logged in, run
+`sudo loginctl enable-linger $USER` once so it also starts at boot. To remove it, run `connorgo uninstall`.
 
-- **Assistants that can use your computer** do it all themselves: [Claude Code](https://claude.com/claude-code) or the
-  Claude desktop app, OpenAI Codex, Gemini CLI, GitHub Copilot in agent mode, Cursor and similar.
-- **Chat assistants** (ChatGPT, Claude or Gemini in a browser or on your phone) can't run anything on your computer, so
-  they walk you through it instead: one command at a time to paste into Terminal or PowerShell. If one says it can't
-  open the link, give it the plain-text guide:
-  `https://raw.githubusercontent.com/connorhub-labs/connorgo/main/INSTALL_WITH_AI.md`
+### Android
 
-Either way it follows [INSTALL_WITH_AI.md](INSTALL_WITH_AI.md): installs it (no admin rights needed), sets it to start
-when you log in, opens it, and sets up phone access with Tailscale if you want. You then add your server logins yourself
-in the page; the instructions tell the assistant never to handle your passwords. If something goes wrong, it offers to
-send a problem report for you, showing it to you first, with personal details removed.
+1. On the phone, open [ConnorGo.apk](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.apk)
+   to download it.
+2. Open the download (tap the notification, or find it in **Files → Downloads**).
+3. If Android says your browser or Files app isn't allowed to install apps, tap **Settings**, turn on
+   **Allow from this source**, and go back.
+4. Tap **Install**. If Google Play Protect warns that it doesn't recognise the app, tap **More details**, then
+   **Install anyway**.
+5. Open ConnorGo and add your server logins under **Me → Manage logins**.
 
-### One command
+Everything runs on the phone; no computer is needed. A game keeps its connection when you switch to another app.
+When **Me → Updates** shows a new version, download ConnorGo.apk again from the same link and install it: it updates in
+place and keeps your logins. To remove it, uninstall it like any app (this deletes the logins saved in it).
 
-On Linux (and any Mac or Linux terminal), the line under Download installs it for your account. Then:
+### iPhone and iPad
 
-```sh
-connorgo status          # is it running?
-connorgo open            # open it in its own window
-connorgo autostart off   # stop starting it at login (on: connorgo autostart on)
-connorgo doctor          # diagnostics for a bug report (no passwords, usernames or tokens)
-connorgo report "what went wrong"   # send a problem report, shown to you first
-connorgo uninstall
-```
+Not in the App Store yet. Until it is, use ConnorGo on your iPhone or iPad through a computer running it (see
+[Using it on your phone or tablet](#using-it-on-your-phone-or-tablet)).
 
-To work on the code: `cd ts && npm ci && npm start` (see [ts/README.md](ts/README.md)).
+### After installing
 
-### Docker
-
-```sh
-docker build -t connorgo .
-docker run -d --name connorgo --restart unless-stopped -p 127.0.0.1:8101:8101 -v connorgo-data:/data connorgo
-```
-
-Publish the port to `127.0.0.1` as shown: ConnorGo has no password of its own (see [Security](#security)).
-To keep it running on a Linux box or Raspberry Pi without Docker, `connorgo autostart on` works there too
-(add `sudo loginctl enable-linger $USER` so it starts at boot), or see `deploy/connorgo.service`.
+Add your Go server logins under **Me → Manage logins**. If something goes wrong, **Me → Report a problem** sends the
+developers a report (shown to you first, with personal details removed). Coming from the older Python version? Install
+over it: your logins, settings and game history carry over.
 
 ### Settings
 

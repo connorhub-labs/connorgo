@@ -6,11 +6,9 @@ rights except where marked. They work with any assistant: Claude, ChatGPT/Codex,
 **If you can run commands on this computer** (Claude Code, the Claude desktop app, Codex, Gemini CLI, Copilot agent
 mode, Cursor and similar), run the steps yourself.
 
-**If you can't** (a chat in a browser or phone app), guide the person instead: ask which operating system they use, then
-give **one step at a time**, each as a single command in a code block with a one-line explanation of what it does and
-where to paste it (Terminal on macOS, PowerShell on Windows). Ask them to paste back what it printed before moving on,
-and use that to decide the next step. Tell them how to open the terminal the first time. Don't give the whole list at
-once.
+**If you can't** (a chat in a browser or phone app), guide the person instead: ask which device they use, then give
+**one step at a time** (which link to open, what to click or tap) and ask what they see before moving on. Don't give the
+whole list at once.
 
 Repository: `https://github.com/connorhub-labs/connorgo`
 
@@ -25,87 +23,61 @@ Repository: `https://github.com/connorhub-labs/connorgo`
 - Ask before anything that needs an administrator password (`sudo`, a UAC prompt).
 - Tell the person in one line what you're about to install before you install it.
 
-## 0. The person just wants it installed?
-
-Point them to the downloads first; they need no command line:
-Windows https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe and Mac
-https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg (unsigned: on Windows "More info → Run
-anyway", on a Mac System Settings → Privacy & Security → Open Anyway). On Android, the release page's `ConnorGo.apk`
-when it's listed. Continue with the steps below if they'd rather you did it, they're on Linux or a server, or the
-download doesn't work for them.
-
 ## 1. Find out where you are
 
-Check the operating system (macOS, Windows or Linux) and whether ConnorGo is already installed:
+Ask (or check) which device they're installing on: Windows, Mac, Linux (x64 or ARM64), Android, or iPhone/iPad. On a
+computer, check whether ConnorGo is already there:
 
 ```sh
-connorgo status        # "ConnorGo is running: ..." means it's installed and running: skip to step 5
+connorgo status        # "ConnorGo is running: ..." means it's installed and running: skip to step 3
 ```
 
-## 2. Nothing to prepare
+## 2. Install it with the download
 
-ConnorGo brings its own runtime: no Python, Node or other tools to install first.
+ConnorGo is installed only from its downloads on the latest release
+(https://github.com/connorhub-labs/connorgo/releases/latest). Each one carries everything it needs. Walk the person
+through the steps for their device (the README's Install section has the same steps):
 
-## 3. Install ConnorGo
+- **Windows:** download https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe and open
+  it. On "Windows protected your PC": **More info → Run anyway**. No administrator password.
+- **Mac:** download https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg and open it. If
+  macOS can't verify it: **System Settings → Privacy & Security → Open Anyway**. The installer asks for their Mac
+  password: let them type it.
+- **Linux:** download `connorgo-linux-x64.tar.gz` (most PCs) or `connorgo-linux-arm64.tar.gz` (Raspberry Pi) from
+  https://github.com/connorhub-labs/connorgo/releases/latest/download/, unpack it, and run `connorgo/install.sh` (no
+  sudo). On a Pi that should start at boot with no one logged in, `sudo loginctl enable-linger $USER` (ask first).
+- **Android:** on the phone, open https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.apk,
+  open the download, allow installing from that app if asked (**Settings → Allow from this source**), tap **Install**,
+  and if Play Protect warns, **More details → Install anyway**. Then skip to step 5; steps 3 and 4 are for computers.
+- **iPhone/iPad:** there's no app yet. Install ConnorGo on one of their computers and set up step 4.
 
-- **Linux** (x64 or ARM64, including a Raspberry Pi), for this user (no root):
-  ```sh
-  curl -fsSL https://github.com/connorhub-labs/connorgo/releases/latest/download/get-connorgo.sh | sh
-  ```
-  It installs to `~/.local/share/connorgo`, puts `connorgo` in `~/.local/bin`, adds an app-menu entry, and starts it
-  at login with a systemd user service. If `~/.local/bin` isn't on the PATH, use the full path.
-- **Windows** (PowerShell, no admin): download and run the setup silently:
-  ```powershell
-  $f = "$env:TEMP\ConnorGo-Setup.exe"; Invoke-WebRequest -UseBasicParsing https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe -OutFile $f; Start-Process $f -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
-  ```
-  `connorgo` is then in `%LOCALAPPDATA%\ConnorGo\bin` (on the PATH in new terminals).
-- **macOS**: download `ConnorGo.pkg` and open it (`open ~/Downloads/ConnorGo.pkg`); it asks the person for their
-  password, so let them click through it. `connorgo` is then in `/usr/local/bin`.
+If you can run commands on their computer, you may download the file and open it for them, but the person clicks
+through any security prompt and types any password themselves.
 
-The installers already start ConnorGo now and at every login; step 4 is only for changing that.
+The computer installers start ConnorGo now and at every login, so there's nothing more to set up.
 
-## 4. Start it, now and at every login
+## 3. Open it
 
-The installers do this. To change it later:
-
-```sh
-connorgo autostart on      # or off
-connorgo status
-```
-
-`autostart on` sets up a LaunchAgent on macOS, a Startup item on Windows or a user service on Linux, and starts it.
-
-- On a headless Linux box such as a Raspberry Pi, it only starts at boot (before anyone logs in) after
-  `sudo loginctl enable-linger $USER`. Ask the person before running it.
-- If they'll open it through their own domain name (a reverse proxy such as Caddy or nginx), set `CONNORGO_HOSTS` to
-  that name before `autostart on` (for example `CONNORGO_HOSTS=go.example.com connorgo autostart on`); otherwise
-  ConnorGo refuses that name. Never put it on a public address without their own sign-in in front of it.
-- If port 8101 is taken, set `CONNORGO_PORT` (for example `CONNORGO_PORT=8102 connorgo autostart on`); the setting is
-  remembered by the start-at-login entry.
-
-## 5. Open it
-
-Open `http://localhost:8101` (or the port you set with `CONNORGO_PORT`) in the person's browser (`open` on macOS, `start` on Windows, `xdg-open` on Linux). Tell
-them to add their server logins under **Me → Manage logins**, and point out that people who signed up for OGS with
+The installers open ConnorGo in its own window when they finish; later, it's ConnorGo in the Start menu, Applications
+or the app menu (or `connorgo open`, or `http://localhost:8101` in a browser). Tell them to add their server logins under **Me → Manage logins**, and point out that people who signed up for OGS with
 Google, GitHub or Facebook can use **Connect with OGS** instead of a password.
 
-## 6. Phone and tablet (optional, ask first)
+## 4. Phone and tablet through this computer (optional, ask first)
 
 If the person wants ConnorGo on their phone, away from home too:
 
 1. Check for Tailscale: `tailscale status`. If it's not installed, give them https://tailscale.com/download and let
    them install it and sign in. It adds a network extension the person has to approve, so don't install it silently.
    Their phone needs the Tailscale app too, signed in to the same account.
-2. When `tailscale status` shows it connected, run `tailscale serve --bg 8101` (with their port instead of 8101 if
-   you changed it) (or have them tap **Me → Phone or
+2. When `tailscale status` shows it connected, run `tailscale serve --bg 8101` (or have them tap **Me → Phone or
    tablet → Turn on phone access** in ConnorGo). On Linux this may need `sudo` once, or
    `sudo tailscale set --operator=$USER` first; ask before using sudo.
 3. Give them the `https://<computer>.<tailnet>.ts.net` address it prints. The computer has to stay on and awake.
 
-## 7. Finish
+## 5. Finish
 
 Confirm `connorgo status` says it's running, then tell the person:
-- the address (`http://localhost:8101`, or the port you set with `CONNORGO_PORT`, plus the Tailscale address if you set it up),
+- how to open it (and the Tailscale address if you set it up),
 - that ConnorGo starts by itself when they log in,
 - that their logins and game history are kept in `~/.connorgo` on this computer only.
 
