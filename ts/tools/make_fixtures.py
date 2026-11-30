@@ -287,3 +287,85 @@ async def igs_run():
 
 (OUT / "igs.json").write_text(json.dumps(asyncio.run(igs_run()), indent=1))
 print("igs fixtures written")
+
+# ---------- PlayGo's Cognito sign-in: pycognito's own answers for fixed inputs ----------
+try:
+    from pycognito.aws_srp import AWSSRP, hex_to_long
+    import base64 as _b64
+    cases = []
+    for i, (user, pw) in enumerate([("chris@example.com", "s3cret pass"), ("someone", "pässwörd-ü"), ("x", "y")]):
+        srp = AWSSRP(username=user, password=pw, pool_id="us-east-1_OOZAsx4CY", client_id="3hvi0sjoj4ub0447rgnmcgq24l",
+                     pool_region="us-east-1")
+        srp.small_a_value = hex_to_long(f"{(i + 7) * 0x1F2E3D4C5B6A79881726354453627180:x}" * 7)
+        srp.large_a_value = srp.calculate_a()
+        params = {"USER_ID_FOR_SRP": f"uuid-{i}-abc", "SALT": f"{0xA1B2C3D4E5F60718293A4B5C6D7E8F90 * (i + 3):x}",
+                  "SRP_B": f"{pow(5, 1000 + i, srp.big_n):x}", "SECRET_BLOCK": _b64.b64encode(bytes(range(i, i + 96))).decode(),
+                  "USERNAME": f"internal-{i}"}
+        srp.get_cognito_formatted_timestamp = lambda d, i=i: f"Mon Nov {i + 1} 08:0{i}:05 UTC 2026"
+        resp = srp.process_challenge(params, {"USERNAME": user})
+        cases.append({"user": user, "password": pw, "a": f"{srp.small_a_value:x}", "A": f"{srp.large_a_value:x}",
+                      "params": params, "timestamp": f"Mon Nov {i + 1} 08:0{i}:05 UTC 2026", "response": resp})
+    (OUT / "cognito.json").write_text(json.dumps(cases, indent=1))
+    print("cognito fixtures written")
+except ImportError:
+    print("pycognito not installed: cognito fixtures left as they are")
+
+# ---------- PlayGo: the same PlayGo messages in, everything the page is sent out ----------
+import playgo  # noqa: E402
+
+PG_IN = [
+    {"type": "joined", "gameId": "g1", "size": 9, "color": 1, "komi": 5.5, "handicap": 0, "initialTime": 300, "increment": 20,
+     "players": {"black": {"username": "chris", "elo": 1900}, "white": {"isBot": True}}, "botRank": "5k",
+     "initialStones": [{"color": 2, "x": 4, "y": 4}, {"color": "black", "x": 2, "y": 2}, "junk"],
+     "moves": [{"x": 2, "y": 6, "color": 1}, {"x": -1, "y": -1, "color": 2}], "blackTime": 280, "whiteTime": 300, "turn": 0},
+    {"type": "move", "gameId": "g1", "x": 6, "y": 2, "color": 1, "moveNumber": 3, "blackTime": 270, "whiteTime": 300},
+    {"type": "move", "gameId": "g1", "x": 6, "y": 2, "color": 1, "moveNumber": 3},
+    {"type": "move", "gameId": "g1", "x": -2, "y": -2, "color": 2},
+    {"type": "turn", "gameId": "g1", "turn": 1},
+    {"type": "gamePaused", "gameId": "g1"},
+    {"type": "gameResumed", "gameId": "g1"},
+    {"type": "gameEnd", "gameId": "g1", "winnerColor": 2, "winReason": "", "score": -12.5, "autoscored_removed": [{"x": 1, "y": 1}, [3, 3]]},
+    {"type": "joined", "gameId": "g2", "size": 19, "players": {"black": {"username": "a", "rank": "3d"}, "white": {"username": "b"}}, "initialTime": 45},
+    {"type": "error", "gameId": "g2", "message": "Not your turn"},
+    {"type": "error", "error": "oops"},
+    {"type": "move", "gameId": "nope", "x": 1, "y": 1},
+]
+SPECTATE = {1: {"games": [{"gameId": "s1", "size": 19, "playerBlackName": "x", "playerBlackElo": 2500, "playerWhiteName": "y",
+                           "initialTime": 300, "increment": 5, "moves": [1, 2, 3]},
+                          {"gameId": "s2", "size": 9, "playerBlackName": "p", "playerWhiteName": "q", "playerWhiteElo": 3300, "initialTime": 30, "increment": 3}],
+                "totalPages": 2},
+            2: {"games": [{"gameId": "s3", "size": 7}], "totalPages": 2}}
+PROFILE = {"username": "chris", "elo19": 1950, "elo9": 2210, "eloProvisional": [9],
+           "record": {"19": {"wins": 3, "losses": 4}, "9": {"wins": 10, "losses": 2}}}
+
+
+async def playgo_run():
+    hub = FakeHub()
+    p = playgo.PlayGo(hub, None)
+    p.connected = True
+    sent = []
+    class WS:
+        async def send_str(self, s): sent.append(json.loads(s))
+    p.ws = WS()
+    async def rest(method, path, body=None, auth=True):
+        if path.startswith("/spectate?page="):
+            return SPECTATE[int(path.split("=")[1])]
+        if path.startswith("/users/"):
+            return PROFILE
+        raise RuntimeError("PlayGo: not in this test")
+    p.rest = rest
+    per = []
+    for m in PG_IN:
+        hub.sent.clear()
+        await p.on_message(json.loads(json.dumps(m)))
+        await asyncio.sleep(0)
+        per.append(no_elapsed(list(hub.sent)))
+    p.user = {"id": "u1", "username": "chris"}
+    return {"in": PG_IN, "out": per, "sent": sent, "spectate": {str(k): v for k, v in SPECTATE.items()}, "profile_in": PROFILE,
+            "watchlist": [await p.act("watchlist", {}), await p.act("watchlist", {"size": "9x9"}), await p.act("watchlist", {"size": "other"}),
+                          await p.act("watchlist", {"from": 5})],
+            "profile": await p.profile(), "bots": p.bots_msg(),
+            "ranks": [[e, playgo.playgo_rank(e)] for e in [0, 100, 150, 1050, 1950, 2950, 3099, 3100, 3150, 3250, 3850, 5000, 2250.5, 2350.5]]}
+
+(OUT / "playgo.json").write_text(json.dumps(asyncio.run(playgo_run()), indent=1))
+print("playgo fixtures written")

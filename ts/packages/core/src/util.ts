@@ -204,3 +204,14 @@ export const latin1 = {
   decode: (b: Uint8Array) => { let s = ""; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return s; },
   encode: (s: string) => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 0xff; return b; },
 };
+
+/** Python's round(): halves go to the even neighbour (round(2.5) == 2). */
+export function pyRound(x: number): number {
+  const f = Math.floor(x), d = x - f;
+  if (d > 0.5) return f + 1;
+  if (d < 0.5) return f;
+  return f % 2 === 0 ? f : f + 1;
+}
+
+/** Python's floor division for numbers. */
+export const floorDiv = (a: number, b: number) => Math.floor(a / b);

@@ -1,0 +1,1133 @@
+{
+ "in": [
+  {
+   "type": "joined",
+   "gameId": "g1",
+   "size": 9,
+   "color": 1,
+   "komi": 5.5,
+   "handicap": 0,
+   "initialTime": 300,
+   "increment": 20,
+   "players": {
+    "black": {
+     "username": "chris",
+     "elo": 1900
+    },
+    "white": {
+     "isBot": true
+    }
+   },
+   "botRank": "5k",
+   "initialStones": [
+    {
+     "color": 2,
+     "x": 4,
+     "y": 4
+    },
+    {
+     "color": "black",
+     "x": 2,
+     "y": 2
+    },
+    "junk"
+   ],
+   "moves": [
+    {
+     "x": 2,
+     "y": 6,
+     "color": 1
+    },
+    {
+     "x": -1,
+     "y": -1,
+     "color": 2
+    }
+   ],
+   "blackTime": 280,
+   "whiteTime": 300,
+   "turn": 0
+  },
+  {
+   "type": "move",
+   "gameId": "g1",
+   "x": 6,
+   "y": 2,
+   "color": 1,
+   "moveNumber": 3,
+   "blackTime": 270,
+   "whiteTime": 300
+  },
+  {
+   "type": "move",
+   "gameId": "g1",
+   "x": 6,
+   "y": 2,
+   "color": 1,
+   "moveNumber": 3
+  },
+  {
+   "type": "move",
+   "gameId": "g1",
+   "x": -2,
+   "y": -2,
+   "color": 2
+  },
+  {
+   "type": "turn",
+   "gameId": "g1",
+   "turn": 1
+  },
+  {
+   "type": "gamePaused",
+   "gameId": "g1"
+  },
+  {
+   "type": "gameResumed",
+   "gameId": "g1"
+  },
+  {
+   "type": "gameEnd",
+   "gameId": "g1",
+   "winnerColor": 2,
+   "winReason": "",
+   "score": -12.5,
+   "autoscored_removed": [
+    {
+     "x": 1,
+     "y": 1
+    },
+    [
+     3,
+     3
+    ]
+   ]
+  },
+  {
+   "type": "joined",
+   "gameId": "g2",
+   "size": 19,
+   "players": {
+    "black": {
+     "username": "a",
+     "rank": "3d"
+    },
+    "white": {
+     "username": "b"
+    }
+   },
+   "initialTime": 45
+  },
+  {
+   "type": "error",
+   "gameId": "g2",
+   "message": "Not your turn"
+  },
+  {
+   "type": "error",
+   "error": "oops"
+  },
+  {
+   "type": "move",
+   "gameId": "nope",
+   "x": 1,
+   "y": 1
+  }
+ ],
+ "out": [
+  [
+   {
+    "ev": "game",
+    "server": "playgo",
+    "game": {
+     "server": "playgo",
+     "id": "g1",
+     "name": null,
+     "width": 9,
+     "height": 9,
+     "black": {
+      "id": "chris",
+      "name": "chris",
+      "rank": "Elo 1900"
+     },
+     "white": {
+      "id": "PlayGo bot 5k",
+      "name": "PlayGo bot 5k",
+      "rank": ""
+     },
+     "initial": {
+      "black": [
+       [
+        2,
+        2
+       ]
+      ],
+      "white": [
+       [
+        4,
+        4
+       ]
+      ]
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": 5.5,
+     "rules": "",
+     "moves": [
+      [
+       2,
+       6
+      ],
+      [
+       -1,
+       -1
+      ]
+     ],
+     "phase": "play",
+     "removed": [],
+     "outcome": "",
+     "winner": null,
+     "clock": {
+      "to_move": "black",
+      "black": {
+       "main": 280,
+       "periods": 0,
+       "period_time": 0
+      },
+      "white": {
+       "main": 300,
+       "periods": 0,
+       "period_time": 0
+      },
+      "last_move": 1,
+      "paused": false
+     },
+     "speed": "live",
+     "time": "5m +20s",
+     "me": "black",
+     "url": "https://www.playgo.gg/play/game/g1",
+     "can_mark": false
+    }
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "playgo",
+    "game_id": "g1",
+    "x": 6,
+    "y": 2
+   },
+   {
+    "ev": "clock",
+    "server": "playgo",
+    "game_id": "g1",
+    "clock": {
+     "to_move": "white",
+     "black": {
+      "main": 270,
+      "periods": 0,
+      "period_time": 0
+     },
+     "white": {
+      "main": 300,
+      "periods": 0,
+      "period_time": 0
+     },
+     "last_move": 1,
+     "paused": false
+    }
+   }
+  ],
+  [],
+  [],
+  [],
+  [
+   {
+    "ev": "clock",
+    "server": "playgo",
+    "game_id": "g1",
+    "clock": {
+     "to_move": "white",
+     "black": {
+      "main": 270,
+      "periods": 0,
+      "period_time": 0
+     },
+     "white": {
+      "main": 300,
+      "periods": 0,
+      "period_time": 0
+     },
+     "last_move": 1,
+     "paused": true
+    }
+   }
+  ],
+  [
+   {
+    "ev": "clock",
+    "server": "playgo",
+    "game_id": "g1",
+    "clock": {
+     "to_move": "white",
+     "black": {
+      "main": 270,
+      "periods": 0,
+      "period_time": 0
+     },
+     "white": {
+      "main": 300,
+      "periods": 0,
+      "period_time": 0
+     },
+     "last_move": 1,
+     "paused": false
+    }
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "playgo",
+    "game": {
+     "server": "playgo",
+     "id": "g1",
+     "name": null,
+     "width": 9,
+     "height": 9,
+     "black": {
+      "id": "chris",
+      "name": "chris",
+      "rank": "Elo 1900"
+     },
+     "white": {
+      "id": "PlayGo bot 5k",
+      "name": "PlayGo bot 5k",
+      "rank": ""
+     },
+     "initial": {
+      "black": [
+       [
+        2,
+        2
+       ]
+      ],
+      "white": [
+       [
+        4,
+        4
+       ]
+      ]
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": 5.5,
+     "rules": "",
+     "moves": [
+      [
+       2,
+       6
+      ],
+      [
+       -1,
+       -1
+      ],
+      [
+       6,
+       2
+      ]
+     ],
+     "phase": "finished",
+     "removed": [
+      [
+       1,
+       1
+      ],
+      [
+       3,
+       3
+      ]
+     ],
+     "outcome": "12.5 points",
+     "winner": "white",
+     "clock": {
+      "to_move": null,
+      "black": {
+       "main": 270,
+       "periods": 0,
+       "period_time": 0
+      },
+      "white": {
+       "main": 300,
+       "periods": 0,
+       "period_time": 0
+      },
+      "last_move": null,
+      "paused": false
+     },
+     "speed": "live",
+     "time": "5m +20s",
+     "me": "black",
+     "url": "https://www.playgo.gg/play/game/g1",
+     "can_mark": false
+    }
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "playgo",
+    "game": {
+     "server": "playgo",
+     "id": "g2",
+     "name": null,
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": "a",
+      "name": "a",
+      "rank": "3d"
+     },
+     "white": {
+      "id": "b",
+      "name": "b",
+      "rank": ""
+     },
+     "initial": {
+      "black": [],
+      "white": []
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": null,
+     "rules": "",
+     "moves": [],
+     "phase": "play",
+     "removed": [],
+     "outcome": "",
+     "winner": null,
+     "clock": {
+      "to_move": "black",
+      "black": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0
+      },
+      "white": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0
+      },
+      "last_move": 1,
+      "paused": false
+     },
+     "speed": "live",
+     "time": "45s +Nones",
+     "me": null,
+     "url": "https://www.playgo.gg/play/game/g2",
+     "can_mark": false
+    }
+   }
+  ],
+  [
+   {
+    "ev": "notice",
+    "server": "playgo",
+    "text": "PlayGo: Not your turn"
+   },
+   {
+    "ev": "gameerror",
+    "server": "playgo",
+    "game_id": "g2",
+    "error": "Not your turn"
+   }
+  ],
+  [
+   {
+    "ev": "notice",
+    "server": "playgo",
+    "text": "PlayGo: oops"
+   }
+  ],
+  []
+ ],
+ "sent": [],
+ "spectate": {
+  "1": {
+   "games": [
+    {
+     "gameId": "s1",
+     "size": 19,
+     "playerBlackName": "x",
+     "playerBlackElo": 2500,
+     "playerWhiteName": "y",
+     "initialTime": 300,
+     "increment": 5,
+     "moves": [
+      1,
+      2,
+      3
+     ]
+    },
+    {
+     "gameId": "s2",
+     "size": 9,
+     "playerBlackName": "p",
+     "playerWhiteName": "q",
+     "playerWhiteElo": 3300,
+     "initialTime": 30,
+     "increment": 3
+    }
+   ],
+   "totalPages": 2
+  },
+  "2": {
+   "games": [
+    {
+     "gameId": "s3",
+     "size": 7
+    }
+   ],
+   "totalPages": 2
+  }
+ },
+ "profile_in": {
+  "username": "chris",
+  "elo19": 1950,
+  "elo9": 2210,
+  "eloProvisional": [
+   9
+  ],
+  "record": {
+   "19": {
+    "wins": 3,
+    "losses": 4
+   },
+   "9": {
+    "wins": 10,
+    "losses": 2
+   }
+  }
+ },
+ "watchlist": [
+  {
+   "total": 3,
+   "games": [
+    {
+     "id": "s2",
+     "size": "9x9",
+     "moves": 0,
+     "black": {
+      "name": "p",
+      "rank": ""
+     },
+     "white": {
+      "name": "q",
+      "rank": "Elo 3300"
+     },
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": "30s +3s"
+    },
+    {
+     "id": "s1",
+     "size": "19x19",
+     "moves": 3,
+     "black": {
+      "name": "x",
+      "rank": "Elo 2500"
+     },
+     "white": {
+      "name": "y",
+      "rank": ""
+     },
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": "5m +5s"
+    },
+    {
+     "id": "s3",
+     "size": "7x7",
+     "moves": 0,
+     "black": {
+      "name": null,
+      "rank": ""
+     },
+     "white": {
+      "name": null,
+      "rank": ""
+     },
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": ""
+    }
+   ]
+  },
+  {
+   "total": 1,
+   "games": [
+    {
+     "id": "s2",
+     "size": "9x9",
+     "moves": 0,
+     "black": {
+      "name": "p",
+      "rank": ""
+     },
+     "white": {
+      "name": "q",
+      "rank": "Elo 3300"
+     },
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": "30s +3s"
+    }
+   ]
+  },
+  {
+   "total": 1,
+   "games": [
+    {
+     "id": "s3",
+     "size": "7x7",
+     "moves": 0,
+     "black": {
+      "name": null,
+      "rank": ""
+     },
+     "white": {
+      "name": null,
+      "rank": ""
+     },
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": ""
+    }
+   ]
+  },
+  {
+   "total": 0,
+   "games": []
+  }
+ ],
+ "profile": {
+  "username": "chris",
+  "extra": [
+   [
+    "19\u00d719",
+    "1950 Elo \u00b7 12k \u00b7 3\u20134"
+   ],
+   [
+    "9\u00d79",
+    "2210 Elo \u00b7 9k (provisional) \u00b7 10\u20132"
+   ]
+  ],
+  "url": "https://www.playgo.gg/profile/chris",
+  "wins": 13,
+  "losses": 6,
+  "rank": "12k",
+  "rating": "1950 Elo"
+ },
+ "bots": {
+  "ev": "bots",
+  "server": "playgo",
+  "bots": [
+   {
+    "id": "9d",
+    "name": "PlayGo AI 9d",
+    "rank": "9d",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 38
+   },
+   {
+    "id": "8d",
+    "name": "PlayGo AI 8d",
+    "rank": "8d",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 37
+   },
+   {
+    "id": "7d",
+    "name": "PlayGo AI 7d",
+    "rank": "7d",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 36
+   },
+   {
+    "id": "6d",
+    "name": "PlayGo AI 6d",
+    "rank": "6d",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 35
+   },
+   {
+    "id": "5d",
+    "name": "PlayGo AI 5d",
+    "rank": "5d",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 34
+   },
+   {
+    "id": "4d",
+    "name": "PlayGo AI 4d",
+    "rank": "4d",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 33
+   },
+   {
+    "id": "3d",
+    "name": "PlayGo AI 3d",
+    "rank": "3d",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 32
+   },
+   {
+    "id": "2d",
+    "name": "PlayGo AI 2d",
+    "rank": "2d",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 31
+   },
+   {
+    "id": "1d",
+    "name": "PlayGo AI 1d",
+    "rank": "1d",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 30
+   },
+   {
+    "id": "1k",
+    "name": "PlayGo AI 1k",
+    "rank": "1k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 29
+   },
+   {
+    "id": "2k",
+    "name": "PlayGo AI 2k",
+    "rank": "2k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 28
+   },
+   {
+    "id": "3k",
+    "name": "PlayGo AI 3k",
+    "rank": "3k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 27
+   },
+   {
+    "id": "4k",
+    "name": "PlayGo AI 4k",
+    "rank": "4k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 26
+   },
+   {
+    "id": "5k",
+    "name": "PlayGo AI 5k",
+    "rank": "5k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 25
+   },
+   {
+    "id": "6k",
+    "name": "PlayGo AI 6k",
+    "rank": "6k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 24
+   },
+   {
+    "id": "7k",
+    "name": "PlayGo AI 7k",
+    "rank": "7k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 23
+   },
+   {
+    "id": "8k",
+    "name": "PlayGo AI 8k",
+    "rank": "8k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 22
+   },
+   {
+    "id": "9k",
+    "name": "PlayGo AI 9k",
+    "rank": "9k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 21
+   },
+   {
+    "id": "10k",
+    "name": "PlayGo AI 10k",
+    "rank": "10k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 20
+   },
+   {
+    "id": "11k",
+    "name": "PlayGo AI 11k",
+    "rank": "11k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 19
+   },
+   {
+    "id": "12k",
+    "name": "PlayGo AI 12k",
+    "rank": "12k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 18
+   },
+   {
+    "id": "13k",
+    "name": "PlayGo AI 13k",
+    "rank": "13k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 17
+   },
+   {
+    "id": "14k",
+    "name": "PlayGo AI 14k",
+    "rank": "14k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 16
+   },
+   {
+    "id": "15k",
+    "name": "PlayGo AI 15k",
+    "rank": "15k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 15
+   },
+   {
+    "id": "16k",
+    "name": "PlayGo AI 16k",
+    "rank": "16k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 14
+   },
+   {
+    "id": "17k",
+    "name": "PlayGo AI 17k",
+    "rank": "17k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 13
+   },
+   {
+    "id": "18k",
+    "name": "PlayGo AI 18k",
+    "rank": "18k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 12
+   },
+   {
+    "id": "19k",
+    "name": "PlayGo AI 19k",
+    "rank": "19k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 11
+   },
+   {
+    "id": "20k",
+    "name": "PlayGo AI 20k",
+    "rank": "20k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 10
+   },
+   {
+    "id": "21k",
+    "name": "PlayGo AI 21k",
+    "rank": "21k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 9
+   },
+   {
+    "id": "22k",
+    "name": "PlayGo AI 22k",
+    "rank": "22k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 8
+   },
+   {
+    "id": "23k",
+    "name": "PlayGo AI 23k",
+    "rank": "23k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 7
+   },
+   {
+    "id": "24k",
+    "name": "PlayGo AI 24k",
+    "rank": "24k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 6
+   },
+   {
+    "id": "25k",
+    "name": "PlayGo AI 25k",
+    "rank": "25k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 5
+   },
+   {
+    "id": "26k",
+    "name": "PlayGo AI 26k",
+    "rank": "26k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 4
+   },
+   {
+    "id": "27k",
+    "name": "PlayGo AI 27k",
+    "rank": "27k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 3
+   },
+   {
+    "id": "28k",
+    "name": "PlayGo AI 28k",
+    "rank": "28k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 2
+   },
+   {
+    "id": "29k",
+    "name": "PlayGo AI 29k",
+    "rank": "29k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 1
+   },
+   {
+    "id": "30k",
+    "name": "PlayGo AI 30k",
+    "rank": "30k",
+    "sizes": [
+     9,
+     13,
+     19
+    ],
+    "ranking": 0
+   }
+  ]
+ },
+ "ranks": [
+  [
+   0,
+   "30k"
+  ],
+  [
+   100,
+   "30k"
+  ],
+  [
+   150,
+   "30k"
+  ],
+  [
+   1050,
+   "21k"
+  ],
+  [
+   1950,
+   "12k"
+  ],
+  [
+   2950,
+   "2k"
+  ],
+  [
+   3099,
+   "1k"
+  ],
+  [
+   3100,
+   "1d"
+  ],
+  [
+   3150,
+   "1d"
+  ],
+  [
+   3250,
+   "2d"
+  ],
+  [
+   3850,
+   "8d"
+  ],
+  [
+   5000,
+   "9d"
+  ],
+  [
+   2250.5,
+   "9k"
+  ],
+  [
+   2350.5,
+   "8k"
+  ]
+ ]
+}

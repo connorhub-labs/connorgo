@@ -1,0 +1,565 @@
+/**
+ * PlayGo (playgo.gg), experimental. Port of playgo.py.
+ * REST: https://api2.playgo.gg/api/v2 (Authorization: Bearer <Cognito id token>)
+ * Live: wss://ws.playgo.gg/ws?idToken=...  (or ?guestId=<uuid> to watch without an account)
+ * Login: Amazon Cognito USER_SRP_AUTH (cognito.ts); tokens refreshed before they expire. PlayGo scores games itself.
+ */
+import { authenticate, refresh, type CognitoTokens } from "./cognito";
+import type { Adapter, Hub } from "./hub";
+import type { WebSocketConn } from "./platform";
+import { HttpSession, parseJson } from "./session";
+import { Deferred, errText, floorDiv, isObj, pyInt, pyRound, pyStr, same, Signal, sleep, withTimeout, type Json } from "./util";
+
+export const PLAYGO_API = "https://api2.playgo.gg/api/v2";
+export const PLAYGO_WS = "wss://ws.playgo.gg/ws";
+const HEADERS = { Origin: "https://www.playgo.gg", Referer: "https://www.playgo.gg/", "User-Agent": "Mozilla/5.0 ConnorGo" };
+const POOL = { poolId: "us-east-1_OOZAsx4CY", clientId: "3hvi0sjoj4ub0447rgnmcgq24l", region: "us-east-1" };
+const BOT_RANKS = [...Array.from({ length: 30 }, (_, i) => `${30 - i}k`), ...Array.from({ length: 9 }, (_, i) => `${i + 1}d`)];
+const TIMES: Record<string, [number, number]> = { blitz: [60, 10], live_fast: [60, 10], live: [300, 20], correspondence: [300, 20] };
+
+export const colorName = (c: Json): string | null => (({ 1: "black", 2: "white", black: "black", white: "white" } as Json)[c] ?? null);
+
+/** PlayGo's own Elo -> rank conversion (from its web app): 100 Elo per stone, 3100+ is dan. */
+export function playgoRank(elo: number): string {
+  const n = Math.max(100, Math.min(3900, pyRound(elo)));
+  return n >= 3100 ? `${Math.min(9, floorDiv(n - 3100, 100) + 1)}d` : `${Math.max(1, Math.min(30, 30 - floorDiv(n - 100, 100)))}k`;
+}
+
+/** The payload of a JWT (no signature check: PlayGo's servers do that). */
+export function jwtClaims(tok: string): Json {
+  try {
+    let body = tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    body += "=".repeat((4 - (body.length % 4)) % 4);
+    const bin = atob(body);
+    const v = parseJson(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+    return isObj(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+const now = () => Date.now() / 1000;
+
+export class PlayGo implements Adapter {
+  readonly name = "playgo";
+  readonly label = "PlayGo";
+  session: HttpSession | null = null;
+  ws: WebSocketConn | null = null;
+  connected = false;
+  user: Json = null;               // {id, username, rank?}
+  idToken: string | null = null;
+  tokens: CognitoTokens | null = null;
+  tokenExp = 0;
+  guest = crypto.randomUUID();
+  error: string | null = null;
+  games = new Map<string, Json>();   // gameId -> state from "joined" + updates
+  watching = new Set<string>();
+  waiters = new Map<string, Deferred<boolean>[]>();
+  overview: Json[] = [];
+  seeking: string | null = null;
+  private seekAttempt = 0;
+  private ownerId: Json = null;
+  private openSeq = 0;
+  private loginGen = 0;
+  private kick = new Signal();
+  private stopped = false;
+
+  constructor(private hub: Hub) {}
+
+  status(): Json {
+    const st: Json = { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
+    if (this.connected && !this.user)
+      st.note = this.error ? this.error + " — watching as guest" : "watching as guest — save a PlayGo login to play";
+    return st;
+  }
+
+  async start() { this.stopped = false; void this.run(); }
+  async stop() { this.stopped = true; this.ws?.close(); this.kick.set(); }
+
+  async relogin() {
+    this.loginGen++;
+    this.user = null; this.idToken = null; this.tokens = null;
+    this.overview = [];
+    this.ws?.close();
+    this.kick.set();
+  }
+
+  // ---------- login ----------
+  private async cognitoLogin(user: string, pw: string): Promise<CognitoTokens> {
+    // Accounts made with "Sign in with Google" have no password: the person pastes the refresh token the PlayGo website
+    // keeps in the browser (localStorage, key ending ".refreshToken"), and we renew from it.
+    if (user === "refresh-token") return refresh(this.hub.platform.http, POOL, pw.trim());
+    return authenticate(this.hub.platform.http, POOL, user, pw);
+  }
+
+  async login() {
+    const gen = this.loginGen;
+    const cred = await this.hub.store.readCred(this.name);
+    if (!cred) { this.user = null; this.idToken = null; this.error = null; return; }
+    let tokens: CognitoTokens;
+    try {
+      tokens = await this.cognitoLogin(cred[0], cred[1]);
+      if (gen !== this.loginGen) return;     // the login was changed while this one ran: don't publish the old account
+    } catch (e) {
+      if (gen !== this.loginGen) return;
+      let msg = errText(e);
+      if (msg.includes("NotAuthorized") || msg.includes("Incorrect")) msg = "wrong email/username or password (try the email you signed up with)";
+      else if (msg.includes("UserNotFound")) msg = "no such PlayGo user";
+      this.error = `PlayGo login failed: ${msg}`.slice(0, 200);
+      this.user = null; this.idToken = null;
+      this.hub.platform.log.warn(this.error);
+      return;
+    }
+    this.tokens = tokens;
+    this.idToken = tokens.IdToken;
+    const cl = jwtClaims(this.idToken);
+    this.tokenExp = cl.exp ?? now() + 3000;
+    this.user = { id: cl.sub ?? null,
+                  username: cl.preferred_username || cl["cognito:username"] || (cred[0] !== "refresh-token" ? cred[0] : "") };
+    this.error = null;
+    if (this.ownerId !== null && this.ownerId !== this.user.id) {
+      // a different account: its games and search aren't ours any more (public watches stay)
+      for (const [gid, g] of [...this.games]) if (g.color === 1 || g.color === 2) { this.games.delete(gid); this.watching.delete(gid); }
+      this.overview = []; this.seeking = null;
+    }
+    this.ownerId = this.user.id;
+    try {
+      const me = await this.rest("GET", "/me");
+      const u = (me || {}).user || me || {};
+      const nm = u.username || u.displayName;
+      if (nm) this.user.username = nm;
+      if (u.rank) this.user.rank = u.rank;
+    } catch (e) {
+      this.hub.platform.log.info(`PlayGo /me: ${errText(e)}`);
+    }
+  }
+
+  /** PlayGo's public profile: Elo per board size, record per size. */
+  async profile(): Promise<Json> {
+    const name = this.user.username;
+    const d = await this.rest("GET", `/users/${name}`);
+    const out: Json = { username: d.username || name, extra: [], url: `https://www.playgo.gg/profile/${name}` };
+    const rec = d.record || {};
+    out.wins = Object.keys(rec).reduce((n, k) => n + ((rec[k] || {}).wins ?? 0), 0);
+    out.losses = Object.keys(rec).reduce((n, k) => n + ((rec[k] || {}).losses ?? 0), 0);
+    let best: [string, number] | null = null;
+    const prov = (d.eloProvisional || []).map((x: Json) => String(x));
+    for (const size of ["19", "13", "9"]) {
+      const elo = d[`elo${size}`];
+      if (elo === undefined || elo === null) continue;
+      const r = rec[size] || {};
+      out.extra.push([`${size}×${size}`, `${elo} Elo · ${playgoRank(elo)}${prov.includes(size) ? " (provisional)" : ""} · ${r.wins ?? 0}–${r.losses ?? 0}`]);
+      best = best ?? [size, elo];
+    }
+    if (best) {
+      out.rank = playgoRank(best[1]) + (best[0] === "19" ? "" : ` (${best[0]}×${best[0]})`);
+      out.rating = `${best[1]} Elo`;
+    }
+    return out;
+  }
+
+  async refreshToken() {
+    if (!this.tokens || now() < this.tokenExp - 300) return;
+    try {
+      if (!this.tokens.RefreshToken) throw new Error("no refresh token");
+      this.tokens = await refresh(this.hub.platform.http, POOL, this.tokens.RefreshToken);
+      this.idToken = this.tokens.IdToken;
+      this.tokenExp = jwtClaims(this.idToken).exp ?? now() + 3000;
+    } catch (e) {
+      this.hub.platform.log.warn(`PlayGo token refresh failed: ${errText(e)}`);
+      await this.login();
+    }
+  }
+
+  async rest(method: string, path: string, body?: Json, auth = true): Promise<Json> {
+    const headers: Record<string, string> = {};
+    if (auth && this.idToken) {
+      await this.refreshToken();
+      if (!this.idToken) throw new Error("PlayGo: signed out — check the PlayGo login under Me → Manage logins");
+      headers.Authorization = `Bearer ${this.idToken}`;
+    }
+    const s = this.session ?? new HttpSession(this.hub.platform.http, { ...HEADERS });
+    const r = await s.request(method, PLAYGO_API + path, { json: body, headers });
+    const txt = r.text;
+    let data: Json = txt ? parseJson(txt) : {};
+    if (data === undefined) data = { raw: txt.slice(0, 200) };
+    if (r.status >= 400 || (isObj(data) && data.ok === false)) {
+      const err = isObj(data) ? (data.error || data.message || data.raw || `HTTP ${r.status}`) : txt.slice(0, 200);
+      throw new Error(`PlayGo: ${typeof err === "string" ? err : JSON.stringify(err)}`);
+    }
+    return data;
+  }
+
+  // ---------- connection ----------
+  async run() {
+    let backoff = 3;
+    while (!this.stopped) {
+      try {
+        this.session = new HttpSession(this.hub.platform.http, { ...HEADERS });
+        await this.login();
+        const url = this.idToken ? `${PLAYGO_WS}?idToken=${this.idToken}` : `${PLAYGO_WS}?guestId=${this.guest}`;
+        const ws = await this.hub.platform.ws.connect(url, { ...HEADERS });
+        this.ws = ws;
+        let queue: Promise<void> = Promise.resolve();
+        const closed = new Promise<string>((resolve) => ws.onClose(resolve));
+        ws.onMessage((text) => {
+          queue = queue.then(async () => {
+            const d = parseJson(text);
+            if (!isObj(d)) return;
+            try { await this.onMessage(d); } catch (e) { this.hub.platform.log.error("PlayGo message", e); }
+          });
+        });
+        if (this.idToken) await this.send({ action: "authenticate", idToken: this.idToken });
+        this.connected = true;
+        backoff = 3;
+        await this.hub.broadcast(this.hub.status());
+        for (const gid of [...this.watching]) await this.connectGame(gid);
+        if (this.user) void this.refreshOverview().catch(() => {});
+        const pinger = setInterval(() => {
+          this.send({ action: "ping" }).catch(() => {});
+          if (this.user && now() > this.tokenExp - 300) void this.refreshToken();
+        }, 30000);
+        try { await closed; } finally { clearInterval(pinger); }
+        await queue;
+      } catch (e) {
+        this.hub.platform.log.warn(`PlayGo connection: ${errText(e)}`);
+        if (!this.error) this.error = `connection: ${errText(e)}`.slice(0, 200);
+      }
+      this.connected = false;
+      this.ws = null;
+      await this.hub.broadcast(this.hub.status());
+      if (this.stopped) break;
+      this.kick.clear();
+      if (await this.kick.wait(backoff * 1000)) backoff = 3;
+      else backoff = Math.min(backoff * 2, 120);
+    }
+  }
+
+  async send(msg: Json) {
+    if (msg.gameId) {
+      const shown = { ...msg };
+      delete shown.idToken;
+      this.hub.gamelog.raw(this.name, msg.gameId, "out", { msg: shown });
+    }
+    if (!this.ws) throw new Error("PlayGo is not connected");
+    this.ws.send(JSON.stringify(msg));
+  }
+
+  async connectGame(gid: string) {
+    const g = this.games.get(gid) || {};
+    await this.send({ action: "subscribeToGames", gameIds: [gid] });
+    await this.send({ action: "connectToGame", method: "game.connectToGame", gameId: gid, size: g.size ?? 19,
+                      userId: (this.user || {}).id || this.guest });
+  }
+
+  // ---------- incoming ----------
+  async onMessage(d: Json) {
+    const ty = d.type, gid = d.gameId;
+    if (gid) this.hub.gamelog.raw(this.name, gid, "in", { msg: d });
+    if (ty === "joined" && gid) {
+      d._recv = now();
+      this.games.set(gid, d);
+      const ws = this.waiters.get(gid) || [];
+      this.waiters.delete(gid);
+      for (const f of ws) f.resolve(true);
+      await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+      this.refreshOverviewSoon();
+    } else if (ty === "move" && this.games.has(gid)) {
+      const g = this.games.get(gid);
+      const mv = { x: d.x ?? -1, y: d.y ?? -1, color: d.color ?? null };
+      if (mv.x === -2) return;               // game-over marker
+      const n = d.moveNumber;
+      if (Number.isInteger(n) && n <= (g.moves || []).length) return;   // PlayGo sends each move twice
+      (g.moves ??= []).push(mv);
+      for (const k of ["blackTime", "whiteTime", "capturedBlackByWhite", "capturedWhiteByBlack", "lastMoveTime", "serverTime"])
+        if (k in d) g[k] = d[k];
+      g._recv = now();
+      g.turn = d.color === 1 ? 1 : 0;
+      await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, x: mv.x >= 0 ? mv.x : -1, y: mv.y >= 0 ? mv.y : -1 });
+      await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.clock(gid) });
+      if (d.gameEnded) { g.gameEnded = true; void this.reload(gid); }
+      this.refreshOverviewSoon();
+    } else if (ty === "turn" && this.games.has(gid)) {
+      this.games.get(gid).turn = d.turn ?? null;
+    } else if (ty === "turn" && !gid) {
+      for (const g of this.games.values()) if (g._open) g.turn = d.turn ?? null;   // turn messages may come without an id
+    } else if (ty === "gameEnd" && this.games.has(gid)) {
+      const g = this.games.get(gid);
+      for (const k of ["winner", "winnerColor", "winReason", "score", "autoscored_removed", "blackTime", "whiteTime"])
+        if (k in d) g[k] = d[k];
+      g.gameEnded = true;
+      await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+      this.refreshOverviewSoon();
+    } else if ((ty === "gamePaused" || ty === "gameResumed") && this.games.has(gid)) {
+      this.games.get(gid).isPaused = ty === "gamePaused";
+      await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.clock(gid) });
+    } else if (ty === "gameReverted" && gid) {
+      void this.reload(gid);
+    } else if (ty === "matched" && gid) {
+      this.seeking = null;
+      this.seekAttempt++;
+      await this.hub.broadcast(this.seeksMsg());
+      this.watching.add(gid);
+      await this.connectGame(gid);
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo found you a game — it's in My games" });
+      this.refreshOverviewSoon();
+    } else if (ty === "error") {
+      const text = pyStr(d.message || d.error);
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo: " + text });
+      if (gid) await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: text });
+    }
+  }
+
+  async reload(gid: string) {
+    await sleep(1000);
+    try { await this.connectGame(gid); } catch { /* next reconnect does it */ }
+  }
+
+  // ---------- normalising ----------
+  myColor(g: Json): string | null {
+    if (g.color === 1 || g.color === 2) return colorName(g.color);
+    if (this.user) {
+      const pl = g.players || {};
+      for (const col of ["black", "white"]) if ((pl[col] || {}).username === this.user.username) return col;
+    }
+    return null;
+  }
+
+  clock(gid: string): Json {
+    const g = this.games.get(gid);
+    const turn = g.turn;
+    let toMove: string | null = null;
+    if (!g.gameEnded) {
+      if (turn === 0 || turn === 1) toMove = turn === 0 ? "black" : "white";
+      else { const mv = g.moves || []; toMove = mv.length && mv[mv.length - 1].color === 1 ? "white" : "black"; }
+    }
+    let elapsed = 0;
+    if (g.serverTime && g.lastMoveTime) elapsed = Math.max(0, g.serverTime - g.lastMoveTime);
+    elapsed += Math.max(0, now() - (g._recv ?? now()));
+    return { to_move: toMove, black: { main: g.blackTime || 0, periods: 0, period_time: 0 },
+             white: { main: g.whiteTime || 0, periods: 0, period_time: 0 },
+             elapsed, last_move: toMove ? 1 : null, paused: Boolean(g.isPaused) };
+  }
+
+  norm(gid: string): Json {
+    const g = this.games.get(gid);
+    const size = g.size ?? 19;
+    const pl = g.players || {};
+    const p = (col: string) => {
+      const u = pl[col] || {};
+      const nm = u.username || (u.isBot ? "PlayGo bot " + (g.botRank || "") : null);
+      return { id: nm, name: nm, rank: u.rank || (u.elo ? `Elo ${u.elo}` : "") };
+    };
+    const init: Json = { black: [], white: [] };
+    for (const s of g.initialStones || []) {
+      const c = isObj(s) ? colorName(s.color) : null;
+      if (c && c in init) init[c].push([s.x ?? null, s.y ?? null]);
+    }
+    const moves = g.moves || [];
+    const first = moves.length ? colorName(moves[0].color) : (init.black.length ? "white" : "black");
+    const removed: Json[] = [];
+    for (const r of g.autoscored_removed || []) {
+      if (isObj(r)) removed.push([r.x ?? null, r.y ?? null]);
+      else if (Array.isArray(r) && r.length >= 2) removed.push([r[0], r[1]]);
+    }
+    const winner = colorName(g.winnerColor) || (g.winner === "black" || g.winner === "white" ? g.winner : null);
+    const sc = g.score;
+    let outcome = g.winReason || "";
+    if (typeof sc === "number" && ["territory", "score", ""].includes(outcome)) outcome = `${Math.abs(sc)} points`;
+    const ini = g.initialTime ?? 0;
+    const tc = g.initialTime ? `${ini >= 60 ? floorDiv(ini, 60) : ini}${ini >= 60 ? "m" : "s"} +${pyStr(g.increment)}s` : "";
+    const xy = (v: Json) => ((v ?? -1) >= 0 ? (v ?? -1) : -1);
+    return {
+      server: this.name, id: gid, name: null, width: size, height: size,
+      black: p("black"), white: p("white"), initial: init, initial_player: first,
+      handicap: g.handicap || 0, free_handicap: false, komi: g.komi ?? null, rules: "",
+      moves: moves.map((m: Json) => [xy(m.x), xy(m.y)]),
+      phase: g.gameEnded ? "finished" : "play", removed,
+      outcome, winner, clock: this.clock(gid), speed: "live", time: tc,
+      me: this.myColor(g), url: `https://www.playgo.gg/play/game/${gid}`, can_mark: false,
+    };
+  }
+
+  refreshOverviewSoon() {
+    if (this.user) void this.refreshOverview(1000).catch(() => {});
+  }
+
+  async refreshOverview(delayMs = 0) {
+    if (delayMs) await sleep(delayMs);
+    if (!this.user) return;
+    const ids = new Set<string>();
+    try {
+      const d = await this.rest("GET", `/users/${this.user.id}/active-games`);
+      const items = Array.isArray(d) ? d : (d.games || d.activeGames || []);
+      for (const it of items) { const gid = isObj(it) ? (it.gameId || it.id) : it; if (gid) ids.add(gid); }
+    } catch (e) { this.hub.platform.log.info(`PlayGo active-games: ${errText(e)}`); }
+    try {
+      const d = await this.rest("GET", "/me/active-game");
+      const gid = d.gameId || (d.game || {}).gameId;
+      if (gid) ids.add(gid);
+    } catch (e) { this.hub.platform.log.info(`PlayGo me/active-game: ${errText(e)}`); }
+    for (const gid of ids) {
+      if (!this.games.has(gid)) {
+        this.watching.add(gid);
+        try { await this.connectGame(gid); } catch { /* reconnect will */ }
+      }
+    }
+    const all = new Set(ids);
+    for (const [k, g] of this.games) if (this.myColor(g) && !g.gameEnded) all.add(k);
+    const games: Json[] = [];
+    for (const gid of all) {
+      const g = this.games.get(gid);
+      if (!g || g.gameEnded) continue;
+      const n = this.norm(gid);
+      const me = n.me;
+      if (!me) continue;
+      const opp = n[me === "black" ? "white" : "black"];
+      games.push({ server: this.name, id: gid, size: `${n.width}x${n.width}`, opponent: opp.name, opponent_rank: opp.rank,
+                   color: me, my_turn: n.clock.to_move === me, phase: "play", speed: "live", moves: n.moves.length });
+    }
+    if (!same(games, this.overview)) {
+      this.overview = games;
+      await this.hub.broadcast({ ev: "games", server: this.name, games });
+    }
+  }
+
+  seeksMsg(): Json {
+    const out: Json[] = [];
+    if (this.seeking)
+      out.push({ id: "seek", user: "Searching for an opponent…", rank: "", size: this.seeking, width: null, ranked: true,
+                 handicap: 0, rules: "", speed: "live", time: "automatch", mine: true, name: "" });
+    return { ev: "seeks", server: this.name, seeks: out };
+  }
+
+  botsMsg(): Json {
+    return { ev: "bots", server: this.name,
+             bots: BOT_RANKS.map((r, i) => ({ id: r, name: `PlayGo AI ${r}`, rank: r, sizes: [9, 13, 19], ranking: i })).reverse() };
+  }
+
+  // ---------- actions ----------
+  async act(op: string, m: Json): Promise<Json> {
+    if (!this.connected && op !== "watchlist") throw new Error(this.error || "PlayGo is not connected");
+    if (["move", "pass", "resign", "challenge_bot", "create_seek", "cancel_seek", "accept_score"].includes(op) && !this.user)
+      throw new Error("Save a PlayGo login first (My games → Manage logins)");
+    switch (op) {
+      case "open": {
+        const gid = String(m.game_id);
+        const wasWatching = this.watching.has(gid);
+        this.watching.add(gid);
+        const seq = ++this.openSeq;
+        const fut = new Deferred<boolean>();
+        if (!this.waiters.has(gid)) this.waiters.set(gid, []);
+        this.waiters.get(gid)!.push(fut);
+        try {
+          await this.connectGame(gid);
+          await withTimeout(fut.promise, 12000, "PlayGo didn't send the game");
+        } catch (e) {
+          if (!wasWatching && !this.games.has(gid)) this.watching.delete(gid);   // nothing else wanted it
+          throw e;
+        } finally {
+          const l = this.waiters.get(gid);
+          if (l && l.includes(fut)) l.splice(l.indexOf(fut), 1);
+        }
+        if (seq === this.openSeq) {          // only the game opened last gets turn messages without an id
+          for (const g of this.games.values()) delete g._open;
+          this.games.get(gid)._open = true;
+        }
+        return this.norm(gid);
+      }
+      case "close": {
+        const gid = String(m.game_id);
+        const g = this.games.get(gid);
+        if (g && !(this.myColor(g) && !g.gameEnded)) {
+          this.watching.delete(gid);
+          try { await this.send({ action: "unsubscribeFromGames", gameIds: [gid] }); } catch { /* gone anyway */ }
+        }
+        return null;
+      }
+      case "move": case "pass": {
+        const gid = String(m.game_id);
+        const g = this.games.get(gid) || {};
+        const me = this.myColor(g);
+        const [x, y] = op === "move" ? [pyInt(m.x), pyInt(m.y)] : [-1, -1];
+        await this.send({ action: "playMove", method: "game.playMove", gameId: gid, x, y, color: me === "black" ? 1 : 2,
+                          userId: this.user.id, idToken: this.idToken, moveSubmittedAt: Date.now(),
+                          clientElapsed: Math.trunc(Math.max(0, now() - (g._recv ?? now())) * 1000) });
+        return null;
+      }
+      case "resign":
+        await this.send({ action: "resign", gameId: String(m.game_id) });
+        return null;
+      case "mark_dead": case "accept_score": case "reject_score":
+        throw new Error("PlayGo scores games automatically");
+      case "games":
+        await this.refreshOverview();
+        return this.overview;
+      case "seeks":
+        return this.seeksMsg().seeks;
+      case "bots":
+        return this.botsMsg().bots;
+      case "challenge_bot": {
+        const rank = String(m.bot_id || "10k");
+        let color = m.color ?? "automatic";
+        if (color !== "black" && color !== "white") color = Math.trunc(now()) % 2 ? "black" : "white";
+        const size = pyInt(m.size, 19);
+        const d = await this.rest("POST", "/games/create-bot", { size, botRank: rank, playerColor: color, komi: size >= 13 ? 6.5 : 5.5 });
+        const gid = d.gameId ?? null;
+        if (gid) {
+          this.watching.add(gid);
+          try { await this.connectGame(gid); } catch (e) {
+            this.hub.platform.log.info(`PlayGo: created ${gid} but couldn't subscribe yet: ${errText(e)}`);
+          }
+          this.refreshOverviewSoon();
+        }
+        return { game_id: gid };
+      }
+      case "create_seek": {
+        const size = pyInt(m.size, 19);
+        const [ini, inc] = TIMES[m.time ?? "live"] || TIMES.live;
+        const attempt = ++this.seekAttempt;
+        const d = await this.rest("POST", "/matchmaking/join", { rank: (this.user || {}).rank || "10k", size, initialTime: ini, increment: inc });
+        if (this.seekAttempt !== attempt) return { status: "matched" };   // PlayGo already found a game meanwhile
+        this.seeking = `${size}×${size}, ${floorDiv(ini, 60) || ini}${ini >= 60 ? "m" : "s"} +${inc}s`;
+        await this.hub.broadcast(this.seeksMsg());
+        return { status: d.status ?? null };
+      }
+      case "cancel_seek":
+        await this.rest("POST", "/matchmaking/cancel", {});   // on failure the search stays visible to retry
+        this.seeking = null;
+        await this.hub.broadcast(this.seeksMsg());
+        return null;
+      case "accept_seek":
+        throw new Error("PlayGo pairs players automatically — use Post game to search");
+      case "watchlist":
+        return this.watchlist(m);
+    }
+    throw new Error(`${op} isn't available on PlayGo`);
+  }
+
+  async watchlist(m: Json): Promise<Json> {
+    if (pyInt(m.from, 0) > 0) return { total: 0, games: [] };
+    let raw: Json[] = [];
+    for (let page = 1; page <= 6; page++) {
+      const d = await this.rest("GET", `/spectate?page=${page}`, undefined, false);
+      raw = raw.concat(d.games || []);
+      if (page >= (d.totalPages || 1)) break;
+    }
+    const out: (Json & { _e: number })[] = [];
+    const size = String(m.size ?? "all");
+    for (const g of raw) {
+      const sz = `${g.size}x${g.size}`;
+      if (size === "other") { if ([9, 13, 19].includes(g.size)) continue; }
+      else if (size !== "all" && sz !== size) continue;
+      const be = g.playerBlackElo || 0, we = g.playerWhiteElo || 0;
+      const ini = g.initialTime || 0;
+      out.push({ id: g.gameId, size: sz, moves: (g.moves || []).length, _e: Math.max(be, we),
+                 black: { name: g.playerBlackName ?? null, rank: be ? `Elo ${be}` : "" },
+                 white: { name: g.playerWhiteName ?? null, rank: we ? `Elo ${we}` : "" },
+                 bot: false, ranked: true, handicap: 0,
+                 stage: ini ? (ini >= 60 ? `${floorDiv(ini, 60)}m +${pyStr(g.increment)}s` : `${ini}s +${pyStr(g.increment)}s`) : "" });
+    }
+    out.sort((a, b) => b._e - a._e);
+    for (const x of out) delete (x as Json)._e;
+    return { total: out.length, games: out };
+  }
+}
