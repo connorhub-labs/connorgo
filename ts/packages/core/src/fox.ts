@@ -87,6 +87,8 @@ export class Fox implements Adapter {
   seeking: string | null = null;
   loginInfo: Json = {};
   kicked = false;
+  /** Stepped aside: the account signed in on another device. */
+  elsewhere = false;
   dev = "";
   private kick = new Signal();
   private stopped = false;
@@ -97,8 +99,11 @@ export class Fox implements Adapter {
     const st: Json = { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
     if (this.connected && !this.user)
       st.note = this.error ? this.error + " — watching as guest" : "watching as guest — save a Fox login to play";
+    if (this.elsewhere) st.elsewhere = true;
     return st;
   }
+
+  async takeBack() { this.elsewhere = false; await this.relogin(); }
 
   async deviceId(): Promise<string> {
     if (this.dev) return this.dev;
@@ -257,7 +262,16 @@ export class Fox implements Adapter {
       await this.hub.broadcast(this.hub.status());
       if (this.stopped) break;
       this.kick.clear();
-      if (this.kicked) { this.kicked = false; backoff = Math.max(backoff, 120); }   // the Fox app took the account
+      if (this.kicked) {
+        // another device (or the Fox app) took the account: wait until this one is used again, not a timer
+        this.kicked = false;
+        this.elsewhere = true;
+        await this.hub.broadcast(this.hub.status());
+        while (!this.stopped && !(await this.kick.wait(3600000))) { /* keep waiting */ }
+        this.elsewhere = false;
+        backoff = 3;
+        continue;
+      }
       if (!(await this.kick.wait(backoff * 1000))) backoff = Math.min(backoff * 2, 300);
     }
   }
@@ -299,7 +313,7 @@ export class Fox implements Adapter {
     if (lst && lst.length) { lst.shift()!.resolve(payload); return; }
     if (msgId === 100 && svr === SVR_FGW) {   // kicked out: the account signed in somewhere else
       this.kicked = true;
-      this.error = "Fox signed this account in somewhere else (the Fox app?) — retrying in a few minutes";
+      this.error = "In use on another device (Fox allows one sign-in at a time)";
       this.conn?.close();
       return;
     }

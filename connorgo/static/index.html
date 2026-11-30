@@ -209,7 +209,9 @@ const SIGNUP={ogs:["https://online-go.com/register","Free, instant. Signed up wi
 const signupLink=(k,txt)=>`<a href="${SIGNUP[k][0]}" target="_blank" rel="noopener" style="color:var(--accent)">${txt||"Create a free "+LABEL[k]+" account"}</a>`;
 function accountsCard(){
   return `<div class="card" id="accts"><b>Accounts</b>`+LOGINS.map(([k,l])=>{const [s,txt]=SOON.has(k)?["off",""]:srvState(k);
-    return `<div class="row" style="margin-top:8px;align-items:flex-start"><span class="sd ${s}" style="margin-top:6px"></span><div class="grow"><b>${l}</b> <span class="sub">${SOON.has(k)?"connection coming soon":s==="ok"?"signed in as "+esc(txt):s==="guest"?"guest":"not signed in"}</span>
+    const away=!!S.status?.servers?.[k]?.elsewhere;
+    return `<div class="row" style="margin-top:8px;align-items:flex-start"><span class="sd ${s}" style="margin-top:6px"></span><div class="grow"><b>${l}</b> <span class="sub">${SOON.has(k)?"connection coming soon":away?"in use on another device":s==="ok"?"signed in as "+esc(txt):s==="guest"?"guest":"not signed in"}</span>
+      ${away?`<div class="sub">${esc(l)} allows one sign-in at a time, so this device stepped aside. <button class="b" data-useit="${k}" style="min-height:32px;padding:3px 10px;margin-left:4px">Use it here</button></div>`:""}
       <div class="sub">${signupLink(k,"Sign up for "+l)} · ${esc(SIGNUP[k][1])}</div></div></div>`}).join("")+
     `<div class="actions"><button class="b pri" id="manage">Manage logins</button></div></div>`;
 }
@@ -334,7 +336,7 @@ function connect(){
     onEvent(m);};
   const me=ws;
   ws.onclose=()=>{ if(ws!==me) return; $("#srv").textContent="ConnorGo offline – retrying"; $("#srv").className="pill bad"; clearTimeout(S.reT); S.reT=setTimeout(connect,2500)};
-  ws.onopen=()=>{ if(S.game && !S.game.archived) gcall("open").catch(()=>{}); };
+  ws.onopen=()=>{ if(S.game && !S.game.archived) gcall("open").catch(()=>{}); if(!document.hidden) takeBack(); };
 }
 /* phones can leave a socket half-dead after sleep or a network change (no close event): check it, and redial if it doesn't answer */
 async function heartbeat(){
@@ -346,7 +348,9 @@ async function heartbeat(){
     $("#srv").textContent="Reconnecting…"; $("#srv").className="pill bad"; clearTimeout(S.reT); connect(); }
 }
 setInterval(heartbeat, 20000);
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden) heartbeat(); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ heartbeat(); takeBack(); } });
+/* this device is the one being used: servers that allow one sign-in come back here (the other device steps aside) */
+function takeBack(){ call("take_back",{server:"all"}).then(r=>{ if(r?.taken?.length) toast("Signing in here: "+r.taken.map(k=>LABEL[k]||k).join(", "),"ok",4000); }).catch(()=>{}); }
 window.addEventListener("online",()=>heartbeat());
 window.addEventListener("pageshow",e=>{ if(e.persisted) heartbeat(); });
 const isCur=(m,id)=>S.game && !S.game.loading && S.game.server===m.server && S.game.id==id;
@@ -405,6 +409,7 @@ function onEvent(m){
 function srvState(k){
   const o=S.status?.servers?.[k];
   if(!o) return ["off","…"];
+  if(o.elsewhere) return ["guest","in use on another device"];
   if(o.connected && o.signed_in) return ["ok", o.user?.username||""];
   if(o.connected) return ["guest", o.note||"not signed in"];
   return ["off", o.error||"offline"];
@@ -621,6 +626,10 @@ function bindCopy(){
 }
 function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   const m=$("#manage"); if(m) m.onclick=openLogins;
+  document.querySelectorAll("[data-useit]").forEach(b=>b.onclick=async()=>{ const k=b.dataset.useit, l=LABEL[k]||k;
+    b.disabled=true; b.textContent="Signing in…"; toast(`Signing in to ${l} here…`,"wait",0);
+    try{ await call("take_back",{server:k}); toast(`${l}: signing in here ✓ (the other device steps aside)`,"ok",5000); }
+    catch(x){ toast(`Couldn't take ${l} back: `+x.message,"bad",7000); b.disabled=false; b.textContent="Use it here"; } });
   bindCopy(); bindReport(); bindUpdate();
   if(S.updChecks===undefined){ S.updChecks=null; fetch("/api/settings",{cache:"no-store"}).then(r=>r.json()).then(d=>{ S.updChecks=d.update_check!==false; const a=$("#uAuto"); if(a){ a.classList.toggle("on",S.updChecks); a.setAttribute("aria-checked",S.updChecks); } }).catch(()=>{}); }
   document.querySelectorAll("[data-exp]").forEach(b=>b.onclick=async()=>{

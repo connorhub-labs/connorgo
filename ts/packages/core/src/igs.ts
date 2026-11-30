@@ -112,6 +112,10 @@ export class IGS implements Adapter {
   private pending = "";
   private lineQueue: Promise<void> = Promise.resolve();
   private closedWhy: string | null = null;
+  /** Stepped aside: the account signed in on another device. IGS doesn't say so; it just drops the older session. */
+  elsewhere = false;
+  private signedInAt = 0;
+  private drops: number[] = [];
 
   constructor(private hub: Hub) {}
 
@@ -119,7 +123,20 @@ export class IGS implements Adapter {
     const st: Json = { label: this.label, connected: this.connected, user: this.user, error: this.error,
                        signed_in: Boolean(this.user) && !this.guest };
     if (this.connected && this.guest) st.note = "watching as guest — save an IGS login to play";
+    if (this.elsewhere) st.elsewhere = true;
     return st;
+  }
+
+  async takeBack() { this.elsewhere = false; this.drops = []; await this.relogin(); }
+
+  /** Dropped soon after signing in, twice within 10 minutes: another device is using this account. Unless this one is
+   *  the device in use (its page was on screen lately), step aside instead of throwing the other one off in turn. */
+  private displaced(): boolean {
+    const t = Date.now();
+    if (this.guest || !this.signedInAt || t - this.signedInAt > 120_000) return false;
+    this.drops = this.drops.filter((d) => t - d < 600_000);
+    this.drops.push(t);
+    return this.drops.length >= 2 && !this.hub.inUse();
   }
 
   async start() { this.stopped = false; void this.run(); }
@@ -220,6 +237,7 @@ export class IGS implements Adapter {
         }
         // only now: a request sent before client mode is on would get output we can't read
         this.connected = true;
+        this.signedInAt = this.guest ? 0 : Date.now();
         backoff = 5;
         await this.hub.broadcast(this.hub.status());
         for (const g of [...this.watching]) await this.cmd(`observe ${g}`);
@@ -237,6 +255,17 @@ export class IGS implements Adapter {
       await this.hub.broadcast(this.hub.status());
       if (this.stopped) break;
       if (this.loginChanged) { this.loginChanged = false; continue; }
+      if (this.displaced()) {
+        // wait until this device is used again (take_back) or the login is saved, not a timer
+        this.elsewhere = true; this.drops = [];
+        this.error = "In use on another device (IGS allows one sign-in at a time)";
+        await this.hub.broadcast(this.hub.status());
+        this.kick.clear();
+        while (!this.stopped && !(await this.kick.wait(3600000))) { /* keep waiting */ }
+        this.elsewhere = false;
+        continue;
+      }
+      this.signedInAt = 0;
       this.kick.clear();
       await this.kick.wait(backoff * 1000);
       backoff = Math.min(backoff * 2, 300);

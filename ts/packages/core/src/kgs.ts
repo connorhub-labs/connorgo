@@ -150,12 +150,18 @@ export class KGS implements Adapter {
   private createKey = 0;
   private stopped = false;
   private loginChanged = false;
+  /** Stepped aside: the account signed in on another device. */
+  elsewhere = false;
 
   constructor(private hub: Hub) {}
 
   status(): Json {
-    return { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
+    const st: Json = { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
+    if (this.elsewhere) st.elsewhere = true;
+    return st;
   }
+
+  async takeBack() { this.elsewhere = false; await this.relogin(); }
 
   async relogin() {
     this.loginChanged = true;          // reconnect straight away when this session ends (the Python one waited 5 s)
@@ -332,10 +338,13 @@ export class KGS implements Adapter {
       if (this.stopped) break;
       if (this.loginChanged) { this.loginChanged = false; this.displaced = false; continue; }
       if (this.displaced) {
-        // wait for the person to ask (saving the login calls relogin), not a timer
+        // another device took the account: wait until this one is used again (take_back) or the login is saved
         this.displaced = false;
+        this.elsewhere = true;
+        await this.hub.broadcast(this.hub.status());
         this.kick.clear();
         while (!this.stopped && !(await this.kickedWithin(3600000))) { /* keep waiting */ }
+        this.elsewhere = false;
         continue;
       }
       if (this.loginFailed) {
@@ -388,8 +397,7 @@ export class KGS implements Adapter {
       if (ty === "RECONNECT") {
         // another client signed in with this account; signing in again would throw that one off
         this.displaced = true;
-        this.error = "Signed in to KGS somewhere else, so ConnorGo stepped aside. " +
-                     "To use KGS here again, save the KGS login again under Me → Manage logins.";
+        this.error = "In use on another device (KGS allows one sign-in at a time)";
       }
       return "logout";
     } else if (ty === "ROOM_NAMES") {

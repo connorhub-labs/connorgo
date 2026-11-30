@@ -1070,7 +1070,7 @@
  ],
  "after": {
   "kicked": true,
-  "error": "Fox signed this account in somewhere else (the Fox app?) — retrying in a few minutes",
+  "error": "In use on another device (Fox allows one sign-in at a time)",
   "mine": {},
   "syn": {
    "30500-12-66-1": 18

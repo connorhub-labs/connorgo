@@ -125,3 +125,31 @@ test("IGS match requests are read without a regex a crafted line could slow down
   matchRequest("Use <match a> or <decline " + "Use <match ".repeat(50000));
   assert.ok(Date.now() - t0 < 500);
 });
+
+test("IGS: dropped twice right after signing in, it steps aside for the other device until this one is used", async () => {
+  const f = igsServer();
+  f.files.set("logins/igs.cred", "chris\npw\n");
+  const hub = new Hub(f.platform);
+  const g = new IGS(hub);
+  hub.adapters.set("igs", g);
+  await g.start();
+  try {
+    for (let i = 0; i < 2; i++) {
+      await until(() => g.connected && f.conns.length === i + 1, 9000);
+      f.conns.at(-1)!.conn.close();                  // the other device signed in: IGS drops this session
+    }
+    await until(() => g.status().elsewhere === true, 9000);
+    assert.equal(g.connected, false);
+    assert.match(g.error!, /another device/);
+    const n = f.conns.length;
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(f.conns.length, n, "it doesn't sign in again by itself");
+    const page = fakeClient();
+    await hub.handle(page, { id: 1, op: "take_back", server: "all" });
+    assert.deepEqual(page.got.at(-1).data, { taken: ["igs"] });
+    await until(() => g.connected && f.conns.length === n + 1, 3000);
+    assert.equal(g.status().elsewhere, undefined);
+  } finally {
+    await g.stop();
+  }
+});

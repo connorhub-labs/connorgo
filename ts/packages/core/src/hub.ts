@@ -21,6 +21,8 @@ export interface Adapter {
   start(): Promise<void>;
   stop(): Promise<void>;
   relogin(): Promise<void>;
+  /** Servers that allow one sign-in per account: sign in here again after stepping aside for another device. */
+  takeBack?(): Promise<void>;
   act(op: string, m: Json): Promise<Json>;
   seeksMsg?(): Json;
   botsMsg?(): Json;
@@ -88,6 +90,9 @@ export class Hub {
   readonly store: Store;
   gamelog: GameLog = nullGameLog;
   update: UpdateInfo;
+  /** When a page on this device was last on screen (take_back): the device in use doesn't step aside for another. */
+  foregroundAt = 0;
+  inUse(): boolean { return Date.now() - this.foregroundAt < 600_000; }
   private watchCache = new Map<string, [number, Json[], Json, Json]>();
 
   constructor(public platform: Platform) {
@@ -152,6 +157,14 @@ export class Hub {
         this.gamelog.client(req.server, req.game_id, String(req.text ?? "").slice(0, 500), req.extra);
       } else if (op === "status") {
         res = this.status();
+      } else if (op === "take_back") {
+        // the page is on screen: this device is the one in use, so it takes back accounts another device had
+        this.foregroundAt = Date.now();
+        const taken: string[] = [];
+        for (const [n, a] of this.adapters) {
+          if ((req.server === "all" || req.server === n) && a.takeBack && a.status().elsewhere) { await a.takeBack(); taken.push(n); }
+        }
+        res = { taken };
       } else if (op === "history") {
         res = await this.mergedHistory();
       } else if (op === "profiles") {
@@ -190,7 +203,7 @@ export class Hub {
       this.platform.log.info(`op ${op} failed: ${err}`);
     }
     const out = err === null ? { re: rid, ok: true, data: res ?? null } : { re: rid, ok: false, error: err };
-    if (!["status", "clientlog", "history", "history_game", "profiles"].includes(op)) {
+    if (!["status", "clientlog", "history", "history_game", "profiles", "take_back"].includes(op)) {
       try {
         this.gamelog.onAction({ ...req, server: req.server || "ogs" }, err === null, res, err, Date.now() - t0);
       } catch (e) { this.platform.log.error("game log action", e); }

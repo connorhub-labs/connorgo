@@ -42,7 +42,7 @@ async function reconnectOffline() {
   const hub = await hubReady;
   for (const [name, a] of hub.adapters) {
     const st = a.status();
-    if (!st.connected && st.error) { log.info(`${name}: reconnecting now (${String(st.error).slice(0, 80)})`); void a.relogin().catch(() => {}); }
+    if (!st.connected && st.error && !st.elsewhere) { log.info(`${name}: reconnecting now (${String(st.error).slice(0, 80)})`); void a.relogin().catch(() => {}); }
   }
 }
 window.addEventListener("online", () => void reconnectOffline());

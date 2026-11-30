@@ -77,3 +77,38 @@ test("KGS signs in over the long poll, and stops for a wrong password", async ()
     await k.stop();
   }
 });
+
+test("KGS: signed in on another device, it steps aside until this one is used again", async () => {
+  const queue: any[][] = [];
+  const f = fakePlatform([
+    (r) => {
+      if (r.method !== "POST") return undefined;
+      const msg = JSON.parse(r.body!);
+      if (msg.type === "LOGIN") queue.push([{ type: "LOGIN_SUCCESS", you: { name: msg.name, rank: "5k" }, rooms: [] }]);
+      return msg.type === "LOGIN" ? { setCookies: ["JSESSIONID=k1; Path=/json"] } : {};
+    },
+    (r) => (r.method === "GET" ? { text: JSON.stringify({ messages: queue.shift() || [] }) } : undefined),
+  ]);
+  f.files.set("logins/kgs.cred", "chris\npw\n");
+  const hub = new Hub(f.platform);
+  const k = new KGS(hub);
+  hub.adapters.set("kgs", k);
+  await k.start();
+  try {
+    await until(() => k.connected);
+    queue.push([{ type: "RECONNECT" }]);           // KGS: this account signed in somewhere else
+    await until(() => k.status().elsewhere === true, 3000);
+    assert.equal(k.connected, false);
+    const logins = () => f.requests.filter((r) => r.method === "POST" && JSON.parse(r.body!).type === "LOGIN").length;
+    const n = logins();
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(logins(), n, "it doesn't sign in again by itself");
+    const page = fakeClient();
+    await hub.handle(page, { id: 1, op: "take_back", server: "all" });
+    assert.deepEqual(page.got.at(-1).data, { taken: ["kgs"] });
+    await until(() => k.connected && logins() === n + 1, 3000);
+    assert.equal(k.status().elsewhere, undefined);
+  } finally {
+    await k.stop();
+  }
+});

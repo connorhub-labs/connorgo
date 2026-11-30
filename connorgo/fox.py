@@ -408,7 +408,7 @@ class Fox:
             return
         if msg_id == 100 and svr == SVR_FGW:   # kicked out: the account signed in somewhere else
             self.kicked = True
-            self.error = "Fox signed this account in somewhere else (the Fox app?) — retrying in a few minutes"
+            self.error = "In use on another device (Fox allows one sign-in at a time)"
             if self.writer:
                 self.writer.close()
             return
