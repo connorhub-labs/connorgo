@@ -25,13 +25,14 @@ Repository: `https://github.com/connorhub-labs/connorgo`
 - Ask before anything that needs an administrator password (`sudo`, a UAC prompt).
 - Tell the person in one line what you're about to install before you install it.
 
-## 0. Windows or Mac, and the person just wants it installed?
+## 0. The person just wants it installed?
 
 Point them to the downloads first; they need no command line:
 Windows https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe and Mac
 https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg (unsigned: on Windows "More info → Run
-anyway", on a Mac System Settings → Privacy & Security → Open Anyway). Continue with the steps below if they'd rather
-you did it, they're on Linux or a server, or the download doesn't work for them.
+anyway", on a Mac System Settings → Privacy & Security → Open Anyway). On Android, the release page's `ConnorGo.apk`
+when it's listed. Continue with the steps below if they'd rather you did it, they're on Linux or a server, or the
+download doesn't work for them.
 
 ## 1. Find out where you are
 
@@ -41,33 +42,34 @@ Check the operating system (macOS, Windows or Linux) and whether ConnorGo is alr
 connorgo status        # "ConnorGo is running: ..." means it's installed and running: skip to step 5
 ```
 
-## 2. Make sure `uv` is installed
+## 2. Nothing to prepare
 
-ConnorGo installs with [uv](https://docs.astral.sh/uv/), which also downloads a suitable Python by itself. Check with
-`uv --version`. If it's missing, install it for this user (no admin rights):
-
-- macOS / Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`
-- Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
-
-Then open a new shell, or use the full path the installer printed (usually `~/.local/bin/uv`, or
-`%USERPROFILE%\.local\bin\uv.exe` on Windows).
+ConnorGo brings its own runtime: no Python, Node or other tools to install first.
 
 ## 3. Install ConnorGo
 
-```sh
-uv tool install --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"
-```
+- **Linux** (x64 or ARM64, including a Raspberry Pi), for this user (no root):
+  ```sh
+  curl -fsSL https://github.com/connorhub-labs/connorgo/releases/latest/download/get-connorgo.sh | sh
+  ```
+  It installs to `~/.local/share/connorgo`, puts `connorgo` in `~/.local/bin`, adds an app-menu entry, and starts it
+  at login with a systemd user service. If `~/.local/bin` isn't on the PATH, use the full path.
+- **Windows** (PowerShell, no admin): download and run the setup silently:
+  ```powershell
+  $f = "$env:TEMP\ConnorGo-Setup.exe"; Invoke-WebRequest -UseBasicParsing https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe -OutFile $f; Start-Process $f -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+  ```
+  `connorgo` is then in `%LOCALAPPDATA%\ConnorGo\bin` (on the PATH in new terminals).
+- **macOS**: download `ConnorGo.pkg` and open it (`open ~/Downloads/ConnorGo.pkg`); it asks the person for their
+  password, so let them click through it. `connorgo` is then in `/usr/local/bin`.
 
-This downloads the code as a zip, so Git isn't needed. Keep `--python 3.12`: uv downloads that Python if it's missing.
-Without it, uv can pick an older Python already on the computer (a Mac has Apple's 3.9) and the install fails.
-
-If `connorgo` isn't found afterwards, run `uv tool update-shell` and open a new shell (or call it by its full path,
-`~/.local/bin/connorgo`).
+The installers already start ConnorGo now and at every login; step 4 is only for changing that.
 
 ## 4. Start it, now and at every login
 
+The installers do this. To change it later:
+
 ```sh
-connorgo autostart on
+connorgo autostart on      # or off
 connorgo status
 ```
 
@@ -109,9 +111,10 @@ Confirm `connorgo status` says it's running, then tell the person:
 
 ## Updating and removing
 
-- Update: run the install command again with `--force --refresh` (`uv tool install --force --refresh --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"`), then restart it (`connorgo autostart off` then `connorgo autostart on`).
-- Remove: `connorgo autostart off`, then `uv tool uninstall connorgo`. Their data stays in `~/.connorgo`; delete that
+- Update: ConnorGo offers new versions itself (Me → Updates → Update now). Running the installer again also updates it.
+- Remove: `connorgo uninstall` (Windows: Settings → Apps → ConnorGo). Their data stays in `~/.connorgo`; delete that
   folder only if they ask, since it holds their saved logins and game logs.
+- An older Python copy (installed with `uv tool install`) is replaced by any installer above, keeping its data.
 
 ## If something doesn't work: offer a bug report
 
@@ -133,9 +136,8 @@ project so it gets fixed:
      python3 -c "import json,sys; print(json.dumps({'source':'connorgo','version':'install','title':sys.argv[1],'body':open(sys.argv[2]).read()}))" "<summary>" report.md > report.json
      curl -sS -X POST -H "Content-Type: application/json" --data-binary @report.json https://connorgo-report.cmconnor.workers.dev/report
      ```
-     The body must contain a line `## ConnorGo diagnostics` (put the OS, Python version, the failing command and the
-     error under it), or the service refuses it. On Windows without Python, build and send it in PowerShell from
-     `report.md` directly:
+     The body must contain a line `## ConnorGo diagnostics` (put the OS, the failing command and the
+     error under it), or the service refuses it. On Windows, build and send it in PowerShell from `report.md` directly:
      ```
      $body = @{ source = 'connorgo'; version = 'install'; title = '<summary>'; body = (Get-Content report.md -Raw -Encoding UTF8) } | ConvertTo-Json
      Invoke-RestMethod -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -Uri https://connorgo-report.cmconnor.workers.dev/report
@@ -148,6 +150,6 @@ project so it gets fixed:
 
 ## Troubleshooting
 
-- `connorgo status` says not running: run `connorgo` in a terminal to see the error.
+- `connorgo status` says not running: run `connorgo serve` in a terminal to see the error.
 - macOS log: `~/.connorgo/connorgo.log`. Linux: `journalctl --user -u connorgo -n 50`.
 - A server shows "not signed in": the person needs to add or fix that login in the page; don't do it for them.

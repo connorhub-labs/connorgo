@@ -5,6 +5,18 @@ To release: on a branch, add a `## x.y.z` section at the top with short bullet p
 `version` in `pyproject.toml` to match, then open a pull request into `main` and merge it once its checks pass. Every
 install sees it within a day.
 
+## 1.0.0
+
+- ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
+  iPhone/iPad apps** that run everything on the phone itself, so you don't need a computer that stays on.
+- The computer downloads carry everything they need: setup takes seconds and downloads nothing more. New: a Linux
+  installer (x64 and ARM64, e.g. a Raspberry Pi) and a Mac app in Applications.
+- Updating is faster: Update now downloads the new version, checks it and restarts in a few seconds.
+- Update now from an older version moves you to this one, keeping your logins, settings and game history. On a Mac it
+  opens the installer, which asks for your password once.
+- Everything else works as before: every server, the experimental ones (still opt-in), game logs, problem reports,
+  phone access with Tailscale, the tray icon and the commands.
+
 ## 0.9.9
 
 - Windows setup no longer says "could not be set up" when ConnorGo installed fine. Its last check timed out because

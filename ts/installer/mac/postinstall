@@ -30,6 +30,9 @@ CG=/usr/local/bin/connorgo
 launchctl unload -w "$HOME/Library/LaunchAgents/com.connorgo.plist" 2>/dev/null || true
 launchctl unload -w "$HOME/Library/LaunchAgents/com.connorgo.tray.plist" 2>/dev/null || true
 pkill -f -- "-m connorgo" 2>/dev/null || true
+# and remove the Python version itself (a uv tool); your logins and settings in ~/.connorgo stay
+UV="$HOME/.local/bin/uv"; [ -x "$UV" ] || UV="$(command -v uv 2>/dev/null || true)"
+if [ -n "$UV" ] && "$UV" tool list 2>/dev/null | grep -q '^connorgo '; then "$UV" tool uninstall connorgo || true; fi
 "$CG" autostart on
 for i in $(seq 1 90); do
     if curl -fsS -m 5 -o /dev/null http://127.0.0.1:8101/api/settings; then

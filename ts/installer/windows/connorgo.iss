@@ -39,6 +39,7 @@ FinishedLabel=ConnorGo is installed and running. It starts by itself when you lo
 [InstallDelete]
 ; the Python version's helper scripts, if this replaces it
 Type: files; Name: "{app}\install.ps1"
+Type: files; Name: "{app}\uninstall.ps1"
 Type: files; Name: "{app}\ConnorGo.url"
 
 [Files]
@@ -81,7 +82,15 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
+  Uv: String;
 begin
+  if CurStep = ssPostInstall then
+  begin
+    { replacing the Python version (a uv tool): remove it, so `connorgo` in a terminal is this one. Data stays. }
+    Uv := ExpandConstant('{%USERPROFILE}\.local\bin\uv.exe');
+    if FileExists(Uv) then
+      Exec(Uv, 'tool uninstall connorgo', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
   if CurStep = ssInstall then
   begin
     { an older copy (Python or Node) keeps files open: stop it first. Python copies are removed from login too. }

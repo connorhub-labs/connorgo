@@ -1489,7 +1489,8 @@ async def api_update_run(request):
     import updater
     if not same_origin(request):
         return web.json_response({"ok": False, "error": "bad origin"}, status=403)
-    ok, err, exit_self = updater.start_update(HOME_DIR)
+    ok, err, exit_self = await asyncio.get_running_loop().run_in_executor(
+        None, updater.start_update, HOME_DIR, request.app["hub"].update.get("latest"))
     if not ok:
         return web.json_response({"ok": False, "error": err})
     log.info("update started")

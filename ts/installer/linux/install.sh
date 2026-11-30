@@ -8,6 +8,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/connorgo"
 BIN="$HOME/.local/bin"
 mkdir -p "$DEST" "$BIN"
+# replacing the Python version (a uv tool)? remove it first: it owns ~/.local/bin/connorgo, which this writes next
+UV="$(command -v uv 2>/dev/null || true)"; [ -z "$UV" ] && [ -x "$HOME/.local/bin/uv" ] && UV="$HOME/.local/bin/uv"
+if [ -n "$UV" ] && "$UV" tool list 2>/dev/null | grep -q '^connorgo '; then
+    echo "Replacing the Python version of ConnorGo (your logins and settings in ~/.connorgo stay)"
+    "$UV" tool uninstall connorgo >/dev/null 2>&1 || true
+fi
 # an older copy keeps running from the old files until it restarts; replace the files, keep ~/.connorgo (your data)
 rm -rf "$DEST/app.new"
 cp -R "$HERE/app" "$DEST/app.new"

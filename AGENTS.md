@@ -4,9 +4,12 @@
 
 If someone asked you to **install** ConnorGo, follow `INSTALL_WITH_AI.md`.
 
-For working on the code: the browser page is `connorgo/static/index.html` (one file, no build step); `connorgo/server.py`
-is the aiohttp server and the OGS adapter; each other server has its own module (`kgs.py`, `igs.py`, `dgs.py`, and the
-experimental `playgo.py`, `fox.py`, `tygem*.py`). Run it with `python -m connorgo`.
+For working on the code: the browser page is `connorgo/static/index.html` (one file, no build step, shared by every
+platform). The program is the TypeScript version in `ts/` (see `ts/README.md`): `ts/packages/core` (every server
+adapter, the page protocol, game logs, reports), `ts/packages/desktop` (the local server, CLI, tray, self-update),
+`ts/packages/mobile` (the Android and iPhone/iPad app) and `ts/installer`. Run it with `cd ts && npm ci && npm start`.
+The Python version in `connorgo/*.py` is the reference the TypeScript tests are checked against
+(`ts/tools/make_fixtures.py`): a behaviour change goes into both until the Python version is retired.
 
 Keep these properties: no password-less exposure to the internet (the `guard` middleware), the page only accepts its
 own origin, logins never leave `~/.connorgo/logins/`, and experimental servers stay opt-in. Don't add automated play

@@ -31,24 +31,33 @@ when you send a problem report after seeing it.
 
 ## Install
 
-### Download (Windows and Mac)
+### Download
 
 - **Windows:** [ConnorGo-Setup.exe](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe)
-- **Mac:** [ConnorGo.pkg](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg)
+- **Mac:** [ConnorGo.pkg](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg) (Apple silicon and Intel)
+- **Linux** (x64 or ARM64, e.g. a Raspberry Pi): `curl -fsSL https://github.com/connorhub-labs/connorgo/releases/latest/download/get-connorgo.sh | sh`
+- **Android:** [ConnorGo.apk](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.apk), when the latest release lists it
+- **iPhone and iPad:** coming through TestFlight; until then use the page from a computer running ConnorGo (below)
 
-Open it and follow the steps. It sets ConnorGo up for your account (no administrator password on Windows), starts it
-now and every time you log in, puts a Go stone icon in the tray / menu bar, and opens **http://localhost:8101**. It
-downloads about 60 MB the first time, so stay online; it takes a minute or two.
+Open it and follow the steps. On a computer it sets ConnorGo up for your account (no administrator password on
+Windows or Linux), starts it now and every time you log in, puts a Go stone icon in the tray / menu bar, and opens it
+in its own window (or **http://localhost:8101**). Everything it needs is in the download, so it only takes a moment.
+On a phone, ConnorGo runs inside the app itself: no computer needed.
 
-The installers aren't signed yet, so the first time your computer asks whether to trust them:
+The installers aren't signed yet, so the first time your device asks whether to trust them:
 
 - **Windows** shows "Windows protected your PC": click **More info**, then **Run anyway**.
 - **Mac** says it can't verify the installer: open **System Settings → Privacy & Security**, scroll down to the
   message about ConnorGo.pkg, click **Open Anyway**, and confirm. (On older macOS, right-click the file and choose
   **Open**.)
+- **Android** asks to allow installing apps from your browser or Files app: allow it for this install.
 
-To remove it: **Windows** Settings → Apps → ConnorGo → Uninstall; **Mac** run `connorgo uninstall` in Terminal. Your
-logins and game logs stay in the `.connorgo` folder in your home folder until you delete it.
+To remove it: **Windows** Settings → Apps → ConnorGo → Uninstall; **Mac and Linux** run `connorgo uninstall` in a
+terminal; **Android** like any app. Your logins and game logs stay in the `.connorgo` folder in your home folder until
+you delete it.
+
+Coming from the Python version? Install over it, or use **Me → Updates → Update now**: it moves to this version with
+your logins, settings and game logs.
 
 ### Ask an AI assistant
 
@@ -71,18 +80,18 @@ send a problem report for you, showing it to you first, with personal details re
 
 ### One command
 
-With [uv](https://docs.astral.sh/uv/getting-started/installation/) (it fetches Python for you):
+On Linux (and any Mac or Linux terminal), the line under Download installs it for your account. Then:
 
 ```sh
-uv tool install --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"
-connorgo autostart on        # start now and every time you log in
+connorgo status          # is it running?
+connorgo open            # open it in its own window
+connorgo autostart off   # stop starting it at login (on: connorgo autostart on)
+connorgo doctor          # diagnostics for a bug report (no passwords, usernames or tokens)
+connorgo report "what went wrong"   # send a problem report, shown to you first
+connorgo uninstall
 ```
 
-Then open **http://localhost:8101**. To just try it without installing: `uvx --from https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip connorgo --open`.
-
-Other commands: `connorgo status`, `connorgo doctor` (diagnostics), `connorgo tray` (the tray / menu-bar icon; add the
-`tray` extra, as in `connorgo[playgo,tray]`), `connorgo uninstall`, `connorgo report "what went wrong"` (send a problem report, shown to you first), `connorgo autostart off`, `uv tool install --force --refresh --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"` (update), `uv tool uninstall connorgo`.
-(Plain `pip install` works too; drop `[playgo]` if you won't use PlayGo.)
+To work on the code: `cd ts && npm ci && npm start` (see [ts/README.md](ts/README.md)).
 
 ### Docker
 
@@ -154,8 +163,8 @@ apps and websites do. They are **off by default**; turn them on under **Me → E
 
 ConnorGo checks GitHub once a day for a new version (just two file downloads, no account or tracking; you can turn it
 off in Me → Updates). When one is out, the Me tab shows a dot and **Me → Updates** lists what changed with an
-**Update now** button. Updating restarts ConnorGo, which takes about 30 seconds. It works for installs made with `uv`
-(the normal way); with Docker, pull the new image instead.
+**Update now** button. Updating downloads the new version, checks it, and restarts ConnorGo, which takes a few seconds.
+The phone app updates like any app; with Docker, pull the new image instead.
 
 ## Reporting a problem
 
@@ -184,7 +193,8 @@ also open an issue here.
 
 ## How it works
 
-The browser talks only to the ConnorGo process over a WebSocket (`/ws`). Each server has an adapter that signs in,
+One TypeScript core (`ts/packages/core`) runs everywhere: on a computer inside a small local server, on a phone inside
+the app. The page talks only to that core, over a WebSocket (`/ws`) on a computer and directly in the app. Each server has an adapter that signs in,
 keeps that server's connection and turns its protocol into common events (`games`, `game`, `move`, `clock`, `phase`,
 ...), so the page doesn't care which server a game is on. Every game you play is logged to
 `~/.connorgo/gamelogs/` (one JSON-lines file per game) for history and debugging.
