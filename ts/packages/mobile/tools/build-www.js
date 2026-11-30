@@ -14,6 +14,7 @@ fs.rmSync(www, { recursive: true, force: true });
 fs.mkdirSync(www, { recursive: true });
 buildSync({
   entryPoints: [path.join(here, "src", "main.ts")], bundle: true, platform: "browser", target: ["es2022", "chrome100", "safari16"],
+  alias: { "@connorgo/core": path.join(here, "..", "core", "src", "index.ts") },
   format: "iife", outfile: path.join(www, "connorgo-app.js"), define: { __CONNORGO_VERSION__: JSON.stringify(version) },
   legalComments: "eof", logLevel: "warning",
 });

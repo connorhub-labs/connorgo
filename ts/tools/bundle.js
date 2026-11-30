@@ -23,6 +23,7 @@ buildSync({
   entryPoints: [path.join(ts, "packages", "desktop", "src", "cli.ts")],
   bundle: true, platform: "node", target: "node20", format: "cjs", outfile: path.join(out, "connorgo.js"),
   define: { __CONNORGO_VERSION__: JSON.stringify(version) },
+  alias: { "@connorgo/core": path.join(ts, "packages", "core", "src", "index.ts") },   // from source: no tsc build needed
   external: ["bufferutil", "utf-8-validate"],           // optional speedups of ws; it works without them
   banner: { js: `// ConnorGo ${version} — https://github.com/connorhub-labs/connorgo (MIT)` },
   legalComments: "eof", logLevel: "warning",
