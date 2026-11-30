@@ -75,7 +75,7 @@ export class PlayOK implements Adapter {
   error: string | null = null;
   tables = new Map<number, PlayokTable>();
   ratings = new Map<string, number>();
-  watching = new Map<number, { vals: number[]; size: number | null; got: boolean }>();
+  watching = new Map<number, { vals: number[]; size: number | null; got: boolean; black?: string; white?: string }>();
   private waiters = new Map<number, (() => void)[]>();
   elsewhere = false;
   private kicked = false;
@@ -218,12 +218,17 @@ export class PlayOK implements Adapter {
   norm(t: number): Json {
     const tb = this.tables.get(t) || { desc: "", black: "", white: "", flag: 0 };
     const w = this.watching.get(t);
+    if (w) {                       // PlayOK clears a seat when a player steps away: keep the names for the open game
+      if (tb.black) w.black = tb.black;
+      if (tb.white) w.white = tb.white;
+    }
+    const black = tb.black || w?.black || "", white = tb.white || w?.white || "";
     const { time, size: dsize } = parseDesc(tb.desc);
     const size = w?.size || dsize || 19;
     const { initial, first, moves } = decodeMoves(w?.vals || [], size);
     return {
       server: this.name, id: String(t), name: `Table #${t}`, width: size, height: size,
-      black: this.player(tb.black), white: this.player(tb.white), initial, initial_player: first,
+      black: this.player(black), white: this.player(white), initial, initial_player: first,
       handicap: initial.black.length, free_handicap: initial.black.length > 0, komi: null, rules: "",
       moves, phase: "play", removed: [], outcome: "", winner: null, clock: null, speed: "live", time,
       me: null, url: PAGE, can_mark: false,
@@ -264,7 +269,10 @@ export class PlayOK implements Adapter {
           this.watching.delete(o);
           try { this.ws.send(pokFrame([73, o])); } catch { /* the connection is going anyway */ }
         }
-        if (!this.watching.has(t)) this.watching.set(t, { vals: [], size: null, got: false });
+        if (!this.watching.has(t)) {
+          const tb = this.tables.get(t);
+          this.watching.set(t, { vals: [], size: null, got: false, black: tb?.black, white: tb?.white });
+        }
         const w = this.watching.get(t)!;
         if (!w.got) {
           const got = new Promise<void>((res) => { const l = this.waiters.get(t) || []; l.push(res); this.waiters.set(t, l); });
