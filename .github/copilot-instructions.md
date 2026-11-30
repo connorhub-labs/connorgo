@@ -11,3 +11,9 @@ experimental `playgo.py`, `fox.py`, `tygem*.py`). Run it with `python -m connorg
 Keep these properties: no password-less exposure to the internet (the `guard` middleware), the page only accepts its
 own origin, logins never leave `~/.connorgo/logins/`, and experimental servers stay opt-in. Don't add automated play
 or anything that works around a server's paid features or limits.
+
+Changes and releases: never push to `main` directly. Make a branch in this repo, open a pull request into `main`, and
+merge it only after the install test (macOS, Windows, Linux) and CodeQL pass on it. `main` is the update channel: every
+install offers a new version within a day of a version bump landing there. A release is a pull request that also bumps
+`version` in `pyproject.toml` and adds a `## x.y.z` section at the top of `CHANGELOG.md`. Dependabot's pull requests
+follow the same path.
