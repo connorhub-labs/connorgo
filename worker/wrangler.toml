@@ -1,0 +1,15 @@
+name = "connorgo-report"
+main = "report.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+REPORTS_REPO = "OWNER/connorgo-reports"
+
+# wrangler kv namespace create RATE  → paste the id here
+[[kv_namespaces]]
+binding = "RATE"
+id = "REPLACE_WITH_KV_ID"
+
+# Secrets (never in this file):
+#   wrangler secret put GITHUB_TOKEN   fine-grained token, Issues read/write on OWNER/connorgo-reports only
+#   wrangler secret put SALT           any random string (used to hash sender IPs for rate limits)

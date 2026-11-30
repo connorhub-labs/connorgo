@@ -52,7 +52,7 @@ connorgo autostart on        # start now and every time you log in
 
 Then open **http://localhost:8101**. To just try it without installing: `uvx --from git+https://github.com/OWNER/connorgo connorgo --open`.
 
-Other commands: `connorgo status`, `connorgo doctor` (diagnostics to paste into a bug report), `connorgo autostart off`, `uv tool upgrade connorgo`, `uv tool uninstall connorgo`.
+Other commands: `connorgo status`, `connorgo doctor` (diagnostics), `connorgo report "what went wrong"` (send a problem report, shown to you first), `connorgo autostart off`, `uv tool upgrade connorgo`, `uv tool uninstall connorgo`.
 (Plain `pip install` works too; drop `[playgo]` if you won't use PlayGo.)
 
 ### Docker
@@ -121,6 +121,13 @@ apps and websites do. They are **off by default**; turn them on under **Me → E
 - **Those services may suspend accounts that sign in through an unofficial client.** Use them only if you accept that
   risk for your account.
 - ConnorGo never works around paid features or limits, and it doesn't automate play. Please keep it that way in forks.
+
+## Reporting a problem
+
+In the app, open **Me → Report a problem**, describe what happened, tap **Preview** to see exactly what will be sent
+(names, emails, IP addresses and passwords are removed), then **Send report**. No GitHub account needed. Reports go to
+a private repo that only the developers can read, through a small relay in `worker/`. If you do have GitHub, you can
+also open an issue here.
 
 ## Security
 

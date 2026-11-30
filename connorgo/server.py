@@ -1143,6 +1143,57 @@ async def api_phone_serve(request):
     return web.json_response({"ok": True})
 
 
+def _report_servers(hub):
+    # state and error only: no usernames
+    return {k: {"label": st.get("label") or k, "connected": st.get("connected"), "signed_in": st.get("signed_in"),
+                "error": st.get("error")} for k, st in hub.status()["servers"].items()}
+
+
+def _report_diag(hub):
+    import diag
+    return diag.summary(running=True, servers=_report_servers(hub),
+                        experimental=[k for k in EXPERIMENTAL if k in hub.adapters], port=PORT)
+
+
+async def api_report_status(request):
+    return web.json_response({"servers": _report_servers(request.app["hub"])})
+
+
+async def api_report_preview(request):
+    """Build the report the person will see before anything is sent."""
+    import diag
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    try:
+        what = str((await request.json()).get("what") or "")[:4000]
+    except Exception:
+        what = ""
+    title, body = diag.build_report(what, _report_diag(request.app["hub"]))
+    return web.json_response({"ok": True, "title": title, "body": body,
+                              "configured": "REPORT_RELAY_URL" not in diag.REPORT_URL})
+
+
+async def api_report_send(request):
+    """Send exactly the report the person previewed (redacted again on the way out)."""
+    import diag
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    try:
+        data = await request.json()
+        title = diag.redact(str(data.get("title") or "Problem report"))[:100]
+        body = diag.redact(str(data.get("body") or ""))[:30000]
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad request"}, status=400)
+    if diag.MARKER not in body:
+        return web.json_response({"ok": False, "error": "the diagnostics section is missing"}, status=400)
+    try:
+        url = await asyncio.get_running_loop().run_in_executor(None, diag.send_report, title, body)
+    except RuntimeError as e:
+        return web.json_response({"ok": False, "error": str(e)})
+    log.info("problem report sent")
+    return web.json_response({"ok": True, "url": url})
+
+
 async def index(request):
     return web.FileResponse(HERE / "static" / "index.html", headers={"Cache-Control": "no-cache"})
 
@@ -1193,6 +1244,9 @@ def main():
     app.router.add_get("/oauth/ogs/callback", ogs_oauth_callback)
     app.router.add_get("/api/phone", api_phone)
     app.router.add_post("/api/phone/serve", api_phone_serve)
+    app.router.add_get("/api/report/status", api_report_status)
+    app.router.add_post("/api/report/preview", api_report_preview)
+    app.router.add_post("/api/report/send", api_report_send)
     app.router.add_static("/static/", HERE / "static")
     app.on_startup.append(on_startup)
     print(f"\n  ConnorGo {VERSION} is running: open http://localhost:{PORT}\n"

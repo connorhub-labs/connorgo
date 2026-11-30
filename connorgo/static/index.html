@@ -463,7 +463,34 @@ function meExtras(){
   return `<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
       <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div></div>
     <div class="sect">Phone or tablet</div><div class="card" id="phone"><div class="sub">Checking Tailscale…</div></div>
-    <div class="sect">Servers</div>`+accountsCard()+expCard();
+    <div class="sect">Servers</div>`+accountsCard()+expCard()+reportCard();
+}
+function reportCard(){
+  return `<div class="sect">Help</div><div class="card" id="report"><b>Report a problem</b>
+    <div class="sub" style="margin:4px 0 8px">Tell us what went wrong. ConnorGo adds a short technical summary (versions, which servers are connected, recent log lines) with names, emails, IP addresses and passwords removed. You'll see everything before it's sent. No GitHub account needed.</div>
+    <textarea id="rwhat" rows="4" maxlength="4000" placeholder="What happened? What did you expect?" style="width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line,#ccc);background:transparent;color:inherit"></textarea>
+    <div id="rprev" hidden><div class="sub" style="margin:8px 0 4px">This is exactly what will be sent:</div>
+      <pre id="rbody" style="max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px;padding:8px;border-radius:8px;border:1px solid var(--line,#ccc);margin:0"></pre></div>
+    <div class="actions"><button class="b" id="rpreview">Preview</button><button class="b pri" id="rsend" hidden>Send report</button></div>
+    <div class="sub" id="rres" style="margin-top:6px"></div></div>`;
+}
+function bindReport(){
+  const pv=$("#rpreview"), sd=$("#rsend"); if(!pv) return; let rep=null;
+  $("#rwhat").oninput=()=>{ rep=null; $("#rprev").hidden=true; sd.hidden=true; };
+  pv.onclick=async()=>{ pv.disabled=true; toast("Building the report…","wait",0);
+    try{ const r=await (await fetch("/api/report/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({what:$("#rwhat").value})})).json();
+      if(!r.ok) throw new Error(r.error||"failed"); rep=r; $("#rbody").textContent="# "+r.title+"\n\n"+r.body; $("#rprev").hidden=false;
+      sd.hidden=!r.configured; $("#rres").textContent=r.configured?"":"This copy of ConnorGo has no report address set up. Copy the text above into an email or issue instead.";
+      toast("Check the report, then tap Send ✓","ok"); }
+    catch(x){ toast("Couldn't build the report: "+x.message,"bad",7000); }
+    pv.disabled=false; };
+  sd.onclick=async()=>{ if(!rep) return; sd.disabled=true; sd.textContent="Sending…"; toast("Sending the report…","wait",0);
+    try{ const r=await (await fetch("/api/report/send",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:rep.title,body:rep.body})})).json();
+      if(!r.ok) throw new Error(r.error||"failed");
+      toast("Report sent ✓ Thank you","ok",5000); $("#rwhat").value=""; $("#rprev").hidden=true; sd.hidden=true; rep=null;
+      $("#rres").innerHTML="Sent. "+(r.url?`Reference: <a href="${esc(r.url)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(r.url.split("/").pop())}</a> (only the developers can open it)`:""); }
+    catch(x){ toast("Report not sent: "+x.message,"bad",9000); $("#rres").textContent="Not sent: "+x.message; }
+    sd.disabled=false; sd.textContent="Send report"; };
 }
 function expCard(){
   const ex=S.status?.experimental||{};
@@ -493,7 +520,7 @@ async function loadPhone(){
 }
 function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   const m=$("#manage"); if(m) m.onclick=openLogins;
-  loadPhone();
+  loadPhone(); bindReport();
   document.querySelectorAll("[data-exp]").forEach(b=>b.onclick=async()=>{
     const k=b.dataset.exp, ex=S.status?.experimental||{}, on=Object.keys(ex).filter(x=>ex[x].on&&x!==k);
     const turnOn=!ex[k]?.on;

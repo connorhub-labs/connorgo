@@ -7,6 +7,9 @@
     connorgo autostart       show whether it starts at login
     connorgo status          is ConnorGo running? prints its address
     connorgo doctor          a diagnostic summary for bug reports (no passwords, usernames or tokens)
+    connorgo report "what went wrong"
+                             show that summary with your note, and send it to the ConnorGo developers if you agree
+                             (no GitHub account needed)
     connorgo --version
 """
 import json
@@ -20,11 +23,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("CONNORGO_PORT", "8101"))
 URL = f"http://localhost:{PORT}"
 LABEL = "com.connorgo"
+# the modules import each other by plain name (server, kgs, igs, diag, ...)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
 
 
 def run(open_browser=False):
-    # the server modules import each other by plain name (server, kgs, igs, ...)
-    sys.path.insert(0, HERE)
     if open_browser:
         import threading
         import webbrowser
@@ -158,61 +162,61 @@ WantedBy=default.target
 
 
 # ---------- diagnostics for bug reports ----------
-def redact(text):
-    """Strip things a public bug report must not contain: home folder paths, emails, tokens, login names."""
-    import re
-    home = str(pathlib.Path.home())
-    text = text.replace(home, "~")
-    user = os.environ.get("USER") or os.environ.get("USERNAME") or ""
-    if len(user) > 2:
-        text = re.sub(re.escape(user), "<user>", text, flags=re.I)
-    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "<email>", text)
-    text = re.sub(r"\b(eyJ[\w-]+\.[\w-]+\.[\w-]+|[A-Za-z0-9_\-]{40,})\b", "<token>", text)
-    text = re.sub(r"\(user [^)]*\)", "(user <name>)", text)
-    text = re.sub(r"(?i)\b(signed in as|logged in as|connected as|watching as)\s+[^\s,;)]+", r"\1 <name>", text)
-    text = re.sub(r"(?i)\b(username|user|login|uid)\s*[:=]\s*[^\s,;)]+", r"\1=<name>", text)
-    text = re.sub(r"(?i)\buid\s+\d+", "uid <n>", text)
-    text = re.sub(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", lambda m: m.group(0) if m.group(0).startswith(("127.", "0.")) else "<ip>", text)
-    return text
-
-
-def doctor():
-    import platform
-    import shutil
-    lines = ["## ConnorGo diagnostics", ""]
+def _diagnostics():
+    import io
+    import diag
+    buf = io.StringIO()
+    old = sys.stdout
     try:
-        from importlib.metadata import version
-        v = version("connorgo")
-    except Exception:
-        v = "unknown"
-    lines += [f"- ConnorGo: {v}", f"- OS: {platform.platform()}", f"- Python: {platform.python_version()} ({sys.executable})",
-              f"- Port: {PORT}", f"- Running: {'yes' if running() else 'no'}"]
-    try:
-        print_ = sys.stdout
-        import io
-        buf = io.StringIO()
         sys.stdout = buf
         autostart("status")
-        sys.stdout = print_
-        lines.append(f"- Autostart: {buf.getvalue().strip()}")
     except Exception as e:
-        sys.stdout = print_
-        lines.append(f"- Autostart: unknown ({e})")
-    lines.append(f"- uv: {'yes' if shutil.which('uv') else 'no'} · Tailscale: {'yes' if shutil.which('tailscale') else 'no'}")
+        buf.write(f"unknown ({e})")
+    finally:
+        sys.stdout = old
+    exp = servers = None
     if running():
         try:
             with urllib.request.urlopen(URL + "/api/settings", timeout=3) as r:
-                lines.append(f"- Experimental servers on: {', '.join(json.load(r).get('experimental') or []) or 'none'}")
+                exp = json.load(r).get("experimental") or []
+            with urllib.request.urlopen(URL + "/api/report/status", timeout=3) as r:
+                servers = json.load(r).get("servers")
         except Exception:
             pass
-    log = pathlib.Path.home() / ".connorgo" / "connorgo.log"
-    tail = []
-    for p in (log, log.with_name("connorgo-stdout.log")):
-        if p.exists():
-            tail = p.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
-            break
-    lines += ["", "### Last log lines", "```", *(tail or ["(no log yet)"]), "```"]
-    print(redact("\n".join(lines)))
+    return diag.summary(running=running(), autostart=buf.getvalue().strip(), servers=servers, experimental=exp, port=PORT)
+
+
+def doctor():
+    print(_diagnostics())
+    return 0
+
+
+def report(args):
+    """connorgo report "what went wrong" [--yes]: show the report, then send it to the ConnorGo report service."""
+    import diag
+    yes = "--yes" in args
+    what = " ".join(a for a in args if a != "--yes").strip()
+    if not what:
+        print('Usage: connorgo report "what went wrong" [--yes]')
+        return 2
+    title, body = diag.build_report(what, _diagnostics())
+    print(body)
+    print("\n---\nThis is everything that will be sent. Names, emails, IP addresses and tokens are already removed.")
+    if not yes:
+        try:
+            if input("Send it? [y/N] ").strip().lower() not in ("y", "yes"):
+                print("Not sent.")
+                return 1
+        except EOFError:
+            print("Not sent (no answer). Add --yes once the person has agreed.")
+            return 1
+    print("Sending…")
+    try:
+        url = diag.send_report(title, body)
+    except RuntimeError as e:
+        print(f"Failed: {e}")
+        return 1
+    print(f"Sent. Report: {url}" if url else "Sent.")
     return 0
 
 
@@ -236,6 +240,8 @@ def main():
         return 1
     if args[:1] == ["doctor"]:
         return doctor()
+    if args[:1] == ["report"]:
+        return report(args[1:])
     if args[:1] == ["autostart"]:
         action = args[1] if len(args) > 1 else "status"
         if action not in ("on", "off", "status"):

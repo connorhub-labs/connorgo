@@ -101,14 +101,20 @@ project so it gets fixed:
    names, email addresses, account names, IP addresses, file paths with their name in them, and anything from
    `~/.connorgo/logins/`. Never include passwords or tokens.
 3. **Show the person the full report and ask whether to send it.** Only send it if they say yes.
-4. Send it:
-   - If the GitHub CLI is installed and signed in (`gh auth status`):
-     `gh issue create --repo OWNER/connorgo --label install --title "<short summary>" --body-file <report file>`
-   - Otherwise, open a pre-filled issue page for them to submit (they need a free GitHub account):
-     `https://github.com/OWNER/connorgo/issues/new?template=install.yml&labels=install&title=<summary>&body=<report>`
-     (URL-encode the title and body; if the report is very long, shorten the log part so the address stays under
-     about 6,000 characters.)
-5. Give them the issue link so they can follow it.
+4. Send it. No GitHub account is needed:
+   - If ConnorGo installed: `connorgo report "<short summary of what failed>" --yes` (only add `--yes` after the
+     person said yes; it sends the summary plus `connorgo doctor` output to the ConnorGo report service).
+   - If ConnorGo didn't install at all, POST the report yourself (save it to a file first):
+     ```
+     python3 -c "import json,sys; print(json.dumps({'source':'connorgo','version':'install','title':sys.argv[1],'body':open(sys.argv[2]).read()}))" "<summary>" report.md > report.json
+     curl -sS -X POST -H "Content-Type: application/json" --data-binary @report.json https://REPORT_RELAY_URL/report
+     ```
+     The body must contain a line `## ConnorGo diagnostics` (put the OS, Python version, the failing command and the
+     error under it), or the service refuses it. On Windows without Python, use
+     `Invoke-RestMethod -Method Post -ContentType 'application/json' -Body (Get-Content report.json -Raw) -Uri https://REPORT_RELAY_URL/report`.
+   - Fallback if the service can't be reached and they have GitHub: `gh issue create --repo OWNER/connorgo --label
+     install --title "<summary>" --body-file <report file>`.
+5. Tell them it was sent. The answer includes a reference number; the report itself is private to the developers.
 
 ## Troubleshooting
 
