@@ -123,7 +123,10 @@ export function kgsSpeed(r: Json): string {
 /** Python's f"{x:g}" for the scores KGS sends. */
 const fmtG = (x: number) => (Number.isInteger(x) ? String(x) : String(Number(x.toPrecision(6))));
 
-interface KgsGame { tree: Tree; summary: Json; state: Json; score?: Json }
+interface KgsGame { tree: Tree; summary: Json; state: Json; score?: Json; chat?: Json[]; undo?: Json | null }
+
+/** What a KGS game lets a player do in ConnorGo (the page shows only these controls). */
+export const KGS_CAPS = { undo: true, chat: true, add_time: true };
 
 export class KGS implements Adapter {
   readonly name = "kgs";
@@ -446,7 +449,22 @@ export class KGS implements Adapter {
       this.updateState(g, m);
       await this.gameChanged(cid);
       this.refreshOverview();
+    } else if (ty === "GAME_UNDO_REQUEST" && this.games.has(cid)) {
+      // the opponent asks to take back their last move; we answer with undo_accept or just don't (KGS has no "no")
+      const g = this.games.get(cid)!;
+      const by = (m.user || {}).name ?? null;
+      g.undo = { by, role: by && by === this.user?.username ? this.meRole(g.summary.players) : this.oppRole(g), state: "asked" };
+      await this.hub.broadcast({ ev: "undo", server: this.name, game_id: cid, undo: g.undo });
+    } else if (ty === "CHAT" && this.games.has(cid)) {
+      const g = this.games.get(cid)!;
+      const user = (m.user || {}).name ?? "";
+      const line = { user, text: String(m.text ?? ""), t: Date.now(), mine: user === this.user?.username };
+      (g.chat ||= []).push(line);
+      if (g.chat.length > 200) g.chat.splice(0, g.chat.length - 200);
+      await this.hub.broadcast({ ev: "chat", server: this.name, game_id: cid, line });
     } else if (ty === "GAME_UPDATE" && this.games.has(cid)) {
+      const g0 = this.games.get(cid)!;
+      if (g0.undo) { g0.undo = null; await this.hub.broadcast({ ev: "undo", server: this.name, game_id: cid, undo: null }); }
       const before = this.moves(cid);
       this.games.get(cid)!.tree.apply(m.sgfEvents);
       const mv = this.moves(cid);
@@ -555,6 +573,12 @@ export class KGS implements Adapter {
     }
   }
 
+  /** The opponent's role in one of our games. */
+  oppRole(g: KgsGame): string | null {
+    const me = this.meRole(g.summary.players);
+    return me === "black" ? "white" : me === "white" ? "black" : null;
+  }
+
   meRole(players: Json): string | null {
     if (!this.user) return null;
     for (const [role, u] of Object.entries<Json>(players || {}))
@@ -631,6 +655,7 @@ export class KGS implements Adapter {
       speed: g.summary.gameType ?? null, time: kgsTime(rules),
       me: this.meRole(players), url: "", can_mark: true,
       done_id: g.state.doneId ?? 0,       // which dead-stone marks this board shows
+      caps: KGS_CAPS, chat: (g.chat || []).slice(-100), undo: g.undo ?? null,
     };
   }
 
@@ -723,6 +748,51 @@ export class KGS implements Adapter {
       case "resign":
         await this.post({ type: "GAME_RESIGN", channelId: pyInt(gidRaw) });
         return null;
+      case "undo_request": {
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        if (!g || this.phase(g) !== "play") throw new Error("You can only ask for an undo while the game is being played");
+        const me = this.meRole(g.summary.players);
+        if (!me) throw new Error("You're not playing in this game");
+        if (!this.moves(gid).some((x) => x[2] === me)) throw new Error("There's no move of yours to take back yet");
+        await this.post({ type: "GAME_UNDO_REQUEST", channelId: gid });
+        g.undo = { by: this.user?.username ?? null, role: me, state: "asked" };
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: g.undo });
+        return null;
+      }
+      case "undo_accept": {
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        if (!g?.undo || g.undo.by === this.user?.username) throw new Error("No undo request to answer");
+        await this.post({ type: "GAME_UNDO_ACCEPT", channelId: gid });
+        g.undo = { ...g.undo, state: "accepted" };
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: g.undo });
+        return null;
+      }
+      case "undo_decline": {
+        // KGS has no "no": not accepting is declining. Tell the opponent in the chat so they aren't left waiting.
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        if (!g?.undo) return null;
+        g.undo = null;
+        await this.post({ type: "CHAT", channelId: gid, text: "(declined the undo request)" });
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
+        return null;
+      }
+      case "chat": {
+        const gid = pyInt(gidRaw);
+        const text = String(m.text ?? "").trim().slice(0, 1000);
+        if (!text) throw new Error("Nothing to send");
+        if (!this.games.has(gid)) throw new Error("Open the game first");
+        await this.post({ type: "CHAT", channelId: gid, text });
+        return null;
+      }
+      case "add_time": {
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        if (!g || this.phase(g) !== "play") throw new Error("Time can only be added while the game is being played");
+        const role = this.oppRole(g);
+        if (!role) throw new Error("You're not playing in this game");
+        const secs = Math.max(1, Math.min(3600, pyInt(m.seconds, 60)));
+        await this.post({ type: "GAME_ADD_TIME", channelId: gid, role, time: secs });
+        return null;
+      }
       case "mark_dead": {
         const gid = pyInt(gidRaw);
         const x = pyInt(m.x), y = pyInt(m.y);

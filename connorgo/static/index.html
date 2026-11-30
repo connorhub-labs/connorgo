@@ -111,6 +111,15 @@ button.b{border-radius:12px;min-height:44px}
 .pl.me{background:#1f3a33}
 #pbtm{margin:8px 0 0}
 .actions.g2{display:grid;grid-template-columns:1fr 1fr}
+.undo-ask{margin-top:10px;padding:10px 12px;border:1px solid var(--accent);border-radius:12px;background:rgba(127,208,189,.08)}
+#gchat{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+#gchatlog{max-height:170px;overflow-y:auto;font-size:14px;line-height:1.4}
+#gchatlog .cl{padding:2px 0;word-wrap:break-word}
+#gchatlog .cl b{color:var(--dim);font-weight:600}
+#gchatlog .cl.mine b{color:var(--accent)}
+#gchatlog .cl .st{color:var(--dim);font-size:12px;margin-left:6px}
+#gchatform{display:flex;gap:8px;margin-top:8px}
+#gchatform input{flex:1;min-width:0}
 button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height:40px;margin-top:2px}
 .card[role=button]{cursor:pointer}.card[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
@@ -146,6 +155,9 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
     <div class="gnav" id="gnav"></div>
     <div id="gstatus" class="sub"></div>
     <div class="actions" id="gactions"></div>
+    <div id="gundo"></div>
+    <div id="gchat" hidden><div id="gchatlog" aria-live="polite"></div>
+      <form id="gchatform" autocomplete="off"><input id="gchatin" maxlength="1000" placeholder="Message your opponent" aria-label="Chat message"><button class="b" id="gchatsend">Send</button></form></div>
   </section>
 </main>
 <div id="toast"></div>
@@ -422,6 +434,17 @@ function onEvent(m){
     case "clock": if(isCur(m,m.game_id)){ S.game.clock=m.clock; S.clockT=Date.now(); renderPlayers(); renderActions(); } break;
     case "phase": if(m.phase==="finished") markHistStale(); if(isCur(m,m.game_id)){ if(m.phase==="finished"&&S.game.phase!=="finished") play("end"); S.game.phase=m.phase; renderGame(); gcall("open").catch(()=>{}); } break;
     case "removed": if(isCur(m,m.game_id)){ S.game.removed=m.removed; renderGame(); } break;
+    case "chat": if(isCur(m,m.game_id)){ const c=S.game.chat||(S.game.chat=[]);
+        // our own line comes back from the server: replace the one shown as "sending"
+        const i=m.line.mine?c.findIndex(x=>x.pending&&x.text===m.line.text):-1;
+        if(i>=0) c[i]=m.line; else c.push(m.line); renderChat(); if(!m.line.mine) play("stone"); }
+      else if(m.line && !m.line.mine) toast(`${LABEL[m.server]} · ${m.line.user}: ${m.line.text}`,"wait",6000);
+      break;
+    case "undo": if(isCur(m,m.game_id)){ const was=S.game.undo; S.game.undo=m.undo; renderUndo();
+        if(m.undo&&m.undo.state==="asked"&&m.undo.role!==S.game.me) toast(`${m.undo.by||"Your opponent"} asks to undo their last move`,"wait",8000);
+        else if(!m.undo&&was&&was.role===S.game.me&&was.state==="asked") toast("Undo request closed","wait",4000); }
+      else if(m.undo&&m.undo.state==="asked") toast(`${LABEL[m.server]}: ${m.undo.by||"your opponent"} asks for an undo — open the game to answer`,"wait",8000);
+      break;
     case "gameerror": if(isCur(m,m.game_id)){ toast("Server: "+m.error,"bad",6000); if(S.pending){clearTimeout(S.pending.t);S.pending=null;} } break;
   }
 }
@@ -1159,6 +1182,9 @@ function renderActions(){
       stt.innerHTML = myTurn(g) ? `<span class="turn">Your move</span> — tap a point, then tap again (or Confirm) to play`+(S.sel?` · <b>${coord(g,S.sel[0],S.sel[1])}</b>`:"") : "Waiting for opponent…";
       h+=`<button class="b pri" id="a-conf" ${S.sel&&myTurn(g)?"":"disabled"}>Confirm${S.sel?" "+coord(g,S.sel[0],S.sel[1]):""}</button>`;
       h+=`<button class="b" id="a-pass" ${myTurn(g)?"":"disabled"}>Pass</button>`;
+      const caps=g.caps||{};
+      if(caps.undo && !myTurn(g) && g.moves.length && !(g.undo&&g.undo.state==="asked")) h+=`<button class="b" id="a-undo">Ask for undo</button>`;
+      if(caps.add_time) h+=`<button class="b" id="a-time">Give 1 min</button>`;
       h+=`<button class="b quiet" id="a-res" style="grid-column:1/-1">Resign…</button>`;
     } else stt.innerHTML=`Watching live · move ${g.moves.length}`+(g.clock&&g.clock.to_move?` · ${g.clock.to_move==="black"?esc(g.black.name):esc(g.white.name)} to play`:"");
   } else if(g.phase==="stone removal"){
@@ -1175,7 +1201,41 @@ function renderActions(){
   on("a-res",()=>{ if(confirm("Resign this game?")) gsubmit("Resigning","resign",{},"Resigned ✓").catch(()=>{}); });
   on("a-acc",()=>gsubmit("Accepting score","accept_score",g.done_id!=null?{done_id:g.done_id}:{},"Score accepted ✓ — waiting for opponent").catch(()=>{}));
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
+  on("a-undo",()=>gsubmit("Asking for an undo","undo_request",{},"Undo requested ✓ — waiting for your opponent").catch(()=>{}));
+  on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
+  renderUndo(); renderChat();
 }
+/* undo request card: our own request waiting, or the opponent's request to answer */
+function renderUndo(){
+  const g=S.game, el=$("#gundo"); if(!el) return;
+  const u=g&&!g.loading&&g.phase==="play"?g.undo:null;
+  if(!u||u.state!=="asked"){ el.innerHTML=""; return; }
+  if(u.role===g.me){ el.innerHTML=`<div class="undo-ask sub">You asked to undo your last move — waiting for your opponent.</div>`; return; }
+  el.innerHTML=`<div class="undo-ask"><b>${esc(u.by||"Your opponent")} asks to undo their last move.</b>
+    <div class="actions" style="margin-top:8px"><button class="b pri" id="u-yes">Allow undo</button><button class="b" id="u-no">Decline</button></div></div>`;
+  $("#u-yes").onclick=()=>{ $("#u-yes").disabled=$("#u-no").disabled=true; gsubmit("Allowing the undo","undo_accept",{},"Undo allowed ✓").catch(()=>{ renderUndo(); }); };
+  $("#u-no").onclick=()=>{ $("#u-yes").disabled=$("#u-no").disabled=true; gsubmit("Declining the undo","undo_decline",{},"Undo declined ✓").catch(()=>{ renderUndo(); }); };
+}
+/* chat under the board, where the server has game chat */
+function renderChat(){
+  const g=S.game, box=$("#gchat"); if(!box) return;
+  const on=!!(g&&!g.loading&&(g.caps||{}).chat&&!g.archived);
+  box.hidden=!on; if(!on) return;
+  const log=$("#gchatlog"), atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-8;
+  const lines=g.chat||[];
+  log.innerHTML=lines.length?lines.map(l=>`<div class="cl${l.mine?" mine":""}"><b>${esc(l.user||"")}</b> ${esc(l.text)}${l.pending?`<span class="st">${l.failed?"failed — not sent":"sending…"}</span>`:""}</div>`).join("")
+    :`<div class="sub">${g.me?"No messages yet. Say hello, or gg at the end.":"No messages yet."}</div>`;
+  if(atEnd) log.scrollTop=log.scrollHeight;
+  $("#gchatin").placeholder=g.me?"Message your opponent":"Message the players and watchers";
+}
+$("#gchatform").onsubmit=async e=>{ e.preventDefault();
+  const g=S.game, inp=$("#gchatin"), text=inp.value.trim(); if(!g||!text) return;
+  const line={user:(S.status?.servers?.[g.server]?.user?.username)||"me",text,mine:true,pending:true,t:Date.now()};
+  (g.chat||(g.chat=[])).push(line); inp.value=""; renderChat();
+  try{ await call("chat",{server:g.server,game_id:g.id,text});
+    setTimeout(()=>{ if(line.pending&&!line.failed){ line.pending=false; renderChat(); } },8000); }   // shown once the server echoes it
+  catch(x){ line.failed=true; renderChat(); toast("Message not sent: "+x.message,"bad",7000); inp.value=inp.value||text; }
+};
 async function passMove(){
   const g=S.game;
   S.pending={x:-1,y:-1,t:setTimeout(()=>{ if(S.pending){ toast("No confirmation from "+LABEL[g.server]+" yet","bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000)};

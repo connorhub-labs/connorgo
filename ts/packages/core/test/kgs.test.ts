@@ -8,6 +8,10 @@ import { fakePlatform, fakeClient, until } from "./fake";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "kgs.json"), "utf8"));
 const tick = () => new Promise((r) => setImmediate(r));
+/** Features only the TypeScript version has (the Python version is being replaced): left out of the comparison. */
+const TS_ONLY = new Set(["caps", "chat", "undo"]);
+const pyView = (x: any): any => Array.isArray(x) ? x.map(pyView)
+  : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => !TS_ONLY.has(k)).map(([k, v]) => [k, pyView(v)])) : x;
 
 test("KGS: the same KGS messages give the page exactly what the Python version gives", async () => {
   const f = fakePlatform([]);
@@ -26,7 +30,7 @@ test("KGS: the same KGS messages give the page exactly what the Python version g
     page.got.length = 0;
     await k.onMessage(structuredClone(fx.in[i]));
     await tick();
-    assert.deepEqual(page.got, fx.out[i], `after message ${i} (${fx.in[i].type})`);
+    assert.deepEqual(pyView(page.got), fx.out[i], `after message ${i} (${fx.in[i].type})`);
   }
   assert.deepEqual(k.watchlist({}), fx.watchlist[0]);
   assert.deepEqual(k.watchlist({ size: "19x19", hide_bots: false }), fx.watchlist[1]);
@@ -191,4 +195,52 @@ test("KGS: after signing in again, our unfinished games in the active list are j
   } finally {
     await k.stop();
   }
+});
+
+test("KGS: undo requests both ways, chat, and adding time to the opponent's clock", async () => {
+  const f = fakePlatform([]);
+  const hub = new Hub(f.platform);
+  const k = new KGS(hub);
+  k.user = { id: "chris", username: "chris", rank: "5k" };
+  k.connected = true;
+  const posted: any[] = [];
+  (k as any).post = async (msg: any) => { posted.push(msg); };
+  const page = fakeClient();
+  hub.clients.add(page);
+  const props = (n: number, extra: any[] = []) => ({ type: "PROP_GROUP_ADDED", nodeId: n, props: extra });
+  await k.onMessage({ type: "GAME_JOIN", channelId: 5, gameSummary: { players: { black: { name: "chris" }, white: { name: "xeno" } }, gameType: "free" },
+    sgfEvents: [{ type: "PROP_GROUP_ADDED", nodeId: 0, props: [{ name: "RULES", size: 9, komi: 6.5, timeSystem: "byo_yomi", mainTime: 60, byoYomiTime: 10, byoYomiPeriods: 5 }] },
+                { type: "CHILD_ADDED", nodeId: 0, childNodeId: 1 }, { type: "ACTIVATED", nodeId: 1, prevNodeId: 0 },
+                props(1, [{ name: "MOVE", color: "black", loc: { x: 4, y: 4 } }])] });
+  const g = (k as any).norm(5);
+  assert.deepEqual(g.caps, { undo: true, chat: true, add_time: true });
+  assert.equal(g.me, "black");
+  // we ask for an undo (we have a move on the board)
+  await k.act("undo_request", { game_id: 5 });
+  assert.deepEqual(posted.at(-1), { type: "GAME_UNDO_REQUEST", channelId: 5 });
+  assert.deepEqual(page.got.at(-1), { ev: "undo", server: "kgs", game_id: 5, undo: { by: "chris", role: "black", state: "asked" } });
+  // the board changes (the undo happened, or a move): the request is closed
+  await k.onMessage({ type: "GAME_UPDATE", channelId: 5, sgfEvents: [] });
+  assert.equal((k as any).norm(5).undo, null);
+  // the opponent asks; we allow it
+  await k.onMessage({ type: "GAME_UNDO_REQUEST", channelId: 5, user: { name: "xeno" } });
+  assert.deepEqual((k as any).norm(5).undo, { by: "xeno", role: "white", state: "asked" });
+  await k.act("undo_accept", { game_id: 5 });
+  assert.deepEqual(posted.at(-1), { type: "GAME_UNDO_ACCEPT", channelId: 5 });
+  // asked again; this time we decline (KGS has no "no", so a line goes to the chat)
+  await k.onMessage({ type: "GAME_UNDO_REQUEST", channelId: 5, user: { name: "xeno" } });
+  await k.act("undo_decline", { game_id: 5 });
+  assert.equal(posted.at(-1).type, "CHAT");
+  assert.equal((k as any).norm(5).undo, null);
+  // chat both ways
+  await k.act("chat", { game_id: 5, text: "  have a good game  " });
+  assert.deepEqual(posted.at(-1), { type: "CHAT", channelId: 5, text: "have a good game" });
+  await assert.rejects(k.act("chat", { game_id: 5, text: "   " }), /Nothing to send/);
+  await k.onMessage({ type: "CHAT", channelId: 5, user: { name: "xeno" }, text: "you too" });
+  const ev = page.got.filter((e: any) => e.ev === "chat").at(-1);
+  assert.equal(ev.line.user, "xeno"); assert.equal(ev.line.mine, false); assert.equal(ev.line.text, "you too");
+  assert.equal((k as any).norm(5).chat.at(-1).text, "you too");
+  // time goes to the opponent's clock
+  await k.act("add_time", { game_id: 5, seconds: 60 });
+  assert.deepEqual(posted.at(-1), { type: "GAME_ADD_TIME", channelId: 5, role: "white", time: 60 });
 });
