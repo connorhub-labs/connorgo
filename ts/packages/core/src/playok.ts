@@ -12,13 +12,15 @@
  *     <- [27, 3, 0, (flags, table, rating)…] + names…   /  [25, flags, table, rating] + [name]   players
  *     -> [72, table] watch a table, [73, table] leave it, [] every 30 s, [2] answers [1]
  *     <- [91, table, move…] the whole game, [92, table, move…] new moves, [89, table, …] settings ("bs" = board size)
+ *     <- [-1] + ["login-1"]   the same guest connected from somewhere else (every guest on one home internet connection
+ *        gets the same guest name): this one is closed. ConnorGo then steps aside until this device is used again.
  *   A move v: colour v%2 (0 black), (v>>1)%2 = 1 for a stone taken off, p = v>>2: x = p%19, y = ⌊p/19⌋%19;
  *   p 400 is a pass, p 484 isn't a board point.
  */
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { HttpSession } from "./session";
-import { errText, isObj, sleep, type Json } from "./util";
+import { errText, isObj, Signal, sleep, type Json } from "./util";
 
 const PAGE = "https://www.playok.com/en/go/";
 const WS = "wss://x.playok.com:17003/ws/";
@@ -73,18 +75,26 @@ export class PlayOK implements Adapter {
   ratings = new Map<string, number>();
   watching = new Map<number, { vals: number[]; size: number | null; got: boolean }>();
   private waiters = new Map<number, (() => void)[]>();
+  elsewhere = false;
+  private kicked = false;
+  private kick = new Signal();
   private stopped = false;
   private ping: ReturnType<typeof setInterval> | null = null;
 
   constructor(private hub: Hub, private base = { page: PAGE, ws: WS }) {}
 
   status(): Json {
-    return { label: this.label, connected: this.connected, user: null, error: this.error, signed_in: false,
-             note: this.connected ? "watching as a guest (ConnorGo only watches on PlayOK)" : undefined };
+    const st: Json = { label: this.label, connected: this.connected, user: null, error: this.error, signed_in: false,
+                       note: this.connected ? "watching as a guest (ConnorGo only watches on PlayOK)" : undefined };
+    if (this.elsewhere) st.elsewhere = true;
+    return st;
   }
 
+  /** This device is being used: connect again, and the other device steps aside. */
+  async takeBack() { this.elsewhere = false; this.kick.set(); }
+
   async start() { this.stopped = false; void this.run(); }
-  async stop() { this.stopped = true; this.ws?.close(); if (this.ping) clearInterval(this.ping); }
+  async stop() { this.stopped = true; this.ws?.close(); if (this.ping) clearInterval(this.ping); this.kick.set(); }
   async relogin() { /* no account on PlayOK */ }
 
   private async run() {
@@ -102,8 +112,20 @@ export class PlayOK implements Adapter {
       if (this.ping) { clearInterval(this.ping); this.ping = null; }
       this.ws = null;
       if (this.stopped) break;
+      this.kick.clear();
+      if (this.kicked) {
+        // another device on this internet connection is watching PlayOK: wait until this one is used again
+        this.kicked = false;
+        this.elsewhere = true;
+        this.error = "Watching PlayOK on another device (PlayOK gives every device at home the same guest name)";
+        await this.hub.broadcast(this.hub.status());
+        while (!this.stopped && !(await this.kick.wait(3600000))) { /* keep waiting */ }
+        this.elsewhere = false;
+        wait = 5;
+        continue;
+      }
       await this.hub.broadcast(this.hub.status());
-      await sleep(wait * 1000);
+      await this.kick.wait(wait * 1000);
       wait = Math.min(120, wait * 2);
     }
   }
@@ -135,6 +157,9 @@ export class PlayOK implements Adapter {
     const i: number[] = d.i, s: string[] = Array.isArray(d.s) ? d.s : [];
     switch (i[0]) {
       case 1: this.ws?.send(pokFrame([2])); break;
+      case -1:                                            // signed in from somewhere else: this connection is over
+        if (s[0] === "login-1") { this.kicked = true; this.ws?.close(); }
+        break;
       case 71: {                                          // every table: stride ints, stride strings
         const ni = i[1], ns = i[2];
         if (!(ni >= 4) || !(ns >= 3)) break;
@@ -219,6 +244,7 @@ export class PlayOK implements Adapter {
       case "watchlist": return this.watchlist(m);
       case "games": case "seeks": case "bots": return [];
       case "open": {
+        if (this.elsewhere) throw new Error("PlayOK is being watched on another device: tap Use it here");
         if (!this.connected || !this.ws) throw new Error(this.error || "PlayOK is not connected");
         const t = Number(m.game_id);
         if (!Number.isInteger(t)) throw new Error("no such table");

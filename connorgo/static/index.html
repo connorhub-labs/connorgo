@@ -603,7 +603,7 @@ function serversCard(){
   const row=c=>{ const guest=c.guest!==false&&c.watch, can={play:c.play,watch:guest,hidden:true};
     const what=[c.kinds.map(x=>KIND_LABEL[x]||x).join(" + "), !c.play?"watch only, no account needed":!guest?"needs an account even to watch":"watch as a guest or sign in to play"].join(" · ");
     return `<div class="srow" style="margin-top:12px"><div class="row" style="margin-bottom:6px"><div class="grow"><b>${esc(c.label)}</b>${c.experimental?' <span class="sub" title="Experimental">β</span>':""}
-      <div class="sub">${esc(what)}</div></div></div>
+      <div class="sub">${esc(what)}</div>${c.play===false&&S.status?.servers?.[c.key]?.elsewhere?`<div class="sub">Watching on another device right now, so this one stepped aside. <button class="b" data-useit="${esc(c.key)}" style="min-height:32px;padding:3px 10px;margin-left:4px">Use it here</button></div>`:""}</div></div>
       <div class="seg" role="radiogroup" aria-label="${esc(c.label)}" style="grid-template-columns:repeat(3,minmax(0,1fr))">${["play","watch","hidden"].map(md=>
         `<button data-smode="${esc(c.key)}" data-m="${md}" role="radio" aria-checked="${c.mode===md}" class="${c.mode===md?"on":""}"${can[md]?"":` disabled title="${md==="watch"?esc(c.label)+" needs an account even to watch":"ConnorGo only watches on "+esc(c.label)}"`}>${MODE_LABEL[md]}</button>`).join("")}</div></div>`; };
   const main=cat.filter(c=>!c.experimental), exp=cat.filter(c=>c.experimental);

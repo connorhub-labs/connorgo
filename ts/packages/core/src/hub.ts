@@ -129,6 +129,11 @@ export class Hub {
     for (const [k, a] of this.adapters) {
       const st = a.status();
       if (k in EXPERIMENTAL) st.experimental = true;
+      // Watch is a choice, not a missing login: say so instead of asking for one
+      if (this.modes[k] === "watch" && st.connected && !st.signed_in && !st.elsewhere) {
+        st.note = "watching as a guest";
+        if (typeof st.error === "string" && /login|sign/i.test(st.error)) st.error = null;
+      }
       servers[k] = st;
     }
     const experimental: Json = {};

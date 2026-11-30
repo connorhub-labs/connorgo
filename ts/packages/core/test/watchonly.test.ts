@@ -104,3 +104,32 @@ test("Yike: signs requests like its web page, lists broadcasts, opens one from i
   await assert.rejects(a.act("resign", { game_id: "7" }), /only watches/);
   await a.stop();
 });
+
+test("PlayOK: another device at home takes the guest name; this one steps aside until it's used again", async () => {
+  const f = fakePlatform([(r) => r.url.endsWith("/en/go/") ? { text: "window.ge = 1;\nwindow.ap = 2;", setCookies: ["kt=x"] } : undefined]);
+  const hub = new Hub(f.platform);
+  const a = new PlayOK(hub);
+  hub.adapters.set("playok", a);
+  await a.start();
+  await until(() => f.sockets.length === 1 && a.connected);
+  f.sockets[0].push({ i: [-1], s: ["login-1"] });
+  await until(() => a.elsewhere);
+  assert.equal(hub.status().servers.playok.elsewhere, true);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(f.sockets.length, 1, "doesn't fight the other device");
+  await assert.rejects(a.act("open", { game_id: "1" }), /another device/);
+  await a.takeBack();
+  await until(() => f.sockets.length === 2 && a.connected);
+  assert.ok(!a.elsewhere);
+  await a.stop();
+});
+
+test("Watch mode reads as a choice, not a missing login", async () => {
+  const f = fakePlatform([]);
+  const hub = new Hub(f.platform);
+  hub.modes = { ogs: "watch" };
+  hub.adapters.set("ogs", { status: () => ({ connected: true, signed_in: false, error: "not signed in (no OGS login saved yet)" }) } as any);
+  const st = hub.status().servers.ogs;
+  assert.equal(st.note, "watching as a guest");
+  assert.equal(st.error, null);
+});
