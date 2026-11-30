@@ -1,0 +1,91 @@
+# What players can do on each Go server
+
+Researched 2026-11-30 for ConnorGo's play mode. "ConnorGo" is what the app supports today; ✓ = the server has it,
+✗ = it doesn't, ? = not confirmed yet. Sources are at the end; protocol names are what an app has to send.
+
+## In a game
+
+| | OGS | KGS | IGS (Pandanet) | DGS | Fox | Tygem | PlayGo | PlayOK | ConnorGo today |
+|---|---|---|---|---|---|---|---|---|---|
+| Undo request | ✓ ask, opponent accepts (`game/undo/request`, `game/undo/accept`); only shown when it isn't your turn [1] | ✓ ask, opponent accepts or ignores (`GAME_UNDO_REQUEST` / `GAME_UNDO_ACCEPT`) [2][3] | ✓ `undoplease`; opponent answers `undo` or `noundo` (then the game becomes no-undo) [4] | ✗ (turn-based; no undo) | ✓ 悔棋 [6] | ✓ (asked for by the opponent; ConnorGo declines automatically today) | ? | ✓ (in PlayOK's client) | ✗ |
+| Chat with opponent | ✓ game chat; separate "malkovich" log [1] | ✓ game chat; observers' comments are hidden from players except in teaching games [3] | ✓ `say` to opponent, `kibitz` to observers [5] | messages sent with moves | ✓ | ✓ (desktop; the Lite phone app has none) [8] | ✓ (app notes mention chat) [7] | ✓ table chat | ✗ |
+| Pause / adjourn | ✓ pause stops the clock; either player resumes [9] | ✓ adjourns if a player leaves (rejoin continues) | ✓ `adjourn`; continue an adjourned game later [10] | turn-based: vacation | ? | ? | ? | ? | ✗ (rejoins after a restart: KGS ✓) |
+| Add time to opponent | ? | ✓ (Options → Add Time) [3] | ? | ✓ (DGS "add time") ? | ? | ? | ? | ? | ✗ |
+| Draw offer | ✗ | ✗ | ✗ | ✗ | ✓ 和棋 [6] | ✓ | ? | ✓ | ✗ |
+| Cancel early (no rating) | ✓ before the move number reaches the board size [11] | ✗ (leave before the game starts) | ? | ✓ delete in the first moves | ? | ? | ? | ? | ✗ |
+| Score estimate during play | ✗ | only in teaching games [3] | ✗ | ✗ | ✓ 形势 [6] | ✓ (AI win rate) [8] | ✓ (AI eval bar) [7] | ✗ | ✗ |
+| Dead-stone marking | ✓ both mark/accept; reject resumes play [11] | ✓ both mark, both "done" | ✓ server pre-marks; mark, `done`; undo to dispute [12] | ✓ | ✓ / force count 强制点目 [6] | ✓ (English client: counting dispute flow) [13] | automatic | ? | ✓ OGS, KGS, IGS, DGS, Fox, Tygem (tested KGS) |
+| Conditional moves | ✓ [11] | ✗ | ✗ | ✗ (requested, not built) [14] | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Annul on repetition (Japanese rules) | ✓ [11] | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ | ✗ |
+| Call admin / report | ✓ | ✓ | ✓ adjourn for admin review [10] | ✓ | ✓ 呼叫网管 [6] | ✓ | ✓ (anti-cheat) [15] | ✓ | ✗ |
+
+## Time systems
+
+| | Systems |
+|---|---|
+| OGS | Fischer, byo-yomi, Canadian, simple, absolute, none [16] |
+| KGS | none, absolute, byo-yomi, Canadian [17] |
+| IGS | Pandanet style (Canadian) and byo-yomi style [18] |
+| DGS | days-based: Japanese, Canadian, Fischer (correspondence) |
+| Fox / Tygem | byo-yomi (count-down periods) |
+| PlayGo | main time + increment (Fischer) |
+| PlayOK | main time + per-move time (e.g. "15+5m") |
+| ConnorGo today | posts fixed presets (blitz/live/fast/correspondence) per server; shows each server's clock |
+
+## Around games
+
+| | OGS | KGS | IGS | DGS | Fox | Tygem | PlayGo | PlayOK | Yike |
+|---|---|---|---|---|---|---|---|---|---|
+| Automatch | ✓ | ✓ [19] | ✓ | ✗ | ✓ | ✓ | ✓ [15] | ✗ (tables) | (account) |
+| Open games / challenges | ✓ | ✓ | ✓ match requests | ✓ waiting room | ✓ | ✓ | ✗ | ✓ tables | – |
+| Bots / AI opponents | ✓ | ✓ | limited | ✗ | ✓ | ✓ KataGo levels [8] | ✓ | ✗ | – |
+| Teaching games / reviews | ✓ reviews, demo boards | ✓ teaching, demo, clone [3][19] | ✓ `teach` (unlimited undo) [4] | ✗ | ✓ | ✓ | lessons [15] | ✗ | – |
+| AI review after the game | ✓ (supporters) | ✗ | ✗ | ✗ | ✓ FineArt [20] | ✓ (Pro app) [8] | ✓ [7] | ✗ | ✓ live AI analysis |
+| Pro broadcasts | some | relays [21] | ✓ [22] | ✗ | ✓ | ✓ [8] | ✓ | ✗ | ✓ (main purpose) |
+| Vacation (correspondence) | ✓ [23] | – | – | ✓ | – | – | – | – | – |
+| SGF download | ✓ | ✓ [3] | ✓ | ✓ | ✓ | ? | ✓ | ✓ (SGF button) | ✓ |
+| Rengo / pair go | ✓ | ✓ [24] | ✗ | ✗ | ? | ? | ✗ | ✗ | – |
+| Paid tiers | supporter (more vacation, AI) [23] | KGS Plus | – | – | FineArt subscription [24] | gems, betting (Pro app) [25] | Pro/Unlimited [26] | – | recharge |
+
+Not in ConnorGo yet (watch-only or not connected): Little Golem (turn-based tournaments; needs an account even to
+watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9×9/13×13), WBaduk/CyberOro.
+
+## What this means for ConnorGo
+
+1. **Undo** — OGS, KGS, IGS, Fox, Tygem all have it; the protocols for OGS/KGS/IGS are documented. Build: "Ask for
+   undo" (shown when it isn't your turn) and an Accept / Decline card when the opponent asks.
+2. **Chat** — every live server has opponent chat. Build a chat strip under the board; KGS also hides observers'
+   chat from players, OGS keeps a separate observers' log.
+3. **Pause / adjourn** — OGS pause, IGS adjourn/continue, KGS rejoin (done). Show "paused" and offer Resume.
+4. **Add time** (KGS), **draw** (Fox, Tygem, PlayOK), **cancel early** (OGS, DGS), **score estimate** (Fox,
+   Tygem, PlayGo) — smaller, per server.
+5. **Conditional moves** (OGS only) — bigger; worth it for correspondence players later.
+
+## Sources
+
+1. OGS docs, Playing games — https://ogs.readme.io/docs/playing-games
+2. KGS JSON protocol, upstream messages — https://www.gokgs.com/json/upstream.html
+3. KGS help, Game Window — https://gokgs.com/help/gameWin.html
+4. IGS `undoplease` help (rec.games.go) — https://groups.google.com/g/rec.games.go/c/ndgqGka6tNA
+5. PandaEgg chat window — https://www.pandanet.co.jp/English/panda/7chat.html
+6. Fox client button translations (Life in 19x19) — https://lifein19x19.com/viewtopic.php?p=246347
+7. PlayGo.gg App Store listing — https://apps.apple.com/ae/app/id6783589429
+8. Tygem Go Lite / Pro App Store listings — https://apps.apple.com/us/app/tygem-baduk/id416039506 , https://apps.apple.com/app/id634756931
+9. OGS docs, pausing — https://ogs.readme.io/docs/playing-games
+10. Pandanet FAQ (adjourn for review) — https://pandanet-igs.com/communities/pandanet/11 ; continuing adjourned games — https://lifein19x19.com/viewtopic.php?p=144315
+11. OGS real-time API — https://ogs.readme.io/docs/real-time-api
+12. GoPanda2 manual (scoring) — https://www.pandanet.co.jp/top_newsph-igs/GoPandasmanual.pdf
+13. Tygem dead-stone designation (Life in 19x19) — https://www.lifein19x19.com/viewtopic.php?p=258328
+14. DGS conditional moves discussion — https://prod.lifein19x19.com/viewtopic.php?p=18312
+15. AGA news on PlayGo.gg launch — https://usgo.org/handlers/celinks.ashx?id=131875
+16. OGS bot time controls (gtp2ogs options) — https://gist.github.com/Dorus/596c95710320d202b1b237da3bc4f236
+17. KGS time systems — https://gokgs.com/help/timesystems.html
+18. glGo manual, IGS time systems — https://www.pandanet.co.jp/English/glgo/manual/ch04s04.html
+19. KGS short help — https://gokgs.com/help/shortHelp.html
+20. openfoxwq (FineArt analysis) — https://openfoxwq.github.io
+21. KGS (Wikipedia) — https://en.wikipedia.org/wiki/KGS_Go_Server
+22. BGA, Playing Go Online — https://britgo.org/node/956
+23. OGS supporter perks (Life in 19x19) — https://prod.lifein19x19.com/viewtopic.php?p=211768
+24. GoMagic, Top online Go servers — https://gomagic.org/play-go-online/
+25. Tygem Go Pro listing — https://apps.apple.com/us/app/tygembaduk/id634756931?uo=4
+26. PlayGo.gg listing (US) — https://apps.apple.com/vu/app/id6783589429
