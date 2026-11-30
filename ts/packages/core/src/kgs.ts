@@ -29,7 +29,10 @@ export class Tree {
       if (this.root === null) this.root = nid;
       const ty = e.type;
       const p = this.propsOf(nid);
-      if (ty === "PROP_ADDED") p.push(e.prop);
+      if (ty === "PROP_ADDED") {
+        const i = e.prop?.name === "COMMENT" ? p.findIndex((q) => q.name === "COMMENT") : -1;
+        if (i >= 0) p[i] = e.prop; else p.push(e.prop);
+      }
       else if (ty === "PROP_GROUP_ADDED") p.push(...(e.props || []));
       else if (ty === "PROP_REMOVED" || ty === "PROP_GROUP_REMOVED") {
         const rm = ty === "PROP_REMOVED" ? [e.prop] : (e.props || []);
@@ -123,7 +126,12 @@ export function kgsSpeed(r: Json): string {
 /** Python's f"{x:g}" for the scores KGS sends. */
 const fmtG = (x: number) => (Number.isInteger(x) ? String(x) : String(Number(x.toPrecision(6))));
 
-interface KgsGame { tree: Tree; summary: Json; state: Json; score?: Json; chat?: Json[]; undo?: Json | null }
+interface KgsChatLine { user: string; text: string; t: number; mine: boolean }
+interface KgsGame {
+  tree: Tree; summary: Json; state: Json; score?: Json; chat?: KgsChatLine[]; undo?: Json | null;
+  /** the COMMENT text already read, per sgf node */
+  seenComments?: Map<Json, string>;
+}
 
 /** What a KGS game lets a player do in ConnorGo (the page shows only these controls). */
 export const KGS_CAPS = { undo: true, chat: true, add_time: true };
@@ -443,6 +451,10 @@ export class KGS implements Adapter {
       if (!g) { g = { tree: new Tree(), summary: {}, state: {} }; this.games.set(cid, g); }
       g.tree = new Tree();
       g.tree.apply(m.sgfEvents);
+      g.seenComments = new Map();
+      g.chat = [];
+      for (const line of this.commentLines(g, m.sgfEvents)) g.chat.push(line);
+      if (g.chat.length > 200) g.chat.splice(0, g.chat.length - 200);
       const gs = m.gameSummary || {};
       Object.assign(g.summary, { players: gs.players || {}, gameType: gs.gameType ?? null });
       if (this.actives.has(cid)) Object.assign(g.summary, this.actives.get(cid));
@@ -465,10 +477,17 @@ export class KGS implements Adapter {
       await this.hub.broadcast({ ev: "chat", server: this.name, game_id: cid, line });
     } else if (ty === "GAME_UPDATE" && this.games.has(cid)) {
       const g0 = this.games.get(cid)!;
-      if (g0.undo) { g0.undo = null; await this.hub.broadcast({ ev: "undo", server: this.name, game_id: cid, undo: null }); }
       const before = this.moves(cid);
-      this.games.get(cid)!.tree.apply(m.sgfEvents);
+      g0.tree.apply(m.sgfEvents);
       const mv = this.moves(cid);
+      // players' chat arrives as the COMMENT on the current move, not as CHAT
+      for (const line of this.commentLines(g0, m.sgfEvents)) {
+        (g0.chat ||= []).push(line);
+        if (g0.chat.length > 200) g0.chat.splice(0, g0.chat.length - 200);
+        await this.hub.broadcast({ ev: "chat", server: this.name, game_id: cid, line });
+      }
+      // a move (or a take-back) answers any open undo request; a chat line doesn't
+      if (g0.undo && !same(mv, before)) { g0.undo = null; await this.hub.broadcast({ ev: "undo", server: this.name, game_id: cid, undo: null }); }
       if (mv.length === before.length + 1 && same(mv.slice(0, -1), before)) {
         await this.hub.broadcast({ ev: "move", server: this.name, game_id: cid, x: mv[mv.length - 1][0], y: mv[mv.length - 1][1] });
         await this.hub.broadcast({ ev: "removed", server: this.name, game_id: cid, removed: this.dead(cid) });
@@ -574,9 +593,30 @@ export class KGS implements Adapter {
     }
   }
 
-  /** KGS doesn't show ordinary CHAT to the players of a game; ANNOUNCE_TO_PLAYERS reaches them (and watchers). */
-  chatType(g: KgsGame): string {
-    return this.meRole(g.summary.players) && this.phase(g) !== "finished" ? "ANNOUNCE_TO_PLAYERS" : "CHAT";
+  /**
+   * New chat lines in these sgfEvents. KGS keeps a game's chat as the COMMENT of the move it was said on, re-sending the
+   * whole comment ("name [rank]: text\n" per line) each time it grows, so only the part not seen before is new.
+   */
+  commentLines(g: KgsGame, events: Json[] | null | undefined): KgsChatLine[] {
+    const seen = (g.seenComments ||= new Map());
+    const out: KgsChatLine[] = [];
+    for (const e of events || []) {
+      const props = e.type === "PROP_GROUP_ADDED" ? (e.props || []) : (e.type === "PROP_ADDED" || e.type === "PROP_CHANGED") ? [e.prop] : [];
+      for (const p of props) {
+        if (p?.name !== "COMMENT" || typeof p.text !== "string") continue;
+        const was = seen.get(e.nodeId) ?? "";
+        if (p.text === was) continue;
+        const fresh = p.text.startsWith(was) ? p.text.slice(was.length) : p.text;
+        seen.set(e.nodeId, p.text);
+        for (const raw of fresh.split("\n")) {
+          if (!raw.trim()) continue;
+          const mm = /^(\S+) \[[^\]]*\]: ?([\s\S]*)$/.exec(raw);
+          const user = mm ? mm[1] : "";
+          out.push({ user, text: mm ? mm[2] : raw, t: Date.now(), mine: !!user && user === this.user?.username });
+        }
+      }
+    }
+    return out;
   }
 
   /** The opponent's role in one of our games. */
@@ -778,7 +818,7 @@ export class KGS implements Adapter {
         const gid = pyInt(gidRaw), g = this.games.get(gid);
         if (!g?.undo) return null;
         g.undo = null;
-        await this.post({ type: this.chatType(g), channelId: gid, text: "(declined the undo request)" });
+        await this.post({ type: "CHAT", channelId: gid, text: "(declined the undo request)" });
         await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
         return null;
       }
@@ -788,7 +828,7 @@ export class KGS implements Adapter {
         if (!text) throw new Error("Nothing to send");
         const g = this.games.get(gid);
         if (!g) throw new Error("Open the game first");
-        await this.post({ type: this.chatType(g), channelId: gid, text });
+        await this.post({ type: "CHAT", channelId: gid, text });
         return null;
       }
       case "add_time": {
