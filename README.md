@@ -146,11 +146,19 @@ also open an issue here.
 ## Security
 
 - ConnorGo has **no password of its own**. Anyone who can open the page can use your accounts, so it only listens on
-  this computer by default and refuses requests that arrive through public tunnels (Tailscale Funnel, Cloudflare
-  Tunnel and similar). Use `tailscale serve`, not `funnel`.
-- It only accepts its own page: other websites open in your browser can't talk to it.
+  this computer by default and refuses requests that arrive through public tunnels and proxies (Tailscale Funnel,
+  Cloudflare Tunnel, ngrok, or an nginx/Caddy proxy passing a public client address). Use `tailscale serve`, not
+  `funnel`.
+- It only accepts its own page: other websites open in your browser can't talk to it. It also only answers to names a
+  website can't take over (localhost, IP addresses, Tailscale `.ts.net` and `.local` names, this computer's name), which
+  stops "DNS rebinding" tricks.
+- **Using your own domain** through a reverse proxy on your home network or Tailscale? Add the name to
+  `CONNORGO_HOSTS` (comma-separated, for example `CONNORGO_HOSTS=go.example.com`). Your proxy must pass the real client
+  address in `X-Forwarded-For` (Caddy and nginx do by default).
 - If you really want a public address, put your own sign-in (for example a reverse proxy with authentication) in front
-  of it and start it with `CONNORGO_ALLOW_PUBLIC=1`.
+  of it and start it with `CONNORGO_ALLOW_PUBLIC=1`, plus `CONNORGO_HOSTS` with its name.
+- Found a security problem? Please use **Me → Report a problem** rather
+  than a public issue.
 
 ## How it works
 

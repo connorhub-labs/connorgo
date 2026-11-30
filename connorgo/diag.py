@@ -19,21 +19,57 @@ HOME_DIR = pathlib.Path(os.environ.get("CONNORGO_HOME", pathlib.Path.home() / ".
 MARKER = "## ConnorGo diagnostics"
 
 
+CRED_DIR = pathlib.Path(os.environ.get("GOCLIENT_CRED_DIR", HOME_DIR / "logins"))
+
+
+def _saved_secrets():
+    """The saved Go server logins and OGS tokens, so a report can remove them by value wherever they appear."""
+    out = set()
+    try:
+        for f in CRED_DIR.glob("*.cred"):
+            for line in f.read_text(encoding="utf-8", errors="replace").splitlines()[:2]:
+                if len(line.strip()) >= 3:
+                    out.add(line.strip())
+        o = CRED_DIR / "ogs.oauth.json"
+        if o.exists():
+            d = json.loads(o.read_text())
+            out.update(str(d.get(k)) for k in ("access_token", "refresh_token") if d.get(k))
+    except Exception:
+        pass
+    return sorted(out, key=len, reverse=True)       # longest first, so a password containing a username goes whole
+
+
+def _v6(m):
+    import ipaddress
+    try:
+        a = ipaddress.IPv6Address(m.group(0).split("%")[0])
+    except ValueError:
+        return m.group(0)              # a clock time like 12:30:45, not an address
+    return m.group(0) if a.is_loopback else "<ip>"
+
+
 def redact(text):
-    """Strip things a bug report must not contain: home folder paths, emails, tokens, account names, IP addresses."""
+    """Strip things a bug report must not contain: saved logins and tokens, passwords, home folder paths, emails,
+    account names, IP addresses, and @mentions (which would ping people on GitHub)."""
+    for secret in _saved_secrets():
+        text = text.replace(secret, "<saved login>")
     home = str(pathlib.Path.home())
     text = text.replace(home, "~")
     user = os.environ.get("USER") or os.environ.get("USERNAME") or ""
     if len(user) > 2:
         text = re.sub(re.escape(user), "<user>", text, flags=re.I)
-    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "<email>", text)
+    # bounded repeats keep these fast on hostile text (CodeQL: polynomial regex)
+    text = re.sub(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}", "<email>", text)
+    text = re.sub(r"(?i)\b(password|passwd|pwd|pass|secret|token|api[_-]?key)\s*[:=]\s*\S+", r"\1=<secret>", text)
     text = re.sub(r"\b(eyJ[\w-]+\.[\w-]+\.[\w-]+|[A-Za-z0-9_\-]{40,})\b", "<token>", text)
-    text = re.sub(r"\(user [^)]*\)", "(user <name>)", text)
+    text = re.sub(r"\(user [^)\n]{0,200}\)", "(user <name>)", text)
     text = re.sub(r"(?i)\b(signed in as|logged in as|connected as|watching as)\s+[^\s,;)]+", r"\1 <name>", text)
     text = re.sub(r"(?i)\b(username|user|login|uid)\s*[:=]\s*[^\s,;)]+", r"\1=<name>", text)
     text = re.sub(r"(?i)\buid\s+\d+", "uid <n>", text)
     text = re.sub(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b",
                   lambda m: m.group(0) if m.group(0).startswith(("127.", "0.")) else "<ip>", text)
+    text = re.sub(r"(?<![\w:])[0-9A-Fa-f:]{2,39}(?:%\w{1,16})?(?![\w:])", _v6, text)
+    text = re.sub(r"(?<![\w`])@(?=[A-Za-z0-9])", "@\u200b", text)     # "@name" won't notify anyone on GitHub
     return text
 
 

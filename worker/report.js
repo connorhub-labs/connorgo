@@ -27,7 +27,9 @@ function redact(t) {
     .replace(/\b(eyJ[\w-]+\.[\w-]+\.[\w-]+|[A-Za-z0-9_\-]{40,})\b/g, "<token>")
     .replace(/(?:\/Users|\/home|C:\\Users)[\\/][^\\/\s]+/gi, "~")
     .replace(/\b(\d{1,3}\.){3}\d{1,3}\b/g, (m) => (m.startsWith("127.") || m.startsWith("0.") ? m : "<ip>"))
-    .replace(/(?:password|passwd|pwd|secret)\s*[:=]\s*\S+/gi, "<secret>");
+    .replace(/(?:password|passwd|pwd|secret)\s*[:=]\s*\S+/gi, "<secret>")
+    // "@name" would notify that GitHub user; a zero-width space after @ keeps the text readable without pinging
+    .replace(/(^|[^\w`])@(?=[A-Za-z0-9])/g, "$1@\u200b");
 }
 
 async function hashIP(ip, salt) {

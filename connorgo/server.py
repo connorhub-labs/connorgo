@@ -884,8 +884,11 @@ LOGIN_SERVERS = ("ogs", "kgs", "igs", "dgs", "playgo", "fox", "tygem")
 
 
 def same_origin(request):
+    """Requests that change something must come from ConnorGo's own page. The guard has already refused unknown
+    host names (DNS rebinding), so matching the Origin's host to the request's host is enough here. The scheme isn't
+    compared: behind an https proxy the page is https while ConnorGo itself sees http."""
     origin = request.headers.get("Origin", "")
-    return origin and origin.split("://", 1)[-1] == request.host
+    return bool(origin) and origin.split("://", 1)[-1] == request.host and host_allowed(request.host)
 
 
 async def api_logins(request):
@@ -925,7 +928,7 @@ async def api_login(request):
         with os.fdopen(fd, "w") as f:
             f.write(user + "\n" + pw + "\n")
         os.replace(tmp, path)
-        log.info("login for %s saved (user %s)", srv, user)
+        log.info("login for %s saved (user %r)", srv, user)
     a = request.app["hub"].adapters.get(srv)
     if a and hasattr(a, "relogin"):
         await a.relogin()
@@ -953,11 +956,98 @@ def private_ip(ip):
     return a.is_loopback or a.is_private or a.is_link_local or a in ipaddress.ip_network("100.64.0.0/10")
 
 
+HOST_PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title>ConnorGo</title>
+<body style="font:16px system-ui;background:#14171c;color:#e8ebef;padding:24px;max-width:560px;margin:auto">
+<h2>ConnorGo doesn't know this address</h2><p>ConnorGo only answers to addresses it knows: localhost, IP addresses,
+Tailscale names, <code>.local</code> names and this computer's name. That stops other websites from reaching it by
+pointing their own name at your computer.</p><p>If you opened it through your own domain (for example a reverse proxy),
+add that name to <code>CONNORGO_HOSTS</code> (comma-separated, like <code>CONNORGO_HOSTS=go.example.com</code>) and
+restart ConnorGo.</p></body>"""
+
+FORWARD_HEADERS = ("X-Forwarded-For", "X-Real-Ip", "Forwarded")
+
+
+def _hostname(host):
+    """'name:port', '[v6]:port' or 'name' -> lowercase name without port or trailing dot."""
+    h = (host or "").strip().lower()
+    if h.startswith("["):
+        h = h[1:h.find("]")] if "]" in h else h[1:]
+    elif h.count(":") == 1:
+        h = h.split(":", 1)[0]
+    return h.rstrip(".")
+
+
+def allowed_hosts():
+    return {_hostname(h) for h in os.environ.get("CONNORGO_HOSTS", "").split(",") if h.strip()}
+
+
+def host_allowed(host):
+    """DNS rebinding guard: a website can point its own name at 127.0.0.1, and the browser then treats ConnorGo as
+    that site. So answer only to names a website can't control: IP addresses, localhost, Tailscale (.ts.net) and
+    .local names, this computer's own name, and names listed in CONNORGO_HOSTS."""
+    import ipaddress, socket
+    h = _hostname(host)
+    if not h:
+        return False
+    try:
+        ipaddress.ip_address(h.split("%")[0])
+        return True
+    except ValueError:
+        pass
+    if h == "localhost" or h.endswith((".localhost", ".ts.net", ".local")):
+        return True
+    me = {socket.gethostname().lower(), socket.getfqdn().lower()}
+    if h in me or h in {m.split(".")[0] for m in me}:
+        return True
+    return h in allowed_hosts()
+
+
+def forwarded_ips(request):
+    """Client addresses a proxy on this computer passed along (ngrok, nginx, Caddy, localtunnel...)."""
+    out = []
+    for name in FORWARD_HEADERS:
+        for part in request.headers.getall(name, []):
+            for item in part.split(","):
+                item = item.strip()
+                if name == "Forwarded":
+                    for kv in item.split(";"):
+                        k, _, v = kv.strip().partition("=")
+                        if k.lower() == "for":
+                            item = v.strip('"')
+                            break
+                    else:
+                        continue
+                if item.startswith("["):
+                    item = item[1:item.find("]")] if "]" in item else item[1:]
+                elif item.count(":") == 1 and "." in item:
+                    item = item.split(":", 1)[0]
+                if item:
+                    out.append(item)
+    return out
+
+
+def from_internet(request):
+    if any(h in request.headers for h in PUBLIC_HEADERS) or not private_ip(request.remote):
+        return True
+    # a proxy on this computer makes everything look local; what it says about the real client decides
+    import ipaddress
+    for ip in forwarded_ips(request):
+        try:
+            ipaddress.ip_address(ip.split("%")[0])
+        except ValueError:
+            continue          # "unknown" or an obfuscated name: nothing to judge
+        if not private_ip(ip):
+            return True
+    return False
+
+
 @web.middleware
 async def guard(request, handler):
-    if os.environ.get("CONNORGO_ALLOW_PUBLIC") != "1":
-        if any(h in request.headers for h in PUBLIC_HEADERS) or not private_ip(request.remote):
-            return web.Response(status=403, text=PUBLIC_PAGE, content_type="text/html")
+    if os.environ.get("CONNORGO_ALLOW_PUBLIC") != "1" and from_internet(request):
+        return web.Response(status=403, text=PUBLIC_PAGE, content_type="text/html")
+    if not host_allowed(request.host):
+        log.warning("refused a request for unknown host %r", _hostname(request.host)[:80])
+        return web.Response(status=403, text=HOST_PAGE, content_type="text/html")
     return await handler(request)
 
 
@@ -1036,9 +1126,15 @@ async def ogs_token(session=None):
                                                           "client_id": d["client_id"]}) as r:
                 if r.status == 200:
                     t = await r.json()
-                    d.update(access_token=t["access_token"], refresh_token=t.get("refresh_token", d["refresh_token"]),
+                    old_refresh = d["refresh_token"]
+                    d.update(access_token=t["access_token"], refresh_token=t.get("refresh_token", old_refresh),
                              expires_at=time.time() + int(t.get("expires_in", 2592000)))
-                    write_oauth(d)
+                    # only if still connected: a "Disconnect" that happened during the refresh must stay disconnected
+                    cur = read_oauth()
+                    if cur and cur.get("refresh_token") == old_refresh:
+                        write_oauth(d)
+                    else:
+                        return None
                 else:
                     log.warning("OGS token refresh failed: %s %s", r.status, (await r.text())[:200])
         finally:

@@ -67,6 +67,9 @@ connorgo status
 
 - On a headless Linux box such as a Raspberry Pi, it only starts at boot (before anyone logs in) after
   `sudo loginctl enable-linger $USER`. Ask the person before running it.
+- If they'll open it through their own domain name (a reverse proxy such as Caddy or nginx), set `CONNORGO_HOSTS` to
+  that name before `autostart on` (for example `CONNORGO_HOSTS=go.example.com connorgo autostart on`); otherwise
+  ConnorGo refuses that name. Never put it on a public address without their own sign-in in front of it.
 - If port 8101 is taken, set `CONNORGO_PORT` (for example `CONNORGO_PORT=8102 connorgo autostart on`); the setting is
   remembered by the start-at-login entry.
 

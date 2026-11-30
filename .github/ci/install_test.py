@@ -53,14 +53,23 @@ def run(cmd, check=True, **kw):
     return r
 
 
-def fetch(path, method="GET", body=None):
+def fetch(path, method="GET", body=None, headers=None):
     data = json.dumps(body or {}).encode() if method == "POST" else None
     req = urllib.request.Request(URL + path, data=data, method=method)
     if method == "POST":
         req.add_header("Origin", URL)            # ConnorGo only accepts its own page's requests
         req.add_header("Content-Type", "application/json")
+    for k, v in (headers or {}).items():
+        req.add_header(k, v)
     with urllib.request.urlopen(req, timeout=10) as r:
         return r.status, r.headers.get("Content-Type", ""), r.read()
+
+
+def status_of(path, method="GET", body=None, headers=None):
+    try:
+        return fetch(path, method, body, headers)[0]
+    except urllib.error.HTTPError as e:
+        return e.code
 
 
 def api(path, method="GET", body=None):
@@ -224,6 +233,31 @@ def s_serve():
         raise RuntimeError(f"one-tap update not offered: {u.get('why_not')}")
 
 
+@step("3b. refuses other websites and public links")
+def s_guard():
+    checks = [
+        ("its own page", 200, "/api/settings", "GET", {}),
+        ("localhost name", 200, "/api/settings", "GET", {"Host": f"localhost:{PORT}"}),
+        ("a website's own name pointed at this computer (DNS rebinding)", 403, "/api/settings", "GET",
+         {"Host": f"rebind.example.com:{PORT}"}),
+        ("a proxy passing a public client address (ngrok, nginx)", 403, "/api/settings", "GET",
+         {"X-Forwarded-For": "8.8.8.8"}),
+        ("Tailscale Funnel", 403, "/api/settings", "GET", {"Tailscale-Funnel-Request": "?1"}),
+        ("a proxy passing a home-network address", 200, "/api/settings", "GET", {"X-Forwarded-For": "192.168.1.20"}),
+        ("a change sent from another website", 403, "/api/settings", "POST", {"Origin": "http://evil.example.com"}),
+        ("a change with no Origin", 403, "/api/settings", "POST", {"Origin": ""}),
+    ]
+    bad = []
+    for what, want, path, method, hdr in checks:
+        body = {"update_check": True} if method == "POST" else None
+        got = status_of(path, method, body, hdr)
+        say(f"  {'ok  ' if got == want else 'FAIL'} {what}: {got} (want {want})")
+        if got != want:
+            bad.append(what)
+    if bad:
+        raise RuntimeError("not refused/allowed as expected: " + "; ".join(bad))
+
+
 @step("4. one-tap update to a fake 99.0.0 and restart")
 def s_update():
     u = api("/api/update/check", "POST")
@@ -249,7 +283,7 @@ def s_autostart_off():
         raise RuntimeError("autostart status still on")
 
 
-MAIN_STEPS = (s_install, s_autostart_on, s_serve, s_update, s_autostart_off)
+MAIN_STEPS = (s_install, s_autostart_on, s_serve, s_guard, s_update, s_autostart_off)
 
 
 def save_logs():

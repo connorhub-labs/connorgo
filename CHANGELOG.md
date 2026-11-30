@@ -4,6 +4,18 @@ ConnorGo checks this file and the version in `pyproject.toml` to tell you about 
 To release: add a `## x.y.z` section at the top with short bullet points people will read, then bump `version` in
 `pyproject.toml` to match. Every install sees it within a day.
 
+## 0.9.4
+
+- Security: other websites can no longer reach ConnorGo by pointing their own name at your computer ("DNS rebinding").
+  ConnorGo now only answers to localhost, IP addresses, Tailscale and `.local` names and this computer's name.
+  **Using your own domain through a reverse proxy?** Add it to `CONNORGO_HOSTS` (for example
+  `CONNORGO_HOSTS=go.example.com`) before updating, or ConnorGo will refuse that name.
+- Security: ConnorGo also refuses visitors from the internet arriving through ngrok, nginx or other proxies on your
+  computer, not just Tailscale Funnel and Cloudflare.
+- Problem reports also remove your saved logins wherever they appear, labeled passwords, IPv6 addresses and @mentions.
+- Disconnecting OGS can no longer be undone by a token refresh that was already running.
+- Updates use a fresh, private helper file. The page and the DGS game-record reader handle hostile data safely.
+
 ## 0.9.3
 
 - Mac: installing works on a Mac that only has Apple's built-in Python. The install command now asks uv for

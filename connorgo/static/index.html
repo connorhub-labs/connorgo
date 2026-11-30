@@ -345,6 +345,8 @@ window.addEventListener("online",()=>heartbeat());
 window.addEventListener("pageshow",e=>{ if(e.persisted) heartbeat(); });
 const isCur=(m,id)=>S.game && !S.game.loading && S.game.server===m.server && S.game.id==id;
 function onEvent(m){
+  // only known server names are used as keys (no "__proto__" from a stray message)
+  if(m.server!==undefined && !Object.prototype.hasOwnProperty.call(LABEL,m.server)) return;
   switch(m.ev){
     case "status": S.status=m; SERVERS=LOGINS=ALL_SERVERS.filter(([k])=>m.servers&&m.servers[k]);
       if(!LABEL[S.srv]||!m.servers[S.srv]) { if(S.srv!=="all") S.srv="ogs"; }
@@ -948,15 +950,18 @@ function closeGame(silent){
 }
 $("#back").onclick=()=>closeGame(false);
 function boardState(g,upto){
-  const W=g.width,H=g.height, b=Array.from({length:H},()=>Array(W).fill(0)); let caps={1:0,2:0};
-  for(const [x,y] of g.initial.black) if(b[y]) b[y][x]=1;
-  for(const [x,y] of g.initial.white) if(b[y]) b[y][x]=2;
+  // sizes and coordinates come from the Go server: keep them to real board sizes and whole numbers
+  const clamp=v=>Math.min(52,Math.max(1,(v|0)||19)), W=clamp(g.width), H=clamp(g.height);
+  const b=Array.from({length:H},()=>Array(W).fill(0)); let caps={1:0,2:0};
+  const on=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<W&&y<H;
+  for(const [x,y] of g.initial.black) if(on(x,y)) b[y][x]=1;
+  for(const [x,y] of g.initial.white) if(on(x,y)) b[y][x]=2;
   let color = g.initial_player==="white"?2:1, last=null, n=0;
   const hcap = g.free_handicap ? (g.handicap||0) : 0;
   const mvs = upto==null ? g.moves : g.moves.slice(0,upto);
   for(const [x,y] of mvs){
     n++;
-    if(x>=0&&y>=0&&b[y]&&b[y][x]===0){
+    if(on(x,y)&&b[y][x]===0){
       b[y][x]=color; last=[x,y];
       const opp=3-color;
       for(const [nx,ny] of nb(x,y,W,H)) if(b[ny][nx]===opp){const grp=group(b,nx,ny,W,H); if(!grp.libs){for(const [gx,gy] of grp.st) b[gy][gx]=0; caps[color]+=grp.st.length;}}

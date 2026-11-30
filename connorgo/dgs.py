@@ -19,10 +19,10 @@ def sgf_xy(s):
 
 def parse_sgf(txt):
     """Tiny SGF reader for DGS games: main line only."""
-    props = re.findall(r"([A-Z]{1,2})((?:\[(?:\\.|[^\]])*\])+)", txt)
+    props = re.findall(r"([A-Z]{1,2})((?:\[(?:\\.|[^\]\\])*\])+)", txt)   # [^\]\\]: no backtracking blowup
     root, moves = {}, []
     for k, vals in props:
-        vs = re.findall(r"\[((?:\\.|[^\]])*)\]", vals)
+        vs = re.findall(r"\[((?:\\.|[^\]\\])*)\]", vals)
         if k in ("B", "W"):
             moves.append((k, sgf_xy(vs[0]) if vs else (-1, -1)))
         elif not moves:

@@ -162,8 +162,11 @@ def start_update(home):
     mode = restart_mode()
     home = pathlib.Path(home)
     home.mkdir(parents=True, exist_ok=True)
-    script = pathlib.Path(tempfile.gettempdir()) / "connorgo-update-helper.py"
-    script.write_text(HELPER, encoding="utf-8")
+    # a fresh, unpredictable file: with a fixed name in a shared /tmp, another account could plant its own code
+    fd, name = tempfile.mkstemp(prefix="connorgo-update-helper-", suffix=".py")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(HELPER)
+    script = pathlib.Path(name)
     vbs = None
     if os.name == "nt":
         vbs = str(pathlib.Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
