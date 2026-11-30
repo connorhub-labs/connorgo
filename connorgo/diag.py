@@ -14,7 +14,7 @@ import shutil
 import sys
 import urllib.request
 
-REPORT_URL = os.environ.get("CONNORGO_REPORT_URL", "https://REPORT_RELAY_URL/report")
+REPORT_URL = os.environ.get("CONNORGO_REPORT_URL", "https://connorgo-report.cmconnor.workers.dev/report")
 HOME_DIR = pathlib.Path(os.environ.get("CONNORGO_HOME", pathlib.Path.home() / ".connorgo")).expanduser()
 MARKER = "## ConnorGo diagnostics"
 

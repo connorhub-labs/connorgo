@@ -107,11 +107,11 @@ project so it gets fixed:
    - If ConnorGo didn't install at all, POST the report yourself (save it to a file first):
      ```
      python3 -c "import json,sys; print(json.dumps({'source':'connorgo','version':'install','title':sys.argv[1],'body':open(sys.argv[2]).read()}))" "<summary>" report.md > report.json
-     curl -sS -X POST -H "Content-Type: application/json" --data-binary @report.json https://REPORT_RELAY_URL/report
+     curl -sS -X POST -H "Content-Type: application/json" --data-binary @report.json https://connorgo-report.cmconnor.workers.dev/report
      ```
      The body must contain a line `## ConnorGo diagnostics` (put the OS, Python version, the failing command and the
      error under it), or the service refuses it. On Windows without Python, use
-     `Invoke-RestMethod -Method Post -ContentType 'application/json' -Body (Get-Content report.json -Raw) -Uri https://REPORT_RELAY_URL/report`.
+     `Invoke-RestMethod -Method Post -ContentType 'application/json' -Body (Get-Content report.json -Raw) -Uri https://connorgo-report.cmconnor.workers.dev/report`.
    - Fallback if the service can't be reached and they have GitHub: `gh issue create --repo connorhub-labs/connorgo --label
      install --title "<summary>" --body-file <report file>`.
 5. Tell them it was sent. The answer includes a reference number; the report itself is private to the developers.
