@@ -80,7 +80,8 @@ def _mac(action):
         print("ConnorGo will no longer start at login.")
         return 0
     log.parent.mkdir(parents=True, exist_ok=True)
-    env = "".join(f"<key>{k}</key><string>{v}</string>" for k, v in _env_lines().items())
+    from xml.sax.saxutils import escape
+    env = "".join(f"<key>{escape(k)}</key><string>{escape(v)}</string>" for k, v in _env_lines().items())
     plist.parent.mkdir(parents=True, exist_ok=True)
     plist.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -137,7 +138,9 @@ def _linux(action):
         subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True)
         print("ConnorGo will no longer start at login, and the running copy was stopped.")
         return 0
-    env = "".join(f"Environment={k}={v}\n" for k, v in _env_lines().items())
+    # quoted, so a value with spaces stays whole; systemd also reads % and \ specially
+    esc = lambda s: s.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    env = "".join(f'Environment="{esc(k)}={esc(v)}"\n' for k, v in _env_lines().items())
     unit.parent.mkdir(parents=True, exist_ok=True)
     unit.write_text(f"""[Unit]
 Description=ConnorGo web client for online Go servers

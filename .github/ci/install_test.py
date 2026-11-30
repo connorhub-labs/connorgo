@@ -175,6 +175,20 @@ def connorgo(*args, check=True):
 
 
 # ---------- the steps ----------
+@step("0. (Mac) README install on a fresh Mac's PATH, only Apple's Python 3.9")
+def s_fresh_mac():
+    """The test machine has newer Pythons on PATH; a new Mac has only /usr/bin/python3. Does the README's command
+    still work there? Uninstalls afterwards; the steps below don't depend on this one."""
+    env = dict(os.environ, PATH=os.pathsep.join([str(pathlib.Path(UV).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))
+    for k in ("UV_PYTHON", "PYTHONHOME", "VIRTUAL_ENV", "pythonLocation"):
+        env.pop(k, None)
+    run(["/usr/bin/python3", "--version"], check=False, env=env)
+    try:
+        run([UV, "tool", "install", f"connorgo[playgo] @ {(WORK / 'current.zip').as_uri()}"], env=env)
+    finally:
+        run([UV, "tool", "uninstall", "connorgo"], check=False, env=env)
+
+
 @step("1. install with uv from a zip, like the README")
 def s_install():
     run([UV, "tool", "install", f"connorgo[playgo] @ {(WORK / 'current.zip').as_uri()}"])
@@ -234,6 +248,9 @@ def s_autostart_off():
         raise RuntimeError("autostart status still on")
 
 
+MAIN_STEPS = (s_install, s_autostart_on, s_serve, s_update, s_autostart_off)
+
+
 def save_logs():
     LOGS.mkdir(exist_ok=True)
     for f in ("connorgo.log", "update.log", "connorgo-stdout.log"):
@@ -248,9 +265,12 @@ def save_logs():
 
 def main():
     say(f"ConnorGo {CURRENT} install test on {sys.platform}, uv at {UV}")
+    os.chdir(WORK)        # never from the checkout: `python -m connorgo` there would load its source folder
     try:
         prepare()
-        for s in (s_install, s_autostart_on, s_serve, s_update, s_autostart_off):
+        if sys.platform == "darwin":
+            s_fresh_mac()                     # reported on its own; the rest runs either way
+        for s in MAIN_STEPS:
             if not s():
                 break
     finally:
@@ -260,7 +280,8 @@ def main():
     say("\n=== summary")
     for name, ok, info in results:
         say(f"{'ok  ' if ok else 'FAIL'} {name}  ({info})")
-    ok = len(results) == 5 and all(r[1] for r in results)
+    ran_all = sum(1 for r in results if not r[0].startswith("0.")) == len(MAIN_STEPS)
+    ok = ran_all and all(r[1] for r in results)
     if not ok:
         for f in sorted(LOGS.glob("*.log")):
             say(f"\n--- {f.name} (last lines)")

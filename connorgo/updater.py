@@ -113,17 +113,20 @@ def stop(pid):
 def install():
     say("installing " + a["spec"])
     flags = 0x08000000 if os.name == "nt" else 0                         # CREATE_NO_WINDOW
-    r = subprocess.run([a["uv"], "tool", "install", "--force", "--refresh", a["spec"]],
+    # --python: keep the Python ConnorGo runs on now. Started at login, PATH is bare, and on a Mac uv would
+    # otherwise pick Apple's /usr/bin/python3 (3.9, too old) and the update would fail
+    r = subprocess.run([a["uv"], "tool", "install", "--force", "--refresh", "--python", a["python"], a["spec"]],
                        capture_output=True, text=True, creationflags=flags)
     say("uv exit %d: %s" % (r.returncode, (r.stdout + r.stderr).strip()[-1500:]))
     return r.returncode == 0
 def launch():
     flags = (0x00000008 | 0x00000200 | 0x08000000) if os.name == "nt" else 0
     if a.get("vbs") and os.path.exists(a["vbs"]):
-        subprocess.Popen(["wscript", a["vbs"]], creationflags=flags, close_fds=True)
+        subprocess.Popen(["wscript", a["vbs"]], creationflags=flags, close_fds=True, cwd=a.get("cwd"))
     else:
         out = open(a["stdout"], "a")
-        subprocess.Popen(a["argv"], stdout=out, stderr=out, stdin=subprocess.DEVNULL,
+        # from the data folder: `python -m connorgo` would load a connorgo/ folder in the current directory
+        subprocess.Popen(a["argv"], stdout=out, stderr=out, stdin=subprocess.DEVNULL, cwd=a.get("cwd"),
                          creationflags=flags, close_fds=True, start_new_session=(os.name != "nt"))
     say("started ConnorGo again")
 pid = a["pid"]
@@ -169,6 +172,7 @@ def start_update(home):
     if os.name == "nt" and exe.name.lower() == "python.exe" and exe.with_name("pythonw.exe").exists():
         exe = exe.with_name("pythonw.exe")
     args = {"pid": os.getpid(), "uv": find_uv(), "spec": SPEC, "mode": mode, "log": str(home / "update.log"),
+            "python": "%d.%d" % sys.version_info[:2], "cwd": str(home),
             "stdout": str(home / "connorgo-stdout.log"), "vbs": vbs, "argv": [str(exe), "-m", "connorgo"]}
     # run the helper with the base Python, outside the tool's own environment (which the update replaces)
     base = getattr(sys, "_base_executable", None) or sys.executable
