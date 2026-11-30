@@ -1262,6 +1262,16 @@ async def api_ogs_oauth_remove(request):
     return web.json_response({"ok": True})
 
 
+# ---------- QR code for the phone link (drawn here so the page needs no outside service) ----------
+async def api_qr(request):
+    text = request.query.get("u", "")
+    if not text.startswith(("http://", "https://")) or len(text) > 300:
+        raise web.HTTPBadRequest(text="u must be an http(s) link of 300 characters or fewer")
+    import segno
+    svg = segno.make(text, error="m").svg_inline(scale=5, border=2, dark="#000", light="#fff")
+    return web.Response(text=svg, content_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
 # ---------- phone access through Tailscale ----------
 async def tailscale(*args, timeout=8):
     import shutil
@@ -1274,7 +1284,10 @@ async def tailscale(*args, timeout=8):
     if not exe:
         return None, "Tailscale isn't installed on this computer"
     try:
-        proc = await asyncio.create_subprocess_exec(exe, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        # CREATE_NO_WINDOW: ConnorGo runs windowless (pythonw) on Windows, and tailscale.exe is a console program, so
+        # without it every check flashed a console window
+        proc = await asyncio.create_subprocess_exec(exe, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                                                    creationflags=0x08000000 if os.name == "nt" else 0)
     except Exception as e:
         return None, f"couldn't run tailscale: {e}"
     try:
@@ -1503,6 +1516,7 @@ def main():
     app["hub"] = Hub()
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/api/qr", api_qr)
     app.router.add_get("/api/logins", api_logins)
     app.router.add_post("/api/login", api_login)
     app.router.add_route("*", "/api/settings", api_settings)

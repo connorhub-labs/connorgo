@@ -54,7 +54,7 @@ jobs:
 
       - name: Check it
         run: |
-          $r = Invoke-WebRequest -UseBasicParsing http://localhost:8101/api/update
+          $r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8101/api/update
           Write-Output $r.Content
           $startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
           foreach ($f in 'ConnorGo.vbs', 'ConnorGo Tray.vbs') { if (-not (Test-Path (Join-Path $startup $f))) { throw "missing login item $f" } }
@@ -70,7 +70,7 @@ jobs:
           # the uninstaller hands over to a copy of itself in TEMP and exits: wait for the program to be gone
           foreach ($i in 1..60) { if (-not (Test-Path "$env:USERPROFILE\.local\bin\connorgo.exe")) { break }; Start-Sleep -Seconds 2 }
           Start-Sleep -Seconds 3
-          $up = $true; try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://localhost:8101/api/settings | Out-Null } catch { $up = $false }
+          $up = $true; try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8101/api/settings | Out-Null } catch { $up = $false }
           if ($up) { throw "ConnorGo is still running after uninstall" }
           $startup = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'
           if (Test-Path (Join-Path $startup 'ConnorGo.vbs')) { throw "login item left behind" }
@@ -107,7 +107,7 @@ jobs:
 
       - name: Check it
         run: |
-          curl -fsS http://localhost:8101/api/update; echo
+          curl -fsS http://127.0.0.1:8101/api/update; echo
           test -f ~/Library/LaunchAgents/com.connorgo.plist || { echo "missing LaunchAgent"; exit 1; }
           test -f ~/Library/LaunchAgents/com.connorgo.tray.plist || { echo "missing tray LaunchAgent"; exit 1; }
           ~/.local/bin/connorgo tray --check
@@ -116,7 +116,7 @@ jobs:
         run: |
           ~/.local/bin/connorgo uninstall
           sleep 5
-          if curl -fsS -m 3 http://localhost:8101/api/settings >/dev/null 2>&1; then echo "still running"; exit 1; fi
+          if curl -fsS -m 3 http://127.0.0.1:8101/api/settings >/dev/null 2>&1; then echo "still running"; exit 1; fi
           test ! -f ~/Library/LaunchAgents/com.connorgo.plist || { echo "LaunchAgent left behind"; exit 1; }
           test ! -e ~/.local/bin/connorgo || { echo "connorgo left behind"; exit 1; }
           echo "uninstalled cleanly"

@@ -31,30 +31,27 @@ SolidCompression=yes
 CloseApplications=no
 
 [Messages]
-WelcomeLabel2=This sets up ConnorGo, a web app for playing on the online Go servers, for your Windows account.%n%nIt downloads what it needs (about 60 MB the first time), so stay online. It takes a minute or two. ConnorGo then starts by itself when you log in, with a Go stone icon in the tray, and opens in your browser at http://localhost:8101.
+WelcomeLabel2=This sets up ConnorGo, a web app for playing on the online Go servers, for your Windows account.%n%nIt downloads what it needs (about 60 MB the first time), so stay online. It takes a minute or two. ConnorGo then starts by itself when you log in, with a Go stone icon in the tray, and opens in its own window (or your browser at http://localhost:8101).
 FinishedLabel=ConnorGo is installed and running. It starts by itself when you log in; use the Go stone icon in the tray or the ConnorGo shortcut in the Start menu to open it.
 
 [Files]
 Source: "install.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "icon.ico"; DestDir: "{app}"; Flags: ignoreversion
-
-[INI]
-Filename: "{app}\ConnorGo.url"; Section: "InternetShortcut"; Key: "URL"; String: "http://localhost:8101"
-Filename: "{app}\ConnorGo.url"; Section: "InternetShortcut"; Key: "IconFile"; String: "{app}\icon.ico"
-Filename: "{app}\ConnorGo.url"; Section: "InternetShortcut"; Key: "IconIndex"; String: "0"
+Source: "open.vbs"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\ConnorGo"; Filename: "{app}\ConnorGo.url"; IconFilename: "{app}\icon.ico"
+Name: "{userprograms}\ConnorGo"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\open.vbs"""; IconFilename: "{app}\icon.ico"; Comment: "Open ConnorGo in its own window"
 
 [Run]
-Filename: "http://localhost:8101"; Description: "Open ConnorGo now"; Flags: postinstall shellexec nowait skipifsilent
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\open.vbs"""; Description: "Open ConnorGo now"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveConnorGo"
 
 [UninstallDelete]
 Type: files; Name: "{app}\ConnorGo.url"
+Type: files; Name: "{app}\open.vbs"
 Type: files; Name: "{app}\install.log"
 
 [Code]

@@ -5,6 +5,17 @@ To release: on a branch, add a `## x.y.z` section at the top with short bullet p
 `version` in `pyproject.toml` to match, then open a pull request into `main` and merge it once its checks pass. Every
 install sees it within a day.
 
+## 0.9.9
+
+- Windows setup no longer says "could not be set up" when ConnorGo installed fine. Its last check timed out because
+  Windows tries IPv6 first for "localhost"; it now checks 127.0.0.1, waits longer, and treats a slow first start as
+  success. The Mac installer and the tray icon got the same fix.
+- No more console windows flashing on Windows when the Me tab checks Tailscale (for example after turning on the
+  experimental servers).
+- ConnorGo opens in its own window with the Go stone icon and no address bar (Start menu shortcut, tray icon,
+  the end of setup, and the new `connorgo open`), using Edge or Chrome. Without either it opens a normal browser tab.
+- The phone link in Me → Phone or tablet now has a QR code to scan with the phone's camera.
+
 ## 0.9.8
 
 - Download and install: ConnorGo-Setup.exe for Windows and ConnorGo.pkg for Mac. They set ConnorGo up for your

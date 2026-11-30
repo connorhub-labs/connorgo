@@ -43,14 +43,18 @@ try {
     if (-not (Test-Path $cg)) { throw "connorgo.exe wasn't installed in $tools" }
     & $cg autostart on
     if ($LASTEXITCODE -ne 0) { throw "starting ConnorGo failed ($LASTEXITCODE)" }
-    # wait until it answers, so "Open ConnorGo" at the end works straight away
+    # wait until it answers, so "Open ConnorGo" at the end works straight away. Ask 127.0.0.1 directly: ConnorGo
+    # listens on IPv4 only, and on Windows "localhost" tries IPv6 first and takes ~2 s to fall back, which made every
+    # short check time out. A slow first start (cold Python, antivirus scanning new files) isn't a failed install, so
+    # after the wait we finish anyway and say so in the log.
     $ok = $false
-    foreach ($i in 1..30) {
-        try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 http://localhost:8101/api/settings | Out-Null; $ok = $true; break }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt 90) {
+        try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:8101/api/settings | Out-Null; $ok = $true; break }
         catch { Start-Sleep -Seconds 1 }
     }
-    if (-not $ok) { throw "ConnorGo was installed but isn't answering on http://localhost:8101" }
-    Write-Output 'ConnorGo is installed and running.'
+    if ($ok) { Write-Output 'ConnorGo is installed and running.' }
+    else { Write-Output 'ConnorGo is installed but was still starting after 90 seconds; it may take a moment to open.' }
     exit 0
 } catch {
     Write-Output "FAILED: $_"

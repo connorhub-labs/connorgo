@@ -1,7 +1,8 @@
 """ConnorGo command line.
 
     connorgo                 run ConnorGo (open http://localhost:8101)
-    connorgo --open          run it and open the page in your browser
+    connorgo --open          run it and open the page
+    connorgo open            open ConnorGo in its own app window (Edge/Chrome), or a browser tab
     connorgo autostart on    start ConnorGo now and every time you log in (Mac, Windows, Linux)
     connorgo autostart off   stop starting it at login (and stop the running copy)
     connorgo autostart       show whether it starts at login
@@ -24,6 +25,8 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("CONNORGO_PORT", "8101"))
 URL = f"http://localhost:{PORT}"
+# checks go to 127.0.0.1: the server is IPv4-only and Windows tries ::1 first for "localhost" (~2 s delay)
+PROBE = f"http://127.0.0.1:{PORT}"
 LABEL = "com.connorgo"
 TRAY_LABEL = "com.connorgo.tray"
 
@@ -39,15 +42,15 @@ if HERE not in sys.path:
 def run(open_browser=False):
     if open_browser:
         import threading
-        import webbrowser
-        threading.Timer(2.0, lambda: webbrowser.open(URL)).start()
+        from appwindow import open_app
+        threading.Timer(2.0, lambda: open_app(URL)).start()
     import server
     server.main()
 
 
 def running():
     try:
-        with urllib.request.urlopen(URL + "/api/settings", timeout=3) as r:
+        with urllib.request.urlopen(PROBE + "/api/settings", timeout=3) as r:
             return r.status == 200
     except Exception:
         return False
@@ -201,9 +204,9 @@ def _diagnostics():
     exp = servers = None
     if running():
         try:
-            with urllib.request.urlopen(URL + "/api/settings", timeout=3) as r:
+            with urllib.request.urlopen(PROBE + "/api/settings", timeout=3) as r:
                 exp = json.load(r).get("experimental") or []
-            with urllib.request.urlopen(URL + "/api/report/status", timeout=3) as r:
+            with urllib.request.urlopen(PROBE + "/api/report/status", timeout=3) as r:
                 servers = json.load(r).get("servers")
         except Exception:
             pass
@@ -282,6 +285,10 @@ def main():
             return 0
         print("ConnorGo is not running")
         return 1
+    if args[:1] == ["open"]:
+        from appwindow import open_app
+        open_app(URL)
+        return 0
     if args[:1] == ["doctor"]:
         return doctor()
     if args[:1] == ["report"]:
