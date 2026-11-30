@@ -11,6 +11,7 @@ install sees it within a day.
   correspondence games. Play signs in with your login; Watch watches as a guest (your login isn't used) and shows the
   server only under Watch; Hidden disconnects it. KGS and DGS need an account even to watch. Saving a login for a
   server you only watch switches it to Play. The experimental servers start hidden.
+- KGS: an open game you post now starts when someone answers it (before, the game never began).
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
