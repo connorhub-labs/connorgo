@@ -4,7 +4,8 @@
  * Each returns {status, body}, or {status: 302, location} for a redirect.
  */
 import { EXPERIMENTAL, type Hub } from "./hub";
-import { startExperimental } from "./experimental";
+import { applyModes } from "./experimental";
+import { CATALOG, MODES, allModes, setModes } from "./servers";
 import { OGS_OAUTH } from "./ogs";
 import { parseJson, HttpSession } from "./session";
 import { LOGIN_SERVERS } from "./store";
@@ -41,26 +42,39 @@ export async function login(hub: Hub, body: Json): Promise<ApiResult> {
   return ok({ ok: true });
 }
 
-/** Experimental servers and the update check. Turning one on starts it now; turning one off takes effect after a restart. */
+/**
+ * Server choices and the update check.
+ *   server_modes: {server: "play"|"watch"|"hidden"}  — a server that stops being hidden starts now; one that becomes
+ *                                                       hidden is disconnected now
+ *   experimental_set / experimental                  — the older form (on = play, off = hidden), still accepted
+ */
 export async function settings(hub: Hub, method: string, body?: Json): Promise<ApiResult> {
   const st = await hub.store.settings();
-  if (method !== "POST") return ok({ experimental: st.experimental ?? [], update_check: st.update_check ?? true });
+  if (method !== "POST") return ok({ experimental: st.experimental ?? [], update_check: st.update_check ?? true,
+                                     server_modes: allModes(st) });
   if (!isObj(body)) return bad(400, "bad request");
   if ("update_check" in body) st.update_check = Boolean(body.update_check);
-  if (isObj(body.experimental_set)) {
-    const cur = new Set<string>(st.experimental ?? []);
-    for (const [k, v] of Object.entries(body.experimental_set)) if (k in EXPERIMENTAL) (v ? cur.add(k) : cur.delete(k));
-    body.experimental = [...cur].sort();
+  const want: Record<string, Json> = {};
+  if (isObj(body.experimental_set))
+    for (const [k, v] of Object.entries(body.experimental_set)) if (k in EXPERIMENTAL) want[k] = v ? "play" : "hidden";
+  if ("experimental" in body) {
+    const on = Array.isArray(body.experimental) ? body.experimental : [];
+    for (const k of Object.keys(EXPERIMENTAL)) want[k] = on.includes(k) ? "play" : "hidden";
   }
-  if (!("experimental" in body)) { await hub.store.saveSettings(st); return ok({ ok: true }); }
-  const on = (Array.isArray(body.experimental) ? body.experimental : []).filter((k: Json) => k in EXPERIMENTAL);
-  st.experimental = on;
+  if (isObj(body.server_modes)) {
+    for (const [k, v] of Object.entries(body.server_modes)) {
+      if (!(k in CATALOG)) return bad(400, `unknown server: ${k}`);
+      if (!(MODES as readonly string[]).includes(v)) return bad(400, `${k}: the choice is play, watch or hidden`);
+      want[k] = v;
+    }
+  }
+  const changing = Object.keys(want).length > 0;
+  if (changing) setModes(st, want);
   await hub.store.saveSettings(st);
-  const started: string[] = [];
-  for (const k of on) if (await startExperimental(hub, k)) started.push(k);
+  if (!changing) return ok({ ok: true });
+  const { started, stopped } = await applyModes(hub);
   await hub.broadcast(hub.status());
-  const offRunning = [...hub.adapters.keys()].filter((k) => k in EXPERIMENTAL && !on.includes(k));
-  return ok({ ok: true, started, restart_needed: offRunning });
+  return ok({ ok: true, started, stopped, server_modes: allModes(st), restart_needed: [] });
 }
 
 // ---------- OGS sign-in with OGS's own OAuth (accounts made with Google, GitHub or Facebook) ----------

@@ -7,11 +7,13 @@
 import type { Platform } from "./platform";
 import { Store, LOGIN_SERVERS } from "./store";
 import { errText, rankStr, withTimeout, type Json } from "./util";
+import { CATALOG, SERVER_ORDER, type Mode } from "./servers";
 
 export const PROTOCOL_VERSION = 1;
 
-/** Servers ConnorGo reaches by copying how their own apps talk to them. Off until turned on in Me > Experimental. */
-export const EXPERIMENTAL: Record<string, string> = { playgo: "PlayGo", fox: "Fox", tygem: "Tygem" };
+/** Servers ConnorGo reaches by copying how their own apps talk to them. Hidden until turned on in Me > Servers. */
+export const EXPERIMENTAL: Record<string, string> = Object.fromEntries(
+  Object.entries(CATALOG).filter(([, v]) => v.experimental).map(([k, v]) => [k, v.label]));
 
 export interface Adapter {
   readonly name: string;
@@ -89,6 +91,8 @@ export class Hub {
   readonly viewers = new Map<string, Set<Client>>();
   readonly store: Store;
   gamelog: GameLog = nullGameLog;
+  /** What the person chose for each server (play, watch, hidden); set from the settings by applyModes. */
+  modes: Record<string, Mode> = {};
   update: UpdateInfo;
   /** When a page on this device was last on screen (take_back): the device in use doesn't step aside for another. */
   foregroundAt = 0;
@@ -124,8 +128,10 @@ export class Hub {
     }
     const experimental: Json = {};
     for (const [k, v] of Object.entries(EXPERIMENTAL)) experimental[k] = { label: v, on: this.adapters.has(k) };
+    // every known server, what it offers and what the person chose (Me > Servers); the page builds its lists from this
+    const catalog: Json = SERVER_ORDER.map((k) => ({ key: k, ...CATALOG[k], mode: this.modes[k] ?? "hidden", on: this.adapters.has(k) }));
     return { ev: "status", version: this.platform.version, protocol: PROTOCOL_VERSION, servers, update: this.update,
-             experimental };
+             experimental, catalog };
   }
 
   /** A page connected: send it the current state. */

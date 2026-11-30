@@ -7,6 +7,8 @@ install sees it within a day.
 
 ## 1.0.0
 
+- Me → Servers: choose **Play**, **Watch** or **Hidden** for each server. Each one says whether it has live or
+  correspondence games. Watch shows it only under Watch; Hidden disconnects it. The experimental servers start hidden.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
   iPhone/iPad apps** that run everything on the phone itself, so you don't need a computer that stays on.
 - The computer downloads carry everything they need: setup takes seconds and downloads nothing more. New: a Linux

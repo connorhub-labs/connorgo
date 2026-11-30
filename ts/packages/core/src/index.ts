@@ -15,6 +15,7 @@ export * from "./tygem";
 export * from "./tygem_ai";
 export * from "./tygem_play";
 export * from "./experimental";
+export * from "./servers";
 export * from "./gamelog";
 export * as report from "./report";
 export * as update from "./update";
@@ -22,11 +23,7 @@ export * as copy from "./copy";
 export * as api from "./api";
 
 import { Hub } from "./hub";
-import { OGS } from "./ogs";
-import { DGS } from "./dgs";
-import { KGS } from "./kgs";
-import { IGS } from "./igs";
-import { startExperimental } from "./experimental";
+import { applyModes } from "./experimental";
 import { StorageGameLog } from "./gamelog";
 import type { Platform } from "./platform";
 
@@ -34,14 +31,8 @@ import type { Platform } from "./platform";
 export async function startCore(platform: Platform): Promise<Hub> {
   const hub = new Hub(platform);
   hub.gamelog = await StorageGameLog.open(platform.storage, platform.log);
-  hub.adapters.set("ogs", new OGS(hub));
-  hub.adapters.set("kgs", new KGS(hub));
-  hub.adapters.set("igs", new IGS(hub));
-  hub.adapters.set("dgs", new DGS(hub));
-  for (const a of hub.adapters.values()) await a.start();
-  // the experimental servers run only if the person turned them on
-  const on: string[] = (await hub.store.settings()).experimental ?? [];
-  for (const k of ["playgo", "fox", "tygem"]) if (on.includes(k)) await startExperimental(hub, k);
+  // every server the person hasn't hidden; the experimental ones are hidden until they're turned on
+  await applyModes(hub);
   return hub;
 }
 

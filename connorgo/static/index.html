@@ -92,6 +92,7 @@ main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 button.b{border-radius:12px;min-height:44px}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
 .seg button{background:none;border:0;color:var(--dim);border-radius:9px;padding:8px;font:inherit;font-weight:500;min-height:40px}
+.seg button:disabled{opacity:.35}
 .seg button.on{background:#2f3945;color:var(--text);font-weight:600}
 #playseg{max-width:760px;margin:0 auto;padding:4px 12px 0}
 .sect{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin:16px 2px 8px}
@@ -192,12 +193,19 @@ function play(kind,n){
 function sndButton(){ const b=document.getElementById("snd"); if(b){ b.textContent=SND.on?"🔊":"🔇"; b.title=SND.on?"Game sounds on — tap to mute":"Game sounds off — tap to turn on"; } }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const ALL_SERVERS=[["ogs","OGS"],["kgs","KGS"],["igs","IGS"],["dgs","DGS"],["playgo","PlayGo"],["fox","Fox"],["tygem","Tygem"]];
-const EXP=new Set(["playgo","fox","tygem"]);   // experimental: off until turned on under Me
+// every server ConnorGo knows; the core's status replaces this with its catalog (kinds, play/watch, the person's choice)
+let ALL_SERVERS=[["ogs","OGS"],["kgs","KGS"],["igs","IGS"],["dgs","DGS"],["playgo","PlayGo"],["fox","Fox"],["tygem","Tygem"]];
+const EXP=new Set(["playgo","fox","tygem"]);   // experimental: hidden until turned on under Me
+let CAT={};                                    // server -> {label,kinds,play,watch,experimental,mode,on}
+// servers you play on (Play, Bots, Games)
 let SERVERS=ALL_SERVERS.filter(([k])=>!EXP.has(k));
-// servers you can save a login for
+// servers in the Watch tab: the ones you play on and the ones you only watch
+let WATCHERS=SERVERS;
+// running servers: you can save a login for them
 let LOGINS=SERVERS;
 const LABEL=Object.fromEntries(ALL_SERVERS);
+const modeOf=k=>CAT[k]?.mode||"play";
+const tabServers=t=>(t||S.tab)==="watch"?WATCHERS:SERVERS;
 const SOON=new Set();
 const SIGNUP={ogs:["https://online-go.com/register","Free, instant. Signed up with Google, GitHub or Facebook? Use “Connect with OGS” below instead of a password."],
   kgs:["https://www.gokgs.com/register","Free. Needed even just to watch on KGS."],
@@ -358,9 +366,19 @@ function onEvent(m){
   // only known server names are used as keys (no "__proto__" from a stray message)
   if(m.server!==undefined && !Object.prototype.hasOwnProperty.call(LABEL,m.server)) return;
   switch(m.ev){
-    case "status": S.status=m; SERVERS=LOGINS=ALL_SERVERS.filter(([k])=>m.servers&&m.servers[k]);
-      if(!LABEL[S.srv]||!m.servers[S.srv]) { if(S.srv!=="all") S.srv="ogs"; }
-      renderStatus(); updDot(); if(S.tab==="profile"&&!S.game&&!$("#llist")&&!S.updating&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
+    case "status": { S.status=m;
+      if(Array.isArray(m.catalog)){ CAT={}; for(const c of m.catalog) if(c&&typeof c.key==="string"&&c.key!=="__proto__") CAT[c.key]=c;
+        ALL_SERVERS=Object.values(CAT).map(c=>[c.key,c.label]); for(const [k,l] of ALL_SERVERS) LABEL[k]=l;
+        for(const k of EXP) if(!CAT[k]?.experimental) EXP.delete(k); for(const c of Object.values(CAT)) if(c.experimental) EXP.add(c.key); }
+      const run=ALL_SERVERS.filter(([k])=>m.servers&&m.servers[k]);
+      LOGINS=run;
+      SERVERS=run.filter(([k])=>modeOf(k)==="play");
+      WATCHERS=run.filter(([k])=>modeOf(k)!=="hidden"&&CAT[k]?.watch!==false);
+      for(const k of Object.keys(S.games)) if(!m.servers?.[k]) delete S.games[k];     // a server just hidden: its games go
+      const list=tabServers();
+      if(S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=list[0]?.[0]||SERVERS[0]?.[0]||"ogs";
+    }
+      renderStatus(); updDot(); if(S.tab==="profile"&&!S.game&&!$("#llist")&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
     case "games": {
         // a game of mine that wasn't there before (automatch found someone, a seek or challenge was accepted): open it
         S.seenGames=S.seenGames||new Set(); const first=!S.gamesLoaded?.[m.server];
@@ -417,9 +435,9 @@ function srvState(k){
 function renderStatus(){
   const p=$("#srv");
   if(!S.status){p.textContent="…";return}
-  const n=SERVERS.filter(([k])=>srvState(k)[0]==="ok").length;
-  p.title=SERVERS.map(([k,l])=>{const s=srvState(k)[0]; return l+(s==="ok"?" ✓":s==="guest"?" ◐":" ✕");}).join("  ");
-  p.textContent=`${SERVERS.filter(([k])=>srvState(k)[0]!=="off").length} of ${SERVERS.length} online`;
+  const n=LOGINS.filter(([k])=>srvState(k)[0]==="ok").length;
+  p.title=LOGINS.map(([k,l])=>{const s=srvState(k)[0]; return l+(s==="ok"?" ✓":s==="guest"?" ◐":" ✕");}).join("  ");
+  p.textContent=`${LOGINS.filter(([k])=>srvState(k)[0]!=="off").length} of ${LOGINS.length} online`;
   p.className="pill "+(n?"ok":"bad");
   renderSrvBar();
   if(S.tab==="games"&&!S.game&&!$("#llist")) renderGames();
@@ -431,7 +449,7 @@ function renderSrvBar(){
   const bar=$("#srvbar");
   const watch=S.tab==="watch", cnt=k=>{const c=W.counts[k]; return watch&&c&&c.total!=null?` <span class="sub">${c.total.toLocaleString()}</span>`:""};
   bar.innerHTML=(watch?`<button data-s="all" class="${S.srv==="all"?"on":""}">All live</button>`:"")+
-    SERVERS.map(([k,l])=>{const [s]=srvState(k); return `<button data-s="${k}" class="${k===S.srv?"on":""}"><span class="sd ${s}"></span>${l}${S.status?.servers?.[k]?.experimental?'<span class="sub" title="Experimental"> β</span>':""}${cnt(k)}</button>`}).join("");
+    tabServers().map(([k,l])=>{const [s]=srvState(k); return `<button data-s="${k}" class="${k===S.srv?"on":""}"><span class="sd ${s}"></span>${l}${S.status?.servers?.[k]?.experimental?'<span class="sub" title="Experimental"> β</span>':""}${cnt(k)}</button>`}).join("");
   bar.querySelectorAll("button").forEach(b=>b.onclick=()=>{ S.srv=b.dataset.s; if(S.srv!=="all"){ W.lastReal=S.srv; try{localStorage.setItem("cg_srv",S.srv)}catch(e){} } renderSrvBar(); showTab(S.tab); });
 }
 function srvNote(k, need){
@@ -447,6 +465,7 @@ $("#playseg").onclick=e=>{const b=e.target.closest("button"); if(!b) return; S.p
 function showTab(t){
   S.tab=t; closeGame(true);
   if(t!=="watch" && S.srv==="all") S.srv=W.lastReal||"ogs";     // "All servers" is only for watching
+  { const list=tabServers(t); if(S.srv!=="all" && list.length && !list.some(([k])=>k===S.srv)) S.srv=list[0][0]; }   // this tab doesn't show that server
   const nav=t==="bots"?"play":t;
   document.querySelectorAll("#tabs button").forEach(b=>{ b.classList.toggle("on",b.dataset.t===nav); if(b.dataset.t===nav) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
   $("#playseg").hidden = nav!=="play";
@@ -544,7 +563,7 @@ function meExtras(){
   return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
       <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div></div>
     <div class="sect">Another device</div>${copyCard()}
-    <div class="sect">Servers</div>`+accountsCard()+expCard()+reportCard();
+    <div class="sect">Servers</div>`+serversCard()+accountsCard()+reportCard();
 }
 function reportCard(){
   return `<div class="sect">Help</div><div class="card" id="report"><b>Report a problem</b>
@@ -575,15 +594,40 @@ function bindReport(){
     catch(x){ toast("Report not sent: "+x.message,"bad",9000); $("#rres").textContent="Not sent: "+x.message; }
     sd.disabled=false; sd.textContent="Send report"; };
 }
-function expCard(){
-  const ex=S.status?.experimental||{};
-  return `<div class="sect">Experimental servers</div><div class="card"><div class="sub" style="margin-bottom:8px">
+const KIND_LABEL={live:"Live",correspondence:"Correspondence"};
+const MODE_LABEL={play:"Play",watch:"Watch",hidden:"Hidden"};
+function serversCard(){
+  const cat=Object.values(CAT);
+  if(!cat.length) return "";                       // an older core: no choices to offer
+  const row=c=>{ const can={play:c.play,watch:c.watch,hidden:true};
+    const what=[c.kinds.map(x=>KIND_LABEL[x]||x).join(" + "), [c.play&&"play",c.watch&&"watch"].filter(Boolean).join(" and ")].filter(Boolean).join(" · ");
+    return `<div class="srow" style="margin-top:12px"><div class="row" style="margin-bottom:6px"><div class="grow"><b>${esc(c.label)}</b>${c.experimental?' <span class="sub" title="Experimental">β</span>':""}
+      <div class="sub">${esc(what)}</div></div></div>
+      <div class="seg" role="radiogroup" aria-label="${esc(c.label)}" style="grid-template-columns:repeat(3,minmax(0,1fr))">${["play","watch","hidden"].map(md=>
+        `<button data-smode="${esc(c.key)}" data-m="${md}" role="radio" aria-checked="${c.mode===md}" class="${c.mode===md?"on":""}"${can[md]?"":" disabled title=\"ConnorGo can't do this on "+esc(c.label)+"\""}>${MODE_LABEL[md]}</button>`).join("")}</div></div>`; };
+  const main=cat.filter(c=>!c.experimental), exp=cat.filter(c=>c.experimental);
+  return `<div class="card"><div class="sub"><b>Play</b>: the server shows up everywhere. <b>Watch</b>: only in Watch (a game you already have going there still shows in Games). <b>Hidden</b>: ConnorGo doesn't connect to it at all.</div>
+    ${main.map(row).join("")}
+    ${exp.length?`<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><b>Experimental</b><div class="sub" style="margin-top:4px">
     These servers have no public way for other apps to connect, so ConnorGo talks to them the way their own apps do.
     That can stop working whenever they update their apps, and they <b>may suspend accounts</b> that sign in this way.
     <b>Fox and Tygem connections aren't encrypted</b> (their apps connect the same way): use a password you don't use anywhere else.
-    Turn one on only if you accept that for your account. Turning one off takes effect after ConnorGo restarts.</div>
-    ${Object.entries(ex).map(([k,v])=>`<div class="row" style="margin-top:8px"><div class="grow"><b>${esc(v.label)}</b> <span class="sub">${v.on?"on":"off"}</span></div>
-      <button class="sw${v.on?" on":""}" data-exp="${k}" role="switch" aria-checked="${!!v.on}" aria-label="${esc(v.label)} (experimental)"></button></div>`).join("")}</div>`;
+    They stay hidden unless you choose Play or Watch.</div>${exp.map(row).join("")}</div>`:""}</div>`;
+}
+function bindServers(){
+  document.querySelectorAll("[data-smode]").forEach(b=>b.onclick=async()=>{
+    const k=b.dataset.smode, md=b.dataset.m, c=CAT[k]; if(!c||c.mode===md||b.disabled) return;
+    const l=c.label;
+    if(c.experimental && c.mode==="hidden" && !confirm(`Turn on ${l}? ConnorGo connects to ${l} the unofficial way. It can break without notice, and ${l} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${l}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
+    const btns=document.querySelectorAll(`[data-smode="${k}"]`); btns.forEach(x=>x.disabled=true);
+    S.srvBusy=true; toast(`${l}: ${md==="hidden"?"hiding":"switching to "+MODE_LABEL[md]}…`,"wait",0);
+    try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({server_modes:{[k]:md}})})).json();
+      if(!r.ok) throw new Error(r.error||"failed");
+      c.mode=md;
+      toast(md==="hidden"?((r.restart_needed||[]).includes(k)?`${l} is hidden ✓ Restart ConnorGo to disconnect it`:`${l} is hidden and disconnected ✓`):md==="watch"?`${l}: watching only ✓`:`${l}: playing and watching ✓`,"ok",5000); }
+    catch(x){ toast(`${l} not changed: `+x.message,"bad",8000); }
+    S.srvBusy=false; if(S.tab==="profile"&&!S.game) renderProfile();
+  });
 }
 function copyCard(){
   const app=!!window.CONNORGO_APP;
@@ -632,17 +676,7 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
     catch(x){ toast(`Couldn't take ${l} back: `+x.message,"bad",7000); b.disabled=false; b.textContent="Use it here"; } });
   bindCopy(); bindReport(); bindUpdate();
   if(S.updChecks===undefined){ S.updChecks=null; fetch("/api/settings",{cache:"no-store"}).then(r=>r.json()).then(d=>{ S.updChecks=d.update_check!==false; const a=$("#uAuto"); if(a){ a.classList.toggle("on",S.updChecks); a.setAttribute("aria-checked",S.updChecks); } }).catch(()=>{}); }
-  document.querySelectorAll("[data-exp]").forEach(b=>b.onclick=async()=>{
-    const k=b.dataset.exp, ex=S.status?.experimental||{}, on=Object.keys(ex).filter(x=>ex[x].on&&x!==k);
-    const turnOn=!ex[k]?.on;
-    if(turnOn && !confirm(`Turn on ${LABEL[k]}? ConnorGo connects to ${LABEL[k]} the unofficial way. It can break without notice, and ${LABEL[k]} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${LABEL[k]}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
-    if(turnOn) on.push(k);
-    b.disabled=true; toast((turnOn?"Turning on ":"Turning off ")+LABEL[k]+"…","wait",0);
-    try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({experimental_set:{[k]:turnOn}})})).json();
-      if(!r.ok) throw new Error(r.error||"failed");
-      toast(turnOn?LABEL[k]+" is on ✓":LABEL[k]+" is off — restart ConnorGo to disconnect it ✓","ok",6000); }
-    catch(x){ toast("Failed: "+x.message,"bad",7000); b.disabled=false; }
-  });
+  bindServers();
   const s=$("#msnd"); if(s) s.onclick=()=>{ SND.on=!SND.on; try{localStorage.setItem("cg_snd",SND.on?"1":"0")}catch(e){} sndButton(); s.classList.toggle("on",SND.on); s.setAttribute("aria-checked",SND.on); if(SND.on){ sndCtx(); play("stone"); } };
 }
 async function loadProfiles(loud){
@@ -711,7 +745,7 @@ function renderGames(){
   el.innerHTML=h; bindGamesTabs(el);
   el.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>{ const t=b.dataset.go; if(t!=="watch"){ S.playMode=t==="bots"?"bots":"people"; } if(t==="watch") S.srv="all"; showTab(t); });
   $("#refresh").onclick=async()=>{ toast("Refreshing games…","wait",0);
-    const r=await Promise.allSettled(SERVERS.filter(([k])=>srvState(k)[0]==="ok").map(([k])=>call("games",{server:k})));
+    const r=await Promise.allSettled(LOGINS.filter(([k])=>srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games[k]?.length)).map(([k])=>call("games",{server:k})));
     const bad=r.filter(x=>x.status==="rejected"); bad.length?toast("Some servers didn't answer: "+bad.map(b=>b.reason.message).join("; "),"bad",6000):toast("Games refreshed ✓","ok"); };
   el.querySelectorAll("[data-g]").forEach(c=>c.onclick=()=>openGame(c.dataset.s, c.dataset.g));
 }
@@ -948,7 +982,7 @@ function drawWatch(){
     :`${d.total}${ph?what:` ${k==="ogs"?(W.list==="live"?"live":"correspondence"):""} games`} on ${LABEL[k]}${k==="dgs"?" with a move in the last day · newest move first":k==="fox"?" · featured broadcasts first":" · strongest players first"}`;
   const cs=d.counts||{};
   $("#wsrvs").innerHTML=Object.keys(cs).length||d.errors&&Object.keys(d.errors).length?
-    "Going on now: "+SERVERS.filter(([s])=>cs[s]||(d.errors||{})[s]).map(([s,l])=>{const c=cs[s];
+    "Going on now: "+WATCHERS.filter(([s])=>cs[s]||(d.errors||{})[s]).map(([s,l])=>{const c=cs[s];
       if(!c) return `${esc(l)} <span style="color:var(--bad,#e66)">unavailable</span>`;
       let t=`<b>${esc(l)}</b> ${c.total.toLocaleString()}`;
       if(ph) t+= (W.phase!=="finished"&&!c.moves_known)?" (no move counts)":` · ${c.match}${c.fetched<c.total?` of the first ${c.fetched}`:""} match`;
@@ -1177,7 +1211,7 @@ function renderPlayers(){
   }
 }
 setInterval(()=>{ if(S.game && !S.game.loading && S.game.phase==="play") renderPlayers(); },1000);
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.tab==="games" && !S.game) for(const [k] of SERVERS) if(srvState(k)[0]==="ok") call("games",{server:k}).catch(()=>{}); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.tab==="games" && !S.game) for(const [k] of LOGINS) if(srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games[k]?.length)) call("games",{server:k}).catch(()=>{}); });
 connect(); showTab("games");
 { const o=location.hash.match(/^#ogs-oauth=(\w+)/); if(o){ history.replaceState(null,"",location.pathname);
     setTimeout(()=>{ toast({ok:"Connected to OGS ✓ — signing in…",denied:"OGS sign-in was cancelled",expired:"That OGS sign-in took too long — try again",failed:"OGS didn't accept the sign-in — check the Client ID and Redirect URI"}[o[1]]||"OGS: "+o[1], o[1]==="ok"?"ok":"bad", 8000); showTab("profile"); },400); } }

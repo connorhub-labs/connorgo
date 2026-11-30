@@ -7,7 +7,7 @@
  * {"v": 1, "from": ..., "version": ..., "files": {name: text}}.
  */
 import type { Hub } from "./hub";
-import { startExperimental } from "./experimental";
+import { applyModes } from "./experimental";
 import { errText, type Json } from "./util";
 
 export const TTL_MS = 300_000;
@@ -117,10 +117,7 @@ export async function receive(hub: Hub, code: unknown) {
   const d = describe(files);
   hub.platform.log.info(`copy received: ${d.servers.length} logins${d.ogs_oauth ? " + OGS sign-in" : ""}${d.settings ? " + settings" : ""}`);
   const started = new Set<string>();
-  if (d.settings) {
-    const on: string[] = (await hub.store.settings()).experimental ?? [];
-    for (const k of on) if (await startExperimental(hub, k).catch(() => false)) started.add(k);
-  }
+  if (d.settings) for (const k of (await applyModes(hub)).started) started.add(k);
   const relog = new Set(d.servers);
   if (d.ogs_oauth) relog.add("ogs");
   // servers just started read the copied login as they start; the others sign in again with it

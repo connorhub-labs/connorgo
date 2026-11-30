@@ -42,7 +42,7 @@ test("one device offers, another receives once: logins saved and signed in again
   }]);
   const hubB = new Hub(b.platform);
   const relogged: string[] = [];
-  for (const n of ["kgs", "ogs", "igs"])
+  for (const n of ["kgs", "ogs", "igs", "dgs"])
     hubB.adapters.set(n, { label: n, status: () => ({ connected: false }), relogin: async () => { relogged.push(n); } } as any);
   const r = await receive(hubB, code);
   assert.deepEqual(r.body, { ok: true, servers: ["kgs", "ogs"], ogs_oauth: true, settings: true });

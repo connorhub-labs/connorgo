@@ -41,6 +41,57 @@ VERSION = _version()
 # on in Me > Experimental servers, with a warning: they can break without notice and the server may suspend accounts.
 EXPERIMENTAL = {"playgo": "PlayGo", "fox": "Fox", "tygem": "Tygem"}
 
+# Every server: what kind of Go it has, whether ConnorGo can play and watch there, and (settings "server_modes") what
+# the person chose: play, watch or hidden. Same rules as ts/packages/core/src/servers.ts.
+CATALOG = {
+    "ogs":    {"label": "OGS",    "kinds": ["live", "correspondence"], "play": True, "watch": True, "experimental": False},
+    "kgs":    {"label": "KGS",    "kinds": ["live"],                   "play": True, "watch": True, "experimental": False},
+    "igs":    {"label": "IGS",    "kinds": ["live"],                   "play": True, "watch": True, "experimental": False},
+    "dgs":    {"label": "DGS",    "kinds": ["correspondence"],         "play": True, "watch": True, "experimental": False},
+    "playgo": {"label": "PlayGo", "kinds": ["live"],                   "play": True, "watch": True, "experimental": True},
+    "fox":    {"label": "Fox",    "kinds": ["live"],                   "play": True, "watch": True, "experimental": True},
+    "tygem":  {"label": "Tygem",  "kinds": ["live"],                   "play": True, "watch": True, "experimental": True},
+}
+MODES = ("play", "watch", "hidden")
+
+
+def fit_mode(k, want):
+    c = CATALOG.get(k)
+    if not c or want == "hidden":
+        return "hidden"
+    if want == "play":
+        return "play" if c["play"] else "watch" if c["watch"] else "hidden"
+    return "watch" if c["watch"] else "play" if c["play"] else "hidden"
+
+
+def mode_of(st, k):
+    c = CATALOG.get(k)
+    if not c:
+        return "hidden"
+    saved = (st.get("server_modes") or {}).get(k)
+    if saved in MODES:
+        return fit_mode(k, saved)
+    if c["experimental"]:
+        return fit_mode(k, "play") if k in (st.get("experimental") or []) else "hidden"
+    return fit_mode(k, "play")
+
+
+def set_modes(st, want):
+    modes = dict(st.get("server_modes") or {})
+    for k, v in want.items():
+        if k in CATALOG and v in MODES:
+            modes[k] = fit_mode(k, v)
+    st["server_modes"] = modes
+    st["experimental"] = [k for k in CATALOG if CATALOG[k]["experimental"] and mode_of(st, k) != "hidden"]
+
+
+def make_adapter(hub, k):
+    if k == "ogs":
+        return OGS(hub)
+    mod = __import__(k)
+    cls = {"kgs": "KGS", "igs": "IGS", "dgs": "DGS", "playgo": "PlayGo", "fox": "Fox", "tygem": "Tygem"}[k]
+    return getattr(mod, cls)(hub, read_cred)
+
 
 def load_settings():
     try:
@@ -89,8 +140,11 @@ class Hub:
             if k in EXPERIMENTAL:
                 st["experimental"] = True
             servers[k] = st
+        st = load_settings()
+        catalog = [dict(key=k, **c, mode=mode_of(st, k), on=k in self.adapters) for k, c in CATALOG.items()]
         return {"ev": "status", "version": VERSION, "servers": servers, "update": self.update,
-                "experimental": {k: {"label": v, "on": k in self.adapters} for k, v in EXPERIMENTAL.items()}}
+                "experimental": {k: {"label": v, "on": k in self.adapters} for k, v in EXPERIMENTAL.items()},
+                "catalog": catalog}
 
 
 def read_cred(name):
@@ -1112,31 +1166,39 @@ async def api_settings(request):
         body = await request.json()
         if "update_check" in body:
             st["update_check"] = bool(body["update_check"])
+        want = {}
         if isinstance(body.get("experimental_set"), dict):
-            # {"experimental_set": {"fox": true}}: change only that server, keep the stored state of the others
-            cur = set(st.get("experimental", []))
             for k, v in body["experimental_set"].items():
                 if k in EXPERIMENTAL:
-                    (cur.add if v else cur.discard)(k)
-            body["experimental"] = sorted(cur)
-        if "experimental" not in body:
+                    want[k] = "play" if v else "hidden"
+        if "experimental" in body:
+            on = body.get("experimental") or []
+            for k in EXPERIMENTAL:
+                want[k] = "play" if k in on else "hidden"
+        if isinstance(body.get("server_modes"), dict):
+            for k, v in body["server_modes"].items():
+                if k not in CATALOG:
+                    return web.json_response({"ok": False, "error": f"unknown server: {k}"}, status=400)
+                if v not in MODES:
+                    return web.json_response({"ok": False, "error": f"{k}: the choice is play, watch or hidden"}, status=400)
+                want[k] = v
+        if not want:
             save_settings(st)
             return web.json_response({"ok": True})
-        on = [k for k in body.get("experimental", []) if k in EXPERIMENTAL]
-        st["experimental"] = on
+        set_modes(st, want)
         save_settings(st)
         started = []
-        for k in on:                      # turning one on takes effect now; turning one off needs a restart
-            if k not in hub.adapters:
-                mod = __import__(k)
-                cls = {"playgo": "PlayGo", "fox": "Fox", "tygem": "Tygem"}[k]
-                hub.adapters[k] = getattr(mod, cls)(hub, read_cred)
+        for k in CATALOG:                 # showing one takes effect now; hiding one needs a restart here
+            if mode_of(st, k) != "hidden" and k not in hub.adapters:
+                hub.adapters[k] = make_adapter(hub, k)
                 await hub.adapters[k].start()
                 started.append(k)
         await hub.broadcast(hub.status())
-        off_running = [k for k in hub.adapters if k in EXPERIMENTAL and k not in on]
-        return web.json_response({"ok": True, "started": started, "restart_needed": off_running})
-    return web.json_response({"experimental": st.get("experimental", []), "update_check": st.get("update_check", True)},
+        off_running = [k for k in hub.adapters if mode_of(st, k) == "hidden"]
+        return web.json_response({"ok": True, "started": started, "stopped": [], "restart_needed": off_running,
+                                  "server_modes": {k: mode_of(st, k) for k in CATALOG}})
+    return web.json_response({"experimental": st.get("experimental", []), "update_check": st.get("update_check", True),
+                              "server_modes": {k: mode_of(st, k) for k in CATALOG}},
                              headers={"Cache-Control": "no-store"})
 
 
@@ -1360,22 +1422,11 @@ async def index(request):
 
 
 async def on_startup(app):
-    import kgs, igs, dgs
     hub = app["hub"]
-    hub.adapters["ogs"] = OGS(hub)
-    hub.adapters["kgs"] = kgs.KGS(hub, read_cred)
-    hub.adapters["igs"] = igs.IGS(hub, read_cred)
-    hub.adapters["dgs"] = dgs.DGS(hub, read_cred)
-    on = set(load_settings().get("experimental", []))
-    if "playgo" in on:
-        import playgo
-        hub.adapters["playgo"] = playgo.PlayGo(hub, read_cred)
-    if "fox" in on:
-        import fox
-        hub.adapters["fox"] = fox.Fox(hub, read_cred)
-    if "tygem" in on:
-        import tygem
-        hub.adapters["tygem"] = tygem.Tygem(hub, read_cred)
+    st = load_settings()
+    for k in CATALOG:                     # every server the person hasn't hidden; experimental ones start hidden
+        if mode_of(st, k) != "hidden":
+            hub.adapters[k] = make_adapter(hub, k)
     for a in hub.adapters.values():
         await a.start()
     import updater
