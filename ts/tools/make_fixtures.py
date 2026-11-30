@@ -805,3 +805,97 @@ def play_units():
 play_fx = {"units": play_units(), "game": asyncio.run(play_run())}
 (OUT / "tygem_play.json").write_text(json.dumps(play_fx, indent=0))
 print("tygem play fixtures written")
+
+# ---------- game logs: what gets written, history and snapshots ----------
+import tempfile  # noqa: E402
+GL_SCRIPT = [
+    ["b", {"ev": "games", "server": "ogs", "games": [{"id": 11}]}],
+    ["b", {"ev": "game", "server": "ogs", "game": {"server": "ogs", "id": 11, "me": "black", "width": 19, "height": 19, "moves": [[3, 3]],
+                                                    "phase": "play", "black": {"name": "chris", "rank": "3k"}, "white": {"name": "op", "rank": "2k"}}}],
+    ["b", {"ev": "move", "server": "ogs", "game_id": 11, "x": 15, "y": 15}],
+    ["b", {"ev": "clock", "server": "ogs", "game_id": 11, "clock": {"to_move": "black"}}],
+    ["b", {"ev": "move", "server": "ogs", "game_id": 99, "x": 1, "y": 1}],
+    ["b", {"ev": "game", "server": "igs", "game": {"id": 5, "moves": []}}],
+    ["a", {"id": 3, "op": "move", "server": "ogs", "game_id": 11, "x": 4, "y": 4}, True, None, None, 12],
+    ["a", {"id": 4, "op": "challenge_bot", "server": "tygem", "bot_id": 10, "password": "x"}, True, {"game_id": "ai77"}, None, 30],
+    ["a", {"id": 5, "op": "open", "server": "kgs", "game_id": 8}, True, {"id": 8, "me": "white", "moves": [[1, 2]], "phase": "play",
+                                                                         "width": 9, "height": 9, "black": {"name": "x"}, "white": {"name": "me"}}, None, 5],
+    ["a", {"id": 6, "op": "watchlist", "server": "ogs", "game_id": 11}, True, [], None, 5],
+    ["b", {"ev": "phase", "server": "ogs", "game_id": 11, "phase": "finished"}],
+    ["b", {"ev": "game", "server": "kgs", "game": {"server": "kgs", "id": 8, "me": "white", "moves": [[1, 2], [3, 4]], "phase": "finished",
+                                                    "winner": "white", "outcome": "Resignation", "width": 9, "height": 9,
+                                                    "black": {"name": "x"}, "white": {"name": "me"}}}],
+    ["b", {"ev": "removed", "server": "kgs", "game_id": 8, "removed": [[1, 2]]}],
+    ["r", "ogs", 11, "in", {"cmd": "x"}],
+    ["r", "ogs", 12, "in", {"cmd": "y"}],
+    ["c", "ogs", 11, "a toast", None],
+    ["c", "dgs", 3, "other toast", {"k": 1}],
+    ["c", None, None, "plain", None],
+]
+
+
+def gamelog_run():
+    import importlib
+    d = tempfile.mkdtemp()
+    os.environ["GAMELOG_DIR"] = d
+    import gamelog
+    importlib.reload(gamelog)
+    g = gamelog.GameLog()
+    for step in GL_SCRIPT:
+        if step[0] == "b":
+            g.on_broadcast(step[1])
+        elif step[0] == "a":
+            g.on_action(*step[1:])
+        elif step[0] == "r":
+            g.raw(step[1], step[2], step[3], **step[4])
+        else:
+            g.client(*step[1:])
+    files = {}
+    for p in sorted(pathlib.Path(d).glob("*.jsonl")):
+        name = "actions" if p.name.startswith("actions-") else p.name.split("-", 1)[1]
+        files[name] = [{k: v for k, v in json.loads(l).items() if k not in ("t", "iso")} for l in p.read_text().splitlines()]
+    hist = [{k: v for k, v in h.items() if k not in ("started", "ended", "t")} for h in g.history()]
+    return {"script": GL_SCRIPT, "files": files, "history": sorted(hist, key=lambda h: str(h["id"])),
+            "snap": g.snapshot("ogs", 11), "mine": sorted(f"{a}|{b}" for a, b in g.mine)}
+
+
+(OUT / "gamelog.json").write_text(json.dumps(gamelog_run(), indent=0))
+print("gamelog fixtures written")
+
+# ---------- problem reports: redaction and trimming ----------
+import diag  # noqa: E402
+REDACT_CASES = [
+    "plain text with nothing",
+    "signed in as chrisc, token=abc123 and password: hunter22 then user=bob; uid 12345",
+    "mail me at chris.connor+go@example.co.uk or x@y.io",
+    "path /home/tester/.connorgo/connorgo.log and C:\\Users\\tester\\x",
+    "ip 192.168.1.175 local 127.0.0.1 v6 fe80::1%eth0 and ::1 and 2001:db8::8a2e:370:7334 time 12:30:45 abcd:ef",
+    "jwt eyJhbGciOi.eyJzdWIiOjF9.sig_part-1 long " + "A" * 45 + " tail",
+    "the saved one: s3cretPW and myname appear; (user Some Body) login: 'x'",
+    "@chris please look, mail@ x, `@code`, @-not",
+    "## ConnorGo diagnostics heading stays; Tester and tester and TESTER.x but testers",
+    "unicode café@例え.jp naïve user=Zoë",
+]
+diag._saved_secrets = lambda: ["s3cretPW", "myname"]
+_home = pathlib.Path.home
+pathlib.Path.home = staticmethod(lambda: pathlib.Path("/home/tester"))
+os.environ["USER"] = "tester"
+os.environ.pop("USERNAME", None)
+rep = {"redact": [[c, diag.redact(c)] for c in REDACT_CASES]}
+diag.version = lambda: "1.0.0"
+big = "### x\n" + "日本語のログ行です。\n" * 3000
+rep["build"] = [[w, list(diag.build_report(w, d))] for w, d in [("", "## ConnorGo diagnostics\n\nx"),
+                ("It broke\nsecond line s3cretPW", "## ConnorGo diagnostics\n\n- a"), ("long", big)]]
+pathlib.Path.home = _home
+(OUT / "report.json").write_text(json.dumps(rep, indent=0, ensure_ascii=False))
+print("report fixtures written")
+
+# ---------- update check: versions and release notes ----------
+import updater  # noqa: E402
+CL = (pathlib.Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text(encoding="utf-8")
+up = {"parse": [[v, list(updater.parse_version(v))] for v in ["0.9.9", "1.2", "v2.0.1-beta", "", None, "10.0.0.5"]],
+      "remote": [[t, updater.remote_version(t)] for t in ['name = "x"\nversion = "0.9.9"\n', 'version="1.0"', "nothing"]],
+      "notes": [[a, b, updater.notes_between(CL, a, b)] for a, b in [("0.9.5", "0.9.9"), ("0.9.9", "0.9.9"), ("0.1.0", "9.9.9")]],
+      "changelog": CL}
+(OUT / "update.json").write_text(json.dumps(up, indent=0, ensure_ascii=False))
+print("update fixtures written")

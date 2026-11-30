@@ -36,7 +36,7 @@ export interface Client {
   readonly closed: boolean;
 }
 
-/** Game logs (gamelog.py). Not ported yet: the Python version keeps them; this one records nothing for now. */
+/** Game logs (gamelog.ts). nullGameLog records nothing (tests, or a platform without storage). */
 export interface GameLog {
   onBroadcast(msg: Json): void;
   raw(server: string, gameId: Json, dir: "in" | "out", data: Json): void;
@@ -48,13 +48,13 @@ export interface GameLog {
   /** A line in the actions log that isn't tied to one game (e.g. Fox matchmaking pushes). */
   writeActions(fields: Json): void;
   onAction(req: Json, ok: boolean, res: Json, err: string | null, ms: number): void;
-  history(): Json[];
-  snapshot(server: Json, gameId: Json): Json;
+  history(): Promise<Json[]>;
+  snapshot(server: Json, gameId: Json): Promise<Json>;
 }
 
 export const nullGameLog: GameLog = {
   onBroadcast() {}, raw() {}, isMine: () => false, mineOf: () => [], client() {}, writeActions() {}, onAction() {},
-  history: () => [], snapshot: () => null,
+  history: async () => [], snapshot: async () => null,
 };
 
 export interface UpdateInfo {
@@ -163,7 +163,7 @@ export class Hub {
             this.platform.log.info(`history_game ${req.server} ${req.game_id}: ${errText(e)}`);
           }
         }
-        if (res === null || res === undefined) res = this.gamelog.snapshot(req.server, req.game_id);
+        if (res === null || res === undefined) res = await this.gamelog.snapshot(req.server, req.game_id);
       } else if (op === "watchlist" && (req.server === "all" || (req.phase || "all") !== "all")) {
         res = await this.watchFiltered(req);
       } else {
@@ -234,7 +234,7 @@ export class Hub {
         out.push(...games);
       } catch (e) { errors[name] = errText(e); }
     }));
-    for (const g of this.gamelog.history()) {
+    for (const g of await this.gamelog.history()) {
       const srv = g.server;
       if (!fromServer.has(srv)) { g.source = "log"; out.push(g); continue; }
       // the server's own list is only its most recent games: keep logged games older than all of them

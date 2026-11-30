@@ -15,6 +15,9 @@ export * from "./tygem";
 export * from "./tygem_ai";
 export * from "./tygem_play";
 export * from "./experimental";
+export * from "./gamelog";
+export * as report from "./report";
+export * as update from "./update";
 export * as api from "./api";
 
 import { Hub } from "./hub";
@@ -23,11 +26,13 @@ import { DGS } from "./dgs";
 import { KGS } from "./kgs";
 import { IGS } from "./igs";
 import { startExperimental } from "./experimental";
+import { StorageGameLog } from "./gamelog";
 import type { Platform } from "./platform";
 
 /** Make the hub with every ported adapter and start them. Each platform calls this once. */
 export async function startCore(platform: Platform): Promise<Hub> {
   const hub = new Hub(platform);
+  hub.gamelog = await StorageGameLog.open(platform.storage, platform.log);
   hub.adapters.set("ogs", new OGS(hub));
   hub.adapters.set("kgs", new KGS(hub));
   hub.adapters.set("igs", new IGS(hub));

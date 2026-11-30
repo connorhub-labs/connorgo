@@ -32,6 +32,15 @@ export function fileStorage(home: string): Storage {
     async remove(key) {
       await fsp.rm(pathOf(key), { force: true });
     },
+    async append(key, text) {
+      const p = pathOf(key);
+      await fsp.mkdir(dirname(p), { recursive: true, mode: 0o700 });
+      await fsp.appendFile(p, text, { encoding: "utf8", mode: secret(key) ? 0o600 : 0o644 });
+    },
+    async stat(key) {
+      try { const s = await fsp.stat(pathOf(key)); return { mtime: s.mtimeMs, size: s.size }; }
+      catch (e: any) { if (e.code === "ENOENT") return null; throw e; }
+    },
     async list(prefix) {
       const out: string[] = [];
       const walk = async (rel: string) => {

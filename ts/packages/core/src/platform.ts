@@ -68,6 +68,10 @@ export interface Storage {
   remove(key: string): Promise<void>;
   /** Keys under a prefix ("gamelogs/"), for listing. */
   list(prefix: string): Promise<string[]>;
+  /** Add to the end of a value (made if missing). Game logs grow this way, line by line. */
+  append(key: string, text: string): Promise<void>;
+  /** Last change (ms since 1970) and size, or null if there's no such key. */
+  stat(key: string): Promise<{ mtime: number; size: number } | null>;
 }
 
 export interface Logger {
@@ -87,6 +91,8 @@ export interface Platform {
   /** This computer's name, where there is one (desktop): Fox derives its guest identity from it, like the Python
    * version, so switching versions keeps the same Fox guest. Without it a random id is kept in storage. */
   deviceName?: string;
+  /** Device details for problem reports (report.ts): OS, log tail, home folder (redacted), ... */
+  diagnostics?(): Promise<import("./report").DiagInfo>;
   /** ConnorGo's own version, sent to the Go servers as the client version. */
   version: string;
 }

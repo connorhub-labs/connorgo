@@ -18,6 +18,8 @@ export type Route = (req: HttpRequest) => Partial<HttpResponse> | undefined;
 
 export function fakePlatform(routes: Route[]) {
   const files = new Map<string, string>();
+  const mtimes = new Map<string, number>();
+  let tick = 0;
   const requests: HttpRequest[] = [];
   const sockets: FakeWs[] = [];
   const logs: string[] = [];
@@ -41,6 +43,8 @@ export function fakePlatform(routes: Route[]) {
       async set(k, v) { files.set(k, v); },
       async remove(k) { files.delete(k); },
       async list(p) { return [...files.keys()].filter((k) => k.startsWith(p)); },
+      async append(k, v) { files.set(k, (files.get(k) ?? "") + v); mtimes.set(k, ++tick); },
+      async stat(k) { return files.has(k) ? { mtime: mtimes.get(k) ?? 0, size: files.get(k)!.length } : null; },
     },
     log: { info: (m) => logs.push(m), warn: (m) => logs.push(m), error: (m) => logs.push(m) },
   };
