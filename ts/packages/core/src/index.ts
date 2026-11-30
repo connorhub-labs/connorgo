@@ -8,12 +8,14 @@ export * from "./ogs";
 export * from "./sgf";
 export * from "./dgs";
 export * from "./kgs";
+export * from "./igs";
 export * as api from "./api";
 
 import { Hub } from "./hub";
 import { OGS } from "./ogs";
 import { DGS } from "./dgs";
 import { KGS } from "./kgs";
+import { IGS } from "./igs";
 import type { Platform } from "./platform";
 
 /** Make the hub with every ported adapter and start them. Each platform calls this once. */
@@ -21,8 +23,9 @@ export async function startCore(platform: Platform): Promise<Hub> {
   const hub = new Hub(platform);
   hub.adapters.set("ogs", new OGS(hub));
   hub.adapters.set("kgs", new KGS(hub));
+  hub.adapters.set("igs", new IGS(hub));
   hub.adapters.set("dgs", new DGS(hub));
-  // still in Python only (step 2 of the plan): kgs, igs, dgs, and the experimental playgo, fox, tygem
+  // still in Python only: the experimental playgo, fox, tygem
   for (const a of hub.adapters.values()) await a.start();
   return hub;
 }

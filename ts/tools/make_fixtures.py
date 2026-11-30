@@ -212,3 +212,78 @@ async def kgs_run():
 
 (OUT / "kgs.json").write_text(json.dumps(asyncio.run(kgs_run()), indent=1))
 print("kgs fixtures written")
+
+# ---------- IGS: the same telnet lines in, everything the page is sent out ----------
+import igs  # noqa: E402
+
+GL = "7 [{id:>3}]  {w:>10} [{wr:>4}] vs.  {b:>10} [{br:>4}] ({mv:>3} {sz:>2}  {hc}  {k:>4} {byo:>2}  I) ({obs:>3})"
+IGS_CMDS = {
+    "games 12": [GL.format(id=12, w="opp", wr=" 3k*", b="chris", br=" 5k*", mv=2, sz=19, hc=0, k="6.5", byo=10, obs=3)],
+    "games 15": [GL.format(id=15, w="bob", wr="NR", b="chris", br=" 5k*", mv=0, sz=13, hc=2, k="0.5", byo=10, obs=0)],
+    "games": [GL.format(id=1, w="a", wr=" 2d*", b="b", br=" 1d*", mv=50, sz=19, hc=0, k="6.5", byo=10, obs=12),
+              GL.format(id=2, w="c", wr=" 1p", b="d", br=" 9d", mv=10, sz=19, hc=0, k="6.5", byo=10, obs=40),
+              GL.format(id=3, w="e", wr="NR", b="f", br="10k", mv=3, sz=9, hc=0, k="5.5", byo=5, obs=0),
+              "7 nonsense", "9 something else"],
+    "who": ["27  Info       Obs  Win        Idle  Rank |  Info       Obs  Win        Idle  Rank",
+            "27   Q!   --   --  alice     1m   3k*  |   X    --   --  closed    2s   1d",
+            "27        --   12  busy      0s   2k   |  !     --   --  bob       5s   NR",
+            "27        --   --  guest123  1s   NR   |       --   --  chris     1s   5k*",
+            "27        --   --  zed       9m   1d*  |"],
+    "stats chris": ["9 Player:      chris", "9 Rating:      5k*  1234", "9 Rated Games:     42", "9 Wins:        20",
+                    "9 Losses:      22", "9 Country:     USA", "9 Address:  hidden", "9 Bad:nospace"],
+}
+IGS_LINES = [
+    "15 Game 12 I: opp (3 595 -1) vs chris (1 600 -1)",
+    "15   0(B): Q16",
+    "15   1(W): D4",
+    "15 Game 12 I: opp (3 590 -1) vs chris (2 580 -1)",
+    "15   2(B): R4",
+    "9 You can check your score with the score command, type 'done' when finished.",
+    "49 Game 12 chris is removing @ D4",
+    "9 {Game 12: opp vs chris : W+ 6.5}",
+    "9 Match[19x19] in 10 minutes requested with bob as White.",
+    "9 Use <match bob B 19 10 10> or <decline bob> to respond.",
+    "9 Creating match [15] with bob.",
+    "15 Game 15 I: bob (0 600 -1) vs chris (0 600 -1)",
+    "15   0(B): Handicap 2",
+    "15   1(W): K10",
+    "9 bob has resigned the game.",
+    "5 That is not a valid command.",
+]
+
+
+def no_elapsed(x):
+    if isinstance(x, dict):
+        return {k: no_elapsed(v) for k, v in x.items() if k != "elapsed"}
+    if isinstance(x, list):
+        return [no_elapsed(v) for v in x]
+    return x
+
+
+async def igs_run():
+    hub = FakeHub()
+    hub.gamelog.mine = set()
+    g = igs.IGS(hub, None)
+    g.user, g.guest, g.connected = {"id": "chris", "username": "chris"}, False, True
+    sent_cmds = []
+    async def cmd(text, timeout=12, gid=None):
+        sent_cmds.append(text)
+        return list(IGS_CMDS.get(text, []))
+    g.cmd = cmd
+    per = []
+    for line in IGS_LINES:
+        hub.sent.clear()
+        await g.on_line(line)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        per.append(no_elapsed(list(hub.sent)))
+    wl = [await g.watchlist({}), await g.watchlist({"size": "9x9"}), await g.watchlist({"size": "other"})]
+    await g.load_players()
+    return {"lines": IGS_LINES, "cmds": IGS_CMDS, "out": per, "sent_cmds": sent_cmds, "watchlist": wl,
+            "players": g.players, "seeks": no_elapsed(g.seeks_msg()), "profile": await g.profile(),
+            "coord": [[c, s, igs.coord_to_xy(c, s)] for c, s in [("D4", 19), ("q16", 19), ("I5", 19), ("T19", 19), ("A1", 9), ("Z9", 9), ("pass", 19)]],
+            "rank_val": [[r, igs.rank_val(r)] for r in ["3k*", "NR", "1d*", "9p", " 12k+ ", "", None, "2d?"]],
+            "handicap": [[s, n, igs.handicap_points(s, n)] for s in (9, 13, 19) for n in range(0, 10)]}
+
+(OUT / "igs.json").write_text(json.dumps(asyncio.run(igs_run()), indent=1))
+print("igs fixtures written")

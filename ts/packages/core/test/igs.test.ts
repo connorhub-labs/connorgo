@@ -1,0 +1,116 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Hub } from "../src/hub";
+import { IGS, coordToXy, rankVal, handicapPoints } from "../src/igs";
+import { latin1 } from "../src/util";
+import type { SocketConn } from "../src/platform";
+import { fakePlatform, fakeClient, until } from "./fake";
+
+const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "igs.json"), "utf8"));
+const ticks = async (n = 5) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
+const noElapsed = (x: any): any => Array.isArray(x) ? x.map(noElapsed)
+  : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== "elapsed").map(([k, v]) => [k, noElapsed(v)])) : x;
+
+test("IGS: the same telnet lines give the page exactly what the Python version gives", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const g = new IGS(hub);
+  g.user = { id: "chris", username: "chris" }; g.guest = false; g.connected = true;
+  const sent: string[] = [];
+  (g as any).cmd = async (text: string) => { sent.push(text); return [...(fx.cmds[text] || [])]; };
+  const page = fakeClient();
+  hub.clients.add(page);
+  for (let i = 0; i < fx.lines.length; i++) {
+    page.got.length = 0;
+    await g.onLine(fx.lines[i]);
+    await ticks();
+    assert.deepEqual(noElapsed(page.got), fx.out[i], `after line ${i}: ${fx.lines[i]}`);
+  }
+  assert.deepEqual(await g.watchlist({}), fx.watchlist[0]);
+  assert.deepEqual(await g.watchlist({ size: "9x9" }), fx.watchlist[1]);
+  assert.deepEqual(await g.watchlist({ size: "other" }), fx.watchlist[2]);
+  await g.loadPlayers();
+  assert.deepEqual(g.players, fx.players);
+  assert.deepEqual(noElapsed(g.seeksMsg()), fx.seeks);
+  assert.deepEqual(await g.profile(), fx.profile);
+  assert.deepEqual(sent, fx.sent_cmds);
+  for (const [c, s, o] of fx.coord) assert.deepEqual(coordToXy(c, s), o, c);
+  for (const [r, o] of fx.rank_val) assert.equal(rankVal(r), o, String(r));
+  for (const [s, n, o] of fx.handicap) assert.deepEqual(handicapPoints(s, n), o, `${s} ${n}`);
+});
+
+/** A fake IGS telnet server on the Sockets interface. */
+function igsServer(password = "pw") {
+  const conns: { conn: SocketConn; got: string[] }[] = [];
+  const f = fakePlatform([]);
+  f.platform.sockets = {
+    async connect(host, port) {
+      assert.equal(`${host}:${port}`, "igs.joyjoy.net:6969");
+      let dataFn: (d: Uint8Array) => void = () => {};
+      const closeFns: ((r: string) => void)[] = [];
+      const got: string[] = [];
+      let stage = "login";
+      const say = (s: string) => setImmediate(() => dataFn(latin1.encode(s)));
+      const conn: SocketConn = {
+        write(d) {
+          for (const line of latin1.decode(d).split("\r\n").filter(Boolean)) {
+            got.push(line);
+            if (stage === "login") { stage = line === "guest" ? "in" : "pw"; say(line === "guest" ? "\r\n#> " : "1 1\r\n"); }
+            else if (stage === "pw") { if (line === password) { stage = "in"; say("1 5\r\n"); } else say("Invalid password\r\n"); }
+            else if (line === "games") say("7 [ 44]        foo [ 3d*] vs.         bar [ 2d*] (120 19  0  6.5 10  I) ( 21)\r\n1 5\r\n");
+            else if (line.startsWith("observe 1")) say("5 There is no such game.\r\n1 5\r\n");
+            else say("1 5\r\n");
+          }
+        },
+        close() { for (const fn of closeFns.splice(0)) fn("closed"); },
+        onData(fn) { dataFn = fn; },
+        onClose(fn) { closeFns.push(fn); },
+      };
+      conns.push({ conn, got });
+      setImmediate(() => dataFn(latin1.encode("Welcome to IGS\r\nLogin: ")));
+      return conn;
+    },
+  };
+  return { ...f, conns };
+}
+
+test("IGS: guests watch; the game list comes over a real command/prompt exchange", async () => {
+  const f = igsServer();
+  const hub = new Hub(f.platform);
+  const g = new IGS(hub);
+  hub.adapters.set("igs", g);
+  await g.start();
+  try {
+    await until(() => g.connected);
+    assert.equal(g.status().note, "watching as guest — save an IGS login to play");
+    const page = fakeClient();
+    await hub.handle(page, { id: 1, op: "watchlist", server: "igs" });
+    assert.deepEqual(page.got.at(-1).data.games[0], { id: 44, name: null, size: "19x19", black: { name: "bar", rank: "2d*" },
+      white: { name: "foo", rank: "3d*" }, moves: 120, bot: false, ranked: true, handicap: 0, stage: "21 watching" });
+    await hub.handle(page, { id: 2, op: "open", server: "igs", game_id: 1 });
+    assert.deepEqual(page.got.at(-1), { re: 2, ok: false, error: "There is no such game." });
+    await hub.handle(page, { id: 3, op: "move", server: "igs", game_id: 44, x: 0, y: 0 });
+    assert.match(page.got.at(-1).error, /guests can only watch/);
+    assert.deepEqual(f.conns[0].got.slice(0, 3), ["guest", "toggle client true", "toggle quiet true"]);
+  } finally {
+    await g.stop();
+  }
+});
+
+test("IGS: signs in with a saved login, and says so when the password is wrong", async () => {
+  const f = igsServer("right");
+  f.files.set("logins/igs.cred", "chris\nwrong\n");
+  const g = new IGS(new Hub(f.platform));
+  await g.start();
+  try {
+    await until(() => g.error === "IGS login failed: wrong password");
+    f.files.set("logins/igs.cred", "chris\nright\n");
+    await g.relogin();
+    await until(() => g.connected, 3000);
+    assert.equal(g.status().signed_in, true);
+    assert.deepEqual(f.conns.at(-1)!.got.slice(0, 5), ["chris", "right", "toggle client true", "toggle quiet true", "toggle open true"]);
+  } finally {
+    await g.stop();
+  }
+});

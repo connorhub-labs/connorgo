@@ -188,3 +188,19 @@ export function pyStr(v: unknown): string {
 
 /** Python's str.title(): each run of letters gets a capital first letter, the rest lower case. */
 export const pyTitle = (s: string) => s.replace(/[A-Za-z]+/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase());
+
+/** Runs async jobs one at a time, in order (like asyncio.Lock around a block). */
+export class Mutex {
+  private tail: Promise<unknown> = Promise.resolve();
+  run<T>(job: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(job, job);
+    this.tail = next.catch(() => {});
+    return next;
+  }
+}
+
+/** Bytes <-> text one byte per character (Python's latin-1), for telnet-style servers. */
+export const latin1 = {
+  decode: (b: Uint8Array) => { let s = ""; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return s; },
+  encode: (s: string) => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 0xff; return b; },
+};

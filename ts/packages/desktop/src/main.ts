@@ -36,7 +36,7 @@ export async function main() {
   const server = makeServer({ hub, staticDir: findStatic(), port });
   server.listen(port, host, () => {
     process.stdout.write(`\n  ConnorGo ${v} (desktop, Node) is running: open http://localhost:${port}\n` +
-      `  Your data: ${home}\n  Still in the Python version only: KGS, IGS, DGS, PlayGo, Fox, Tygem, game logs, updates, problem reports\n\n`);
+      `  Your data: ${home}\n  Still in the Python version only: PlayGo, Fox, Tygem, game logs, updates, problem reports\n\n`);
   });
   return { hub, server };
 }

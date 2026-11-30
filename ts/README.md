@@ -36,8 +36,8 @@ Python code that isn't mirrored here fails the build.
 | Core: platform interfaces, page protocol (hub), /api endpoints | done |
 | OGS (play, watch, seeks, bots, history, profile, SGF replay, OAuth sign-in) | ported |
 | Desktop server: guard, same-origin, logins 0600, /ws, phone access (Tailscale), QR code | done |
-| KGS, IGS, DGS | next |
-| PlayGo, Fox, Tygem (experimental) | after that |
+| KGS, IGS (guest watching too), DGS | ported |
+| PlayGo, Fox, Tygem (experimental) | next |
 | Game logs, problem reports, self-update, tray, installers | still Python only |
 | Phone and tablet app (Capacitor) | after the desktop matches the Python version |
 

@@ -42,6 +42,8 @@ export interface GameLog {
   raw(server: string, gameId: Json, dir: "in" | "out", data: Json): void;
   /** Is this one of the person's own games (so incoming traffic for it is worth logging)? */
   isMine(server: string, gameId: Json): boolean;
+  /** The person's own game ids on a server (IGS commands name games by number). */
+  mineOf(server: string): Json[];
   client(server: Json, gameId: Json, text: string, extra: Json): void;
   onAction(req: Json, ok: boolean, res: Json, err: string | null, ms: number): void;
   history(): Json[];
@@ -49,7 +51,7 @@ export interface GameLog {
 }
 
 export const nullGameLog: GameLog = {
-  onBroadcast() {}, raw() {}, isMine: () => false, client() {}, onAction() {},
+  onBroadcast() {}, raw() {}, isMine: () => false, mineOf: () => [], client() {}, onAction() {},
   history: () => [], snapshot: () => null,
 };
 
