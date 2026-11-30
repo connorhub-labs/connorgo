@@ -2,6 +2,7 @@
 import { mkdirSync, openSync, fstatSync, writeSync, closeSync, renameSync, promises as fsp } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import * as net from "node:net";
+import { hostname } from "node:os";
 import * as tls from "node:tls";
 import WebSocket from "ws";
 import type { Platform, Storage, Logger, HttpResponse, WebSocketConn, SocketConn } from "@connorgo/core";
@@ -80,6 +81,7 @@ export function nodePlatform(home: string, version: string, log: Logger): Platfo
   return {
     kind: "desktop",
     version,
+    deviceName: hostname(),
     log,
     storage: fileStorage(home),
     http: {

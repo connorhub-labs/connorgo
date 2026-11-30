@@ -45,13 +45,15 @@ export interface GameLog {
   /** The person's own game ids on a server (IGS commands name games by number). */
   mineOf(server: string): Json[];
   client(server: Json, gameId: Json, text: string, extra: Json): void;
+  /** A line in the actions log that isn't tied to one game (e.g. Fox matchmaking pushes). */
+  writeActions(fields: Json): void;
   onAction(req: Json, ok: boolean, res: Json, err: string | null, ms: number): void;
   history(): Json[];
   snapshot(server: Json, gameId: Json): Json;
 }
 
 export const nullGameLog: GameLog = {
-  onBroadcast() {}, raw() {}, isMine: () => false, mineOf: () => [], client() {}, onAction() {},
+  onBroadcast() {}, raw() {}, isMine: () => false, mineOf: () => [], client() {}, writeActions() {}, onAction() {},
   history: () => [], snapshot: () => null,
 };
 

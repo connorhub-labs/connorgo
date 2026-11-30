@@ -82,6 +82,9 @@ export interface Platform {
   log: Logger;
   /** "desktop" or "mobile": a few features (phone access, tray, updater) only exist on one. */
   kind: "desktop" | "mobile";
+  /** This computer's name, where there is one (desktop): Fox derives its guest identity from it, like the Python
+   * version, so switching versions keeps the same Fox guest. Without it a random id is kept in storage. */
+  deviceName?: string;
   /** ConnorGo's own version, sent to the Go servers as the client version. */
   version: string;
 }

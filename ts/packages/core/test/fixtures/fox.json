@@ -1,0 +1,1347 @@
+{
+ "md5": [
+  [
+   "",
+   "d41d8cd98f00b204e9800998ecf8427e"
+  ],
+  [
+   "foxwq",
+   "6b10ad4765c273ab553c876cbb869711"
+  ],
+  [
+   "connorgo-testhost",
+   "682b0614b37b8f46af5c3f01daf1b8c9"
+  ],
+  [
+   "pässwörd",
+   "12841e4ba5e37d2fbfc78458c6714ade"
+  ]
+ ],
+ "adler": [
+  [
+   "",
+   1
+  ],
+  [
+   "00",
+   65537
+  ],
+  [
+   "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   2814862237
+  ],
+  [
+   "0102030405",
+   2621456
+  ]
+ ],
+ "varint": [
+  [
+   0,
+   "00"
+  ],
+  [
+   1,
+   "01"
+  ],
+  [
+   127,
+   "7f"
+  ],
+  [
+   128,
+   "8001"
+  ],
+  [
+   300,
+   "ac02"
+  ],
+  [
+   4294967296,
+   "8080808010"
+  ],
+  [
+   9007199254740991,
+   "ffffffffffffff0f"
+  ],
+  [
+   -1,
+   "ffffffffffffffffff01"
+  ],
+  [
+   -300,
+   "d4fdffffffffffffff01"
+  ]
+ ],
+ "frame": [
+  [
+   26200,
+   "",
+   "000766580001e500bf"
+  ],
+  [
+   1,
+   "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2021222324252627",
+   "002f000100000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262729f9030e"
+  ]
+ ],
+ "big_frame_len": 40015,
+ "big_frame_head": "7fff000b00009c4700050007",
+ "big_frame_tail": "94ab4602",
+ "packets": [
+  "0054665800004208011001189221284038a19c017205362e392e398201203638326230363134623337623866343661663563336630316461663162386339880100a00101aa010255530a050102746f6b1001ec9712c1",
+  "00556658000042087a1002189221284038c0ea017205362e392e398201203638326230363134623337623866343661663563336630316461663162386339880100a00101aa010255530a0808071001186420053ada130a",
+  "0050665800004508cb011003189221284038a4ee01400c7205362e392e398201203638326230363134623337623866343661663563336630316461663162386339880100a00101aa010255530803d36e12cc"
+ ],
+ "dev": "682b0614b37b8f46af5c3f01daf1b8c9",
+ "rank": [
+  [
+   null,
+   ""
+  ],
+  [
+   0,
+   "18k"
+  ],
+  [
+   17,
+   "1k"
+  ],
+  [
+   18,
+   "1d"
+  ],
+  [
+   35,
+   "18d"
+  ],
+  [
+   36,
+   ""
+  ],
+  [
+   100,
+   "1p"
+  ],
+  [
+   117,
+   "18p"
+  ],
+  [
+   118,
+   ""
+  ],
+  [
+   -1,
+   ""
+  ]
+ ],
+ "key": [
+  "7-1-100-5",
+  "0807100118642005"
+ ],
+ "watchlist": [
+  {
+   "total": 3,
+   "games": [
+    {
+     "id": "7-1-100-5",
+     "size": "19x19",
+     "width": 19,
+     "moves": 150,
+     "black": {
+      "id": 1,
+      "name": "柯洁",
+      "rank": "18p"
+     },
+     "white": {
+      "id": 2,
+      "name": "shin",
+      "rank": "18d"
+     },
+     "bot": false,
+     "ranked": false,
+     "handicap": 0,
+     "title": "LG杯决赛",
+     "finished": false,
+     "stage": "LG杯决赛 · 1234 watching · endgame"
+    },
+    {
+     "id": "7-1-101-0",
+     "size": "13x13",
+     "width": 13,
+     "moves": 0,
+     "black": {
+      "id": 3,
+      "name": "a",
+      "rank": "8k"
+     },
+     "white": {
+      "name": "?",
+      "rank": ""
+     },
+     "bot": false,
+     "ranked": false,
+     "handicap": 0,
+     "title": "",
+     "finished": false,
+     "stage": "opening"
+    },
+    {
+     "id": "8-2-9-9",
+     "size": "9x9",
+     "width": 9,
+     "moves": 0,
+     "black": {
+      "name": "?",
+      "rank": ""
+     },
+     "white": {
+      "name": "?",
+      "rank": ""
+     },
+     "bot": false,
+     "ranked": false,
+     "handicap": 0,
+     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "finished": true,
+     "stage": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx · 2 watching · finished"
+    }
+   ]
+  },
+  {
+   "total": 1,
+   "games": [
+    {
+     "id": "8-2-9-9",
+     "size": "9x9",
+     "width": 9,
+     "moves": 0,
+     "black": {
+      "name": "?",
+      "rank": ""
+     },
+     "white": {
+      "name": "?",
+      "rank": ""
+     },
+     "bot": false,
+     "ranked": false,
+     "handicap": 0,
+     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "finished": true,
+     "stage": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx · 2 watching · finished"
+    }
+   ]
+  },
+  {
+   "total": 0,
+   "games": []
+  }
+ ],
+ "ops": [
+  [
+   107,
+   "0a0e08131802208a0530d804381e40034a15080b1a06e9bb91e6a38b2014300138d8044003481e4a1108161a097768697465206775792005300292010808031003180f20019201080803100f18032001"
+  ],
+  [
+   203,
+   "080f100f1802220a10001800201e281630183016"
+  ],
+  [
+   203,
+   "080310031801220910ce0418032000280b"
+  ],
+  [
+   206,
+   "0a0a10001800201e28163018"
+  ],
+  [
+   108,
+   "10ce0418032000280b"
+  ],
+  [
+   213,
+   "1003"
+  ],
+  [
+   203,
+   "080910091802"
+  ],
+  [
+   403,
+   "1002188a052000"
+  ]
+ ],
+ "per_op": [
+  [],
+  [
+   {
+    "ev": "move",
+    "server": "fox",
+    "game_id": "7-1-100-5",
+    "x": 15,
+    "y": 15
+   },
+   {
+    "ev": "clock",
+    "server": "fox",
+    "game_id": "7-1-100-5",
+    "clock": {
+     "to_move": "black",
+     "last_move": 1,
+     "paused": false,
+     "black": {
+      "main": 600,
+      "periods": 3,
+      "period_time": 30
+     },
+     "white": {
+      "main": 24,
+      "periods": 0,
+      "period_time": 0,
+      "bank": true
+     }
+    }
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "fox",
+    "game_id": "7-1-100-5",
+    "x": 3,
+    "y": 3
+   },
+   {
+    "ev": "clock",
+    "server": "fox",
+    "game_id": "7-1-100-5",
+    "clock": {
+     "to_move": "white",
+     "last_move": 1,
+     "paused": false,
+     "black": {
+      "main": 590,
+      "periods": 3,
+      "period_time": 30
+     },
+     "white": {
+      "main": 24,
+      "periods": 0,
+      "period_time": 0,
+      "bank": true
+     }
+    }
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "fox",
+    "game_id": "7-1-100-5",
+    "x": -1,
+    "y": -1
+   }
+  ],
+  [
+   {
+    "ev": "clock",
+    "server": "fox",
+    "game_id": "7-1-100-5",
+    "clock": {
+     "to_move": "black",
+     "last_move": 1,
+     "paused": false,
+     "black": {
+      "main": 590,
+      "periods": 3,
+      "period_time": 30
+     },
+     "white": {
+      "main": 24,
+      "periods": 0,
+      "period_time": 0,
+      "bank": true
+     }
+    }
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "fox",
+    "game": {
+     "server": "fox",
+     "id": "7-1-100-5",
+     "name": "LG杯决赛",
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": 11,
+      "name": "黑棋",
+      "rank": "3d"
+     },
+     "white": {
+      "id": 22,
+      "name": "white guy",
+      "rank": "13k"
+     },
+     "initial": {
+      "black": [
+       [
+        3,
+        15
+       ],
+       [
+        15,
+        3
+       ]
+      ],
+      "white": []
+     },
+     "initial_player": "white",
+     "handicap": 2,
+     "free_handicap": false,
+     "komi": 6.5,
+     "rules": "",
+     "moves": [
+      [
+       15,
+       15
+      ],
+      [
+       3,
+       3
+      ]
+     ],
+     "phase": "play",
+     "removed": [],
+     "outcome": "",
+     "winner": null,
+     "clock": {
+      "to_move": "white",
+      "last_move": 1,
+      "paused": false,
+      "black": {
+       "main": 590,
+       "periods": 3,
+       "period_time": 30
+      },
+      "white": {
+       "main": 24,
+       "periods": 0,
+       "period_time": 0,
+       "bank": true
+      }
+     },
+     "speed": "live",
+     "time": "10m + one 24s bank (doesn't reset)",
+     "me": null,
+     "url": "https://www.foxwq.com/",
+     "can_mark": false
+    }
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "fox",
+    "game_id": "7-1-100-5",
+    "x": 9,
+    "y": 9
+   },
+   {
+    "ev": "clock",
+    "server": "fox",
+    "game_id": "7-1-100-5",
+    "clock": {
+     "to_move": "black",
+     "last_move": 1,
+     "paused": false,
+     "black": {
+      "main": 590,
+      "periods": 3,
+      "period_time": 30
+     },
+     "white": {
+      "main": 24,
+      "periods": 0,
+      "period_time": 0,
+      "bank": true
+     }
+    }
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "fox",
+    "game": {
+     "server": "fox",
+     "id": "7-1-100-5",
+     "name": "LG杯决赛",
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": 11,
+      "name": "黑棋",
+      "rank": "3d"
+     },
+     "white": {
+      "id": 22,
+      "name": "white guy",
+      "rank": "13k"
+     },
+     "initial": {
+      "black": [
+       [
+        3,
+        15
+       ],
+       [
+        15,
+        3
+       ]
+      ],
+      "white": []
+     },
+     "initial_player": "white",
+     "handicap": 2,
+     "free_handicap": false,
+     "komi": 6.5,
+     "rules": "",
+     "moves": [
+      [
+       15,
+       15
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       9,
+       9
+      ]
+     ],
+     "phase": "finished",
+     "removed": [],
+     "outcome": "6.5 points",
+     "winner": "white",
+     "clock": {
+      "to_move": null,
+      "last_move": null,
+      "paused": false,
+      "black": {
+       "main": 590,
+       "periods": 3,
+       "period_time": 30
+      },
+      "white": {
+       "main": 24,
+       "periods": 0,
+       "period_time": 0,
+       "bank": true
+      }
+     },
+     "speed": "live",
+     "time": "10m + one 24s bank (doesn't reset)",
+     "me": null,
+     "url": "https://www.foxwq.com/",
+     "can_mark": false
+    }
+   }
+  ]
+ ],
+ "norm": {
+  "server": "fox",
+  "id": "7-1-100-5",
+  "name": "LG杯决赛",
+  "width": 19,
+  "height": 19,
+  "black": {
+   "id": 11,
+   "name": "黑棋",
+   "rank": "3d"
+  },
+  "white": {
+   "id": 22,
+   "name": "white guy",
+   "rank": "13k"
+  },
+  "initial": {
+   "black": [
+    [
+     3,
+     15
+    ],
+    [
+     15,
+     3
+    ]
+   ],
+   "white": []
+  },
+  "initial_player": "white",
+  "handicap": 2,
+  "free_handicap": false,
+  "komi": 6.5,
+  "rules": "",
+  "moves": [
+   [
+    15,
+    15
+   ],
+   [
+    3,
+    3
+   ],
+   [
+    9,
+    9
+   ],
+   [
+    4,
+    4
+   ]
+  ],
+  "phase": "finished",
+  "removed": [],
+  "outcome": "6.5 points",
+  "winner": "white",
+  "clock": {
+   "to_move": null,
+   "last_move": null,
+   "paused": false,
+   "black": {
+    "main": 590,
+    "periods": 3,
+    "period_time": 30
+   },
+   "white": {
+    "main": 24,
+    "periods": 0,
+    "period_time": 0,
+    "bank": true
+   }
+  },
+  "speed": "live",
+  "time": "10m + one 24s bank (doesn't reset)",
+  "me": null,
+  "url": "https://www.foxwq.com/",
+  "can_mark": false
+ },
+ "norm2": {
+  "server": "fox",
+  "id": "7-1-101-0",
+  "name": null,
+  "width": 19,
+  "height": 19,
+  "black": {
+   "id": 11,
+   "name": "黑棋",
+   "rank": "3d"
+  },
+  "white": {
+   "id": 22,
+   "name": "white guy",
+   "rank": "13k"
+  },
+  "initial": {
+   "black": [
+    [
+     3,
+     15
+    ],
+    [
+     15,
+     3
+    ]
+   ],
+   "white": []
+  },
+  "initial_player": "white",
+  "handicap": 2,
+  "free_handicap": false,
+  "komi": 6.5,
+  "rules": "",
+  "moves": [],
+  "phase": "finished",
+  "removed": [],
+  "outcome": "resignation",
+  "winner": "black",
+  "clock": {
+   "to_move": null,
+   "last_move": null,
+   "paused": false,
+   "black": {
+    "main": 600,
+    "periods": 3,
+    "period_time": 30
+   },
+   "white": {
+    "main": 600,
+    "periods": 3,
+    "period_time": 30
+   }
+  },
+  "speed": "live",
+  "time": "10m + 3×30s",
+  "me": null,
+  "url": "https://www.foxwq.com/",
+  "can_mark": false
+ },
+ "msgs": [
+  [
+   103,
+   40001,
+   "0a150a08080710011864200510cb011a06080410041801"
+  ],
+  [
+   100135,
+   30006,
+   "084d4003"
+  ],
+  [
+   100140,
+   30006,
+   "080010a4ee01180c204238012a0b0892211a026d65200a30012a0c08631a047468656d200b3002"
+  ],
+  [
+   203,
+   30500,
+   "0803100318012a020811"
+  ],
+  [
+   201,
+   30500,
+   "0809"
+  ],
+  [
+   206,
+   30500,
+   "12020812"
+  ],
+  [
+   403,
+   30500,
+   "100118de02"
+  ],
+  [
+   100132,
+   30006,
+   ""
+  ],
+  [
+   100,
+   20001,
+   ""
+  ]
+ ],
+ "per_msg": [
+  [
+   {
+    "ev": "move",
+    "server": "fox",
+    "game_id": "7-1-100-5",
+    "x": 4,
+    "y": 4
+   },
+   {
+    "ev": "clock",
+    "server": "fox",
+    "game_id": "7-1-100-5",
+    "clock": {
+     "to_move": null,
+     "last_move": null,
+     "paused": false,
+     "black": {
+      "main": 590,
+      "periods": 3,
+      "period_time": 30
+     },
+     "white": {
+      "main": 24,
+      "periods": 0,
+      "period_time": 0,
+      "bank": true
+     }
+    }
+   }
+  ],
+  [],
+  [
+   {
+    "ev": "seeks",
+    "server": "fox",
+    "seeks": []
+   },
+   {
+    "ev": "games",
+    "server": "fox",
+    "games": [
+     {
+      "server": "fox",
+      "id": "30500-12-66-1",
+      "size": "19x19",
+      "opponent": "them",
+      "opponent_rank": "7k",
+      "color": "black",
+      "my_turn": true,
+      "phase": "play",
+      "speed": "live",
+      "moves": 0
+     }
+    ]
+   },
+   {
+    "ev": "game",
+    "server": "fox",
+    "game": {
+     "server": "fox",
+     "id": "30500-12-66-1",
+     "name": null,
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": 4242,
+      "name": "me",
+      "rank": "8k"
+     },
+     "white": {
+      "id": 99,
+      "name": "them",
+      "rank": "7k"
+     },
+     "initial": {
+      "black": [],
+      "white": []
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": null,
+     "rules": "",
+     "moves": [],
+     "phase": "play",
+     "removed": [],
+     "outcome": "",
+     "winner": null,
+     "clock": {
+      "to_move": "black",
+      "last_move": 1,
+      "paused": false,
+      "black": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0
+      },
+      "white": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0
+      }
+     },
+     "speed": "live",
+     "time": "",
+     "me": "black",
+     "url": "https://www.foxwq.com/",
+     "can_mark": false
+    }
+   },
+   {
+    "ev": "notice",
+    "server": "fox",
+    "text": "Fox found you a game — it's in My games"
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "fox",
+    "game_id": "30500-12-66-1",
+    "x": 3,
+    "y": 3
+   },
+   {
+    "ev": "clock",
+    "server": "fox",
+    "game_id": "30500-12-66-1",
+    "clock": {
+     "to_move": "white",
+     "last_move": 1,
+     "paused": false,
+     "black": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0
+     },
+     "white": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0
+     }
+    }
+   },
+   {
+    "ev": "games",
+    "server": "fox",
+    "games": [
+     {
+      "server": "fox",
+      "id": "30500-12-66-1",
+      "size": "19x19",
+      "opponent": "them",
+      "opponent_rank": "7k",
+      "color": "black",
+      "my_turn": false,
+      "phase": "play",
+      "speed": "live",
+      "moves": 1
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "gameerror",
+    "server": "fox",
+    "game_id": "30500-12-66-1",
+    "error": "Fox rejected that (move, code 9)"
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "fox",
+    "game_id": "30500-12-66-1",
+    "x": -1,
+    "y": -1
+   },
+   {
+    "ev": "games",
+    "server": "fox",
+    "games": [
+     {
+      "server": "fox",
+      "id": "30500-12-66-1",
+      "size": "19x19",
+      "opponent": "them",
+      "opponent_rank": "7k",
+      "color": "black",
+      "my_turn": true,
+      "phase": "play",
+      "speed": "live",
+      "moves": 2
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "fox",
+    "game": {
+     "server": "fox",
+     "id": "30500-12-66-1",
+     "name": null,
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": 4242,
+      "name": "me",
+      "rank": "8k"
+     },
+     "white": {
+      "id": 99,
+      "name": "them",
+      "rank": "7k"
+     },
+     "initial": {
+      "black": [],
+      "white": []
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": null,
+     "rules": "",
+     "moves": [
+      [
+       3,
+       3
+      ],
+      [
+       -1,
+       -1
+      ]
+     ],
+     "phase": "finished",
+     "removed": [],
+     "outcome": "3.5 points",
+     "winner": "black",
+     "clock": {
+      "to_move": null,
+      "last_move": null,
+      "paused": false,
+      "black": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0
+      },
+      "white": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0
+      }
+     },
+     "speed": "live",
+     "time": "",
+     "me": "black",
+     "url": "https://www.foxwq.com/",
+     "can_mark": false
+    }
+   },
+   {
+    "ev": "games",
+    "server": "fox",
+    "games": []
+   }
+  ],
+  [
+   {
+    "ev": "seeks",
+    "server": "fox",
+    "seeks": []
+   }
+  ],
+  []
+ ],
+ "sent": [
+  [
+   110,
+   30016,
+   "080010321a05362e392e39",
+   null
+  ],
+  [
+   111,
+   30016,
+   "0a060801100018321205362e392e39",
+   null
+  ],
+  [
+   110,
+   30016,
+   "080010321a05362e392e39",
+   null
+  ],
+  [
+   111,
+   30016,
+   "0a060801100018321205362e392e39",
+   null
+  ],
+  [
+   110,
+   30016,
+   "080010321a05362e392e39",
+   null
+  ],
+  [
+   111,
+   30016,
+   "0a060801100018321205362e392e39",
+   null
+  ],
+  [
+   100136,
+   30006,
+   "084d10011803",
+   null
+  ],
+  [
+   200,
+   30500,
+   "time",
+   12
+  ]
+ ],
+ "after": {
+  "kicked": true,
+  "error": "Fox signed this account in somewhere else (the Fox app?) — retrying in a few minutes",
+  "mine": {},
+  "syn": {
+   "30500-12-66-1": 18
+  },
+  "overview": [],
+  "seeking": null
+ },
+ "bots": {
+  "ev": "bots",
+  "server": "fox",
+  "bots": [
+   {
+    "id": 26,
+    "name": "Fox AI 9d",
+    "rank": "9d",
+    "sizes": [
+     19
+    ]
+   },
+   {
+    "id": 25,
+    "name": "Fox AI 8d",
+    "rank": "8d",
+    "sizes": [
+     19
+    ]
+   },
+   {
+    "id": 24,
+    "name": "Fox AI 7d",
+    "rank": "7d",
+    "sizes": [
+     19
+    ]
+   },
+   {
+    "id": 23,
+    "name": "Fox AI 6d",
+    "rank": "6d",
+    "sizes": [
+     19
+    ]
+   },
+   {
+    "id": 22,
+    "name": "Fox AI 5d",
+    "rank": "5d",
+    "sizes": [
+     19
+    ]
+   },
+   {
+    "id": 21,
+    "name": "Fox AI 4d",
+    "rank": "4d",
+    "sizes": [
+     19
+    ]
+   },
+   {
+    "id": 20,
+    "name": "Fox AI 3d",
+    "rank": "3d",
+    "sizes": [
+     13,
+     19
+    ]
+   },
+   {
+    "id": 19,
+    "name": "Fox AI 2d",
+    "rank": "2d",
+    "sizes": [
+     13,
+     19
+    ]
+   },
+   {
+    "id": 18,
+    "name": "Fox AI 1d",
+    "rank": "1d",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 17,
+    "name": "Fox AI 1k",
+    "rank": "1k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 16,
+    "name": "Fox AI 2k",
+    "rank": "2k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 15,
+    "name": "Fox AI 3k",
+    "rank": "3k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 14,
+    "name": "Fox AI 4k",
+    "rank": "4k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 13,
+    "name": "Fox AI 5k",
+    "rank": "5k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 12,
+    "name": "Fox AI 6k",
+    "rank": "6k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 11,
+    "name": "Fox AI 7k",
+    "rank": "7k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 10,
+    "name": "Fox AI 8k",
+    "rank": "8k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 9,
+    "name": "Fox AI 9k",
+    "rank": "9k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 8,
+    "name": "Fox AI 10k",
+    "rank": "10k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 7,
+    "name": "Fox AI 11k",
+    "rank": "11k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 6,
+    "name": "Fox AI 12k",
+    "rank": "12k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 5,
+    "name": "Fox AI 13k",
+    "rank": "13k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 4,
+    "name": "Fox AI 14k",
+    "rank": "14k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 3,
+    "name": "Fox AI 15k",
+    "rank": "15k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 2,
+    "name": "Fox AI 16k",
+    "rank": "16k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 1,
+    "name": "Fox AI 17k",
+    "rank": "17k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   },
+   {
+    "id": 0,
+    "name": "Fox AI 18k",
+    "rank": "18k",
+    "sizes": [
+     9,
+     13,
+     19
+    ]
+   }
+  ]
+ },
+ "start": "0a0e08131802208a0530d804381e40034a15080b1a06e9bb91e6a38b2014300138d8044003481e4a1108161a097768697465206775792005300292010808031003180f20019201080803100f18032001",
+ "end_resign": "100118ffffffffffffffffff012001",
+ "home_p1": "0800127a18022a4e12440a0808071001186420051a0208132003420d120b4c47e69dafe586b3e8b59b50d20980019601120e08011206e69fafe6b48118754001120c080212047368696e182340021a0608c1b80210022a2612240a0808071001186520001a02080d200142021200500080010012090803120161180a4001",
+ "game_p1": "080012950118022a2612240a0808071001186520001a02080d200142021200500080010012090803120161180a40012a69125f0a0808081002180920091a0208092004424812467878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787850028001001a0608c2b8021007"
+}

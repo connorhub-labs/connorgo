@@ -369,3 +369,107 @@ async def playgo_run():
 
 (OUT / "playgo.json").write_text(json.dumps(asyncio.run(playgo_run()), indent=1))
 print("playgo fixtures written")
+
+# ---------- Fox: bytes on the wire, and the same Fox messages in -> the same page messages out ----------
+import fox  # noqa: E402
+from fox import f_int as FI, f_bytes as FB  # noqa: E402
+
+
+def fox_user(uid, color, name, grade, main=None):
+    b = FI(1, uid) + FB(3, name) + FI(4, grade) + FI(6, color)
+    return b + (FI(7, main) + FI(8, 3) + FI(9, 30) if main else b"")
+
+
+def fox_op(t, data, seq=0):
+    return FI(2, t) + FB(3, data) + FI(4, seq)
+
+
+START = (FB(1, FI(1, 19) + FI(3, 2) + FI(4, 650) + FI(6, 600) + FI(7, 30) + FI(8, 3))
+         + FB(9, fox_user(11, 1, "黑棋", 20, 600)) + FB(9, fox_user(22, 2, "white guy", 5))
+         + FB(18, FI(1, 3) + FI(2, 3) + FI(3, 15) + FI(4, 1)) + FB(18, FI(1, 3) + FI(2, 15) + FI(3, 3) + FI(4, 1)))
+CLOCK_B = FI(2, 590) + FI(3, 3) + FI(4, 0) + FI(5, 11)
+CLOCK_W = FI(2, 0) + FI(3, 0) + FI(4, 30) + FI(5, 22) + FI(6, 24)
+WATCH_OPS = [(107, START), (203, FI(1, 15) + FI(2, 15) + FI(3, 2) + FB(4, CLOCK_W) + FI(6, 22)),
+             (203, FI(1, 3) + FI(2, 3) + FI(3, 1) + FB(4, CLOCK_B)), (206, FB(1, CLOCK_W)), (108, CLOCK_B),
+             (213, FI(2, 3)), (203, FI(1, 9) + FI(2, 9) + FI(3, 2)), (403, FI(2, 2) + FI(3, 650) + FI(4, 0))]
+END_RESIGN = FI(2, 1) + FI(3, (1 << 64) - 1) + FI(4, 1)
+
+ROOM = lambda key, size, users, state, watchers, title, mv, bs: (
+    FB(2, FB(1, key) + FB(3, FI(1, size)) + FI(4, state) + FB(8, FB(2, title)) + FI(10, watchers) + FI(16, mv) + b"".join(FB(2, u) for u in users))
+    + (FB(3, FI(1, bs[0]) + FI(2, bs[1])) if bs else b""))
+K1, K2, K3 = (FI(1, 7) + FI(2, 1) + FI(3, 100) + FI(4, 5)), (FI(1, 7) + FI(2, 1) + FI(3, 101) + FI(4, 0)), (FI(1, 8) + FI(2, 2) + FI(3, 9) + FI(4, 9))
+U = lambda uid, nm, gr, col: FI(1, uid) + FB(2, nm) + FI(3, gr) + FI(8, col)
+HOME_P1 = FI(1, 0) + FB(2, FI(3, 2) + FB(5, ROOM(K1, 19, [U(1, "柯洁", 117, 1), U(2, "shin", 35, 2)], 3, 1234, "LG杯决赛", 150, (40001, 2)))
+                         + FB(5, ROOM(K2, 13, [U(3, "a", 10, 1)], 1, 0, "", 0, None)))
+GAME_P1 = FI(1, 0) + FB(2, FI(3, 2) + FB(5, ROOM(K2, 13, [U(3, "a", 10, 1)], 1, 0, "", 0, None))
+                         + FB(5, ROOM(K3, 9, [], 4, 2, "x" * 70, 0, (40002, 7))))
+
+
+async def fox_run():
+    hub = FakeHub()
+    hub.gamelog.write_actions = lambda **k: None
+    f = fox.Fox(hub, None)
+    f.dev = fox.md5("connorgo-testhost")
+    f.uid = 4242
+    pk = [f.fgw_packet(1, fox.SVR_FGW, FB(1, b"\x01\x02tok") + FI(2, 1)).hex(), f.fgw_packet(122, fox.SVR_BCAST_MGR, FB(1, fox.id_key("7-1-100-5"))).hex(),
+          f.fgw_packet(203, 30500, FI(1, 3), server_id=12).hex()]
+    sent = []
+    async def send(msg_id, server_type, payload=b"", server_id=None):
+        sent.append([msg_id, server_type, payload.hex() if msg_id != 200 else "time", server_id])
+    f.send = send
+    async def request(msg_id, server_type, payload=b"", server_id=None, timeout=12):
+        sent.append([msg_id, server_type, payload.hex(), server_id])
+        if msg_id == 110:
+            return HOME_P1
+        if msg_id == 111:
+            return GAME_P1
+        raise RuntimeError("not in this test")
+    f.request = request
+    wl = [await f.watchlist({}), await f.watchlist({"size": "9x9"}), await f.watchlist({"size": "other"})]
+    # watching: a game state built from the broadcast ops
+    gid = "7-1-100-5"
+    f.games[gid] = f.new_state(gid)
+    per_op = []
+    for t, data in WATCH_OPS:
+        hub.sent.clear()
+        await f.apply_op(gid, {2: t, 3: data}, live=True)
+        per_op.append(no_elapsed(list(hub.sent)))
+    gid2 = "7-1-101-0"
+    f.games[gid2] = f.new_state(gid2)
+    await f.apply_op(gid2, {2: 107, 3: START})
+    await f.apply_op(gid2, {2: 402, 3: END_RESIGN})
+    # pushes through on_message: a broadcast op, automatch, a room for my game, its moves, kicked out
+    msgs = [(103, 40001, FB(1, FB(1, K1) + FI(2, 203) + FB(3, FI(1, 4) + FI(2, 4) + FI(3, 1)))),
+            (100135, fox.SVR_GAME_MGR, FI(1, 77) + FI(8, 3)),
+            (100140, fox.SVR_GAME_MGR, FI(1, 0) + FI(2, 30500) + FI(3, 12) + FI(4, 66) + FI(7, 1)
+             + FB(5, fox_user(4242, 1, "me", 10)) + FB(5, fox_user(99, 2, "them", 11))),
+            (203, 30500, FI(1, 3) + FI(2, 3) + FI(3, 1) + FB(5, FI(1, 17))),
+            (201, 30500, FI(1, 9)),
+            (206, 30500, FB(2, FI(1, 18))),
+            (403, 30500, FI(2, 1) + FI(3, 350)),
+            (100132, fox.SVR_GAME_MGR, b""),
+            (100, fox.SVR_FGW, b"")]
+    f.writer = None
+    per_msg = []
+    for mid, svr, pay in msgs:
+        hub.sent.clear()
+        await f.on_message(mid, svr, pay)
+        per_msg.append(no_elapsed(list(hub.sent)))
+    return {"md5": [[s, fox.md5(s)] for s in ["", "foxwq", "connorgo-testhost", "pässwörd"]],
+            "adler": [[h, fox.zlib.adler32(bytes.fromhex(h))] for h in ["", "00", "ff" * 100, "0102030405"]],
+            "varint": [[n, fox.varint(n).hex()] for n in [0, 1, 127, 128, 300, 2**32, 2**53 - 1, -1, -300]],
+            "frame": [[t, raw.hex(), fox.frame(t, raw).hex()] for t, raw in [(26200, b""), (1, bytes(range(40)))]],
+            "big_frame_len": len(fox.frame(5, b"\x07" * 40000)), "big_frame_head": fox.frame(5, b"\x07" * 40000)[:12].hex(),
+            "big_frame_tail": fox.frame(5, b"\x07" * 40000)[-4:].hex(),
+            "packets": pk, "dev": f.dev,
+            "rank": [[g, fox.rank(g)] for g in [None, 0, 17, 18, 35, 36, 100, 117, 118, -1]],
+            "key": [fox.key_id(K1), fox.id_key("7-1-100-5").hex()],
+            "watchlist": wl, "ops": [[t, d.hex()] for t, d in WATCH_OPS], "per_op": per_op, "norm": no_elapsed(f.norm(gid)),
+            "norm2": no_elapsed(f.norm(gid2)), "msgs": [[a, b, c.hex()] for a, b, c in msgs], "per_msg": per_msg,
+            "sent": sent, "after": {"kicked": f.kicked, "error": f.error, "mine": {k: list(v) for k, v in f.mine.items()},
+                                    "syn": f.syn, "overview": f.overview, "seeking": f.seeking},
+            "bots": f.bots_msg(), "start": START.hex(), "end_resign": END_RESIGN.hex(),
+            "home_p1": HOME_P1.hex(), "game_p1": GAME_P1.hex()}
+
+(OUT / "fox.json").write_text(json.dumps(asyncio.run(fox_run()), indent=1, ensure_ascii=False))
+print("fox fixtures written")
