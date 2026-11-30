@@ -85,6 +85,42 @@ export const KGS_TIMES: Record<string, Json> = {
   correspondence: { timeSystem: "byo_yomi", mainTime: 1800, byoYomiTime: 60, byoYomiPeriods: 5 },
 };
 
+const KGS_RULES = ["japanese", "chinese", "aga", "new_zealand"];
+
+/**
+ * The proposal for a new KGS game from the page's options. Ranked needs 19x19, at most 6 handicap stones and no private
+ * flag (KGS's own rules); anything else falls back to a free game rather than being refused by the server.
+ */
+export function kgsProposal(me: string, m: Json): Json {
+  const size = Math.max(2, Math.min(38, pyInt(m.size, 19)));
+  const handicap = Math.max(0, Math.min(9, pyInt(m.handicap, 0)));
+  const priv = Boolean(m.private);
+  let komi = Number(m.komi ?? (handicap > 0 ? 0.5 : 6.5));
+  if (!Number.isFinite(komi)) komi = 6.5;
+  komi = Math.max(-100, Math.min(100, Math.round(komi * 2) / 2));
+  const rulesName = KGS_RULES.includes(m.rules) ? m.rules : "japanese";
+  let time = KGS_TIMES[m.time ?? "live"] || KGS_TIMES.live;
+  if (m.main_time !== undefined || m.byo_time !== undefined) {
+    const main = Math.max(0, Math.min(2147483, pyInt(m.main_time, 600)));
+    const byo = Math.max(0, Math.min(2147483, pyInt(m.byo_time, 30)));
+    const periods = Math.max(1, Math.min(255, pyInt(m.byo_periods, 5)));
+    time = byo > 0 ? { timeSystem: "byo_yomi", mainTime: main, byoYomiTime: byo, byoYomiPeriods: periods }
+                   : main > 0 ? { timeSystem: "absolute", mainTime: main } : { timeSystem: "none" };
+  }
+  const ranked = Boolean(m.ranked) && size === 19 && handicap <= 6 && !priv;
+  const color = handicap > 0 ? (m.color === "white" ? "white" : m.color === "black" ? "black" : "automatic") : (m.color ?? "automatic");
+  const meRole = color === "black" ? "black" : "white";
+  const other: Json = { role: meRole === "black" ? "white" : "black" };
+  const opp = String(m.opponent ?? "").trim();
+  if (opp) other.name = opp;
+  const rules: Json = { rules: rulesName, size, komi, ...time };
+  if (handicap > 0) rules.handicap = handicap;
+  const prop: Json = { gameType: ranked ? "ranked" : "free", nigiri: color === "automatic" && handicap === 0, rules,
+                       players: [{ role: meRole, name: me }, other] };
+  if (priv) prop.private = true;
+  return prop;
+}
+
 /** Downstream proposals carry 'user' objects; upstream ones need 'name'. */
 export function upstream(prop: Json): Json {
   const p = structuredClone(prop);
@@ -152,6 +188,12 @@ export class KGS implements Adapter {
   rooms = new Map<number, Json>();
   roomId: number | null = null;
   myChallenge: number | null = null;
+  /** answer our open game ourselves (false) or start with whoever answers first (true) */
+  autoAccept = true;
+  /** people who answered our open game and are waiting for us, when autoAccept is off */
+  answers = new Map<string, Json>();
+  /** automatch is on with these preferences */
+  automatch: Json | null = null;
   pendingAccept = new Map<number, Deferred<Json>>();
   waiters = new Map<string, Deferred<Json>[]>();
   archive = new Map<string, Json>();
@@ -321,7 +363,7 @@ export class KGS implements Adapter {
       try {
         this.session = new HttpSession(this.hub.platform.http);
         this.games.clear(); this.actives.clear(); this.challenges.clear(); this.rejoining.clear();
-        this.roomId = null; this.myChallenge = null;      // room membership and challenges end with a session
+        this.roomId = null; this.myChallenge = null; this.answers.clear(); this.automatch = null;      // room membership and challenges end with a session
         await this.post({ type: "LOGIN", name: cred[0], password: cred[1], locale: "en_US" });
         waker = setInterval(() => { if (this.connected) this.post({ type: "WAKE_UP" }).catch(() => {}); }, 240000);
         while (!this.stopped) {
@@ -529,9 +571,16 @@ export class KGS implements Adapter {
       // someone answered our open game: offer them the game as proposed; they answer with CHALLENGE_ACCEPT.
       // Only the owner sends CHALLENGE_PROPOSAL; CHALLENGE_SUBMIT is the challenger's message, and KGS ignores it
       // from the owner (open games posted from ConnorGo never started until this was fixed).
-      await this.post({ type: "CHALLENGE_PROPOSAL", channelId: cid, ...upstream(m.proposal || {}) });
-      await this.hub.broadcast({ ev: "notice", server: this.name,
-                                 text: `${pyStr((m.user || {}).name)} answered your KGS game — starting` });
+      const who = pyStr((m.user || {}).name);
+      if (this.autoAccept) {
+        await this.post({ type: "CHALLENGE_PROPOSAL", channelId: cid, ...upstream(m.proposal || {}) });
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: `${who} answered your KGS game — starting` });
+      } else {
+        this.answers.set(who, { name: who, rank: (m.user || {}).rank ?? "", proposal: m.proposal || {} });
+        await this.hub.broadcast(this.answersMsg());
+      }
+    } else if (ty === "CHALLENGE_CANT_PLAY_RANKED" || ty === "CHALLENGE_NOT_CREATED" || ty === "AUTOMATCH_CREATE_FAILED") {
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: `KGS refused: ${ty.toLowerCase().replace(/_/g, " ")}` });
     } else if (ty === "CHALLENGE_PROPOSAL" && this.pendingAccept.has(cid)) {
       // the owner offered us their final proposal: accept it
       await this.post({ type: "CHALLENGE_ACCEPT", channelId: cid, ...upstream(m.proposal || {}) });
@@ -544,7 +593,7 @@ export class KGS implements Adapter {
       const fut = this.pendingAccept.get(cid);
       this.pendingAccept.delete(cid);
       fut?.resolve(gid);
-      if (cid === this.myChallenge) this.myChallenge = null;
+      if (cid === this.myChallenge) { this.myChallenge = null; this.answers.clear(); }
       if (gid) this.watching.add(gid);
       this.refreshOverview();
     } else if (ty === "UNJOIN" || ty === "CLOSE") {
@@ -747,6 +796,11 @@ export class KGS implements Adapter {
     return robots ? { ev: "bots", server: this.name, bots: out } : { ev: "seeks", server: this.name, seeks: out };
   }
 
+  answersMsg(): Json {
+    return { ev: "seek_answers", server: this.name, challenge_id: this.myChallenge,
+             answers: [...this.answers.values()].map((a) => ({ name: a.name, rank: a.rank })) };
+  }
+
   botsMsg(): Json {
     const m = this.seeksMsg(true);
     // bots tab expects id/name/rank; accepting a bot is accepting its open challenge
@@ -887,18 +941,14 @@ export class KGS implements Adapter {
       }
       case "create_seek": {
         if (!this.roomId) throw new Error("not in a KGS room yet, try again in a moment");
-        const size = pyInt(m.size, 19);
-        const preset = KGS_TIMES[m.time ?? "live"] || KGS_TIMES.live;
-        const ranked = Boolean(m.ranked) && size === 19;
-        const color = m.color ?? "automatic";
-        const meRole = color === "black" ? "black" : "white";
-        const prop = { gameType: ranked ? "ranked" : "free", nigiri: color === "automatic",
-                       rules: { rules: "japanese", size, komi: 6.5, ...preset },
-                       players: [{ role: meRole, name: this.user.username }, { role: meRole === "black" ? "white" : "black" }] };
+        if (this.myChallenge) throw new Error("You already have an open KGS game — cancel it first");
+        const prop = kgsProposal(this.user.username, m);
+        this.autoAccept = m.auto_accept !== false;
+        this.answers.clear();
         this.createKey += 1;
         const fut = this.wait("CHALLENGE_CREATED");
         await this.post({ type: "CHALLENGE_CREATE", channelId: this.roomId, callbackKey: this.createKey,
-                          global: true, text: m.name || "ConnorGo game", proposal: prop });
+                          global: !prop.private, text: String(m.name || "ConnorGo game").slice(0, 80), proposal: prop });
         try {
           await withTimeout(fut.promise, 10000, "KGS didn't confirm the game was posted");
         } finally {
@@ -909,7 +959,65 @@ export class KGS implements Adapter {
       case "cancel_seek":
         if (m.challenge_id === undefined) throw new Error("'challenge_id'");
         await this.post({ type: "UNJOIN_REQUEST", channelId: pyInt(m.challenge_id) });
+        if (pyInt(m.challenge_id) === this.myChallenge) { this.myChallenge = null; this.answers.clear(); }
         return null;
+      case "seek_answers":
+        return this.answersMsg();
+      case "answer_accept": {
+        const a = this.answers.get(String(m.name ?? ""));
+        if (!this.myChallenge || !a) throw new Error("That player isn't waiting any more");
+        await this.post({ type: "CHALLENGE_PROPOSAL", channelId: this.myChallenge, ...upstream(a.proposal) });
+        this.answers.clear();
+        await this.hub.broadcast(this.answersMsg());
+        return null;
+      }
+      case "answer_decline": {
+        const name = String(m.name ?? "");
+        if (!this.myChallenge || !this.answers.has(name)) throw new Error("That player isn't waiting any more");
+        await this.post({ type: "CHALLENGE_DECLINE", channelId: this.myChallenge, name });
+        this.answers.delete(name);
+        await this.hub.broadcast(this.answersMsg());
+        return null;
+      }
+      case "automatch_start": {
+        const speeds = Array.isArray(m.speeds) ? m.speeds : ["fast", "medium"];
+        const prefs = {
+          maxHandicap: Math.max(0, Math.min(9, pyInt(m.max_handicap, 3))),
+          estimatedRank: String(m.rank ?? "20k"),
+          freeOk: m.free !== false, rankedOk: m.ranked !== false,
+          robotOk: Boolean(m.robots), humanOk: m.humans !== false, unrankedOk: m.unranked !== false,
+          blitzOk: speeds.includes("blitz"), fastOk: speeds.includes("fast"), mediumOk: speeds.includes("medium"),
+        };
+        const kyu = /^(\d{1,2})k$/.exec(prefs.estimatedRank);
+        if (!kyu || Number(kyu[1]) < 1 || Number(kyu[1]) > 30)
+          throw new Error("Automatch needs a rank from 30k to 1k");
+        if (!prefs.blitzOk && !prefs.fastOk && !prefs.mediumOk) throw new Error("Pick at least one speed");
+        // the KGS docs spell it "estiamtedRank"; send both spellings
+        await this.post({ type: "AUTOMATCH_CREATE", ...prefs, estiamtedRank: prefs.estimatedRank });
+        this.automatch = prefs;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: true, prefs });
+        return null;
+      }
+      case "automatch_stop":
+        await this.post({ type: "AUTOMATCH_CANCEL" });
+        this.automatch = null;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: false });
+        return null;
+      case "rematch": {
+        // a new game with the same opponent and rules, colours swapped
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        if (!g || this.phase(g) !== "finished") throw new Error("Rematch is for a finished game");
+        const me = this.meRole(g.summary.players);
+        if (!me) throw new Error("You didn't play in this game");
+        const opp = ((g.summary.players || {})[me === "black" ? "white" : "black"] || {}).name;
+        const r = this.rules(gid);
+        return this.act("create_seek", {
+          size: r.size ?? 19, handicap: r.handicap ?? 0, komi: r.komi ?? 6.5, rules: r.rules,
+          main_time: r.mainTime ?? 0, byo_time: r.byoYomiTime ?? 0, byo_periods: r.byoYomiPeriods ?? 5,
+          ranked: g.summary.gameType === "ranked", color: (r.handicap ?? 0) > 0 ? me : (me === "black" ? "white" : "black"),
+          opponent: opp, name: `Rematch with ${opp}`.slice(0, 80),
+        });
+      }
       case "watchlist":
         return this.watchlist(m);
     }

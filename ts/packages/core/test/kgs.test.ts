@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { KGS, kgsRankVal, kgsTime } from "../src/kgs";
+import { KGS, kgsRankVal, kgsTime, kgsProposal } from "../src/kgs";
 import { fakePlatform, fakeClient, until } from "./fake";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "kgs.json"), "utf8"));
@@ -258,4 +258,59 @@ test("KGS: undo requests both ways, chat, and adding time to the opponent's cloc
   // time goes to the opponent's clock
   await k.act("add_time", { game_id: 5, seconds: 60 });
   assert.deepEqual(posted.at(-1), { type: "GAME_ADD_TIME", channelId: 5, role: "white", time: 60 });
+});
+
+test("KGS: new-game options become a proposal KGS accepts", () => {
+  const p = kgsProposal("chris", { size: 19, ranked: true, color: "black", handicap: 2, komi: 0.5, rules: "aga", time: "blitz" });
+  assert.equal(p.gameType, "ranked"); assert.equal(p.nigiri, false);
+  assert.deepEqual(p.rules, { rules: "aga", size: 19, komi: 0.5, handicap: 2, timeSystem: "byo_yomi", mainTime: 60, byoYomiTime: 10, byoYomiPeriods: 5 });
+  assert.deepEqual(p.players, [{ role: "black", name: "chris" }, { role: "white" }]);
+  // ranked isn't possible on 9x9, with 7+ stones or private: it becomes free
+  assert.equal(kgsProposal("chris", { size: 9, ranked: true }).gameType, "free");
+  assert.equal(kgsProposal("chris", { ranked: true, handicap: 7 }).gameType, "free");
+  const pr = kgsProposal("chris", { ranked: true, private: true, opponent: " xeno ", main_time: 300, byo_time: 0 });
+  assert.equal(pr.gameType, "free"); assert.equal(pr.private, true);
+  assert.deepEqual(pr.players[1], { role: "black", name: "xeno" });
+  assert.deepEqual([pr.rules.timeSystem, pr.rules.mainTime], ["absolute", 300]);
+  assert.equal(kgsProposal("chris", { main_time: 0, byo_time: 0 }).rules.timeSystem, "none");
+  // nonsense is clamped, not passed on
+  const odd = kgsProposal("chris", { size: 99, handicap: 20, komi: 6.3, rules: "ing" });
+  assert.deepEqual([odd.rules.size, odd.rules.handicap, odd.rules.komi, odd.rules.rules], [38, 9, 6.5, "japanese"]);
+});
+
+test("KGS: choosing who plays your open game, and automatch on/off", async () => {
+  const f = fakePlatform([]);
+  const hub = new Hub(f.platform);
+  const k = new KGS(hub);
+  k.user = { id: "chris", username: "chris", rank: "5k" };
+  k.connected = true; k.roomId = 13;
+  const posted: any[] = [];
+  (k as any).post = async (msg: any) => {
+    posted.push(msg);
+    if (msg.type === "CHALLENGE_CREATE") await k.onMessage({ type: "CHALLENGE_CREATED", callbackKey: msg.callbackKey, game: { channelId: 77 } });
+  };
+  const page = fakeClient();
+  hub.clients.add(page);
+  const r = await k.act("create_seek", { size: 9, auto_accept: false, private: true });
+  assert.deepEqual(r, { challenge_id: 77 });
+  assert.equal(posted.at(-1).global, false);
+  await assert.rejects(k.act("create_seek", { size: 9 }), /already have an open KGS game/);
+  const prop = (who: string) => ({ gameType: "free", rules: { size: 9 }, players: [{ role: "white", user: { name: "chris" } }, { role: "black", user: { name: who } }] });
+  await k.onMessage({ type: "CHALLENGE_SUBMIT", channelId: 77, user: { name: "ann", rank: "4k" }, proposal: prop("ann") });
+  await k.onMessage({ type: "CHALLENGE_SUBMIT", channelId: 77, user: { name: "bob", rank: "9k" }, proposal: prop("bob") });
+  assert.notEqual(posted.at(-1).type, "CHALLENGE_PROPOSAL");      // nothing starts by itself
+  assert.deepEqual(page.got.filter((e: any) => e.ev === "seek_answers").at(-1).answers, [{ name: "ann", rank: "4k" }, { name: "bob", rank: "9k" }]);
+  await k.act("answer_decline", { name: "ann" });
+  assert.deepEqual(posted.at(-1), { type: "CHALLENGE_DECLINE", channelId: 77, name: "ann" });
+  await k.act("answer_accept", { name: "bob" });
+  assert.equal(posted.at(-1).type, "CHALLENGE_PROPOSAL"); assert.equal(posted.at(-1).players[1].name, "bob");
+  await assert.rejects(k.act("answer_accept", { name: "ann" }), /isn't waiting/);
+  // automatch
+  await assert.rejects(k.act("automatch_start", { rank: "3d" }), /30k to 1k/);
+  await k.act("automatch_start", { rank: "5k", speeds: ["fast"], max_handicap: 2 });
+  const am = posted.at(-1);
+  assert.equal(am.type, "AUTOMATCH_CREATE"); assert.equal(am.estimatedRank, "5k"); assert.equal(am.estiamtedRank, "5k");
+  assert.deepEqual([am.fastOk, am.mediumOk, am.blitzOk, am.robotOk, am.maxHandicap], [true, false, false, false, 2]);
+  await k.act("automatch_stop", {});
+  assert.deepEqual(posted.at(-1), { type: "AUTOMATCH_CANCEL" });
 });
