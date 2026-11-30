@@ -4,6 +4,7 @@
  * Guests log in with id "+". Joining a room streams the game so far as move packets, then live moves.
  * Playing people (tygem_play) and games against Tygem's AI (tygem_ai) plug in through `play` and `ai`.
  */
+import { HumanGame, PlaySession, type PlayOwner } from "./tygem_play";
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { cat, hex, utf8 } from "./bytes";
@@ -18,7 +19,7 @@ const VER = 19;
 export const PK = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, GAMES_REQ: 17, GAMES_RSP: 18,
   JOIN_REQ: 56, JOIN_RSP: 57, UNJOIN_REQ: 61, MOVE: 104, MOVE_EX: 124, DONE: 114, LOSE: 112, MATCH: 113, TIME: 125,
   USERINFO_REQ: 145, USERINFO_RSP: 146 };
-const RESULTS: Record<number, [string | null, string]> = { 0: ["black", ""], 1: ["white", ""], 2: [null, "draw"],
+export const RESULTS: Record<number, [string | null, string]> = { 0: ["black", ""], 1: ["white", ""], 2: [null, "draw"],
   3: ["black", "resignation"], 4: ["white", "resignation"], 5: ["black", "disconnection"], 6: ["white", "disconnection"],
   7: ["black", "time"], 8: ["white", "time"], 9: [null, "draw"], 10: ["white", "judgement"], 11: ["black", "judgement"] };
 const JOIN_ERRORS: Record<number, string> = { 0: "bad packet", 2: "that game has ended", 3: "the room has a password",
@@ -217,15 +218,9 @@ export interface TygemPlay {
   challenge(id: string, settings: Json): Promise<void>;
   find(uid: string): Promise<Json>;
   userinfo(): Promise<Uint8Array>;
+  close(): Promise<void>;
 }
 
-const notYet = (what: string) => new Error(`${what} on Tygem isn't in the new version yet`);
-export const noPlay: TygemPlay = {
-  online: false, me: null, games: new Map(), outgoing: new Map(), seeks: () => [],
-  ensure: async () => { throw notYet("Playing people"); }, answer: async () => { throw notYet("Playing people"); },
-  answerOffer: async () => { throw notYet("Playing people"); }, challenge: async () => { throw notYet("Playing people"); },
-  find: async () => { throw notYet("Finding players"); }, userinfo: async () => { throw notYet("Playing people"); },
-};
 
 const now = () => Date.now() / 1000;
 
@@ -249,7 +244,7 @@ export class Tygem implements Adapter {
   aiSeq = 0;
   acctOk: boolean | null = null;
   acctError: string | null = null;
-  play: TygemPlay = noPlay;
+  play: TygemPlay;
   url = WATCH_URL;
   tag = "";
   roomLabel = "Championship";
@@ -261,7 +256,7 @@ export class Tygem implements Adapter {
   private kick = new Signal();
   private stopped = false;
 
-  constructor(protected hub: Hub) {}
+  constructor(protected hub: Hub) { this.play = new PlaySession(this.playOwner()); }
 
   gid(room: number): string | number { return this.tag ? `${this.tag}${room}` : room; }
 
@@ -292,6 +287,7 @@ export class Tygem implements Adapter {
     this.stopped = true;
     this.kick.set();
     this.ws?.close();
+    await this.play.close();
     for (const l of this.lobbies.values()) await l.stop();
   }
 
@@ -558,6 +554,51 @@ export class Tygem implements Adapter {
              can_mark: a.phase === "stone removal", score: a.score };
   }
 
+  // ---------- games against people (tygem_play.ts) ----------
+  normHuman(g: HumanGame): Json {
+    const me = this.play.me;
+    const mine = { id: me ? me.nick : "", name: me ? me.nick : "you", rank: me ? tygemRank(me.geuk) : "" };
+    const opp = { id: g.opp.nick, name: g.opp.nick, rank: tygemRank(g.opp.geuk) };
+    const players: Json = { [g.me]: mine, [g.opp_color]: opp };
+    const m = g.m;
+    const tm = (m.time ? `${Math.floor(m.time / 60)} min + ` : "") + (m.sec ? `${m.seccnt}×${m.sec}s` : "");
+    return { server: this.name, id: g.id, name: null, width: g.n, height: g.n, black: players.black, white: players.white,
+             initial: { black: [], white: [] }, initial_player: "black", handicap: 0, free_handicap: false, komi: g.komi,
+             rules: m.rules ?? "Korean", moves: g.moves.map((x) => [...x]), phase: g.phase === "ending" ? "play" : g.phase,
+             removed: g.removedSorted(), outcome: g.outcome, winner: g.winner, clock: g.clockMsg(), speed: "live", time: tm,
+             me: g.me, url: "https://www.tygem.com/", can_mark: g.phase === "stone removal", score: g.score };
+  }
+
+  async actHuman(op: string, gid: string, m: Json): Promise<Json> {
+    const g = this.play.games.get(pyInt(gid.slice(1))) as HumanGame | undefined;
+    if (!g) throw new Error("That Tygem game is gone (ConnorGo restarted or the connection dropped)");
+    if (op === "open") return this.normHuman(g);
+    if (op === "close") return null;
+    if (!this.play.online) throw new Error("Not connected to Tygem");
+    if (op === "move") await g.play(pyInt(m.x), pyInt(m.y));
+    else if (op === "pass") await g.play(-1, -1);
+    else if (op === "resign") await g.resign();
+    else if (op === "mark_dead") {
+      g.toggleDead(pyInt(m.x), pyInt(m.y));
+      await this.hub.broadcast({ ev: "removed", server: this.name, game_id: g.id, removed: g.removedSorted() });
+    } else if (op === "accept_score") { await g.acceptScore(); return this.normHuman(g); }
+    else throw new Error(`${op} isn't available on Tygem`);
+    return null;
+  }
+
+  /** What the people-playing session calls back into. */
+  playOwner(): PlayOwner {
+    return {
+      hub: this.hub, name: this.name,
+      readCred: () => this.hub.store.readCred(this.name),
+      setAccount: (ok, error) => { this.acctOk = ok; this.acctError = error; },
+      seeksMsg: () => this.seeksMsg(),
+      refreshOverview: () => this.refreshOverview(),
+      normHuman: (g) => this.normHuman(g),
+      notice: async (text) => { await this.hub.broadcast({ ev: "notice", server: this.name, text: "Tygem: " + text }); },
+    };
+  }
+
   /** What AI games call back into. */
   aiOwner(): AIOwner {
     return {
@@ -629,12 +670,30 @@ export class Tygem implements Adapter {
   async act(op: string, m: Json): Promise<Json> {
     const gid = m.game_id;
     if (typeof gid === "string" && gid.startsWith("ai")) return this.actAi(op, gid, m);
-    if (typeof gid === "string" && gid[0] === "r" && /^\d+$/.test(gid.slice(1))) throw notYet("Playing people");
+    if (typeof gid === "string" && gid[0] === "r" && /^\d+$/.test(gid.slice(1))) return this.actHuman(op, gid, m);
     if (typeof gid === "string" && this.lobbies.has(gid[0]) && /^\d+$/.test(gid.slice(1)))
       return this.lobbies.get(gid[0])!.act(op, { ...m, game_id: pyInt(gid.slice(1)) });
     if (op === "games") { await this.refreshOverview(); return this.overview; }
     if (op === "seeks") { await this.play.ensure(); return this.play.seeks(); }
-    if (op === "accept_seek" || op === "cancel_seek" || op === "find") { await this.play.ensure(); return null; }
+    if (op === "accept_seek" || op === "cancel_seek") {
+      await this.play.ensure();
+      const cid = String(m.challenge_id || "");
+      if (op === "cancel_seek") {
+        if (cid.startsWith("req:")) await this.play.answer(cid.slice(4), false);
+        else if (cid.startsWith("set:")) await this.play.answerOffer(cid.slice(4), false);
+        else {
+          this.play.outgoing.delete(cid.startsWith("out:") ? cid.slice(4) : cid);
+          await this.hub.broadcast(this.seeksMsg());
+        }
+        return null;
+      }
+      if (cid.startsWith("req:")) { await this.play.answer(cid.slice(4), true); return { status: "accepted" }; }
+      if (cid.startsWith("set:")) { await this.play.answerOffer(cid.slice(4), true); return { status: "accepted" }; }
+      const settings = { size: pyInt(m.size, 19), time: m.time ?? "live", color: m.color ?? "automatic", ranked: Boolean(m.ranked) };
+      await this.play.challenge(cid, settings);
+      return { status: "sent" };
+    }
+    if (op === "find") { await this.play.ensure(); return this.play.find(String(m.uid || "")); }
     if (op === "bots") return this.bots();
     if (op === "challenge_bot") return this.challengeAi(m);
     if (!this.connected) throw new Error(this.error || "Tygem is not connected");

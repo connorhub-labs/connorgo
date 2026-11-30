@@ -622,3 +622,186 @@ async def reports():
 ai_fx["reports"] = asyncio.run(reports())
 (OUT / "tygem_ai.json").write_text(json.dumps(ai_fx))
 print("tygem ai fixtures written")
+
+# ---------- Tygem: playing people. Two sessions (host Alice, guest Bob) wired through a fake room server ----------
+import tygem_play  # noqa: E402
+
+
+class FrozenTime:
+    t = 5000.0
+
+    def time(self):
+        return self.t
+
+    def __getattr__(self, k):
+        return getattr(time, k)
+
+
+CLOCK = FrozenTime()
+tygem_play.time = CLOCK
+
+
+class PlayHub:
+    def __init__(self, log):
+        self.log = log
+        self.gamelog = self
+
+    def write_actions(self, **k):
+        pass
+
+    async def broadcast(self, m):
+        if m.get("ev") == "notice":
+            self.log.append(["notice", m["text"]])
+
+
+class PlayOwnerPy:
+    name = "tygem"
+
+    def __init__(self, log):
+        self.hub = PlayHub(log)
+
+    async def read_cred(self):
+        return ("x", "y")
+
+    def seeks_msg(self):
+        return {"ev": "seeks"}
+
+    async def refresh_overview(self):
+        pass
+
+    def norm_human(self, g):
+        return {}
+
+    async def notice(self, text):
+        self.hub.log.append(["notice", text])
+
+
+def play_person(nick, geuk):
+    return tygem_play.Person(nick.encode() + b"\x00" * (15 - len(nick)), geuk, nick, 0)
+
+
+async def play_run():
+    log = []
+    sides = {}
+    queue = []
+    held = set()
+
+    def make(name, geuk):
+        s = tygem_play.PlaySession(PlayOwnerPy(log))
+        s.me = play_person(name, geuk)
+        s.ws = type("W", (), {"closed": False})()
+
+        async def send(cmd, body=b"", s=s, name=name):
+            log.append([name, cmd, body.hex()])
+            queue.append((name, cmd, bytes(body)))
+        s.send = send
+        sides[name] = s
+        return s
+
+    A = make("alice", 20)
+    B = make("bob", 18)
+    for s, nick, geuk in [(A, "bob", 18), (B, "alice", 20)]:
+        s.users[nick] = {"nick": nick, "name": nick, "geuk": geuk, "rank": tygem.rank(geuk), "win": 3, "lose": 4, "pos": 0,
+                         "platform": 0, "person": play_person(nick, geuk)}
+
+    def pkt(cmd, body):
+        return struct.pack(">HBB", 4 + len(body), 19, cmd) + body
+
+    async def route(frm, cmd, body):
+        other = "bob" if frm == "alice" else "alice"
+        if (frm, cmd) in held:
+            return
+        if cmd == 54:                                   # CREATE_REQ -> CREATE_RSP room 77
+            await sides[frm].on_packet(55, pkt(55, struct.pack(">HBBI", 77, 1, 0, 0xA1)))
+        elif cmd == 56:                                 # JOIN_REQ -> JOIN_RSP (to the joiner) + GAME_WHO event (to the host)
+            await sides[frm].on_packet(57, pkt(57, struct.pack(">HBB", 77, 1, 0) + bytes(29) + struct.pack(">I", 0xB2)))
+            await sides[other].on_packet(103, pkt(103, struct.pack(">HBB", 77, 0, 0) + bytes(4) + b"\x00" + sides[frm].me.raw))
+        elif cmd in (101, 61, 105):                     # GAME_WHO_REQ, UNJOIN, PASS notice: nothing comes back
+            pass
+        elif cmd == 113:                                # MATCH_IND goes to both
+            await sides["alice"].on_packet(113, pkt(113, body))
+            await sides["bob"].on_packet(113, pkt(113, body))
+        else:
+            await sides[other].on_packet(cmd, pkt(cmd, body))
+
+    async def settle(secs=0.3):
+        end = asyncio.get_running_loop().time() + secs
+        while True:
+            while queue:
+                await route(*queue.pop(0))
+            if asyncio.get_running_loop().time() > end:
+                return
+            await asyncio.sleep(0.02)
+
+    def step(what):
+        log.append(["step", what])
+
+    step("challenge")
+    await A.challenge("bob", {"size": 9, "time": "blitz", "color": "black", "ranked": True})
+    await settle()
+    step("seeks bob")
+    log.append(["seeks", [{k: v for k, v in x.items()} for x in B.seeks()]])
+    await B.answer("alice", True)
+    await settle(1.5)
+    log.append(["offers", sorted(B.offers)])
+    step("accept settings")
+    await B.answer_offer("alice", True)
+    await settle()
+    ga, gb = A.games[77], B.games[77]
+    log.append(["games", ga.me, gb.me, ga.n, gb.n, ga.host, gb.host, ga.m["time"], ga.m["sec"], ga.m["seccnt"], ga.komi])
+    for (who, x, y), dt in zip([("alice", 2, 2), ("bob", 6, 6), ("alice", 2, 6), ("bob", 6, 2), ("alice", 4, 4)], [3, 7, 12, 1, 4]):
+        CLOCK.t += dt
+        await (ga if who == "alice" else gb).play(x, y)
+        await settle(0.1)
+    for g in (ga, gb):
+        log.append(["state", g.me, [list(m) for m in g.moves], g.board.b, list(g.clocks["black"].left()), list(g.clocks["white"].left())])
+    try:
+        await ga.play(5, 5)
+    except Exception as e:
+        log.append(["err", str(e)])
+    step("passes")
+    CLOCK.t += 2
+    await gb.play(-1, -1)
+    await settle(0.1)
+    CLOCK.t += 2
+    await ga.play(-1, -1)
+    await settle(0.2)
+    log.append(["phase", ga.phase, gb.phase])
+    step("count")
+    ga.toggle_dead(6, 6)
+    gb.toggle_dead(6, 6)
+    await ga.accept_score()
+    await settle(0.1)
+    held.add(("bob", 123)); held.add(("bob", 131))   # Bob's agreement doesn't reach Alice: only Bob reports
+    await gb.accept_score()
+    await settle(2.0)
+    held.clear()
+    await settle(0.2)
+    for g in (ga, gb):
+        log.append(["end", g.me, g.phase, g.winner, g.outcome, g.score, sorted(list(p) for p in g.removed)])
+    for g in (ga, gb):
+        g.watch.cancel()
+    return log
+
+
+def play_units():
+    out = {"enc": [], "dec": [], "clock": [], "person": play_person("alice", 20).block().hex()}
+    for s, p, byo, blk in [(0, 0, False, False), (3725, 3, True, True), (59, 1, False, True), (40000, 255, True, False)]:
+        out["enc"].append([s, p, byo, blk, tygem_play.enc_time(s, p, byo, blk)])
+    for w in [0, 0x41020305, 0x7F3B3BFF, 0x20000A01]:
+        out["dec"].append([w, list(tygem_play.dec_time(w))])
+    for main, per, cnt, fis, used in [(600, 30, 3, 0, 10), (600, 30, 3, 0, 650), (600, 30, 3, 0, 800), (60, 20, 3, 1, 30),
+                                      (60, 20, 3, 1, 61), (0, 30, 1, 0, 29.5), (0, 0, 0, 0, 1)]:
+        c = tygem_play.Clock(main, per, cnt, fis)
+        c.start = 1000.0
+        left = list(c.left(1000.0 + used))
+        CLOCK.t = 1000.0 + used
+        stopped = c.stop()
+        out["clock"].append([main, per, cnt, fis, used, left, stopped, c.main, c.periods])
+    CLOCK.t = 5000.0
+    return out
+
+
+play_fx = {"units": play_units(), "game": asyncio.run(play_run())}
+(OUT / "tygem_play.json").write_text(json.dumps(play_fx, indent=0))
+print("tygem play fixtures written")
