@@ -11,6 +11,8 @@
  *     <- [70, table, flag, seat1, seat2] + [description, player1, player2]               one table changed
  *     <- [27, 3, 0, (flags, table, rating)…] + names…   /  [25, flags, table, rating] + [name]   players
  *     -> [72, table] watch a table, [73, table] leave it, [] every 30 s, [2] answers [1]
+ *        A connection follows one table at a time: after joining another, the first one's moves stop coming. So opening
+ *        a table leaves the one opened before (opening it again rejoins it and gets the whole game again).
  *     <- [91, table, move…] the whole game, [92, table, move…] new moves, [89, table, …] settings ("bs" = board size)
  *     <- [-1] + ["login-1"]   the same guest connected from somewhere else (every guest on one home internet connection
  *        gets the same guest name): this one is closed. ConnorGo then steps aside until this device is used again.
@@ -183,11 +185,20 @@ export class PlayOK implements Adapter {
       case 91: case 92: {
         const t = i[1], w = this.watching.get(t);
         if (!w) break;
+        const size = w.size || parseDesc(this.tables.get(t)?.desc ?? "").size || 19;
+        const before = decodeMoves(w.vals, size);
         w.vals = i[0] === 91 ? i.slice(2) : w.vals.concat(i.slice(2));
         w.got = true;
         for (const f of this.waiters.get(t) || []) f();
         this.waiters.delete(t);
-        void this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(t) });
+        const after = decodeMoves(w.vals, size);
+        const extends_ = i[0] === 92 && after.moves.length >= before.moves.length && before.first === after.first
+          && after.initial.black.length === before.initial.black.length
+          && before.moves.every((m, k) => m[0] === after.moves[k][0] && m[1] === after.moves[k][1]);
+        if (extends_) {                                   // new moves on the end: send them one by one, like other servers
+          for (const [x, y] of after.moves.slice(before.moves.length))
+            void this.hub.broadcast({ ev: "move", server: this.name, game_id: String(t), x, y });
+        } else void this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(t) });
         break;
       }
     }
@@ -248,6 +259,11 @@ export class PlayOK implements Adapter {
         if (!this.connected || !this.ws) throw new Error(this.error || "PlayOK is not connected");
         const t = Number(m.game_id);
         if (!Number.isInteger(t)) throw new Error("no such table");
+        for (const o of [...this.watching.keys()]) {    // one table at a time (see the top of this file)
+          if (o === t) continue;
+          this.watching.delete(o);
+          try { this.ws.send(pokFrame([73, o])); } catch { /* the connection is going anyway */ }
+        }
         if (!this.watching.has(t)) this.watching.set(t, { vals: [], size: null, got: false });
         const w = this.watching.get(t)!;
         if (!w.got) {

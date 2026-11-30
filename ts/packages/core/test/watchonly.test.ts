@@ -55,12 +55,22 @@ test("PlayOK: connects as a guest, lists tables with two players, watches one li
   assert.equal(g.width, 19);
   assert.deepEqual(g.moves, [[3, 15], [15, 3]]);
   assert.equal(g.black.name, "alice");
-  const n = hub.clients.size;   // no pages: broadcasts just go nowhere
-  assert.equal(n, 0);
+  const fakePage = { got: [] as any[], closed: false, send(t: string) { this.got.push(JSON.parse(t)); }, close() {} };
+  hub.clients.add(fakePage as any);
   ws.push({ i: [92, 131, ((3 * 19 + 15) << 2)] });
   await until(() => a.norm(131).moves.length === 3);
-  await a.act("close", { game_id: "131" });
-  assert.deepEqual(ws.sent.at(-1), { i: [73, 131] });
+  await until(() => fakePage.got.some((e) => e.ev === "move"));
+  assert.deepEqual(fakePage.got.find((e) => e.ev === "move"), { ev: "move", server: "playok", game_id: "131", x: 15, y: 3 });
+  hub.clients.delete(fakePage as any);
+  // opening another table leaves this one: PlayOK only follows one table per connection
+  const second = a.act("open", { game_id: "150" });
+  await until(() => ws.sent.some((m: any) => m.i[0] === 72 && m.i[1] === 150));
+  assert.ok(ws.sent.some((m: any) => m.i[0] === 73 && m.i[1] === 131));
+  ws.push({ i: [91, 150, 1152] });
+  await second;
+  assert.deepEqual([...a.watching.keys()], [150]);
+  await a.act("close", { game_id: "150" });
+  assert.deepEqual(ws.sent.at(-1), { i: [73, 150] });
   await assert.rejects(a.act("move", { game_id: "131", x: 1, y: 1 }), /only watches/);
   await a.stop();
 });
