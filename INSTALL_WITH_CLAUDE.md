@@ -3,7 +3,7 @@
 You are an AI assistant (for example Claude Code or the Claude desktop app with access to this computer) and the person
 asked you to install ConnorGo. Follow these steps. They need no administrator rights except where marked.
 
-Repository: `https://github.com/OWNER/connorgo`
+Repository: `https://github.com/connorhub-labs/connorgo`
 
 ## Ground rules
 
@@ -38,7 +38,7 @@ Then open a new shell, or use the full path the installer printed (usually `~/.l
 ## 3. Install ConnorGo
 
 ```sh
-uv tool install "connorgo[playgo] @ git+https://github.com/OWNER/connorgo"
+uv tool install "connorgo[playgo] @ git+https://github.com/connorhub-labs/connorgo"
 ```
 
 If `connorgo` isn't found afterwards, run `uv tool update-shell` and open a new shell (or call it by its full path,
@@ -112,7 +112,7 @@ project so it gets fixed:
      The body must contain a line `## ConnorGo diagnostics` (put the OS, Python version, the failing command and the
      error under it), or the service refuses it. On Windows without Python, use
      `Invoke-RestMethod -Method Post -ContentType 'application/json' -Body (Get-Content report.json -Raw) -Uri https://REPORT_RELAY_URL/report`.
-   - Fallback if the service can't be reached and they have GitHub: `gh issue create --repo OWNER/connorgo --label
+   - Fallback if the service can't be reached and they have GitHub: `gh issue create --repo connorhub-labs/connorgo --label
      install --title "<summary>" --body-file <report file>`.
 5. Tell them it was sent. The answer includes a reference number; the report itself is private to the developers.
 

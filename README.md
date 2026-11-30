@@ -33,7 +33,7 @@ there, and nothing is sent anywhere except to the Go servers themselves.
 
 If you have [Claude Code](https://claude.com/claude-code) or the Claude desktop app with access to your computer, say:
 
-> Install ConnorGo from https://github.com/OWNER/connorgo on this computer, set it to start automatically, and help me
+> Install ConnorGo from https://github.com/connorhub-labs/connorgo on this computer, set it to start automatically, and help me
 > use it on my phone.
 
 It follows [INSTALL_WITH_CLAUDE.md](INSTALL_WITH_CLAUDE.md): installs it (no admin rights needed), sets it to start when
@@ -46,11 +46,11 @@ you, showing it to you first, with personal details removed.
 With [uv](https://docs.astral.sh/uv/getting-started/installation/) (it fetches Python for you):
 
 ```sh
-uv tool install "connorgo[playgo] @ git+https://github.com/OWNER/connorgo"
+uv tool install "connorgo[playgo] @ git+https://github.com/connorhub-labs/connorgo"
 connorgo autostart on        # start now and every time you log in
 ```
 
-Then open **http://localhost:8101**. To just try it without installing: `uvx --from git+https://github.com/OWNER/connorgo connorgo --open`.
+Then open **http://localhost:8101**. To just try it without installing: `uvx --from git+https://github.com/connorhub-labs/connorgo connorgo --open`.
 
 Other commands: `connorgo status`, `connorgo doctor` (diagnostics), `connorgo report "what went wrong"` (send a problem report, shown to you first), `connorgo autostart off`, `uv tool upgrade connorgo`, `uv tool uninstall connorgo`.
 (Plain `pip install` works too; drop `[playgo]` if you won't use PlayGo.)
