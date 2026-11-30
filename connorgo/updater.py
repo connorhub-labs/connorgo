@@ -17,8 +17,30 @@ import time
 
 REPO = os.environ.get("CONNORGO_UPDATE_REPO", "connorhub-labs/connorgo")
 RAW = os.environ.get("CONNORGO_UPDATE_RAW", f"https://raw.githubusercontent.com/{REPO}/main")
-SPEC = os.environ.get("CONNORGO_UPDATE_SPEC",
-                      f"connorgo[playgo] @ https://github.com/{REPO}/archive/refs/heads/main.zip")
+SOURCE = f"https://github.com/{REPO}/archive/refs/heads/main.zip"
+
+
+def installed_extras():
+    """The extras this copy was installed with (uv writes them to uv-receipt.toml), so an update keeps them:
+    an update without "tray" would quietly remove the tray icon's libraries."""
+    try:
+        text = (pathlib.Path(sys.prefix) / "uv-receipt.toml").read_text(encoding="utf-8")
+        m = re.search(r'name\s*=\s*"connorgo"[^}\n]*?extras\s*=\s*\[([^\]]*)\]', text)
+        if m:
+            found = [x.strip().strip('"').strip("'") for x in m.group(1).split(",") if x.strip()]
+            return sorted(set(found) | {"playgo"})
+    except Exception:
+        pass
+    return ["playgo"]
+
+
+def spec():
+    if os.environ.get("CONNORGO_UPDATE_SPEC"):
+        return os.environ["CONNORGO_UPDATE_SPEC"]
+    return f"connorgo[{','.join(installed_extras())}] @ {SOURCE}"
+
+
+SPEC = os.environ.get("CONNORGO_UPDATE_SPEC", f"connorgo[playgo] @ {SOURCE}")   # kept for older callers
 CHECK_EVERY = 24 * 3600
 
 
@@ -119,6 +141,19 @@ def install():
                        capture_output=True, text=True, creationflags=flags)
     say("uv exit %d: %s" % (r.returncode, (r.stdout + r.stderr).strip()[-1500:]))
     return r.returncode == 0
+def stop_tray():
+    # the tray icon runs from the same Python: on Windows it would keep the files locked and the update would fail
+    if os.name == "nt":
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*-m connorgo tray*' } | "
+                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"], capture_output=True,
+                       creationflags=0x08000000)
+def start_tray():
+    flags = (0x00000008 | 0x00000200 | 0x08000000) if os.name == "nt" else 0
+    if a.get("tray_vbs") and os.path.exists(a["tray_vbs"]):
+        subprocess.Popen(["wscript", a["tray_vbs"]], creationflags=flags, close_fds=True, cwd=a.get("cwd"))
+    elif a.get("tray_plist") and os.path.exists(a["tray_plist"]):
+        subprocess.run(["launchctl", "kickstart", "-k", "gui/%d/com.connorgo.tray" % os.getuid()], capture_output=True)
 def launch():
     flags = (0x00000008 | 0x00000200 | 0x08000000) if os.name == "nt" else 0
     if a.get("vbs") and os.path.exists(a["vbs"]):
@@ -137,8 +172,10 @@ try:
             if not alive(pid): break
             time.sleep(0.5)
         stop(pid)
+        stop_tray()
         ok = install()
         launch()
+        start_tray()
         say("done" if ok else "update FAILED, started the old version again")
     else:
         ok = install()
@@ -147,8 +184,9 @@ try:
         elif a["mode"] == "managed":
             say("restarting (the service manager starts it again)")
             stop(pid)
+            start_tray()
         else:
-            stop(pid); launch(); say("done")
+            stop(pid); launch(); start_tray(); say("done")
 except Exception as e:
     say("helper error: %r" % (e,))
 '''
@@ -174,7 +212,12 @@ def start_update(home):
     exe = pathlib.Path(sys.executable)
     if os.name == "nt" and exe.name.lower() == "python.exe" and exe.with_name("pythonw.exe").exists():
         exe = exe.with_name("pythonw.exe")
-    args = {"pid": os.getpid(), "uv": find_uv(), "spec": SPEC, "mode": mode, "log": str(home / "update.log"),
+    startup = pathlib.Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+    tray_vbs = str(startup / "ConnorGo Tray.vbs") if os.name == "nt" else None
+    tray_plist = str(pathlib.Path.home() / "Library" / "LaunchAgents" / "com.connorgo.tray.plist") \
+        if sys.platform == "darwin" else None
+    args = {"pid": os.getpid(), "uv": find_uv(), "spec": spec(), "mode": mode, "log": str(home / "update.log"),
+            "tray_vbs": tray_vbs, "tray_plist": tray_plist,
             "python": "%d.%d" % sys.version_info[:2], "cwd": str(home),
             "stdout": str(home / "connorgo-stdout.log"), "vbs": vbs, "argv": [str(exe), "-m", "connorgo"]}
     # run the helper with the base Python, outside the tool's own environment (which the update replaces)

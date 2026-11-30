@@ -10,6 +10,8 @@
     connorgo report "what went wrong"
                              show that summary with your note, and send it to the ConnorGo developers if you agree
                              (no GitHub account needed)
+    connorgo tray            the tray / menu-bar icon (starts at login with ConnorGo when it's installed)
+    connorgo uninstall       stop it, remove it from login, and uninstall it (your data in ~/.connorgo stays)
     connorgo --version
 """
 import json
@@ -23,6 +25,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("CONNORGO_PORT", "8101"))
 URL = f"http://localhost:{PORT}"
 LABEL = "com.connorgo"
+TRAY_LABEL = "com.connorgo.tray"
+
+
+def _tray_ok():
+    import tray
+    return tray.available()
 # the modules import each other by plain name (server, kgs, igs, diag, ...)
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
@@ -74,9 +82,11 @@ def _mac(action):
     if action == "status":
         print("on" if plist.exists() else "off")
         return 0
+    tray_plist = plist.with_name(f"{TRAY_LABEL}.plist")
     if action == "off":
-        subprocess.run(["launchctl", "unload", "-w", str(plist)], capture_output=True)
-        plist.unlink(missing_ok=True)
+        for p in (tray_plist, plist):
+            subprocess.run(["launchctl", "unload", "-w", str(p)], capture_output=True)
+            p.unlink(missing_ok=True)
         print("ConnorGo will no longer start at login.")
         return 0
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -91,6 +101,15 @@ def _mac(action):
     if r.returncode != 0:
         print("Couldn't start it with launchctl:", r.stderr.strip())
         return 1
+    if _tray_ok():
+        # the menu-bar icon: only in a logged-in desktop session, and not restarted if the person hides it
+        with open(tray_plist, "wb") as f:
+            plistlib.dump({"Label": TRAY_LABEL, "ProgramArguments": [_python(), "-m", "connorgo", "tray"],
+                           "EnvironmentVariables": dict(_env_lines()), "RunAtLoad": True, "KeepAlive": False,
+                           "LimitLoadToSessionType": "Aqua", "StandardOutPath": str(log),
+                           "StandardErrorPath": str(log)}, f)
+        subprocess.run(["launchctl", "unload", "-w", str(tray_plist)], capture_output=True)
+        subprocess.run(["launchctl", "load", "-w", str(tray_plist)], capture_output=True)
     print(f"ConnorGo is running and will start at login. Open {URL}")
     return 0
 
@@ -101,8 +120,10 @@ def _windows(action):
     if action == "status":
         print("on" if vbs.exists() else "off")
         return 0
+    tray_vbs = startup / "ConnorGo Tray.vbs"
     if action == "off":
         vbs.unlink(missing_ok=True)
+        tray_vbs.unlink(missing_ok=True)
         subprocess.run(["powershell", "-NoProfile", "-Command",
                         "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*-m connorgo*' } | "
                         "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"], capture_output=True)
@@ -114,6 +135,15 @@ def _windows(action):
                    f'sh.Run """{_python(windowless=True)}"" -m connorgo", 0, False\r\n', encoding="utf-8")
     if not running():
         subprocess.run(["wscript", str(vbs)])
+    if _tray_ok():
+        tray_vbs.write_text('Set sh = CreateObject("WScript.Shell")\r\n' + env +
+                            f'sh.Run """{_python(windowless=True)}"" -m connorgo tray", 0, False\r\n', encoding="utf-8")
+        tray_running = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                       "@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*connorgo tray*' "
+                                       "-and $_.CommandLine -notlike '*Get-CimInstance*' }).Count"],
+                                      capture_output=True, text=True).stdout.strip()
+        if tray_running in ("", "0"):
+            subprocess.run(["wscript", str(tray_vbs)])
     print(f"ConnorGo is running and will start at login. Open {URL}")
     return 0
 
@@ -216,6 +246,24 @@ def report(args):
     return 0
 
 
+def uninstall():
+    """Stop ConnorGo, remove it from login, then uninstall the tool. ~/.connorgo (logins, game logs) stays."""
+    autostart("off")
+    import updater
+    uv = updater.find_uv()
+    if not uv:
+        print("Removed from login. uv wasn't found, so remove the program the way you installed it.")
+        return 1
+    print("Uninstalling ConnorGo… (your logins and game logs in ~/.connorgo stay; delete that folder to remove them)")
+    if os.name == "nt":
+        # this program's own files are in use until it exits: uninstall from a separate process a moment later
+        cmd = f'Start-Sleep 2; & "{uv}" tool uninstall connorgo'
+        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", cmd],
+                         creationflags=0x00000008 | 0x00000200, close_fds=True)
+        return 0
+    os.execv(uv, [uv, "tool", "uninstall", "connorgo"])
+
+
 def main():
     args = sys.argv[1:]
     if args[:1] in (["-h"], ["--help"], ["help"]):
@@ -238,6 +286,11 @@ def main():
         return doctor()
     if args[:1] == ["report"]:
         return report(args[1:])
+    if args[:1] == ["tray"]:
+        import tray
+        return tray.check() if "--check" in args else tray.main()
+    if args[:1] == ["uninstall"]:
+        return uninstall()
     if args[:1] == ["autostart"]:
         action = args[1] if len(args) > 1 else "status"
         if action not in ("on", "off", "status"):
