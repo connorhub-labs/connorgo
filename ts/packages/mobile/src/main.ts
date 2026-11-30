@@ -37,9 +37,20 @@ App.addListener("appUrlOpen", async ({ url }) => {
   if (r.location) location.hash = r.location.replace(/^\/#/, "");
 });
 
+// back on screen, or the network came back: servers that are offline reconnect now instead of at their next retry
+async function reconnectOffline() {
+  const hub = await hubReady;
+  for (const [name, a] of hub.adapters) {
+    const st = a.status();
+    if (!st.connected && st.error) { log.info(`${name}: reconnecting now (${String(st.error).slice(0, 80)})`); void a.relogin().catch(() => {}); }
+  }
+}
+window.addEventListener("online", () => void reconnectOffline());
+
 // connections stay up for a while when the app goes to the background (Android shows a notification meanwhile)
 let kept = false;
 App.addListener("appStateChange", ({ isActive }) => {
+  if (isActive) void reconnectOffline();
   if (kept === !isActive) return;
   kept = !isActive;
   void ConnorNet.keepAlive({ on: kept, text: "Keeping your Go games connected" }).catch(() => {});

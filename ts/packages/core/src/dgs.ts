@@ -250,6 +250,10 @@ export class DGS implements Adapter {
         this.error = `connection: ${errText(e)}`.slice(0, 200);
         this.connected = false;
         await this.hub.broadcast(this.hub.status());
+        if (this.stopped) break;
+        this.kick.clear();
+        await this.kick.wait(15000);          // a network error (a phone waking up, say): try again soon
+        continue;
       }
       if (this.stopped) break;
       this.kick.clear();

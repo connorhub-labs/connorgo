@@ -159,6 +159,12 @@ class DGS:
                 self.error = f"connection: {e!r}"[:200]
                 self.connected = False
                 await self.hub.broadcast(self.hub.status())
+                self.kick.clear()
+                try:
+                    await asyncio.wait_for(self.kick.wait(), 15)    # a network error: try again soon
+                except asyncio.TimeoutError:
+                    pass
+                continue
             self.kick.clear()
             try:
                 await asyncio.wait_for(self.kick.wait(), 120)
