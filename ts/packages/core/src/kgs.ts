@@ -825,12 +825,19 @@ export class KGS implements Adapter {
   async message(name: string, text: string): Promise<void> {
     let ch = this.convos.get(name);
     if (!ch) {
-      const fut = this.wait("CONVO_JOIN");
+      const types = ["CONVO_JOIN", "CONVO_NO_SUCH_USER", "CONVO_NO_CHATS"];
+      const futs = types.map((t) => [t, this.wait(t)] as const);
       this.convoKey = (this.convoKey % 60000) + 1;
-      await this.post({ type: "CONVO_REQUEST", callbackKey: this.convoKey, name });
       let joined: Json;
-      try { joined = await withTimeout(fut.promise, 8000, `couldn't reach ${name} on KGS`); } finally { this.unwait("CONVO_JOIN", fut); }
-      ch = joined?.channelId;
+      try {
+        await this.post({ type: "CONVO_REQUEST", callbackKey: this.convoKey, name });
+        joined = await withTimeout(Promise.race(futs.map(([, f]) => f.promise)), 8000, `couldn't reach ${name} on KGS`);
+      } finally {
+        for (const [t, f] of futs) this.unwait(t, f);
+      }
+      if (joined?.type === "CONVO_NO_SUCH_USER") throw new Error(`There's no KGS player called ${name}`);
+      if (joined?.type !== "CONVO_JOIN") throw new Error(`${name} isn't taking messages on KGS`);
+      ch = joined.channelId;
       if (ch) this.convos.set(name, ch);
       if (!ch) throw new Error(`couldn't reach ${name} on KGS`);
     }
@@ -1009,8 +1016,16 @@ export class KGS implements Adapter {
         if (this.myChallenge && invitee) {
           await this.post({ type: "CHANNEL_ADD_ACCESS", channelId: this.myChallenge, name: invitee });
           const r = prop.rules, kind = prop.gameType === "ranked" ? "ranked" : "free";
-          await this.message(invitee, `${this.user.username} invites you to a ${r.size}x${r.size} ${kind} game`
-            + `${r.handicap ? `, ${r.handicap} stones` : ""}, komi ${r.komi} (KGS challenge ${this.myChallenge} in room ${this.roomId})`);
+          const cid = this.myChallenge;
+          try {
+            await this.message(invitee, `${this.user.username} invites you to a ${r.size}x${r.size} ${kind} game`
+              + `${r.handicap ? `, ${r.handicap} stones` : ""}, komi ${r.komi} (KGS challenge ${cid} in room ${this.roomId})`);
+          } catch (e) {
+            // nobody to invite: take the private game down again
+            await this.post({ type: "UNJOIN_REQUEST", channelId: cid }).catch(() => {});
+            this.myChallenge = null; this.invitee = null;
+            throw e;
+          }
         }
         return this.myChallenge ? { challenge_id: this.myChallenge } : {};
       }
