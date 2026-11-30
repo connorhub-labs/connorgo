@@ -371,10 +371,14 @@ jobs:
           xcrun simctl install "$UDID" "$APP"
           (xcrun simctl launch --console-pty "$UDID" com.connorgo.app > "$RUNNER_TEMP/console.txt" 2>&1 &)
           sleep 45
+          # the core writes its first record at start (game logs folder): proof it's running inside the app
+          DATA="$(xcrun simctl get_app_container "$UDID" com.connorgo.app data)"
+          find "$DATA/Documents" -maxdepth 4 | head -20
+          xcrun simctl spawn "$UDID" launchctl list | grep com.connorgo.app || { echo "the app isn't running"; exit 1; }
+          xcrun simctl terminate "$UDID" com.connorgo.app; sleep 3      # flushes the console output
           tail -60 "$RUNNER_TEMP/console.txt"
-          grep -q "INFO" "$RUNNER_TEMP/console.txt" || { echo "the core didn't log anything"; exit 1; }
-          if grep -E "\[error\].*(Uncaught|TypeError|ReferenceError)" "$RUNNER_TEMP/console.txt"; then echo "JavaScript errors"; exit 1; fi
-          xcrun simctl spawn "$UDID" launchctl list | grep -q com.connorgo.app || { echo "the app isn't running"; exit 1; }
+          test -f "$DATA/Documents/connorgo/gamelogs/.scrubbed-tygem-login" || { echo "the core didn't start"; exit 1; }
+          if grep -E "(Uncaught|TypeError|ReferenceError)" "$RUNNER_TEMP/console.txt"; then echo "JavaScript errors"; exit 1; fi
           (cd "$(dirname "$APP")" && zip -qr "$RUNNER_TEMP/ConnorGo-simulator.zip" App.app)
       - uses: actions/upload-artifact@v7
         if: always()
