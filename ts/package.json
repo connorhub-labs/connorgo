@@ -2,16 +2,23 @@
   "name": "connorgo-ts",
   "private": true,
   "description": "ConnorGo in TypeScript: one core for desktop (Node) and phones/tablets (Capacitor). See ts/README.md.",
-  "workspaces": ["packages/core", "packages/desktop"],
+  "workspaces": [
+    "packages/core",
+    "packages/desktop"
+  ],
   "scripts": {
     "build": "tsc -b packages/core packages/desktop",
     "test": "npm run build && node tools/run-tests.js",
-    "start": "npm run build && node packages/desktop/dist/src/main.js"
+    "start": "npm run build && node packages/desktop/dist/src/cli.js",
+    "bundle": "node tools/bundle.js"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
     "@types/ws": "^8.5.10",
+    "esbuild": "^0.24.2",
     "typescript": "^5.6.0"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

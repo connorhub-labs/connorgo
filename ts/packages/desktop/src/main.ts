@@ -1,44 +1,60 @@
-/** `node main.js`: run ConnorGo's desktop server. Same settings and data folder as the Python version. */
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { existsSync, readFileSync, mkdirSync, chmodSync } from "node:fs";
-import { startCore } from "@connorgo/core";
+/** `connorgo serve`: run ConnorGo's desktop server. Same settings and data folder as the Python version. */
+import { join } from "node:path";
+import { mkdirSync, chmodSync } from "node:fs";
+import type { Server } from "node:http";
+import { startCore, update as upd, type Hub } from "@connorgo/core";
 import { nodePlatform, fileLogger } from "./platform-node";
 import { makeServer } from "./server";
+import { diagnostics } from "./diag-node";
+import { autostart } from "./autostart";
+import { HOME, PORT, findStatic, version } from "./paths";
 
-export function findStatic(): string {
-  const cands = [process.env.CONNORGO_STATIC, resolve(__dirname, "..", "static"),
-                 resolve(__dirname, "..", "..", "..", "..", "..", "connorgo", "static")].filter(Boolean) as string[];
-  const hit = cands.find((d) => existsSync(join(d, "index.html")));
-  if (!hit) throw new Error("can't find the page (index.html); set CONNORGO_STATIC");
-  return hit;
+export { findStatic } from "./paths";
+
+/** Listen, waiting up to `waitMs` for an old copy (one being updated or restarted) to free the port. */
+export function listen(server: Server, port: number, host: string, waitMs = 20000): Promise<void> {
+  const until = Date.now() + waitMs;
+  return new Promise((resolve, reject) => {
+    const tryOnce = () => {
+      server.once("error", (e: NodeJS.ErrnoException) => {
+        if (e.code === "EADDRINUSE" && Date.now() < until) setTimeout(tryOnce, 500);
+        else reject(e);
+      });
+      server.listen(port, host, () => resolve());
+    };
+    tryOnce();
+  });
 }
 
-function version(): string {
-  // one version number for every platform: the repo's pyproject.toml until the Python version is retired
-  try {
-    const t = readFileSync(resolve(__dirname, "..", "..", "..", "..", "..", "pyproject.toml"), "utf8");
-    return /^version\s*=\s*"([^"]+)"/m.exec(t)?.[1] ?? "0.0.0-dev";
-  } catch { return "0.0.0-dev"; }
+function updateLoop(hub: Hub) {
+  const tick = async () => {
+    if (process.env.CONNORGO_NO_UPDATE_CHECK !== "1" && (await upd.updateChecksOn(hub))) await upd.checkUpdate(hub);
+  };
+  setTimeout(() => { void tick(); setInterval(() => void tick(), upd.CHECK_EVERY_MS).unref(); }, 30000).unref();
 }
 
 export async function main() {
-  const home = resolve(process.env.CONNORGO_HOME || join(homedir(), ".connorgo"));
-  for (const d of [home, join(home, "logins")]) {
+  for (const d of [HOME, join(HOME, "logins")]) {
     mkdirSync(d, { recursive: true, mode: 0o700 });
     try { chmodSync(d, 0o700); } catch { /* Windows */ }
   }
   const host = process.env.CONNORGO_HOST || "127.0.0.1";
-  const port = Number(process.env.CONNORGO_PORT || 8101);
-  const log = fileLogger(home);
+  const log = fileLogger(HOME);
   const v = version();
-  const hub = await startCore(nodePlatform(home, v, log));
-  const server = makeServer({ hub, staticDir: findStatic(), port });
-  server.listen(port, host, () => {
-    process.stdout.write(`\n  ConnorGo ${v} (desktop, Node) is running: open http://localhost:${port}\n` +
-      `  Your data: ${home}\n  Still in the Python version only: PlayGo, Fox, Tygem, game logs, updates, problem reports\n\n`);
-  });
+  const platform = nodePlatform(HOME, v, log);
+  platform.diagnostics = async () => {
+    let state = "";
+    await autostart("status", (m) => { state = m; });
+    return diagnostics(state);
+  };
+  const hub = await startCore(platform);
+  const server = makeServer({ hub, staticDir: findStatic(), port: PORT });
+  await listen(server, PORT, host);
+  log.info(`ConnorGo ${v} (desktop, Node ${process.version}) on http://localhost:${PORT}`);
+  process.stdout.write(`\n  ConnorGo ${v} is running: open http://localhost:${PORT}\n  Your data: ${HOME}\n\n`);
+  updateLoop(hub);
+  const quit = () => { server.close(); process.exit(0); };
+  process.on("SIGTERM", quit);
+  process.on("SIGINT", quit);
   return { hub, server };
 }
-
-if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });

@@ -6,7 +6,8 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { WebSocketServer, type WebSocket } from "ws";
 import qrcode from "qrcode-generator";
-import { api, type Hub, type Client } from "@connorgo/core";
+import { api, report, update as upd, type Hub, type Client } from "@connorgo/core";
+import { howInstalled, runUpdate } from "./updater";
 import { guard, sameOrigin } from "./guard";
 
 const MIME: Record<string, string> = {
@@ -72,7 +73,6 @@ export function makeServer(o: ServerOptions): Server {
   const env = o.env ?? process.env;
   const { hub } = o;
   const staticRoot = resolve(o.staticDir);
-  const notYet = (what: string) => ({ ok: false, error: `${what} isn't in the new desktop version yet (it is in the Python one)` });
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url || "/", "http://x");
@@ -135,17 +135,21 @@ export function makeServer(o: ServerOptions): Server {
       }
       return json(res, 200, { ok: true });
     }
-    if (path === "/api/update" && method === "GET")
-      return json(res, 200, { ...hub.update, checks_on: false, can_update: false,
-                              why_not: "the new desktop version doesn't update itself yet" }, true);
-    if ((path === "/api/update/check" || path === "/api/update/run") && post) return json(res, 200, notYet("Updating"));
-    if (path === "/api/report/status" && method === "GET") {
-      const servers: any = {};
-      for (const [k, st] of Object.entries<any>(hub.status().servers))
-        servers[k] = { label: st.label || k, connected: st.connected, signed_in: st.signed_in, error: st.error };
-      return json(res, 200, { servers }, true);
+    if (path === "/api/update" && method === "GET") {
+      const [can, why] = howInstalled();
+      return json(res, 200, { ...hub.update, can_update: can, why_not: why, checks_on: await upd.updateChecksOn(hub) }, true);
     }
-    if ((path === "/api/report/preview" || path === "/api/report/send") && post) return json(res, 200, notYet("Sending problem reports"));
+    if (path === "/api/update/check" && post) {
+      await upd.checkUpdate(hub);
+      return json(res, 200, { ...hub.update, ok: !hub.update.error });
+    }
+    if (path === "/api/update/run" && post) return json(res, 200, await runUpdate(hub));
+    if (path === "/api/report/status" && method === "GET") return reply(await report.reportStatus(hub));
+    if (path === "/api/report/preview" && post) return reply(await report.reportPreview(hub, await body()));
+    if (path === "/api/report/send" && post) {
+      const b = await body();
+      return b === undefined ? json(res, 400, { ok: false, error: "bad request" }) : reply(await report.reportSend(hub, b));
+    }
     return send(res, 404, "not found");
   }
 
