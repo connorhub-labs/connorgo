@@ -1139,7 +1139,7 @@ async def api_phone(request):
     if opened_remotely(request):
         # it already works from other devices (e.g. a reverse proxy like Caddy): don't offer tailscale serve,
         # which could also clash with that proxy's port 443
-        return web.json_response({"already": True, "url": f"{request.scheme}://{request.host}"})
+        return web.json_response({"already": True, "url": f"{request.headers.get('X-Forwarded-Proto', request.scheme)}://{request.host}"})
     out, err = await tailscale("status", "--json")
     if out is None:
         return web.json_response({"installed": "isn't installed" not in (err or ""), "error": err})
