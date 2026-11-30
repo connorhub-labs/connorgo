@@ -1,0 +1,18 @@
+# Dependabot: opens a pull request when a library ConnorGo uses (or a GitHub Action the workflows use) has an update
+# that fixes a known security problem, plus a weekly batch of ordinary updates.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python-libraries:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
