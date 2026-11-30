@@ -61,6 +61,7 @@ export class OGS implements Adapter {
   private loginGen = 0;
   private tok: string | null = null;
   private stopped = false;
+  private loginChanged = false;     // relogin(): reconnect now, without the backoff wait
   private wakeUp: (() => void) | null = null;
   private timers: ReturnType<typeof setInterval>[] = [];
 
@@ -73,6 +74,7 @@ export class OGS implements Adapter {
   // ---------- connection ----------
   async relogin(): Promise<void> {
     this.loginGen++;
+    this.loginChanged = true;
     this.overview = [];
     this.ws?.close();
     this.wakeUp?.();
@@ -140,6 +142,7 @@ export class OGS implements Adapter {
         if (this.tok) hdr["Authorization"] = `Bearer ${this.tok}`;
         this.session = new HttpSession(this.hub.platform.http, hdr);
         const gen = this.loginGen;
+        this.loginChanged = false;
         await this.login();
         const wsHeaders: Record<string, string> = { ...hdr };
         const cookie = this.session.jar.header();
@@ -186,6 +189,7 @@ export class OGS implements Adapter {
       if (restartNow) continue;
       await this.hub.broadcast(this.hub.status());
       if (this.stopped) break;
+      if (this.loginChanged) { this.loginChanged = false; continue; }
       await this.nap(backoff * 1000);
       backoff = Math.min(backoff * 2, 60);
     }

@@ -85,7 +85,8 @@ export function hostName(host: string | undefined): string {
   let h = (host || "").trim().toLowerCase();
   if (h.startsWith("[")) h = h.includes("]") ? h.slice(1, h.indexOf("]")) : h.slice(1);
   else if ((h.match(/:/g) || []).length === 1) h = h.split(":")[0];
-  return h.replace(/\.+$/, "");
+  while (h.endsWith(".")) h = h.slice(0, -1);
+  return h;
 }
 
 export function hostAllowed(host: string | undefined, env = process.env): boolean {

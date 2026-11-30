@@ -23,3 +23,11 @@ test("SGF snapshots match Python", () => {
     assert.deepEqual(toSnapshot(s, "ogs", 123, "Alice", "https://x/game/123"), snap, s);
   }
 });
+
+test("crafted SGF files can't make the reader slow", () => {
+  for (const bad of ["(;" + "A".repeat(200000), "(;A" + "[".repeat(100000), "(;C" + "[[".repeat(100000), "(;" + "A[".repeat(100000)]) {
+    const t0 = Date.now();
+    try { toSnapshot(bad, "ogs", 1); } catch { /* an error is fine; hanging isn't */ }
+    assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0} ms`);
+  }
+});

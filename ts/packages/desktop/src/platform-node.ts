@@ -1,5 +1,5 @@
 /** The desktop platform: Node's fetch, the ws package, net/tls sockets, files in ~/.connorgo. */
-import { mkdirSync, appendFileSync, statSync, renameSync, promises as fsp } from "node:fs";
+import { mkdirSync, openSync, fstatSync, writeSync, closeSync, renameSync, promises as fsp } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import * as net from "node:net";
 import * as tls from "node:tls";
@@ -50,15 +50,24 @@ export function fileStorage(home: string): Storage {
 /** Log to the terminal (when there is one) and to ~/.connorgo/connorgo.log, kept under about 1 MB. */
 export function fileLogger(home: string, quiet = false): Logger {
   const file = join(home, "connorgo.log");
-  try { mkdirSync(home, { recursive: true, mode: 0o700 }); } catch { /* reported on first write */ }
+  let fd: number | null = null, size = 0;
+  const open = () => {
+    try { fd = openSync(file, "a", 0o600); size = fstatSync(fd).size; } catch { fd = null; }   // read-only home: terminal only
+  };
+  try { mkdirSync(home, { recursive: true, mode: 0o700 }); } catch { /* reported by open() */ }
+  open();
   const line = (level: string, msg: string) => {
-    const t = new Date();
-    const s = `${t.toISOString().replace("T", " ").slice(0, 23)} ${level} ${msg}\n`;
+    const s = `${new Date().toISOString().replace("T", " ").slice(0, 23)} ${level} ${msg}\n`;
     if (!quiet) process.stderr.write(s);
+    if (fd === null) return;
     try {
-      if ((statSync(file, { throwIfNoEntry: false })?.size ?? 0) > 1_000_000) renameSync(file, file + ".1");
-    } catch { /* first run */ }
-    try { appendFileSync(file, s); } catch { /* read-only home: terminal only */ }
+      size += writeSync(fd, s);
+      if (size > 1_000_000) {               // keep one old file, like the Python version
+        closeSync(fd);
+        try { renameSync(file, file + ".1"); } catch { /* another copy rotated it */ }
+        open();
+      }
+    } catch { /* disk full: keep going */ }
   };
   return {
     info: (m) => line("INFO", m),

@@ -1,10 +1,44 @@
 /** Minimal SGF reader -> ConnorGo game snapshot (main line only), for replaying finished games. Port of sgf.py. */
 import type { Json } from "./util";
 
-const PROP = /([A-Z]+)((?:\s*\[(?:\\.|[^\]\\])*\])+)/gs;
-const VAL = /\[((?:\\.|[^\]\\])*)\]/gs;
 
 type Node = Record<string, string[]>;
+
+const isUpper = (c: string) => c >= "A" && c <= "Z";
+const isSpace = (c: string) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v";
+
+/** Properties of one node: NAME[value][value]... (a linear scan; a regex here can be made slow by a crafted file). */
+function props(chunk: string): Node {
+  const node: Node = {};
+  let i = 0;
+  while (i < chunk.length) {
+    if (!isUpper(chunk[i])) { i++; continue; }
+    const start = i;
+    while (i < chunk.length && isUpper(chunk[i])) i++;
+    const name = chunk.slice(start, i);
+    const vals: string[] = [];
+    for (;;) {
+      let j = i;
+      while (j < chunk.length && isSpace(chunk[j])) j++;
+      if (chunk[j] !== "[") break;
+      let k = j + 1, v = "", closed = false;
+      while (k < chunk.length) {
+        const c = chunk[k];
+        if (c === "\\" && k + 1 < chunk.length) { v += c + chunk[k + 1]; k += 2; continue; }
+        if (c === "]") { closed = true; break; }
+        v += c; k++;
+      }
+      if (!closed) {                  // no ']' left anywhere after this: nothing further can be a property
+        if (vals.length) (node[name] ??= []).push(...vals);
+        return node;
+      }
+      vals.push(v.replaceAll("\\]", "]").replaceAll("\\\\", "\\"));
+      i = k + 1;
+    }
+    if (vals.length) (node[name] ??= []).push(...vals);
+  }
+  return node;
+}
 
 function nodes(sgf: string): Node[] {
   const s = sgf.includes("(;") ? sgf.slice(sgf.indexOf("(;") + 1) : sgf;
@@ -26,12 +60,7 @@ function nodes(sgf: string): Node[] {
   const res: Node[] = [];
   for (const chunk of out.join("").split("\x00")) {
     if (!chunk.trim()) continue;
-    const node: Node = {};
-    for (const m of chunk.matchAll(PROP)) {
-      const vals = [...m[2].matchAll(VAL)].map((v) => v[1].replaceAll("\\]", "]").replaceAll("\\\\", "\\"));
-      (node[m[1]] ??= []).push(...vals);
-    }
-    res.push(node);
+    res.push(props(chunk));
   }
   return res;
 }
