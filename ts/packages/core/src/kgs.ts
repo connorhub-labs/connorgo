@@ -452,10 +452,11 @@ export class KGS implements Adapter {
     } else if (ty === "GAME_UNDO_REQUEST" && this.games.has(cid)) {
       // the opponent asks to take back their last move; we answer with undo_accept or just don't (KGS has no "no")
       const g = this.games.get(cid)!;
-      const by = (m.user || {}).name ?? null;
-      g.undo = { by, role: by && by === this.user?.username ? this.meRole(g.summary.players) : this.oppRole(g), state: "asked" };
+      const role = m.role === "black" || m.role === "white" ? m.role : this.oppRole(g);   // KGS says whose undo it is
+      const by = (m.user || {}).name ?? ((g.summary.players || {})[role ?? ""] || {}).name ?? null;
+      g.undo = { by, role, state: "asked" };
       await this.hub.broadcast({ ev: "undo", server: this.name, game_id: cid, undo: g.undo });
-    } else if (ty === "CHAT" && this.games.has(cid)) {
+    } else if ((ty === "CHAT" || ty === "ANNOUNCE" || ty === "ANNOUNCE_TO_PLAYERS" || ty === "MODERATED_CHAT") && this.games.has(cid)) {
       const g = this.games.get(cid)!;
       const user = (m.user || {}).name ?? "";
       const line = { user, text: String(m.text ?? ""), t: Date.now(), mine: user === this.user?.username };
@@ -571,6 +572,11 @@ export class KGS implements Adapter {
       this.hub.platform.log.info(`KGS rejoining our game ${cid}`);
       await this.post({ type: "JOIN_REQUEST", channelId: cid });
     }
+  }
+
+  /** KGS doesn't show ordinary CHAT to the players of a game; ANNOUNCE_TO_PLAYERS reaches them (and watchers). */
+  chatType(g: KgsGame): string {
+    return this.meRole(g.summary.players) && this.phase(g) !== "finished" ? "ANNOUNCE_TO_PLAYERS" : "CHAT";
   }
 
   /** The opponent's role in one of our games. */
@@ -772,7 +778,7 @@ export class KGS implements Adapter {
         const gid = pyInt(gidRaw), g = this.games.get(gid);
         if (!g?.undo) return null;
         g.undo = null;
-        await this.post({ type: "CHAT", channelId: gid, text: "(declined the undo request)" });
+        await this.post({ type: this.chatType(g), channelId: gid, text: "(declined the undo request)" });
         await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
         return null;
       }
@@ -780,8 +786,9 @@ export class KGS implements Adapter {
         const gid = pyInt(gidRaw);
         const text = String(m.text ?? "").trim().slice(0, 1000);
         if (!text) throw new Error("Nothing to send");
-        if (!this.games.has(gid)) throw new Error("Open the game first");
-        await this.post({ type: "CHAT", channelId: gid, text });
+        const g = this.games.get(gid);
+        if (!g) throw new Error("Open the game first");
+        await this.post({ type: this.chatType(g), channelId: gid, text });
         return null;
       }
       case "add_time": {

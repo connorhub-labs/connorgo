@@ -223,18 +223,18 @@ test("KGS: undo requests both ways, chat, and adding time to the opponent's cloc
   await k.onMessage({ type: "GAME_UPDATE", channelId: 5, sgfEvents: [] });
   assert.equal((k as any).norm(5).undo, null);
   // the opponent asks; we allow it
-  await k.onMessage({ type: "GAME_UNDO_REQUEST", channelId: 5, user: { name: "xeno" } });
+  await k.onMessage({ type: "GAME_UNDO_REQUEST", channelId: 5, role: "white" });
   assert.deepEqual((k as any).norm(5).undo, { by: "xeno", role: "white", state: "asked" });
   await k.act("undo_accept", { game_id: 5 });
   assert.deepEqual(posted.at(-1), { type: "GAME_UNDO_ACCEPT", channelId: 5 });
   // asked again; this time we decline (KGS has no "no", so a line goes to the chat)
   await k.onMessage({ type: "GAME_UNDO_REQUEST", channelId: 5, user: { name: "xeno" } });
   await k.act("undo_decline", { game_id: 5 });
-  assert.equal(posted.at(-1).type, "CHAT");
+  assert.equal(posted.at(-1).type, "ANNOUNCE_TO_PLAYERS");
   assert.equal((k as any).norm(5).undo, null);
   // chat both ways
   await k.act("chat", { game_id: 5, text: "  have a good game  " });
-  assert.deepEqual(posted.at(-1), { type: "CHAT", channelId: 5, text: "have a good game" });
+  assert.deepEqual(posted.at(-1), { type: "ANNOUNCE_TO_PLAYERS", channelId: 5, text: "have a good game" });
   await assert.rejects(k.act("chat", { game_id: 5, text: "   " }), /Nothing to send/);
   await k.onMessage({ type: "CHAT", channelId: 5, user: { name: "xeno" }, text: "you too" });
   const ev = page.got.filter((e: any) => e.ev === "chat").at(-1);
