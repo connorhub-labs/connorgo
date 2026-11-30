@@ -28,7 +28,7 @@ export function coordToXy(c: string, size: number): [number, number] | null {
 
 export const xyToCoord = (x: number, y: number, size: number) => `${LET[x]}${size - y}`;
 
-export function rankVal(r: string | null | undefined): number {
+export function igsRankVal(r: string | null | undefined): number {
   let s = (r || "").trim();
   while (s && "*?+ ".includes(s[s.length - 1])) s = s.slice(0, -1);
   const m = /^(\d+)([kdp])$/.exec(s);
@@ -551,7 +551,7 @@ export class IGS implements Adapter {
         out.push({ name, rank, idle, looking: info.includes("!") });
       }
     }
-    out.sort((a, b) => (Number(!a.looking) - Number(!b.looking)) || (rankVal(b.rank) - rankVal(a.rank)));
+    out.sort((a, b) => (Number(!a.looking) - Number(!b.looking)) || (igsRankVal(b.rank) - igsRankVal(a.rank)));
     this.players = out.slice(0, 600);
   }
 
@@ -669,7 +669,7 @@ export class IGS implements Adapter {
       if (size !== "all" && (size !== "other" ? sz !== size : [9, 13, 19].includes(e.size))) continue;
       rows.push({ id: e.id, name: null, size: sz, black: { name: e.black, rank: e.brank }, white: { name: e.white, rank: e.wrank },
                   moves: e.moves, bot: false, ranked: (e.brank + e.wrank).includes("*"), handicap: e.handicap,
-                  stage: e.observers ? `${e.observers} watching` : "", _r: Math.max(rankVal(e.brank), rankVal(e.wrank)) });
+                  stage: e.observers ? `${e.observers} watching` : "", _r: Math.max(igsRankVal(e.brank), igsRankVal(e.wrank)) });
     }
     rows.sort((a, b) => b._r - a._r);
     for (const r of rows) delete r._r;

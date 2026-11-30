@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { IGS, coordToXy, rankVal, handicapPoints } from "../src/igs";
+import { IGS, coordToXy, igsRankVal, handicapPoints } from "../src/igs";
 import { latin1 } from "../src/util";
 import type { SocketConn } from "../src/platform";
 import { fakePlatform, fakeClient, until } from "./fake";
@@ -36,7 +36,7 @@ test("IGS: the same telnet lines give the page exactly what the Python version g
   assert.deepEqual(await g.profile(), fx.profile);
   assert.deepEqual(sent, fx.sent_cmds);
   for (const [c, s, o] of fx.coord) assert.deepEqual(coordToXy(c, s), o, c);
-  for (const [r, o] of fx.rank_val) assert.equal(rankVal(r), o, String(r));
+  for (const [r, o] of fx.rank_val) assert.equal(igsRankVal(r), o, String(r));
   for (const [s, n, o] of fx.handicap) assert.deepEqual(handicapPoints(s, n), o, `${s} ${n}`);
 });
 

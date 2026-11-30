@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { KGS, rankVal, kgsTime } from "../src/kgs";
+import { KGS, kgsRankVal, kgsTime } from "../src/kgs";
 import { fakePlatform, fakeClient, until } from "./fake";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "kgs.json"), "utf8"));
@@ -33,7 +33,7 @@ test("KGS: the same KGS messages give the page exactly what the Python version g
   assert.deepEqual(k.watchlist({ size: "other", from: 0, limit: 1 }), fx.watchlist[2]);
   assert.deepEqual(await k.history(), fx.history);
   assert.deepEqual(posted, fx.posted);
-  for (const [i, o] of fx.rank_val) assert.equal(rankVal(i), o, String(i));
+  for (const [i, o] of fx.rank_val) assert.equal(kgsRankVal(i), o, String(i));
   for (const [i, o] of fx.kgs_time) assert.equal(kgsTime(i), o);
 });
 

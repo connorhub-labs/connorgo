@@ -93,7 +93,7 @@ export function upstream(prop: Json): Json {
   return p;
 }
 
-export function rankVal(r: Json): number {
+export function kgsRankVal(r: Json): number {
   if (!r || typeof r !== "string") return -50;
   let s = r;
   while (s.endsWith("?")) s = s.slice(0, -1);
@@ -785,7 +785,7 @@ export class KGS implements Adapter {
                  black: { name: b.name ?? null, rank: b.rank ?? "" }, white: { name: w.name ?? null, rank: w.rank ?? "" },
                  moves: g.moveNum ?? 0, bot, ranked: g.gameType === "ranked",
                  handicap: g.handicap ?? 0, stage: g.gameType ?? null, finished: Boolean(g.over),
-                 _r: Math.max(rankVal(b.rank), rankVal(w.rank)) + (g.event ? 100 : 0) });
+                 _r: Math.max(kgsRankVal(b.rank), kgsRankVal(w.rank)) + (g.event ? 100 : 0) });
     }
     out.sort((a, b) => b._r - a._r);
     for (const x of out) delete x._r;
