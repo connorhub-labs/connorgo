@@ -561,6 +561,9 @@ async function loadPhone(){
   let d; try{ d=await (await fetch("/api/phone",{cache:"no-store"})).json(); }catch(e){ el.innerHTML=`<div class="sub">Couldn't check Tailscale.</div>`; return; }
   if(!$("#phone")) return;
   const steps=`<div class="sub" style="margin-top:6px">To use ConnorGo on your phone away from home: install <a href="https://tailscale.com/download" target="_blank" rel="noopener" style="color:var(--accent)">Tailscale</a> on this computer and on the phone, and sign in to both with the same account (Google works). Nothing is opened to the internet.</div>`;
+  if(d.already){ const u=d.url||location.origin; el.innerHTML=`<b>Phone access already works</b><div class="sub" style="margin-top:4px">You opened ConnorGo at this address, so your other devices can use it too:</div>
+      <div style="margin:6px 0;font-weight:600;word-break:break-all">${esc(u)}</div><div class="actions"><button class="b" id="pcopy">Copy link</button></div>`;
+    $("#pcopy").onclick=()=>{ navigator.clipboard?.writeText(u).then(()=>toast("Link copied ✓","ok"),()=>toast("Copy it from the screen","bad")); }; return; }
   if(!d.installed){ el.innerHTML=`<b>Use ConnorGo away from home</b>`+steps; return; }
   if(!d.running){ el.innerHTML=`<b>Tailscale is installed but not connected</b><div class="sub">Open Tailscale on this computer and sign in.</div>`+steps; return; }
   if(d.serving && d.url){ el.innerHTML=`<b>Phone access is on</b><div class="sub" style="margin-top:4px">On your phone (with Tailscale on), open:</div>

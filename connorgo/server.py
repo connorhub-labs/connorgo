@@ -1129,7 +1129,17 @@ async def tailscale(*args, timeout=8):
     return out.decode(errors="replace"), None
 
 
+def opened_remotely(request):
+    """True when this page was opened through some other address (a reverse proxy, a LAN name, Tailscale)."""
+    host = request.host.rsplit(":", 1)[0].strip("[]").lower()
+    return host not in ("localhost", "127.0.0.1", "::1")
+
+
 async def api_phone(request):
+    if opened_remotely(request):
+        # it already works from other devices (e.g. a reverse proxy like Caddy): don't offer tailscale serve,
+        # which could also clash with that proxy's port 443
+        return web.json_response({"already": True, "url": f"{request.scheme}://{request.host}"})
     out, err = await tailscale("status", "--json")
     if out is None:
         return web.json_response({"installed": "isn't installed" not in (err or ""), "error": err})
@@ -1151,6 +1161,8 @@ async def api_phone(request):
 async def api_phone_serve(request):
     if not same_origin(request):
         return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    if opened_remotely(request):
+        return web.json_response({"ok": False, "error": "ConnorGo is already reachable at this address; set up phone access from the computer itself"})
     out, err = await tailscale("serve", "--bg", str(PORT), timeout=20)
     if out is None:
         hint = " — on Linux, run it once yourself with sudo, or first run: sudo tailscale set --operator=$USER" \
