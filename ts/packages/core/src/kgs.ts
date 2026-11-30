@@ -135,6 +135,7 @@ export class KGS implements Adapter {
   games = new Map<number, KgsGame>();      // channelId -> game
   watching = new Set<number>();
   actives = new Map<number, Json>();       // channelId -> game channel (global ACTIVES list)
+  rejoining = new Set<number>();           // our games we asked to join again after signing in
   challenges = new Map<number, Json>();    // channelId -> challenge channel (global CHALLENGES list)
   listChannels = new Map<number, string>();
   rooms = new Map<number, Json>();
@@ -308,7 +309,7 @@ export class KGS implements Adapter {
       this.loginChanged = false;
       try {
         this.session = new HttpSession(this.hub.platform.http);
-        this.games.clear(); this.actives.clear(); this.challenges.clear();
+        this.games.clear(); this.actives.clear(); this.challenges.clear(); this.rejoining.clear();
         this.roomId = null; this.myChallenge = null;      // room membership and challenges end with a session
         await this.post({ type: "LOGIN", name: cred[0], password: cred[1], locale: "en_US" });
         waker = setInterval(() => { if (this.connected) this.post({ type: "WAKE_UP" }).catch(() => {}); }, 240000);
@@ -413,6 +414,7 @@ export class KGS implements Adapter {
       const target = kind === "ACTIVES" ? this.actives : kind === "CHALLENGES" ? this.challenges : null;
       if (target) {
         for (const g of m.games || []) target.set(g.channelId, g);
+        if (kind === "ACTIVES") await this.rejoinMine(m.games || []);
         if (kind === "CHALLENGES") {
           await this.hub.broadcast(this.seeksMsg());
           await this.hub.broadcast(this.botsMsg());
@@ -426,6 +428,7 @@ export class KGS implements Adapter {
         const mine = this.games.get(g.channelId);
         if (mine) Object.assign(mine.summary, g);
       }
+      if (kind === "ACTIVES") await this.rejoinMine(m.games || []);
       if (kind === "CHALLENGES") await this.hub.broadcast(this.seeksMsg());
     } else if (ty === "GAME_CONTAINER_REMOVE_GAME") {
       const kind = this.listChannels.get(cid);
@@ -539,6 +542,19 @@ export class KGS implements Adapter {
     return (t.props.get(path[path.length - 1]) || []).filter((q) => q.name === "DEAD").map((q) => [...locXy(q.loc)]);
   }
 
+  /** Our unfinished games in KGS's active list that we haven't joined (after a restart or reconnect): join them, so
+   *  they show up in My games and their clocks and moves come in. */
+  async rejoinMine(games: Json[]) {
+    for (const g of games) {
+      const cid = g.channelId;
+      if (!cid || this.games.has(cid) || this.rejoining.has(cid) || !this.meRole(g.players)) continue;
+      this.rejoining.add(cid);
+      this.watching.add(cid);
+      this.hub.platform.log.info(`KGS rejoining our game ${cid}`);
+      await this.post({ type: "JOIN_REQUEST", channelId: cid });
+    }
+  }
+
   meRole(players: Json): string | null {
     if (!this.user) return null;
     for (const [role, u] of Object.entries<Json>(players || {}))
@@ -569,7 +585,8 @@ export class KGS implements Adapter {
     const side = (c: Json) => {
       c = c || {};
       let per = c.periodsLeft ?? null;
-      if (per === null && rules.timeSystem === "byo_yomi") per = rules.byoYomiPeriods ?? 0;   // still in main time
+      // KGS sends periodsLeft 0 (or nothing) while main time lasts; in byo-yomi it counts down from the full number
+      if ((per === null || per === 0) && rules.timeSystem === "byo_yomi" && (c.time ?? 0) > 0) per = rules.byoYomiPeriods ?? 0;
       const pt = per ? (rules.byoYomiTime ?? 0) : 0;
       return { main: c.time ?? 0, periods: per || 0, period_time: pt };
     };

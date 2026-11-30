@@ -151,3 +151,44 @@ test("KGS: when someone answers our open game we send the owner's CHALLENGE_PROP
     await k.stop();
   }
 });
+
+test("KGS clock: periodsLeft 0 during main time still shows all the byo-yomi periods", () => {
+  const k = new KGS(new Hub(fakePlatform([]).platform));
+  const rules = { timeSystem: "byo_yomi", mainTime: 60, byoYomiTime: 10, byoYomiPeriods: 5 };
+  (k as any).games.set(1, { tree: { find: () => rules }, summary: {}, state: { clocks: {
+    white: { periodsLeft: 0, time: 41.5, running: true }, black: { periodsLeft: 3, time: 7 } } } });
+  (k as any).toMove = () => "white";
+  const c = k.clock(1);
+  assert.deepEqual(c.white, { main: 41.5, periods: 5, period_time: 10 });
+  assert.deepEqual(c.black, { main: 7, periods: 3, period_time: 10 });
+});
+
+test("KGS: after signing in again, our unfinished games in the active list are joined, so they're back in My games", async () => {
+  const queue: any[][] = [];
+  const f = fakePlatform([
+    (r) => {
+      if (r.method !== "POST") return undefined;
+      const msg = JSON.parse(r.body!);
+      if (msg.type === "LOGIN") {
+        queue.push([{ type: "LOGIN_SUCCESS", you: { name: "chris", rank: "5k" }, rooms: [] }]);
+        return { setCookies: ["JSESSIONID=k1; Path=/json"] };
+      }
+      if (msg.type === "GLOBAL_LIST_JOIN_REQUEST" && msg.list === "ACTIVES")
+        queue.push([{ type: "GLOBAL_GAMES_JOIN", channelId: 40, containerType: "ACTIVES", games: [
+          { channelId: 900, gameType: "free", players: { black: { name: "chris" }, white: { name: "xenograph" } } },
+          { channelId: 901, gameType: "free", players: { black: { name: "a" }, white: { name: "b" } } }] }]);
+      return {};
+    },
+    (r) => r.method === "GET" ? { text: JSON.stringify({ messages: queue.shift() || [] }) } : undefined,
+  ]);
+  f.files.set("logins/kgs.cred", "chris\npw\n");
+  const k = new KGS(new Hub(f.platform));
+  await k.start();
+  try {
+    const joins = () => f.requests.filter((q) => q.method === "POST").map((q) => JSON.parse(q.body!)).filter((m) => m.type === "JOIN_REQUEST");
+    await until(() => joins().some((m) => m.channelId === 900));
+    assert.ok(!joins().some((m) => m.channelId === 901), "only our own games");
+  } finally {
+    await k.stop();
+  }
+});

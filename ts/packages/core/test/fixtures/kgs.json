@@ -1301,6 +1301,10 @@
  ],
  "posted": [
   {
+   "type": "JOIN_REQUEST",
+   "channelId": 77
+  },
+  {
    "type": "JOIN_ARCHIVE_REQUEST",
    "name": "chris"
   },

@@ -96,6 +96,7 @@ class KGS:
         self.games = {}        # channelId -> {"tree", "summary", "state", "players"}
         self.watching = set()
         self.actives = {}      # channelId -> game channel (global ACTIVES list)
+        self.rejoining = set()  # our games we asked to join again after signing in
         self.challenges = {}   # channelId -> challenge channel (global CHALLENGES list)
         self.list_channels = {}
         self.rooms = {}        # channelId -> name
@@ -242,7 +243,7 @@ class KGS:
                 continue
             try:
                 self.session = aiohttp.ClientSession()
-                self.games.clear(); self.actives.clear(); self.challenges.clear()
+                self.games.clear(); self.actives.clear(); self.challenges.clear(); self.rejoining.clear()
                 self.room_id, self.my_challenge = None, None    # room membership and challenges end with a session
                 try:
                     await self.post({"type": "LOGIN", "name": cred[0], "password": cred[1], "locale": "en_US"})
@@ -362,6 +363,8 @@ class KGS:
             if target is not None:
                 for g in m.get("games", []):
                     target[g["channelId"]] = g
+                if kind == "ACTIVES":
+                    await self.rejoin_mine(m.get("games", []))
                 if kind == "CHALLENGES":
                     await self.hub.broadcast(self.seeks_msg())
                     await self.hub.broadcast(self.bots_msg())
@@ -373,6 +376,8 @@ class KGS:
                     target[g["channelId"]] = g
                 if g["channelId"] in self.games:
                     self.games[g["channelId"]]["summary"].update(g)
+            if kind == "ACTIVES":
+                await self.rejoin_mine(m.get("games", []))
             if kind == "CHALLENGES":
                 await self.hub.broadcast(self.seeks_msg())
         elif ty == "GAME_CONTAINER_REMOVE_GAME":
@@ -496,6 +501,17 @@ class KGS:
             return []
         return [list(loc_xy(q.get("loc"))) for q in t.props.get(path[-1], []) if q.get("name") == "DEAD"]
 
+    async def rejoin_mine(self, games):
+        """Our unfinished games in KGS's active list that we haven't joined (after a restart): join them."""
+        for g in games:
+            cid = g.get("channelId")
+            if not cid or cid in self.games or cid in self.rejoining or not self.me_role(g.get("players")):
+                continue
+            self.rejoining.add(cid)
+            self.watching.add(cid)
+            log.info("KGS rejoining our game %s", cid)
+            await self.post({"type": "JOIN_REQUEST", "channelId": cid})
+
     def me_role(self, players):
         if not self.user:
             return None
@@ -523,8 +539,9 @@ class KGS:
         def side(c):
             c = c or {}
             per = c.get("periodsLeft")
-            if per is None and rules.get("timeSystem") == "byo_yomi":
-                per = rules.get("byoYomiPeriods", 0)      # still in main time: all periods left
+            # KGS sends periodsLeft 0 (or nothing) while main time lasts; in byo-yomi it counts down from the full number
+            if not per and rules.get("timeSystem") == "byo_yomi" and (c.get("time") or 0) > 0:
+                per = rules.get("byoYomiPeriods", 0)
             pt = rules.get("byoYomiTime", 0) if per else 0
             return {"main": c.get("time", 0), "periods": per or 0, "period_time": pt}
         cl = g["state"].get("clocks") or {}
