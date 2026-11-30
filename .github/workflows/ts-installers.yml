@@ -250,9 +250,9 @@ jobs:
           test -f ~/.local/share/applications/connorgo.desktop
       - name: Update it to a newer release (served locally) and check it restarts as that version
         run: |
-          (node ts/tools/fake-release.js ts/build/next 99.0.0 8199 &)
+          (node ts/tools/fake-release.js ts/build/next 99.0.0 8198 &)
           pkill -f "connorgo.js serve" || true; sleep 1
-          export CONNORGO_UPDATE_RAW=http://127.0.0.1:8199/raw CONNORGO_RELEASE_API=http://127.0.0.1:8199/api/ CONNORGO_NO_UPDATE_CHECK=1
+          export CONNORGO_UPDATE_RAW=http://127.0.0.1:8198/raw CONNORGO_RELEASE_API=http://127.0.0.1:8198/api/ CONNORGO_NO_UPDATE_CHECK=1
           if systemctl --user show-environment >/dev/null 2>&1; then ~/.local/bin/connorgo autostart on; else (~/.local/bin/connorgo serve > /tmp/s.log 2>&1 &); fi
           sleep 4
           node ts/tools/update-e2e.js 99.0.0 || { cat ~/.connorgo/update.log; exit 1; }

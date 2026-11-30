@@ -103,7 +103,7 @@ jobs:
         working-directory: ts/packages/mobile/ios/App
         run: |
           V="$(sed -nE 's/^version *= *"([^"]+)".*/\1/p' ../../../../../pyproject.toml)"
-          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphonesimulator \
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
             MARKETING_VERSION="$V" CURRENT_PROJECT_VERSION=1 CODE_SIGNING_ALLOWED=NO build | tail -20
           APP="$(find "$RUNNER_TEMP/dd/Build/Products" -name App.app -maxdepth 2 | head -1)"
