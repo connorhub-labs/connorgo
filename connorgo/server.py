@@ -13,9 +13,11 @@ Fox (fox.py, reverse-engineered gateway protocol; watching only).
 Your data lives in CONNORGO_HOME (default ~/.connorgo): logins/<server>.cred (line 1 username, line 2 password,
 mode 0600), logins/ogs.oauth.json, gamelogs/, settings.json. Nothing leaves this computer except to the Go servers.
 """
-import asyncio, json, logging, os, sys, time, pathlib
+import asyncio, json, logging, mimetypes, os, sys, time, pathlib
 import aiohttp
 from aiohttp import web
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")   # home-screen install
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOME_DIR = pathlib.Path(os.environ.get("CONNORGO_HOME", pathlib.Path.home() / ".connorgo")).expanduser()
