@@ -112,6 +112,7 @@ button.b{border-radius:12px;min-height:44px}
 #pbtm{margin:8px 0 0}
 .actions.g2{display:grid;grid-template-columns:1fr 1fr}
 .undo-ask{margin-top:10px;padding:10px 12px;border:1px solid var(--accent);border-radius:12px;background:rgba(127,208,189,.08)}
+details.more{margin-top:10px}details.more summary{cursor:pointer;color:var(--accent);margin-bottom:8px}details.more input[type=number],details.more input:not([type]){width:100%}
 #gchat{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 #gchatlog{max-height:170px;overflow-y:auto;font-size:14px;line-height:1.4}
 #gchatlog .cl{padding:2px 0;word-wrap:break-word}
@@ -408,6 +409,13 @@ function onEvent(m){
     case "seeks": S.seeks[m.server]=m.seeks; if(S.tab==="play"&&!S.game&&S.srv===m.server) renderSeeks(); break;
     case "bots": S.bots[m.server]=m.bots; if(S.tab==="bots"&&!S.game&&S.srv===m.server) renderBots(); break;
     case "notice": toast(m.text,"wait",6000); break;
+    case "seek_answers": S.answers=Object.assign(S.answers||{},{[m.server]:m}); renderAnswers();
+      if((m.answers||[]).length && !(S.tab==="play"&&S.srv===m.server)) toast(`${m.answers[m.answers.length-1].name} wants to play your ${LABEL[m.server]} game — see Play`,"wait",8000);
+      break;
+    case "invite": S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&i.challenge_id===m.challenge_id)).concat([m]);
+      play("start"); toast(`${m.from} invites you to a game on ${LABEL[m.server]} — see Play`,"wait",10000); renderInvites(); break;
+    case "automatch": { const sv=S.status?.servers?.[m.server]; if(sv) sv.automatch=m.on;
+      if(S.tab==="play"&&S.srv===m.server&&!S.game&&$("#amcard")){ $("#amcard").outerHTML=automatchHTML(m.server); wireAutomatch(m.server); } } break;
     case "game":
       if(m.game && m.game.phase==="finished" && m.game.me) markHistStale();
       if(S.game && S.game.server===m.server && S.game.id==m.game.id){
@@ -776,15 +784,38 @@ function renderGames(){
 
 const SIZES=[19,13,9];
 const TIMES=[["live","Live ~10 min"],["live_fast","Live ~5 min"],["blitz","Blitz"],["correspondence","Correspondence / slow"]];
-function formHTML(prefix){
+function playCaps(k){ return S.status?.servers?.[k]?.play_caps||null; }
+function formHTML(prefix,k){
+  const c=k?playCaps(k):null;
+  const more=c?`<details class="more" id="${prefix}more"><summary>More options</summary><div class="grid2">
+    ${c.handicap?`<label class="f">Handicap<select id="${prefix}handicap">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?n+" stones":"None"}</option>`).join("")}</select></label>`:""}
+    ${c.komi?`<label class="f">Komi<input id="${prefix}komi" type="number" step="0.5" min="-100" max="100" placeholder="6.5"></label>`:""}
+    ${c.rules?`<label class="f">Rules<select id="${prefix}rules">${c.rules.map(r=>`<option value="${r}">${({japanese:"Japanese",chinese:"Chinese",aga:"AGA",new_zealand:"New Zealand"})[r]||r}</option>`).join("")}</select></label>`:""}
+    ${c.custom_time?`<label class="f">Main time (min)<input id="${prefix}main" type="number" min="0" max="600" placeholder="as Time"></label>
+      <label class="f">Byo-yomi (s × periods)<span class="row" style="gap:4px"><input id="${prefix}byo" type="number" min="0" max="600" placeholder="30" style="width:50%"><input id="${prefix}per" type="number" min="1" max="25" placeholder="5" style="width:50%"></span></label>`:""}
+    </div>
+    ${c.invite?`<label class="f" style="margin-top:8px">Invite a player (optional)<input id="${prefix}opp" placeholder="their ${esc(LABEL[k])} name" autocomplete="off" autocapitalize="off"></label>`:""}
+    ${c.private?`<label class="sub"><input type="checkbox" id="${prefix}private"> Private (not listed; private games can't be ranked)</label>`:""}
+    ${c.choose?`<label class="sub"><input type="checkbox" id="${prefix}choose"> Let me choose who plays (otherwise the first to answer starts)</label>`:""}
+    ${c.ranked_19_only?`<div class="sub">Ranked needs 19×19 and at most 6 handicap stones; otherwise the game is posted as free.</div>`:""}
+    </details>`:"";
   return `<div class="grid2">
     <label class="f">Board<select id="${prefix}size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
     <label class="f">Time<select id="${prefix}time">${TIMES.map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select></label>
     <label class="f">Your colour<select id="${prefix}color"><option value="automatic">Automatic</option><option value="black">Black</option><option value="white">White</option></select></label>
-    <label class="f">Ranked<select id="${prefix}ranked"><option value="0">No</option><option value="1">Yes</option></select></label></div>`;
+    <label class="f">Ranked<select id="${prefix}ranked"><option value="0">No</option><option value="1">Yes</option></select></label></div>${more}`;
 }
 function formVals(prefix){
-  return {size:+$("#"+prefix+"size").value, time:$("#"+prefix+"time").value, color:$("#"+prefix+"color").value, ranked:$("#"+prefix+"ranked").value==="1"};
+  const v={size:+$("#"+prefix+"size").value, time:$("#"+prefix+"time").value, color:$("#"+prefix+"color").value, ranked:$("#"+prefix+"ranked").value==="1"};
+  const val=id=>{ const e=$("#"+prefix+id); return e?e.value.trim():""; }, chk=id=>{ const e=$("#"+prefix+id); return !!(e&&e.checked); };
+  if($("#"+prefix+"handicap")) v.handicap=+val("handicap");
+  if(val("komi")!=="") v.komi=+val("komi");
+  if($("#"+prefix+"rules")) v.rules=val("rules");
+  if(val("main")!==""||val("byo")!==""){ v.main_time=Math.round(+(val("main")||10)*60); v.byo_time=+(val("byo")||0); v.byo_periods=+(val("per")||5); }
+  if(val("opp")) v.opponent=val("opp");
+  if($("#"+prefix+"private")) v.private=chk("private");
+  if($("#"+prefix+"choose")) v.auto_accept=!chk("choose");
+  return v;
 }
 let playFilter={size:"all",speed:"all"};
 let igsFilter={near:false,looking:false,active:false,ranked:false};
@@ -816,8 +847,8 @@ const PULL=new Set(["igs","dgs","tygem"]);   // servers whose open-game list is 
 function renderPlay(){
   const el=$("#v-play"), k=S.srv, l=LABEL[k];
   let top="";
-  if(k==="ogs"||k==="kgs") top=`<div class="card" id="np"><b>Post an open game</b><div class="sub" style="margin-bottom:8px">Anyone on ${l} can accept it.${k==="kgs"?" Your KGS games are live: keep this page open while you wait.":""}</div>${formHTML("s_")}
-      <div class="actions"><button class="b pri" id="post">Post game</button></div></div>`;
+  if(k==="ogs"||k==="kgs") top=`<div id="invites"></div><div id="answers"></div><div class="card" id="np"><b>Post an open game</b><div class="sub" style="margin-bottom:8px">Anyone on ${l} can accept it${playCaps(k)?.invite?", or invite one player under More options":""}.${k==="kgs"?" Your KGS games are live: keep this page open while you wait.":""}</div>${formHTML("s_",k)}
+      <div class="actions"><button class="b pri" id="post">Post game</button></div></div>${playCaps(k)?.automatch?automatchHTML(k):""}`;
   else if(k==="fox") top=`<div class="card"><b>Automatch on Fox</b><div class="sub" style="margin-bottom:8px">Fox pairs you with someone near your rank (Chinese rules). The match is accepted automatically. Keep this page open while it searches — and don't have the Fox app open at the same time, or Fox will sign one of them out.</div>
       <div class="grid2"><label class="f">Board<select id="s_size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
       <label class="f">Time<select id="s_time"><option value="live">19×19: 5 min + 3×30s · 13×13: 15 min</option><option value="correspondence">19×19: 20 min + 3×60s</option><option value="blitz">1 min + 3×20s</option></select></label></div>
@@ -838,7 +869,10 @@ function renderPlay(){
   if($("#fs")) $("#fs").value=playFilter.size;
   if($("#post")) $("#post").onclick=()=>(k==="playgo"||k==="fox")
       ? submit("Starting search","create_seek",{size:+$("#s_size").value,time:$("#s_time").value},"Searching ✓ — the game opens in My games when "+l+" finds someone").catch(()=>{})
-      : submit(k==="igs"?"Marking you as looking":"Posting game","create_seek",formVals("s_"),k==="igs"?"You're up ✓ — challenges will show at the top":"Game posted ✓ — waiting for an opponent").then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{});
+      : (()=>{ const v=formVals("s_");
+          return submit(k==="igs"?"Marking you as looking":v.opponent?"Sending invitation":"Posting game","create_seek",v,
+            k==="igs"?"You're up ✓ — challenges will show at the top":v.opponent?`Invitation sent ✓ — the game starts when ${v.opponent} accepts`:"Game posted ✓ — waiting for an opponent"); })()
+          .then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{});
   $("#fs").onchange=e=>{playFilter.size=e.target.value; renderSeeks()};
   if($("#fsp")){ $("#fsp").value=playFilter.speed; $("#fsp").onchange=e=>{playFilter.speed=e.target.value; renderSeeks()}; }
   if($("#sref")) $("#sref").onclick=()=>pullSeeks(true);
@@ -849,7 +883,61 @@ function renderPlay(){
       el.onchange=()=>{ igsFilter[key]=chk?el.checked:el.value; save(); };
     }
   }
+  if($("#s_opp")) $("#s_opp").oninput=()=>{ $("#post").textContent=$("#s_opp").value.trim()?"Send invitation":"Post game"; };
+  if(playCaps(k)?.automatch) wireAutomatch(k);
+  renderAnswers(); renderInvites();
   if(PULL.has(k)) pullSeeks(false); else renderSeeks();
+}
+/* people who answered our open game, when we chose to pick the opponent ourselves */
+function renderAnswers(){
+  const box=$("#answers"); if(!box) return; const k=S.srv;
+  const my=S.answers?.[k] ?? S.status?.servers?.[k]?.my_seek ?? null;
+  const list=(my&&my.answers)||[];
+  if(!list.length){ box.innerHTML=""; return; }
+  box.innerHTML=`<div class="card"><b>Who wants to play your game</b><div class="sub" style="margin-bottom:6px">Pick one to start; declining tells them no.</div>
+    ${list.map(a=>`<div class="row" style="gap:6px;margin-top:6px"><div class="grow"><b>${esc(a.name)}</b> <span class="sub">${esc(a.rank||"")}</span></div>
+      <button class="b pri" data-ans="${esc(a.name)}">Play</button><button class="b" data-dec="${esc(a.name)}">Decline</button></div>`).join("")}</div>`;
+  box.querySelectorAll("[data-ans]").forEach(b=>b.onclick=()=>{ b.disabled=true; submit("Starting the game","answer_accept",{name:b.dataset.ans},"Starting ✓ — the game opens in a moment").catch(()=>{ b.disabled=false; }); });
+  box.querySelectorAll("[data-dec]").forEach(b=>b.onclick=()=>{ b.disabled=true; submit("Declining","answer_decline",{name:b.dataset.dec},"Declined ✓").catch(()=>{ b.disabled=false; }); });
+}
+/* game invitations from other players */
+function renderInvites(){
+  const box=$("#invites"); if(!box) return; const k=S.srv;
+  const list=(S.invites||[]).filter(i=>i.server===k);
+  if(!list.length){ box.innerHTML=""; return; }
+  box.innerHTML=list.map((i,n)=>`<div class="card"><b>${esc(i.from)} invites you to play</b><div class="sub">${esc(i.text||"")}</div>
+    <div class="actions"><button class="b pri" data-inv="${n}">Accept</button><button class="b" data-ign="${n}">Ignore</button></div></div>`).join("");
+  const drop=i=>{ S.invites=S.invites.filter(x=>x!==i); renderInvites(); };
+  box.querySelectorAll("[data-inv]").forEach(b=>b.onclick=async()=>{ const i=list[+b.dataset.inv]; b.disabled=true;
+    try{ const d=await submit("Accepting the invitation","accept_seek",{challenge_id:i.challenge_id,room_id:i.room_id},"Game accepted ✓"); drop(i); if(d&&d.game_id) openGame(k,d.game_id); }
+    catch(e){ b.disabled=false; if(/isn't open/.test(e.message)) drop(i); } });
+  box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=()=>drop(list[+b.dataset.ign]));
+}
+function automatchHTML(k){
+  const on=!!S.status?.servers?.[k]?.automatch;
+  let saved={}; try{ saved=JSON.parse(localStorage.getItem("cg_am_"+k)||"{}"); }catch(e){}
+  const rk=saved.rank||"20k";
+  return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
+    <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near the rank you give. The game opens here when it starts; keep this page open.</div>
+    <div class="grid2"><label class="f">Your rank<select id="am_rank">${[...Array(30)].map((_,i)=>(30-i)+"k").map(r=>`<option${r===rk?" selected":""}>${r}</option>`).join("")}</select></label>
+    <label class="f">Most handicap<select id="am_hc">${[0,1,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}"${n===(saved.max_handicap??3)?" selected":""}>${n}</option>`).join("")}</select></label></div>
+    <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">
+    ${[["blitz","Blitz"],["fast","Fast"],["medium","Medium"]].map(([v,l])=>`<label class="sub"><input type="checkbox" class="am_sp" value="${v}" ${(saved.speeds||["fast","medium"]).includes(v)?"checked":""}> ${l}</label>`).join("")}
+    <label class="sub"><input type="checkbox" id="am_rk" ${saved.ranked!==false?"checked":""}> Ranked OK</label>
+    <label class="sub"><input type="checkbox" id="am_fr" ${saved.free!==false?"checked":""}> Free OK</label>
+    <label class="sub"><input type="checkbox" id="am_bot" ${saved.robots?"checked":""}> Bots OK</label></div>
+    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`;
+}
+function wireAutomatch(k){
+  const b=$("#am_go"); if(!b) return;
+  b.onclick=()=>{
+    const on=!!S.status?.servers?.[k]?.automatch;
+    if(on) return submit("Stopping automatch","automatch_stop",{},"Automatch stopped ✓").catch(()=>{});
+    const o={rank:$("#am_rank").value,max_handicap:+$("#am_hc").value,speeds:[...document.querySelectorAll(".am_sp:checked")].map(x=>x.value),
+             ranked:$("#am_rk").checked,free:$("#am_fr").checked,robots:$("#am_bot").checked};
+    try{ localStorage.setItem("cg_am_"+k,JSON.stringify(o)); }catch(e){}
+    submit("Starting automatch","automatch_start",o,"Searching ✓ — the game opens here when "+LABEL[k]+" finds someone").catch(()=>{});
+  };
 }
 async function pullSeeks(loud){
   const k=S.srv; if(srvState(k)[0]==="off") { renderSeeks(); return; }
@@ -1193,6 +1281,7 @@ function renderActions(){
   } else if(g.phase==="finished"){
     const w=g.winner? (g.winner==="black"?g.black.name:g.white.name):null;
     stt.innerHTML=`<b>Game over.</b> ${w?esc(w)+" wins":""} ${g.outcome?("by "+esc(g.outcome)):""}`;
+    if(g.me && (g.caps||{}).rematch && !g.archived) h+=`<button class="b" id="a-rematch">Rematch</button>`;
   }
   a.innerHTML=h; a.classList.toggle("g2", g.phase==="play" && !!g.me);
   const on=(id,f)=>{const e=$("#"+id); if(e) e.onclick=f};
@@ -1202,6 +1291,7 @@ function renderActions(){
   on("a-acc",()=>gsubmit("Accepting score","accept_score",g.done_id!=null?{done_id:g.done_id}:{},"Score accepted ✓ — waiting for opponent").catch(()=>{}));
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
   on("a-undo",()=>gsubmit("Asking for an undo","undo_request",{},"Undo requested ✓ — waiting for your opponent").catch(()=>{}));
+  on("a-rematch",()=>gsubmit("Inviting to a rematch","rematch",{},"Rematch invitation sent ✓ — the game starts when they accept").catch(()=>{}));
   on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
   renderUndo(); renderChat();
 }

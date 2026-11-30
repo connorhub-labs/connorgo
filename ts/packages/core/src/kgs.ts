@@ -170,7 +170,7 @@ interface KgsGame {
 }
 
 /** What a KGS game lets a player do in ConnorGo (the page shows only these controls). */
-export const KGS_CAPS = { undo: true, chat: true, add_time: true };
+export const KGS_CAPS = { undo: true, chat: true, add_time: true, rematch: true };
 
 export class KGS implements Adapter {
   readonly name = "kgs";
@@ -219,6 +219,14 @@ export class KGS implements Adapter {
   status(): Json {
     const st: Json = { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
     if (this.elsewhere) st.elsewhere = true;
+    if (this.user) {
+      // what the page can offer for starting games here
+      st.play_caps = { handicap: true, komi: true, rules: KGS_RULES, private: true, invite: true, choose: true,
+                       custom_time: true, automatch: true, rematch: true, ranked_19_only: true };
+      st.automatch = Boolean(this.automatch);
+      st.my_seek = this.myChallenge ? { challenge_id: this.myChallenge, invitee: this.invitee, choose: !this.autoAccept,
+                                        answers: [...this.answers.values()].map((x) => ({ name: x.name, rank: x.rank })) } : null;
+    }
     return st;
   }
 
@@ -577,6 +585,13 @@ export class KGS implements Adapter {
           this.hub.platform.log.info(`KGS submitting ${JSON.stringify(this.fillMe(prop))}`);
           await this.post({ type: "CHALLENGE_SUBMIT", channelId: cid, ...this.fillMe(prop) });
         }
+      }
+    } else if (ty === "AUTOMATCH_STATUS") {
+      // the server's word on whether automatch is on (it turns itself off once it finds a game)
+      const on = Boolean(m.enabled);
+      if (on !== Boolean(this.automatch)) {
+        this.automatch = on ? (this.automatch || {}) : null;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on, prefs: this.automatch });
       }
     } else if (ty === "CONVO_JOIN") {
       const who = (m.user || {}).name;

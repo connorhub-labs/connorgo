@@ -67,7 +67,9 @@ test("KGS signs in over the long poll, and stops for a wrong password", async ()
   await k.start();
   try {
     await until(() => k.connected);
-    assert.deepEqual(k.status(), { label: "KGS", connected: true, user: { id: "chris", username: "chris", rank: "5k" }, error: null, signed_in: true });
+    const { play_caps, automatch, my_seek, ...st } = k.status();
+    assert.deepEqual(st, { label: "KGS", connected: true, user: { id: "chris", username: "chris", rank: "5k" }, error: null, signed_in: true });
+    assert.equal(play_caps.invite, true); assert.equal(automatch, false); assert.equal(my_seek, null);
     const posts = () => f.requests.filter((r) => r.method === "POST").map((r) => JSON.parse(r.body!).type);
     await until(() => posts().length >= 3);              // the two list joins go out right after LOGIN_SUCCESS
     const sent = posts();
@@ -213,7 +215,7 @@ test("KGS: undo requests both ways, chat, and adding time to the opponent's cloc
                 { type: "CHILD_ADDED", nodeId: 0, childNodeId: 1 }, { type: "ACTIVATED", nodeId: 1, prevNodeId: 0 },
                 props(1, [{ name: "MOVE", color: "black", loc: { x: 4, y: 4 } }])] });
   const g = (k as any).norm(5);
-  assert.deepEqual(g.caps, { undo: true, chat: true, add_time: true });
+  assert.deepEqual(g.caps, { undo: true, chat: true, add_time: true, rematch: true });
   assert.equal(g.me, "black");
   // we ask for an undo (we have a move on the board)
   await k.act("undo_request", { game_id: 5 });
