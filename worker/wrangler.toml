@@ -5,10 +5,14 @@ compatibility_date = "2026-11-01"
 [vars]
 REPORTS_REPO = "connorhub-labs/connorgo-reports"
 
-# wrangler kv namespace create RATE  → paste the id here
-[[kv_namespaces]]
-binding = "RATE"
-id = "REPLACE_WITH_KV_ID"
+# The daily limits live in one Durable Object (free plan: SQLite-backed). It replaced the KV namespace RATE.
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "Limiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Limiter"]
 
 # Secrets (never in this file):
 #   wrangler secret put GITHUB_TOKEN   fine-grained token, Issues read/write on connorhub-labs/connorgo-reports only

@@ -4,6 +4,28 @@ ConnorGo checks this file and the version in `pyproject.toml` to tell you about 
 To release: add a `## x.y.z` section at the top with short bullet points people will read, then bump `version` in
 `pyproject.toml` to match. Every install sees it within a day.
 
+## 0.9.7
+
+The rest of the code review: many small fixes across ConnorGo.
+
+- Problem reports: work for people whose computer username is part of "ConnorGo" (like "connor"), only read the end
+  of long logs, and say plainly to check the preview for anything private before sending.
+- Finished games: game records with large or rectangular boards, setup ranges, results on later nodes or a move in
+  the first node now replay correctly; DGS records with variations show only the main line; a game whose only board
+  came from opening it can be replayed.
+- KGS: accepting a score only approves the dead stones you were shown. IGS: a rejected resign, "done" or watch
+  request shows the error instead of pretending it worked. DGS: a move that went through isn't reported as failed
+  when the board refresh after it fails.
+- PlayGo, Fox and Tygem: open, search and bot-game edge cases; Tygem passes are credited to the right player, and
+  finished AI games no longer pile up in memory.
+- The page: game cards work from the keyboard, a game that fails to open says so with Try again, late replies can't
+  replace a newer screen (Watch filters, game records, logins, move confirmations), a problem report you're writing
+  survives the Me screen refreshing, and turning on two experimental servers quickly keeps both on.
+- Security: the live connection now requires ConnorGo's own page (like everything else), OGS sign-in links expire
+  properly and an older one can't replace a newer one, and saved account names no longer appear in ConnorGo's log.
+- Start at login works with home folders that contain spaces (Linux) or symbols (Mac).
+- Report service: exact daily limits and no sender tag in reports (the service has to be redeployed for this).
+
 ## 0.9.6
 
 Fixes for the experimental servers (PlayGo, Fox, Tygem), from the code review:

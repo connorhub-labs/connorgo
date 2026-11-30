@@ -122,6 +122,8 @@ class GameLog:
         if gid is not None and self.is_mine(server, gid) and (op in GAME_OPS or op not in ("watchlist", "seeks", "bots", "games")):
             res = result if op != "open" else {"snapshot": result}
             self.write(server, gid, "action", op=op, args=args, ok=ok, error=error, result=res, ms=ms)
+            if op == "open" and ok and isinstance(result, dict) and result.get("moves") is not None:
+                self.write(server, gid, "event", ev="game", game=result)   # so the game replays from the log
 
     # ---- completed games, read back from the logs ----
     @staticmethod
@@ -178,11 +180,15 @@ class GameLog:
     def history(self, limit=300):
         if not hasattr(self, "_hcache"):
             self._hcache = {}
-        out = []
-        for p in sorted(DIR.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True):
+        out, files = [], []
+        for p in DIR.glob("*.jsonl"):
             if p.name.startswith("actions-"):
                 continue
-            mt = p.stat().st_mtime
+            try:
+                files.append((p.stat().st_mtime, p))
+            except OSError:
+                continue                  # removed while we were looking
+        for mt, p in sorted(files, key=lambda x: x[0], reverse=True):
             c = self._hcache.get(p.name)
             if not c or c[0] != mt:
                 try:
@@ -213,8 +219,9 @@ class GameLog:
             self.write(server, gid, "raw", dir=direction, **data)
 
     def client(self, server, gid, text, extra=None):
-        if gid is not None and server:
-            self.mark(server, gid, "page reported a problem")
+        if gid is not None and server and self.is_mine(server, gid):
             self.write(server, gid, "client", text=text, extra=extra)
+        elif gid is not None and server:
+            self.write_actions(op="client", server=server, game_id=gid, text=text, extra=extra)
         else:
             self.write_actions(op="client", server=server, text=text, extra=extra)

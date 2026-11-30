@@ -42,36 +42,79 @@ def _nodes(sgf):
     return nodes
 
 
-def _pt(v, size):
-    if not v or len(v) < 2 or (v == "tt" and size <= 19):
+def _idx(ch):
+    """SGF coordinate letter: a-z = 0-25, A-Z = 26-51 (boards over 26 lines)."""
+    if "a" <= ch <= "z":
+        return ord(ch) - 97
+    if "A" <= ch <= "Z":
+        return ord(ch) - 65 + 26
+    return -1
+
+
+def _pt(v, size, height=None):
+    h = height or size
+    if not v or len(v) < 2 or (v == "tt" and size <= 19 and h <= 19):
         return [-1, -1]
-    x, y = ord(v[0]) - 97, ord(v[1]) - 97
-    if not (0 <= x < size and 0 <= y < size):
+    x, y = _idx(v[0]), _idx(v[1])
+    if not (0 <= x < size and 0 <= y < h):
         return [-1, -1]
     return [x, y]
 
 
+def _pts(vals, w, h):
+    """Setup points, expanding compressed ranges like AB[aa:bb] (four stones)."""
+    out = []
+    for v in vals:
+        if ":" in v:
+            a, b = v.split(":", 1)
+            p, q = _pt(a, w, h), _pt(b, w, h)
+            if p[0] < 0 or q[0] < 0:
+                continue
+            for x in range(min(p[0], q[0]), max(p[0], q[0]) + 1):
+                for y in range(min(p[1], q[1]), max(p[1], q[1]) + 1):
+                    out.append([x, y])
+        else:
+            pt = _pt(v, w, h)
+            if pt[0] >= 0:
+                out.append(pt)
+    return out
+
+
+INFO = ("RE", "PB", "PW", "BR", "WR", "KM", "RU", "DT", "GN", "HA", "TM")
+
+
 def to_snapshot(sgf, server, gid, me_name=None, url=None):
+    if "(;" not in sgf:
+        raise ValueError("not an SGF game record")      # e.g. an error page: let the caller fall back to the log
     nodes = _nodes(sgf)
     if not nodes:
         raise ValueError("empty SGF")
     root = nodes[0]
-    g = lambda k, d="": (root.get(k) or [d])[0]
+    info = dict(root)
+    for n in nodes[1:]:                  # game info may sit on a later main-line node
+        for k in INFO:
+            if k in n and k not in info:
+                info[k] = n[k]
+    g = lambda k, d="": (info.get(k) or [d])[0]
     try:
-        size = int(re.match(r"\d+", g("SZ", "19")).group())
+        dims = [int(x) for x in re.findall(r"\d+", g("SZ", "19"))[:2]] or [19]
+        width, height = dims[0], dims[-1]            # SZ[19] or rectangular SZ[9:13]
     except Exception:
-        size = 19
-    init = {"black": [_pt(v, size) for v in root.get("AB", [])], "white": [_pt(v, size) for v in root.get("AW", [])]}
+        width = height = 19
+    size = width
+    init = {"black": _pts(root.get("AB", []), width, height), "white": _pts(root.get("AW", []), width, height)}
     moves, first = [], None
-    for n in nodes[1:]:
+    for i, n in enumerate(nodes):
         for col in ("B", "W"):
-            if col in n:
+            if col in n:                 # a move in the root is legal too (rare)
                 if first is None:
                     first = "black" if col == "B" else "white"
-                moves.append(_pt(n[col][0], size))
-        if "AB" in n or "AW" in n:            # setup mid-game (e.g. KGS free handicap placed as setup)
-            init["black"] += [_pt(v, size) for v in n.get("AB", [])]
-            init["white"] += [_pt(v, size) for v in n.get("AW", [])]
+                moves.append(_pt(n[col][0], width, height))
+        if i and ("AB" in n or "AW" in n) and not moves:
+            # setup before the first move (e.g. KGS free handicap placed as setup). Setup edits after moves have
+            # started (reviews) can't be shown in a replay of moves, so they're left out rather than misplaced
+            init["black"] += _pts(n.get("AB", []), width, height)
+            init["white"] += _pts(n.get("AW", []), width, height)
     re_ = g("RE")
     winner = "black" if re_[:1].upper() == "B" else "white" if re_[:1].upper() == "W" else None
     rest = re_[2:] if len(re_) > 2 else ""
@@ -85,7 +128,7 @@ def to_snapshot(sgf, server, gid, me_name=None, url=None):
     except ValueError:
         komi = None
     tm = g("TM")
-    return {"server": server, "id": gid, "name": g("GN") or None, "width": size, "height": size,
+    return {"server": server, "id": gid, "name": g("GN") or None, "width": width, "height": height,
             "black": {"id": pb, "name": pb, "rank": g("BR")}, "white": {"id": pw, "name": pw, "rank": g("WR")},
             "initial": init, "initial_player": first or ("white" if init["black"] and not init["white"] else "black"),
             "handicap": int(g("HA", "0") or 0) if g("HA", "0").isdigit() else 0, "free_handicap": False,

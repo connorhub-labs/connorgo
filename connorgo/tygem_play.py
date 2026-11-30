@@ -287,6 +287,8 @@ class HumanGame:
     def toggle_dead(self, x, y):
         if self.phase != "stone removal":
             raise RuntimeError("Not counting yet")
+        if not (0 <= x < self.n and 0 <= y < self.n):
+            raise RuntimeError("That point isn't on the board")
         if self.result_mine:
             raise RuntimeError("You've already accepted this count — reject it first to change the dead stones")
         if not self.board.b[y][x]:
@@ -536,9 +538,15 @@ class PlaySession:
 
     async def find(self, uid):
         """FIND_REQ 163 (id[15] geuk) -> FIND_RSP 72: is this player online, and where."""
-        self.find_wait = asyncio.get_running_loop().create_future()
-        await self.send(163, pad(uid.encode(), 15) + b"\0")
-        d = await asyncio.wait_for(self.find_wait, 8)
+        if not hasattr(self, "find_lock"):
+            self.find_lock = asyncio.Lock()
+        async with self.find_lock:        # replies don't say whom they're about: one lookup at a time
+            self.find_wait = asyncio.get_running_loop().create_future()
+            await self.send(163, pad(uid.encode(), 15) + b"\0")
+            try:
+                d = await asyncio.wait_for(self.find_wait, 8)
+            finally:
+                self.find_wait = None
         from tygem import text, text_sc, rank
         return {"id": text_sc(d[4:19], d[31]), "rank": rank(d[19]), "nick": text(d[20:30]), "pos": d[32], "hex": d[4:80].hex()}
 
@@ -896,6 +904,13 @@ class PlaySession:
         await self.notice(f"{m['s_nick']}'s game settings: {text} — Accept or Decline in the Play tab")
         await self.o.hub.broadcast(self.o.seeks_msg())
 
+    async def expire_offer(self, nick, o):
+        if self.offers.get(nick) is o:    # still the same offer (not a newer one from that player)
+            try:
+                await self.answer_offer(nick, False)
+            except Exception:
+                pass
+
     async def answer_offer(self, nick, accept):
         off = self.offers.pop(nick, None)
         if not off:
@@ -1025,7 +1040,9 @@ class PlaySession:
                         "size": f"{SIZE_FOR_POS[r['pos']]}×{SIZE_FOR_POS[r['pos']]}", "time": "", "width": SIZE_FOR_POS[r["pos"]]})
         for nick, o in list(self.offers.items()):
             if now - o["t"] > 120:
-                asyncio.create_task(self.answer_offer(nick, False))
+                if not o.get("expiring"):
+                    o["expiring"] = True
+                    asyncio.create_task(self.expire_offer(nick, o))
                 continue
             out.append({"id": "set:" + nick, "user": nick, "rank": "", "request": True, "offer": True,
                         "size": o["text"], "time": "", "width": None})

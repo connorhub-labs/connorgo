@@ -14,7 +14,9 @@ keeping track of your games on:
 | [Tygem](https://www.tygem.com) | ⚠️ Experimental | Worked out from the Tygem web client. |
 
 ConnorGo runs on **your own computer** (or an always-on box like a Raspberry Pi). Your server logins are saved only
-there, and nothing is sent anywhere except to the Go servers themselves.
+there and only ever sent to their own Go server. The only other things ConnorGo contacts: GitHub, about once a day, to
+see whether there's an update (two plain file downloads, no account, nothing about you), and the report service, only
+when you send a problem report after seeing it.
 
 ## Features
 
@@ -142,7 +144,8 @@ off in Me → Updates). When one is out, the Me tab shows a dot and **Me → Upd
 ## Reporting a problem
 
 In the app, open **Me → Report a problem**, describe what happened, tap **Preview** to see exactly what will be sent
-(names, emails, IP addresses and passwords are removed), then **Send report**. No GitHub account needed. Reports go to
+(saved logins, emails, IP addresses, account names and passwords are removed automatically; check the preview for
+anything else private, like a name you typed, before you send), then **Send report**. No GitHub account needed. Reports go to
 a private repo that only the developers can read, through a small relay in `worker/`. If you do have GitHub, you can
 also open an issue here.
 

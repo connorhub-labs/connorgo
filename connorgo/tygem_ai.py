@@ -202,7 +202,7 @@ class AIGame:
             log.info("Tygem AI connection: %r", e)
         finally:
             await self.rsp.put(None)
-            if self.phase in ("play", "starting"):
+            if self.phase in ("play", "starting", "stone removal"):
                 self.error = "Tygem's AI server closed the connection"
                 await self.finish(None, "AI disconnected", report=False)
 
@@ -413,6 +413,8 @@ class AIGame:
     def toggle_dead(self, x, y):
         if self.phase != "stone removal":
             raise RuntimeError("Not counting yet")
+        if not (0 <= x < self.n and 0 <= y < self.n):    # -1 would wrap to the far edge
+            raise RuntimeError("That point isn't on the board")
         if not self.board.b[y][x]:
             raise RuntimeError("Tap a stone")
         g, _ = self.board.group(x, y)
@@ -435,6 +437,7 @@ class AIGame:
     async def finish(self, winner, how, margin=0, report=True):
         if self.phase == "finished":
             return
+        self.finished_at = time.time()
         was = self.phase
         self.phase = "finished"
         self.winner, self.outcome = winner, how

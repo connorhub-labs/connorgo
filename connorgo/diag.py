@@ -51,13 +51,15 @@ def _v6(m):
 def redact(text):
     """Strip things a bug report must not contain: saved logins and tokens, passwords, home folder paths, emails,
     account names, IP addresses, and @mentions (which would ping people on GitHub)."""
+    text = text.replace(MARKER, "\0MARKER\0")       # the relay requires this heading verbatim
     for secret in _saved_secrets():
         text = text.replace(secret, "<saved login>")
     home = str(pathlib.Path.home())
     text = text.replace(home, "~")
     user = os.environ.get("USER") or os.environ.get("USERNAME") or ""
     if len(user) > 2:
-        text = re.sub(re.escape(user), "<user>", text, flags=re.I)
+        # whole words only: a user named "connor" must not turn "ConnorGo" into "<user>Go"
+        text = re.sub(r"(?<![A-Za-z0-9])" + re.escape(user) + r"(?![A-Za-z0-9])", "<user>", text, flags=re.I)
     # bounded repeats keep these fast on hostile text (CodeQL: polynomial regex)
     text = re.sub(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}", "<email>", text)
     text = re.sub(r"(?i)\b(password|passwd|pwd|pass|secret|token|api[_-]?key)\s*[:=]\s*\S+", r"\1=<secret>", text)
@@ -70,7 +72,7 @@ def redact(text):
                   lambda m: m.group(0) if m.group(0).startswith(("127.", "0.")) else "<ip>", text)
     text = re.sub(r"(?<![\w:])[0-9A-Fa-f:]{2,39}(?:%\w{1,16})?(?![\w:])", _v6, text)
     text = re.sub(r"(?<![\w`])@(?=[A-Za-z0-9])", "@\u200b", text)     # "@name" won't notify anyone on GitHub
-    return text
+    return text.replace("\0MARKER\0", MARKER)
 
 
 def version():
@@ -114,14 +116,30 @@ def summary(running=None, autostart=None, servers=None, experimental=None, port=
             lines.append(f"- {st.get('label') or k}: {state}" + (f" — {str(err)[:160]}" if err else ""))
     tail = []
     for p in (HOME_DIR / "connorgo.log", HOME_DIR / "connorgo-stdout.log"):
-        if p.exists():
-            tail = p.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
+        tail = _tail(p, 40)
+        if tail:
             break
     lines += ["", "### Last log lines", "```", *(tail or ["(no log yet)"]), "```"]
-    up = HOME_DIR / "update.log"
-    if up.exists():
-        lines += ["", "### Last update", "```", *up.read_text(encoding="utf-8", errors="replace").splitlines()[-12:], "```"]
+    up = _tail(HOME_DIR / "update.log", 12)
+    if up:
+        lines += ["", "### Last update", "```", *up, "```"]
     return redact("\n".join(lines))
+
+
+def _tail(path, n, budget=64 * 1024):
+    """The last n lines of a log, reading at most `budget` bytes from its end; [] if it can't be read."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - budget))
+            data = f.read()
+    except OSError:
+        return []
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    if size > budget and lines:
+        lines = lines[1:]                 # the first line is probably cut off
+    return lines[-n:]
 
 
 PAYLOAD_MAX = 36000       # bytes; the relay refuses requests over 40,000
@@ -158,6 +176,8 @@ def send_report(title, body, timeout=20):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             out = json.load(r)
+        if not isinstance(out, dict):
+            raise ValueError("not an object")
     except urllib.error.HTTPError as e:
         try:
             msg = json.load(e).get("error")

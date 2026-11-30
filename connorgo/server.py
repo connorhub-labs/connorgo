@@ -11,7 +11,9 @@ Server -> browser:  {"ev": "status"|"games"|"game"|"move"|"clock"|"phase"|"remov
 Adapters: OGS (here), KGS (kgs.py, JSON API), IGS/Pandanet (igs.py, telnet), DGS (dgs.py, quick-suite), PlayGo (playgo.py, REST + WebSocket),
 Fox (fox.py, reverse-engineered gateway protocol; watching only).
 Your data lives in CONNORGO_HOME (default ~/.connorgo): logins/<server>.cred (line 1 username, line 2 password,
-mode 0600), logins/ogs.oauth.json, gamelogs/, settings.json. Nothing leaves this computer except to the Go servers.
+mode 0600), logins/ogs.oauth.json, gamelogs/, settings.json. Logins only ever go to their own Go server. The only other
+network use: the update check (two file downloads from GitHub about once a day, nothing about you) and problem reports
+the person has seen and agreed to send (to the report relay, see diag.py).
 """
 import asyncio, json, logging, mimetypes, os, sys, time, pathlib
 import aiohttp
@@ -142,6 +144,7 @@ class OGS:
 
     # ---------- connection ----------
     async def relogin(self):
+        self.login_gen = getattr(self, "login_gen", 0) + 1
         self.overview = []
         if self.ws:
             await self.ws.close()
@@ -187,9 +190,12 @@ class OGS:
                 if self.tok:
                     hdr["Authorization"] = f"Bearer {self.tok}"
                 self.session = aiohttp.ClientSession(headers=hdr)
+                gen = getattr(self, "login_gen", 0)
                 await self.login()
                 async with self.session.ws_connect(self.ws_url, heartbeat=None, max_msg_size=0) as ws:
                     self.ws = ws
+                    if gen != getattr(self, "login_gen", 0):
+                        continue          # the login was changed while this one connected: start over with it
                     await self.send("authenticate", {"jwt": self.jwt, "client": "connorgo",
                                                      "client_version": VERSION, "device_id": "connorgo"})
                     self.connected = True
@@ -250,8 +256,8 @@ class OGS:
             rid = self.req_id
             fut = asyncio.get_running_loop().create_future()
             self.pending[rid] = fut
-            await self.ws.send_str(json.dumps([cmd, data, rid]))
             try:
+                await self.ws.send_str(json.dumps([cmd, data, rid]))
                 return await asyncio.wait_for(fut, timeout)
             finally:
                 self.pending.pop(rid, None)
@@ -680,7 +686,7 @@ def tc_str(t):
 # ---------- web ----------
 async def ws_handler(request):
     hub = request.app["hub"]
-    if request.headers.get("Origin") and not same_origin(request):
+    if not same_origin(request):
         raise web.HTTPForbidden(text="ConnorGo only accepts its own page")   # stops other websites using your accounts
     ws = web.WebSocketResponse(heartbeat=25)
     await ws.prepare(request)
@@ -909,7 +915,8 @@ async def handle_req(hub, ws, req):
         out = {"re": rid, "ok": False, "error": err}
     if req.get("op") not in ("status", "clientlog", "history", "history_game", "profiles"):
         try:
-            hub.gamelog.on_action(req, err is None, res, err, int((time.time() - t0) * 1000))
+            hub.gamelog.on_action(dict(req, server=req.get("server") or "ogs"), err is None, res, err,
+                                  int((time.time() - t0) * 1000))
         except Exception:
             log.exception("game log action")
     try:
@@ -959,14 +966,15 @@ async def api_login(request):
     else:
         user = str(body.get("username", "")).strip()
         pw = str(body.get("password", ""))
-        if not user or not pw or "\n" in user or "\n" in pw or len(user) > 100 or len(pw) > 4000:   # PlayGo refresh tokens are long
+        if (not user or not pw or any(c in user + pw for c in "\r\n\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029")
+                or len(user) > 100 or len(pw) > 4000):   # PlayGo refresh tokens are long; no line breaks of any kind
             return web.json_response({"ok": False, "error": "enter a username and password"}, status=400)
         tmp = path.with_suffix(".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(user + "\n" + pw + "\n")
         os.replace(tmp, path)
-        log.info("login for %s saved (user %r)", srv, user)
+        log.info("login for %s saved", srv)
     a = request.app["hub"].adapters.get(srv)
     if a and hasattr(a, "relogin"):
         await a.relogin()
@@ -1105,6 +1113,13 @@ async def api_settings(request):
         body = await request.json()
         if "update_check" in body:
             st["update_check"] = bool(body["update_check"])
+        if isinstance(body.get("experimental_set"), dict):
+            # {"experimental_set": {"fox": true}}: change only that server, keep the stored state of the others
+            cur = set(st.get("experimental", []))
+            for k, v in body["experimental_set"].items():
+                if k in EXPERIMENTAL:
+                    (cur.add if v else cur.discard)(k)
+            body["experimental"] = sorted(cur)
         if "experimental" not in body:
             save_settings(st)
             return web.json_response({"ok": True})
@@ -1202,6 +1217,7 @@ async def api_ogs_oauth_start(request):
     redirect = public_base(request) + "/oauth/ogs/callback"
     for k in [k for k, v in _oauth_pending.items() if time.time() - v["t"] > 900]:
         _oauth_pending.pop(k, None)
+    _oauth_pending.clear()     # only the newest attempt may finish
     _oauth_pending[state] = {"verifier": verifier, "client_id": cid, "redirect": redirect, "t": time.time()}
     q = urllib.parse.urlencode({"client_id": cid, "response_type": "code", "redirect_uri": redirect, "scope": "read write",
                                 "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
@@ -1211,8 +1227,10 @@ async def api_ogs_oauth_start(request):
 async def ogs_oauth_callback(request):
     state = request.query.get("state", "")
     p = _oauth_pending.pop(state, None)
-    if not p:
+    if not p or time.time() - p["t"] > 900:
         raise web.HTTPFound("/#ogs-oauth=expired")
+    if any(v["t"] > p["t"] for v in _oauth_pending.values()):
+        raise web.HTTPFound("/#ogs-oauth=expired")   # a newer "Connect with OGS" was started: that one counts
     if request.query.get("error") or not request.query.get("code"):
         raise web.HTTPFound("/#ogs-oauth=denied")
     async with aiohttp.ClientSession() as s:
@@ -1257,9 +1275,19 @@ async def tailscale(*args, timeout=8):
         return None, "Tailscale isn't installed on this computer"
     try:
         proc = await asyncio.create_subprocess_exec(exe, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-        out, err = await asyncio.wait_for(proc.communicate(), timeout)
     except Exception as e:
         return None, f"couldn't run tailscale: {e}"
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except (asyncio.TimeoutError, asyncio.CancelledError) as e:
+        try:
+            proc.kill()
+            await proc.wait()
+        except Exception:
+            pass
+        if isinstance(e, asyncio.CancelledError):
+            raise
+        return None, "tailscale didn't answer in time"
     if proc.returncode != 0:
         return None, (err or out).decode(errors="replace").strip()[:300] or f"tailscale exited with {proc.returncode}"
     return out.decode(errors="replace"), None

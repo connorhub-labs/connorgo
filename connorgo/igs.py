@@ -77,6 +77,7 @@ class IGS:
     async def run(self):
         backoff = 5
         while True:
+            keep = reader = None
             try:
                 self.r, self.w = await asyncio.open_connection(HOST, PORT)
                 await self.login()
@@ -94,10 +95,12 @@ class IGS:
                     await self.cmd(f"observe {g}")
                 keep = asyncio.create_task(self.keepalive())
                 await reader
-                keep.cancel()
             except Exception as e:
                 log.warning("IGS connection: %r", e)
                 self.error = f"connection: {e!r}"[:200]
+            for t in (keep, reader):          # this connection's tasks end with it
+                if t is not None and not t.done():
+                    t.cancel()
             self.connected = False
             try:
                 self.w and self.w.close()
@@ -167,11 +170,14 @@ class IGS:
                 except Exception:
                     log.exception("IGS line %r", line[:120])
 
-    async def cmd(self, text, timeout=12):
-        """Send a command and return its output lines (up to the next prompt)."""
-        for (srv, g) in list(self.hub.gamelog.mine):
-            if srv == self.name and re.search(r"\b%s\b" % re.escape(str(g)), text):
-                self.hub.gamelog.raw(self.name, g, "out", cmd=text)
+    async def cmd(self, text, timeout=12, gid=None):
+        """Send a command and return its output lines (up to the next prompt). gid: the game it's for, for the log."""
+        if gid is not None:
+            self.hub.gamelog.raw(self.name, gid, "out", cmd=text)
+        else:
+            for (srv, g) in list(self.hub.gamelog.mine):
+                if srv == self.name and re.search(r"\b%s\b" % re.escape(str(g)), text):
+                    self.hub.gamelog.raw(self.name, g, "out", cmd=text)
         async with self.lock:
             self.collect = []
             self.prompt = asyncio.get_running_loop().create_future()
@@ -513,9 +519,12 @@ class IGS:
         gid = m.get("game_id")
         if op == "open":
             gid = int(gid)
-            self.watching.add(gid)
             if gid not in self.mine:
-                await self.cmd(f"observe {gid}")
+                out = await self.cmd(f"observe {gid}", gid=gid)
+                err = [l[2:] for l in out if l.startswith("5 ")]
+                if err:
+                    raise RuntimeError(err[0].strip() or "IGS wouldn't let you watch that game")
+            self.watching.add(gid)
             self.games.setdefault(gid, {"moves": {}, "removed": set(), "phase": "play"})
             asyncio.create_task(self.fetch_info(gid))
             return None
@@ -532,16 +541,17 @@ class IGS:
                 text = "pass"
             else:
                 text = xy_to_coord(int(m["x"]), int(m["y"]), self.size(gid))
-            out = await self.cmd(f"{text} {gid}" if len(self.mine) > 1 else text)
+            out = await self.cmd(f"{text} {gid}" if len(self.mine) > 1 else text, gid=gid)
             err = [l[2:] for l in out if l.startswith("5 ")]
             if err:
                 raise RuntimeError(err[0].strip())
             return None
-        if op == "resign":
-            await self.cmd(f"resign {int(gid)}" if len(self.mine) > 1 else "resign")
-            return None
-        if op == "accept_score":
-            await self.cmd(f"done {int(gid)}" if len(self.mine) > 1 else "done")
+        if op in ("resign", "accept_score"):
+            word = "resign" if op == "resign" else "done"
+            out = await self.cmd(f"{word} {int(gid)}" if len(self.mine) > 1 else word, gid=int(gid))
+            err = [l[2:] for l in out if l.startswith("5 ")]
+            if err:
+                raise RuntimeError(err[0].strip())
             return None
         if op == "reject_score":
             raise RuntimeError("On IGS, tap stones to toggle them dead or alive, then Accept")
@@ -557,6 +567,8 @@ class IGS:
             sid = str(m["challenge_id"])
             if sid.startswith("player:"):
                 opp = sid.split(":", 1)[1]
+                if not re.fullmatch(r"[A-Za-z0-9_.\-]{1,20}", opp):
+                    raise RuntimeError("That isn't a valid IGS player name")
                 size = int(m.get("size", 19))
                 mins = {"blitz": 1, "live_fast": 5, "live": 10, "correspondence": 30}.get(m.get("time", "live"), 10)
                 color = {"black": "B", "white": "W"}.get(m.get("color"), "B")

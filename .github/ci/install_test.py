@@ -246,6 +246,8 @@ def s_guard():
         ("a proxy passing a home-network address", 200, "/api/settings", "GET", {"X-Forwarded-For": "192.168.1.20"}),
         ("a change sent from another website", 403, "/api/settings", "POST", {"Origin": "http://evil.example.com"}),
         ("a change with no Origin", 403, "/api/settings", "POST", {"Origin": ""}),
+        ("a live connection from another website", 403, "/ws", "GET", {"Origin": "http://evil.example.com"}),
+        ("a live connection with no Origin", 403, "/ws", "GET", {}),
     ]
     bad = []
     for what, want, path, method, hdr in checks:

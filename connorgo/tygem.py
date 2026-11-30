@@ -414,8 +414,11 @@ class Tygem:
         g = self.games.get(room)
         if g is None or not parts:
             return
-        if parts[0] == "SKI" and len(parts) >= 3:          # pass
-            parts = ["STO", "0", parts[2], "0", "-1", "-1"]
+        if parts[0] == "SKI" and len(parts) >= 3:          # pass: the colour isn't sent, so it's whoever's turn it was
+            n = int(parts[2])
+            prev = g["moves"].get(n - 1)
+            col = 3 - prev[0] if prev and prev[0] in (1, 2) else (1 if n % 2 else 2)
+            parts = ["STO", "0", parts[2], str(col), "-1", "-1"]
         elif parts[0] == "WIT" and len(parts) >= 4:        # takeback: undo back to the last move of that colour
             col = int(parts[3])
             while g["moves"]:
@@ -676,13 +679,17 @@ class Tygem:
         color = m.get("color", "automatic")
         if color not in ("black", "white"):
             color = random.choice(("black", "white"))
+        # keep finished AI games for an hour (so they can still be opened), then let them go
+        for k, old in list(self.ai_games.items()):
+            if old.phase == "finished" and time.time() - getattr(old, "finished_at", time.time()) > 3600:
+                self.ai_games.pop(k, None)
         self.ai_seq += 1
         gid = f"ai{int(time.time()) % 100000}{self.ai_seq}"
         a = tygem_ai.AIGame(self, gid, size, level, color, m.get("time", "10m"))
         try:
             await a.start()
-        except Exception:
-            await a.close()
+        except BaseException:             # including cancellation: don't leave a half-open session behind
+            await asyncio.shield(a.close())
             raise
         self.ai_games[gid] = a
         await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm_ai(a)})

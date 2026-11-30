@@ -80,21 +80,12 @@ def _mac(action):
         print("ConnorGo will no longer start at login.")
         return 0
     log.parent.mkdir(parents=True, exist_ok=True)
-    from xml.sax.saxutils import escape
-    env = "".join(f"<key>{escape(k)}</key><string>{escape(v)}</string>" for k, v in _env_lines().items())
+    import plistlib
     plist.parent.mkdir(parents=True, exist_ok=True)
-    plist.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>Label</key><string>{LABEL}</string>
-<key>ProgramArguments</key><array><string>{_python()}</string><string>-m</string><string>connorgo</string></array>
-<key>EnvironmentVariables</key><dict>{env}</dict>
-<key>RunAtLoad</key><true/>
-<key>KeepAlive</key><true/>
-<key>StandardOutPath</key><string>{log}</string>
-<key>StandardErrorPath</key><string>{log}</string>
-</dict></plist>
-""")
+    with open(plist, "wb") as f:              # plistlib escapes every value, whatever the paths contain
+        plistlib.dump({"Label": LABEL, "ProgramArguments": [_python(), "-m", "connorgo"],
+                       "EnvironmentVariables": dict(_env_lines()), "RunAtLoad": True, "KeepAlive": True,
+                       "StandardOutPath": str(log), "StandardErrorPath": str(log)}, f)
     subprocess.run(["launchctl", "unload", "-w", str(plist)], capture_output=True)
     r = subprocess.run(["launchctl", "load", "-w", str(plist)], capture_output=True, text=True)
     if r.returncode != 0:
@@ -147,7 +138,7 @@ Description=ConnorGo web client for online Go servers
 After=network-online.target
 
 [Service]
-{env}ExecStart={_python()} -m connorgo
+{env}ExecStart="{esc(_python())}" -m connorgo
 Restart=always
 RestartSec=5
 
@@ -204,7 +195,9 @@ def report(args):
         return 2
     title, body = diag.build_report(what, _diagnostics())
     print(body)
-    print("\n---\nThis is everything that will be sent. Names, emails, IP addresses and tokens are already removed.")
+    print("\n---\nThis is everything that will be sent. Saved logins, emails, IP addresses, account names and tokens are"
+          " removed automatically, but check it: if you see anything private (a name in your description, say), answer"
+          " no and run it again without it.")
     if not yes:
         try:
             if input("Send it? [y/N] ").strip().lower() not in ("y", "yes"):

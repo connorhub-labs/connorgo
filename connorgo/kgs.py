@@ -129,11 +129,13 @@ class KGS:
         futs = {t: loop.create_future() for t in ("ARCHIVE_JOIN", "ARCHIVE_NONEXISTANT", "ARCHIVE_JOIN_FAILED")}
         for t, f in futs.items():
             self.waiters.setdefault(t, []).append(f)
-        await self.post({"type": "JOIN_ARCHIVE_REQUEST", "name": self.user["username"]})
-        done, _ = await asyncio.wait(futs.values(), timeout=15, return_when=asyncio.FIRST_COMPLETED)
-        for t, f in futs.items():
-            if f in self.waiters.get(t, []):
-                self.waiters[t].remove(f)
+        try:
+            await self.post({"type": "JOIN_ARCHIVE_REQUEST", "name": self.user["username"]})
+            done, _ = await asyncio.wait(futs.values(), timeout=15, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t, f in futs.items():
+                if f in self.waiters.get(t, []):
+                    self.waiters[t].remove(f)
         if not done:
             raise RuntimeError("KGS didn't send the game archive")
         m = done.pop().result()
@@ -242,7 +244,11 @@ class KGS:
                 self.session = aiohttp.ClientSession()
                 self.games.clear(); self.actives.clear(); self.challenges.clear()
                 self.room_id, self.my_challenge = None, None    # room membership and challenges end with a session
-                await self.post({"type": "LOGIN", "name": cred[0], "password": cred[1], "locale": "en_US"})
+                try:
+                    await self.post({"type": "LOGIN", "name": cred[0], "password": cred[1], "locale": "en_US"})
+                except Exception:
+                    await self.session.close()
+                    raise
                 waker = asyncio.create_task(self.wake_loop())
                 try:
                     while True:
@@ -568,6 +574,7 @@ class KGS:
             "outcome": outcome, "winner": winner, "clock": self.clock(cid),
             "speed": g["summary"].get("gameType"), "time": kgs_time(rules),
             "me": self.me_role(players), "url": "", "can_mark": True,
+            "done_id": g.get("state", {}).get("doneId", 0),       # which dead-stone marks this board shows
         }
 
     async def game_changed(self, cid, full=True):
@@ -661,7 +668,13 @@ class KGS:
             return None
         if op == "accept_score":
             g = self.games.get(int(gid)) or {}
-            await self.post({"type": "GAME_SCORING_DONE", "channelId": int(gid), "doneId": g.get("state", {}).get("doneId", 0)})
+            now = g.get("state", {}).get("doneId", 0)
+            seen = m.get("done_id")
+            if seen is not None and int(seen) != now:
+                # the marks changed after this board was drawn: approving now would approve marks not reviewed
+                await self.game_changed(int(gid), full=True)
+                raise RuntimeError("The dead stones just changed — check the board and Accept again")
+            await self.post({"type": "GAME_SCORING_DONE", "channelId": int(gid), "doneId": now})
             return None
         if op == "reject_score":
             raise RuntimeError("On KGS, tap stones to change which are dead, then Accept")
@@ -674,15 +687,19 @@ class KGS:
             return self.bots_msg()["bots"]
         if op in ("accept_seek", "challenge_bot"):
             cid = int(m.get("challenge_id") or m.get("bot_id"))
+            old = self.pending_accept.get(cid)
+            if old is not None and not old.done():
+                raise RuntimeError("Already answering that game — wait a moment")
             fut = asyncio.get_running_loop().create_future()
             self.pending_accept[cid] = fut
-            await self.post({"type": "JOIN_REQUEST", "channelId": cid})
             try:
+                await self.post({"type": "JOIN_REQUEST", "channelId": cid})
                 game = await asyncio.wait_for(fut, 45)
             except asyncio.TimeoutError:
                 raise RuntimeError("no answer from the challenge owner yet — try another game")
             finally:
-                self.pending_accept.pop(cid, None)
+                if self.pending_accept.get(cid) is fut:
+                    self.pending_accept.pop(cid, None)
             return {"game_id": game}
         if op == "create_seek":
             if not self.room_id:

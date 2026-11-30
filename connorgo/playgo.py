@@ -45,6 +45,7 @@ class PlayGo:
         self.waiters = {}           # gameId -> [futures waiting for "joined"]
         self.overview = []
         self.seeking = None
+        self.seek_attempt = None    # the search request in flight (a "matched" event retires it)
         self.kick = asyncio.Event()
 
     def status(self):
@@ -175,6 +176,8 @@ class PlayGo:
         headers = {}
         if auth and self.id_token:
             await self.refresh_token()
+            if not self.id_token:             # the refresh failed and signed us out
+                raise RuntimeError("PlayGo: signed out — check the PlayGo login under Me → Manage logins")
             headers["Authorization"] = f"Bearer {self.id_token}"
         async with self.session.request(method, API + path, json=body, headers=headers) as r:
             txt = await r.text()
@@ -309,6 +312,8 @@ class PlayGo:
             asyncio.create_task(self.reload(gid))
         elif ty == "matched" and gid:
             self.seeking = None
+            self.seek_attempt = None
+            await self.hub.broadcast(self.seeks_msg())
             self.watching.add(gid)
             await self.connect_game(gid)
             await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo found you a game — it's in My games"})
@@ -402,7 +407,7 @@ class PlayGo:
         ids = set()
         try:
             d = await self.rest("GET", f"/users/{self.user['id']}/active-games")
-            items = d.get("games") or d.get("activeGames") or (d if isinstance(d, list) else [])
+            items = d if isinstance(d, list) else (d.get("games") or d.get("activeGames") or [])
             for it in items:
                 gid = it.get("gameId") or it.get("id") if isinstance(it, dict) else it
                 if gid:
@@ -461,17 +466,28 @@ class PlayGo:
         gid = m.get("game_id")
         if op == "open":
             gid = str(gid)
+            was_watching = gid in self.watching
             self.watching.add(gid)
-            for g in self.games.values():
-                g.pop("_open", None)
+            self.open_seq = getattr(self, "open_seq", 0) + 1
+            seq = self.open_seq
             fut = asyncio.get_running_loop().create_future()
             self.waiters.setdefault(gid, []).append(fut)
-            await self.connect_game(gid)
             try:
+                await self.connect_game(gid)
                 await asyncio.wait_for(fut, 12)
-            except asyncio.TimeoutError:
-                raise RuntimeError("PlayGo didn't send the game")
-            self.games[gid]["_open"] = True
+            except Exception as e:
+                if not was_watching and gid not in self.games:
+                    self.watching.discard(gid)        # nothing else wanted it: don't keep asking for it
+                if isinstance(e, asyncio.TimeoutError):
+                    raise RuntimeError("PlayGo didn't send the game")
+                raise
+            finally:
+                if fut in self.waiters.get(gid, []):
+                    self.waiters[gid].remove(fut)
+            if seq == self.open_seq:              # only the game opened last gets turn messages without an id
+                for g in self.games.values():
+                    g.pop("_open", None)
+                self.games[gid]["_open"] = True
             return self.norm(gid)
         if op == "close":
             gid = str(gid)
@@ -527,7 +543,10 @@ class PlayGo:
             size = int(m.get("size", 19))
             ini, inc = TIMES.get(m.get("time", "live"), TIMES["live"])
             body = {"rank": (self.user or {}).get("rank") or "10k", "size": size, "initialTime": ini, "increment": inc}
+            attempt = self.seek_attempt = object()
             d = await self.rest("POST", "/matchmaking/join", body)
+            if self.seek_attempt is not attempt:
+                return {"status": "matched"}      # PlayGo already found a game while this request was out
             self.seeking = f"{size}×{size}, {ini // 60 or ini}{'m' if ini >= 60 else 's'} +{inc}s"
             await self.hub.broadcast(self.seeks_msg())
             return {"status": d.get("status")}

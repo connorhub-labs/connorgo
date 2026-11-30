@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "connorgo"
-version = "0.9.6"
+version = "0.9.7"
 description = "A self-hosted web client for the online Go (baduk/weiqi) servers: OGS, KGS, IGS, DGS, plus experimental PlayGo, Fox and Tygem"
 readme = "README.md"
 license = { text = "MIT" }

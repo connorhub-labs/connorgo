@@ -75,7 +75,7 @@ connorgo status
 
 ## 5. Open it
 
-Open `http://localhost:8101` in the person's browser (`open` on macOS, `start` on Windows, `xdg-open` on Linux). Tell
+Open `http://localhost:8101` (or the port you set with `CONNORGO_PORT`) in the person's browser (`open` on macOS, `start` on Windows, `xdg-open` on Linux). Tell
 them to add their server logins under **Me → Manage logins**, and point out that people who signed up for OGS with
 Google, GitHub or Facebook can use **Connect with OGS** instead of a password.
 
@@ -86,7 +86,8 @@ If the person wants ConnorGo on their phone, away from home too:
 1. Check for Tailscale: `tailscale status`. If it's not installed, give them https://tailscale.com/download and let
    them install it and sign in. It adds a network extension the person has to approve, so don't install it silently.
    Their phone needs the Tailscale app too, signed in to the same account.
-2. When `tailscale status` shows it connected, run `tailscale serve --bg 8101` (or have them tap **Me → Phone or
+2. When `tailscale status` shows it connected, run `tailscale serve --bg 8101` (with their port instead of 8101 if
+   you changed it) (or have them tap **Me → Phone or
    tablet → Turn on phone access** in ConnorGo). On Linux this may need `sudo` once, or
    `sudo tailscale set --operator=$USER` first; ask before using sudo.
 3. Give them the `https://<computer>.<tailnet>.ts.net` address it prints. The computer has to stay on and awake.
@@ -94,7 +95,7 @@ If the person wants ConnorGo on their phone, away from home too:
 ## 7. Finish
 
 Confirm `connorgo status` says it's running, then tell the person:
-- the address (`http://localhost:8101`, plus the Tailscale address if you set it up),
+- the address (`http://localhost:8101`, or the port you set with `CONNORGO_PORT`, plus the Tailscale address if you set it up),
 - that ConnorGo starts by itself when they log in,
 - that their logins and game history are kept in `~/.connorgo` on this computer only.
 
@@ -125,8 +126,12 @@ project so it gets fixed:
      curl -sS -X POST -H "Content-Type: application/json" --data-binary @report.json https://connorgo-report.cmconnor.workers.dev/report
      ```
      The body must contain a line `## ConnorGo diagnostics` (put the OS, Python version, the failing command and the
-     error under it), or the service refuses it. On Windows without Python, use
-     `Invoke-RestMethod -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes((Get-Content report.json -Raw -Encoding UTF8))) -Uri https://connorgo-report.cmconnor.workers.dev/report`.
+     error under it), or the service refuses it. On Windows without Python, build and send it in PowerShell from
+     `report.md` directly:
+     ```
+     $body = @{ source = 'connorgo'; version = 'install'; title = '<summary>'; body = (Get-Content report.md -Raw -Encoding UTF8) } | ConvertTo-Json
+     Invoke-RestMethod -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body)) -Uri https://connorgo-report.cmconnor.workers.dev/report
+     ```
    - Fallback if the service can't be reached and they have GitHub: `gh issue create --repo connorhub-labs/connorgo --label
      install --title "<summary>" --body-file <report file>`.
    - If you're a chat assistant guiding the person, give them the `connorgo report "..."` command to run themselves (it

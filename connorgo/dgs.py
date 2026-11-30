@@ -18,15 +18,15 @@ def sgf_xy(s):
 
 
 def parse_sgf(txt):
-    """Tiny SGF reader for DGS games: main line only."""
-    props = re.findall(r"([A-Z]{1,2})((?:\[(?:\\.|[^\]\\])*\])+)", txt)   # [^\]\\]: no backtracking blowup
+    """DGS game record: the root info and the main line only (variations are skipped, not mixed into the moves)."""
+    import sgf as _sgf
     root, moves = {}, []
-    for k, vals in props:
-        vs = re.findall(r"\[((?:\\.|[^\]\\])*)\]", vals)
-        if k in ("B", "W"):
-            moves.append((k, sgf_xy(vs[0]) if vs else (-1, -1)))
-        elif not moves:
-            root.setdefault(k, []).extend(vs)
+    for node in _sgf._nodes(txt):        # the shared reader walks only the main line, one escape at a time
+        for k, vs in node.items():
+            if k in ("B", "W"):
+                moves.append((k, sgf_xy(vs[0]) if vs else (-1, -1)))
+            elif not moves:
+                root.setdefault(k, []).extend(vs)
     return root, moves
 
 
@@ -100,8 +100,12 @@ class DGS:
         self.session = aiohttp.ClientSession(headers={"User-Agent": "ConnorGo/0.3"})
         async with self.session.get(BASE + "login.php", params={"quick_mode": "1", "userid": cred[0], "passwd": cred[1]}) as r:
             txt = await r.text()
+            status = r.status
         if gen != getattr(self, "login_gen", 0):
             return None                   # the login was changed meanwhile: this result is for the old account
+        if status != 200:
+            self.error, self.user, self.connected = f"DGS isn't answering properly ({status})", None, False
+            return False
         if "Error" in txt[:200] or "#Error" in txt:
             self.error, self.user, self.connected = f"DGS login failed: {txt.strip()[:120]}", None, False
             return False
@@ -261,8 +265,8 @@ class DGS:
         gid = m.get("game_id")
         if op == "open":
             gid = int(gid)
-            self.watching.add(gid)
             await self.load(gid)
+            self.watching.add(gid)            # after a successful load: no polling for games that won't open
             return self.norm(gid)
         if op == "close":
             self.watching.discard(int(gid))
@@ -283,8 +287,11 @@ class DGS:
                              move=chr(97 + int(m["x"])) + chr(97 + int(m["y"])))
             elif op == "accept_score":
                 await self.q(obj="game", cmd="score", gid=str(gid), move_id=mid, move="", agree="1")
-            await self.load(gid)
-            await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
+            try:
+                await self.load(gid)
+                await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
+            except Exception as e:            # DGS took the action; the board catches up on the next poll
+                log.info("DGS %s %s done, but the refresh failed: %r", op, gid, e)
             asyncio.create_task(self.refresh_overview())
             return None
         if op == "reject_score":
@@ -328,7 +335,10 @@ class DGS:
             for g in d.get("list_result", []):
                 b, w = g.get("black_user") or {}, g.get("white_user") or {}
                 sz = g.get("size")
-                if str(m.get("size", "all")) not in ("all", f"{sz}x{sz}"):
+                want = str(m.get("size", "all"))
+                if want == "other" and sz in (9, 13, 19):
+                    continue
+                if want not in ("all", "other", f"{sz}x{sz}"):
                     continue
                 out.append({"id": g["id"], "size": f"{sz}x{sz}", "moves": g.get("move_count"),
                             "black": {"name": b.get("handle"), "rank": rk(b.get("rating"))},
@@ -344,9 +354,10 @@ class DGS:
             async with self.session.get(BASE + path, params=params) as r:
                 html = (await r.read()).decode("utf-8", "replace")
                 url = str(r.url)
-            if "not_logged_in" in url and attempt == 1:
-                await self.login()
-                continue
+            if "not_logged_in" in url:
+                if attempt == 1 and await self.login():
+                    continue
+                raise RuntimeError("DGS wants a login for that page")
             return html
         raise RuntimeError("DGS: not signed in")
 

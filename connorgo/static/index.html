@@ -110,6 +110,7 @@ button.b{border-radius:12px;min-height:44px}
 #pbtm{margin:8px 0 0}
 .actions.g2{display:grid;grid-template-columns:1fr 1fr}
 button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height:40px;margin-top:2px}
+.card[role=button]{cursor:pointer}.card[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -218,9 +219,11 @@ async function openLogins(){
   el.innerHTML=`<div class="row" style="margin-bottom:8px"><button class="b" id="lback">← Back</button><div class="grow"></div></div>
     <div class="card"><b>Your logins</b><div class="sub">Saved only on the computer running ConnorGo (in your ConnorGo folder, readable by you alone). Passwords are never shown again after you save them.</div></div><div id="llist"><div class="empty">Loading…</div></div>`;
   $("#lback").onclick=()=>renderProfile();
+  const seq=S.loginsSeq=(S.loginsSeq||0)+1, list=$("#llist");
   let saved={};
   try{ const r=await fetch("/api/logins",{cache:"no-store"}); saved=await r.json(); }
-  catch(e){ $("#llist").innerHTML=`<div class="empty">Couldn't read the saved logins.</div>`; return; }
+  catch(e){ if(seq===S.loginsSeq && list&&list.isConnected) list.innerHTML=`<div class="empty">Couldn't read the saved logins.</div>`; return; }
+  if(seq!==S.loginsSeq || !list || !list.isConnected) return;     // the person left, or opened it again
   $("#llist").innerHTML=LOGINS.map(([k,l])=>{const v=saved[k]||{}, [s,txt]=SOON.has(k)?["off",""]:srvState(k);
     return `<div class="card" data-l="${k}"><div class="row"><span class="sd ${s}"></span><b class="grow">${l}</b><span class="sub">${SOON.has(k)?"saved for when the connection is ready":s==="ok"?"signed in":s==="guest"?"guest":"not signed in"}</span></div>
       <div class="sub" style="margin:4px 0 8px">${v.saved?"Saved login: <b>"+esc(v.username)+"</b>":"No login saved."} ${s!=="ok"&&s!=="guest"&&v.saved?" · "+esc(txt):""}</div>
@@ -256,7 +259,8 @@ function bindAltLogins(){
         if(!r.ok) throw new Error(r.error); location.href=r.url; }
       catch(x){ toast("Couldn't start: "+x.message,"bad",7000); b.disabled=false; b.textContent="Connect with OGS"; } };
     if($("#oa_rm")) $("#oa_rm").onclick=async()=>{ toast("Disconnecting…","wait",0);
-      try{ await fetch("/api/ogs-oauth/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}); toast("Disconnected ✓","ok"); openLogins(); }catch(x){ toast("Failed: "+x.message,"bad"); } };
+      try{ const r=await fetch("/api/ogs-oauth/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}); const d=await r.json().catch(()=>({}));
+        if(!r.ok||d.ok===false) throw new Error(d.error||("HTTP "+r.status)); toast("Disconnected ✓","ok"); openLogins(); }catch(x){ toast("Failed: "+x.message,"bad"); } };
   }).catch(()=>{ box.textContent="Couldn't load."; });
   const pg=$("#pg_save");
   if(pg) pg.onclick=async()=>{ const t=$("#pg_tok").value.trim(); if(t.length<100){ toast("That doesn't look like a refresh token — copy the whole value","bad",6000); return; }
@@ -274,13 +278,14 @@ async function saveLogin(k,remove,btn){
     const d=await r.json().catch(()=>({}));
     if(!r.ok||!d.ok) throw new Error(d.error||("HTTP "+r.status));
     $("#p_"+k) && ($("#p_"+k).value="");
-    if(remove){ toast(LABEL[k]+" login removed ✓","ok"); setTimeout(openLogins,1500); return; }
-    if(SOON.has(k)){ toast(LABEL[k]+" login saved ✓ — ConnorGo will use it once the "+LABEL[k]+" connection is ready","ok",7000); openLogins(); return; }
+    const back=()=>{ if($("#llist")) openLogins(); };          // don't pull the person back if they moved on
+    if(remove){ toast(LABEL[k]+" login removed ✓","ok"); setTimeout(back,1500); return; }
+    if(SOON.has(k)){ toast(LABEL[k]+" login saved ✓ — ConnorGo will use it once the "+LABEL[k]+" connection is ready","ok",7000); back(); return; }
     toast("Saved ✓ — signing in to "+LABEL[k]+"…","wait",0);
     const ok=await waitSignIn(k,25000);
     if(ok) toast("Signed in to "+LABEL[k]+" as "+srvState(k)[1]+" ✓","ok",5000);
     else toast(LABEL[k]+" didn't sign in: "+(S.status?.servers?.[k]?.error||"no answer yet — check the username and password"),"bad",9000);
-    openLogins();
+    back();
   }catch(e){ toast((remove?"Removing":"Saving")+" failed: "+e.message,"bad",7000); btn.disabled=false; btn.textContent=lbl; }
 }
 async function waitSignIn(k,ms){
@@ -448,7 +453,13 @@ function showTab(t){
 }
 
 /* ---------- profile: my account on every server ---------- */
+/* redrawing Me (profiles finished loading, a refresh) must not throw away a problem report being written */
 function renderProfile(){
+  const draft=$("#rwhat")?$("#rwhat").value:"";
+  renderProfileNow();
+  if(draft && $("#rwhat") && !$("#rwhat").value) $("#rwhat").value=draft;
+}
+function renderProfileNow(){
   const el=$("#v-profile");
   const head=`<div class="row" style="justify-content:space-between;margin-bottom:10px"><div class="sect" style="margin:0">Accounts · rank &amp; record</div><button class="b" id="pref">Refresh</button></div>`;
   if(S.profLoading && !S.profiles){ el.innerHTML=head+`<div class="empty">Asking each server…</div>`+meExtras(); bindProf(); return; }
@@ -541,9 +552,11 @@ function reportCard(){
 function bindReport(){
   const pv=$("#rpreview"), sd=$("#rsend"); if(!pv) return; let rep=null;
   $("#rwhat").oninput=()=>{ rep=null; $("#rprev").hidden=true; sd.hidden=true; };
-  pv.onclick=async()=>{ pv.disabled=true; toast("Building the report…","wait",0);
-    try{ const r=await (await fetch("/api/report/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({what:$("#rwhat").value})})).json();
-      if(!r.ok) throw new Error(r.error||"failed"); rep=r; $("#rbody").textContent="# "+r.title+"\n\n"+r.body; $("#rprev").hidden=false;
+  pv.onclick=async()=>{ pv.disabled=true; toast("Building the report…","wait",0); const asked=$("#rwhat").value;
+    try{ const r=await (await fetch("/api/report/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({what:asked})})).json();
+      if(!r.ok) throw new Error(r.error||"failed");
+      if(!$("#rwhat") || $("#rwhat").value!==asked){ pv.disabled=false; toast("The description changed — tap Preview again","wait",4000); return; }
+      rep=r; $("#rbody").textContent="# "+r.title+"\n\n"+r.body; $("#rprev").hidden=false;
       sd.hidden=!r.configured; $("#rres").textContent=r.configured?"":"This copy of ConnorGo has no report address set up. Copy the text above into an email or issue instead.";
       toast("Check the report, then tap Send ✓","ok"); }
     catch(x){ toast("Couldn't build the report: "+x.message,"bad",7000); }
@@ -569,19 +582,19 @@ function expCard(){
 async function loadPhone(){
   const el=$("#phone"); if(!el) return;
   let d; try{ d=await (await fetch("/api/phone",{cache:"no-store"})).json(); }catch(e){ el.innerHTML=`<div class="sub">Couldn't check Tailscale.</div>`; return; }
-  if(!$("#phone")) return;
+  if($("#phone")!==el) return;                 // Me was redrawn meanwhile: that card isn't this one
   const steps=`<div class="sub" style="margin-top:6px">To use ConnorGo on your phone away from home: install <a href="https://tailscale.com/download" target="_blank" rel="noopener" style="color:var(--accent)">Tailscale</a> on this computer and on the phone, and sign in to both with the same account (Google works). Nothing is opened to the internet.</div>`;
   if(d.already){ const u=location.origin; el.innerHTML=`<b>Phone access already works</b><div class="sub" style="margin-top:4px">You opened ConnorGo at this address, so your other devices can use it too:</div>
       <div style="margin:6px 0;font-weight:600;word-break:break-all">${esc(u)}</div><div class="actions"><button class="b" id="pcopy">Copy link</button></div>`;
-    $("#pcopy").onclick=()=>{ navigator.clipboard?.writeText(u).then(()=>toast("Link copied ✓","ok"),()=>toast("Copy it from the screen","bad")); }; return; }
+    el.querySelector("#pcopy").onclick=()=>{ navigator.clipboard?.writeText(u).then(()=>toast("Link copied ✓","ok"),()=>toast("Copy it from the screen","bad")); }; return; }
   if(!d.installed){ el.innerHTML=`<b>Use ConnorGo away from home</b>`+steps; return; }
   if(!d.running){ el.innerHTML=`<b>Tailscale is installed but not connected</b><div class="sub">Open Tailscale on this computer and sign in.</div>`+steps; return; }
   if(d.serving && d.url){ el.innerHTML=`<b>Phone access is on</b><div class="sub" style="margin-top:4px">On your phone (with Tailscale on), open:</div>
       <div style="margin:6px 0;font-weight:600;word-break:break-all">${esc(d.url)}</div><div class="actions"><button class="b" id="pcopy">Copy link</button></div>`;
-    $("#pcopy").onclick=()=>{ navigator.clipboard?.writeText(d.url).then(()=>toast("Link copied ✓","ok"),()=>toast("Copy it from the screen","bad")); }; return; }
+    el.querySelector("#pcopy").onclick=()=>{ navigator.clipboard?.writeText(d.url).then(()=>toast("Link copied ✓","ok"),()=>toast("Copy it from the screen","bad")); }; return; }
   el.innerHTML=`<b>Turn on phone access</b><div class="sub" style="margin-top:4px">Tailscale is connected as <b>${esc(d.dns_name||"this computer")}</b>. This shares ConnorGo with your own Tailscale devices only (it runs <code>${esc(d.command)}</code>).</div>
     <div class="actions"><button class="b pri" id="pserve">Turn on phone access</button></div>`;
-  $("#pserve").onclick=async(e)=>{ const b=e.target; b.disabled=true; b.textContent="Sending…"; toast("Turning on phone access…","wait",0);
+  el.querySelector("#pserve").onclick=async(e)=>{ const b=e.target; b.disabled=true; b.textContent="Sending…"; toast("Turning on phone access…","wait",0);
     try{ const r=await (await fetch("/api/phone/serve",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
       if(!r.ok) throw new Error(r.error); toast("Phone access is on ✓","ok"); loadPhone(); }
     catch(x){ toast("Couldn't turn it on: "+x.message,"bad",9000); b.disabled=false; b.textContent="Turn on phone access"; } };
@@ -596,7 +609,7 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
     if(turnOn && !confirm(`Turn on ${LABEL[k]}? ConnorGo connects to ${LABEL[k]} the unofficial way. It can break without notice, and ${LABEL[k]} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${LABEL[k]}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
     if(turnOn) on.push(k);
     b.disabled=true; toast((turnOn?"Turning on ":"Turning off ")+LABEL[k]+"…","wait",0);
-    try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({experimental:on})})).json();
+    try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({experimental_set:{[k]:turnOn}})})).json();
       if(!r.ok) throw new Error(r.error||"failed");
       toast(turnOn?LABEL[k]+" is on ✓":LABEL[k]+" is off — restart ConnorGo to disconnect it ✓","ok",6000); }
     catch(x){ toast("Failed: "+x.message,"bad",7000); b.disabled=false; }
@@ -810,7 +823,7 @@ function renderBots(){
       <label class="f">Your colour<select id="pb_color"><option value="automatic">Automatic</option><option value="black">Black</option><option value="white">White</option></select></label>
       <label class="f">Your time<select id="pb_time"><option value="10m">10 min + 3×30s</option><option value="5m">5 min + 3×30s</option><option value="20m">20 min + 3×30s</option><option value="30m">30 min + 3×60s</option><option value="byo">3×10s byo-yomi only</option></select></label></div>
       <div class="actions"><button class="b pri" id="pchal" ${bots.length?"":"disabled"}>Play</button></div></div>`;
-    if(bots.length) $("#pbot").value=prev;
+    if(bots.some(b=>String(b.id)===String(prev))) $("#pbot").value=prev;     // a Fox strength isn't a PlayGo one
     $("#pchal").onclick=async()=>{ const b=$("#pchal"); b.disabled=true; b.textContent="Sending…";
       try{ const d=await submit("Starting AI game","challenge_bot",{bot_id:+$("#pbot").value,size:+$("#pb_size").value,color:$("#pb_color").value,time:$("#pb_time").value},"Game started ✓");
         if(d&&d.game_id) openGame(k,d.game_id); }
@@ -825,7 +838,7 @@ function renderBots(){
       <label class="f">Board<select id="pb_size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
       <label class="f">Your colour<select id="pb_color"><option value="automatic">Automatic</option><option value="black">Black</option><option value="white">White</option></select></label></div>
       <div class="actions"><button class="b pri" id="pchal" ${bots.length?"":"disabled"}>Play</button></div></div>`;
-    if(bots.length) $("#pbot").value=prev;
+    if(bots.some(b=>String(b.id)===String(prev))) $("#pbot").value=prev;     // a Fox strength isn't a PlayGo one
     $("#pchal").onclick=async()=>{ const b=$("#pchal"); b.disabled=true; b.textContent="Sending…";
       try{ const d=await submit("Starting AI game","challenge_bot",{bot_id:$("#pbot").value,size:+$("#pb_size").value,color:$("#pb_color").value},"Game started ✓");
         if(d&&d.game_id) openGame(k,d.game_id); }
@@ -887,16 +900,17 @@ function renderWatch(){
 async function loadWatch(fresh){
   const k=S.srv;
   if(fresh) $("#wl").innerHTML=`<div class="empty">Loading games${k==="all"?" from every live server — this takes a few seconds":""}…</div>`;
+  const gen=W.gen=(W.gen||0)+(fresh?1:0);       // a new filter starts a new generation; "Show more" stays in it
   try{
     const ph=W.phase;
     const d=await submit("Loading games","watchlist",{list:W.list,size:W.size,hide_bots:W.hide_bots,phase:W.phase,from:W.from,limit:50},"Games loaded ✓");
-    if(W.srv!==k||W.phase!==ph) return;
+    if(W.srv!==k||W.phase!==ph||W.gen!==gen) return;
     if(d.counts) Object.entries(d.counts).forEach(([s,c])=>W.counts[s]=c);
     else if(W.from===0) W.counts[k]=Object.assign(W.counts[k]||{},{total:d.total});
     renderSrvBar();
     if(fresh||!W.data) W.data=d; else { W.data.games=W.data.games.concat(d.games); W.data.total=d.total; }
     drawWatch();
-  }catch(e){ if($("#wl")) $("#wl").innerHTML=`<div class="empty">Couldn't load games.</div>`; }
+  }catch(e){ if(W.gen===gen && $("#wl")) $("#wl").innerHTML=`<div class="empty">Couldn't load games.</div>`; }
 }
 function drawWatch(){
   const d=W.data; if(!d) return; const k=W.srv, all=k==="all", ph=W.phase!=="all";
@@ -917,8 +931,14 @@ function drawWatch(){
       <div class="sub">${[g.stage,g.ranked?"ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean).join(" · ")}</div></div>`).join("");
   $("#wl").querySelectorAll("[data-w]").forEach(c=>c.onclick=()=>openGame(c.dataset.ws,c.dataset.w));
   $("#wmore").innerHTML = d.games.length<d.total ? `<div class="actions"><button class="b" id="wm">Show more</button></div>` : "";
-  if($("#wm")) $("#wm").onclick=()=>{ W.from=d.games.length; loadWatch(false); };
+  if($("#wm")) $("#wm").onclick=e=>{ if(W.loadingMore) return; W.loadingMore=true; e.target.disabled=true; e.target.textContent="Loading…";
+    W.from=d.games.length; loadWatch(false).finally(()=>{ W.loadingMore=false; }); };
 }
+
+/* game cards are divs with click handlers: make them reachable and usable from the keyboard too */
+new MutationObserver(()=>{ document.querySelectorAll(".card[data-hg],.card[data-g],.card[data-w]").forEach(c=>{
+  if(!c.hasAttribute("tabindex")){ c.tabIndex=0; c.setAttribute("role","button"); } }); }).observe(document.body,{childList:true,subtree:true});
+document.addEventListener("keydown",e=>{ const c=e.target; if((e.key==="Enter"||e.key===" ") && c.matches && c.matches(".card[data-hg],.card[data-g],.card[data-w]")){ e.preventDefault(); c.click(); } });
 
 /* ---------- game ---------- */
 $("#snd").onclick=()=>{ SND.on=!SND.on; try{localStorage.setItem("cg_snd",SND.on?"1":"0")}catch(e){} sndButton(); if(SND.on){ sndCtx(); play("stone"); } };
@@ -930,9 +950,11 @@ async function openGame(srv,id){
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
   $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none";
   $("#boardwrap").innerHTML=`<div class="empty">Loading game…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#ginfo").textContent=LABEL[srv]||"";
-  S.game={server:srv,id,loading:true}; history.replaceState(null,"","#"+srv+"/"+id);
-  try{ const g=await call("open",{server:srv,game_id:id}); if(g && S.game && S.game.server===srv && S.game.id==id){S.game=g; renderGame();} }
-  catch(e){ toast("Could not open game: "+e.message,"bad",7000) }
+  const req=S.game={server:srv,id,loading:true}; history.replaceState(null,"","#"+srv+"/"+id);
+  try{ const g=await call("open",{server:srv,game_id:id}); if(g && S.game===req){S.game=g; renderGame();} }
+  catch(e){ toast("Could not open game: "+e.message,"bad",7000);
+    if(S.game===req) $("#boardwrap").innerHTML=`<div class="empty">Couldn't open this game: ${esc(e.message)}<br><br><button class="b" id="gretry">Try again</button></div>`;
+    const b=$("#gretry"); if(b) b.onclick=()=>openGame(srv,id); }
 }
 async function openArchived(srv,id){
   S.sel=null; S.view=null; $("#gnav").innerHTML="";
@@ -940,12 +962,14 @@ async function openArchived(srv,id){
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
   $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none";
   $("#boardwrap").innerHTML=`<div class="empty">Loading game record…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#ginfo").textContent=LABEL[srv]||"";
-  S.game={server:srv,id,loading:true,archived:true};
-  try{ const g=await call("history_game",{server:srv,game_id:id}); if(S.game && S.game.archived && S.game.id==id){ g.archived=true; S.game=g; S.view=null; renderGame(); } }
-  catch(e){ toast("Couldn't load that game: "+e.message,"bad",7000); }
+  const req=S.game={server:srv,id,loading:true,archived:true};
+  try{ const g=await call("history_game",{server:srv,game_id:id}); if(S.game===req){ g.archived=true; S.game=g; S.view=null; renderGame(); } }
+  catch(e){ toast("Couldn't load that game: "+e.message,"bad",7000);
+    if(S.game===req) $("#boardwrap").innerHTML=`<div class="empty">Couldn't load this game record: ${esc(e.message)}<br><br><button class="b" id="gretry">Try again</button></div>`;
+    const b=$("#gretry"); if(b) b.onclick=()=>openArchived(srv,id); }
 }
 function closeGame(silent){
-  if(!S.game) return; const {server,id,archived}=S.game; S.game=null; S.pending=null;
+  if(!S.game) return; const {server,id,archived}=S.game; S.game=null; if(S.pending) clearTimeout(S.pending.t); S.pending=null;
   $("#game").style.display="none"; $("#tabs").style.display=""; history.replaceState(null,"",location.pathname);
   if(!archived) call("close",{server,game_id:id}).catch(()=>{});
   if(!silent) showTab(S.tab);
@@ -1015,17 +1039,17 @@ function renderNav(){
   const n=g.moves.length, cur=S.view==null?n:S.view;
   if(!$("#nr")){
     el.innerHTML=`<button class="b" id="n0" aria-label="First move">|◀</button>
-      <button class="b" id="np" aria-label="Back one move">◀</button>
+      <button class="b" id="nprev" aria-label="Back one move">◀</button>
       <input type="range" id="nr" min="0" aria-label="Move">
       <button class="b" id="nn" aria-label="Forward one move">▶</button>
       <button class="b" id="nl" aria-label="Latest move">▶|</button><span class="mv" id="nmv"></span>`;
     const c=()=>S.view==null?S.game.moves.length:S.view;
-    $("#n0").onclick=()=>goMove(0); $("#np").onclick=()=>goMove(c()-1);
+    $("#n0").onclick=()=>goMove(0); $("#nprev").onclick=()=>goMove(c()-1);
     $("#nn").onclick=()=>goMove(c()+1); $("#nl").onclick=()=>goMove(S.game.moves.length);
     $("#nr").oninput=e=>goMove(+e.target.value);
   }
   const r=$("#nr"); r.max=n; if(+r.value!==cur) r.value=cur;
-  $("#n0").disabled=$("#np").disabled=!cur; $("#nn").disabled=$("#nl").disabled=cur>=n;
+  $("#n0").disabled=$("#nprev").disabled=!cur; $("#nn").disabled=$("#nl").disabled=cur>=n;
   const mv=$("#nmv"); mv.textContent=S.view==null?"Move "+n+" · latest":"Move "+cur+" / "+n; mv.classList.toggle("live",S.view==null);
 }
 function goMove(i){
@@ -1057,9 +1081,11 @@ function boardTap(ev,pad,c){
 }
 async function playMove(x,y){
   const g=S.game; const label = x<0?"Passing":"Playing "+coord(g,x,y);
-  S.pending={x,y,t:setTimeout(()=>{ if(S.pending){ toast("No confirmation from "+LABEL[g.server]+" yet — check the board","bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000)};
+  if(S.pending) clearTimeout(S.pending.t);
+  const mine={x,y}; S.pending=mine;
+  mine.t=setTimeout(()=>{ if(S.pending===mine){ toast("No confirmation from "+LABEL[g.server]+" yet — check the board","bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000);
   try{ await gsubmit(label,"move",{x,y}, label+" — sent, waiting for "+LABEL[g.server]+"…"); }
-  catch(e){ if(S.pending){clearTimeout(S.pending.t);S.pending=null;} }
+  catch(e){ if(S.pending===mine){clearTimeout(mine.t);S.pending=null;} }
 }
 function renderActions(){
   const g=S.game, a=$("#gactions"), stt=$("#gstatus");
@@ -1083,7 +1109,7 @@ function renderActions(){
   on("a-conf",()=>S.sel&&playMove(S.sel[0],S.sel[1]));
   on("a-pass",()=>{ if(confirm("Pass?")) passMove(); });
   on("a-res",()=>{ if(confirm("Resign this game?")) gsubmit("Resigning","resign",{},"Resigned ✓").catch(()=>{}); });
-  on("a-acc",()=>gsubmit("Accepting score","accept_score",{},"Score accepted ✓ — waiting for opponent").catch(()=>{}));
+  on("a-acc",()=>gsubmit("Accepting score","accept_score",g.done_id!=null?{done_id:g.done_id}:{},"Score accepted ✓ — waiting for opponent").catch(()=>{}));
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
 }
 async function passMove(){
@@ -1126,7 +1152,10 @@ document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.tab=
 connect(); showTab("games");
 { const o=location.hash.match(/^#ogs-oauth=(\w+)/); if(o){ history.replaceState(null,"",location.pathname);
     setTimeout(()=>{ toast({ok:"Connected to OGS ✓ — signing in…",denied:"OGS sign-in was cancelled",expired:"That OGS sign-in took too long — try again",failed:"OGS didn't accept the sign-in — check the Client ID and Redirect URI"}[o[1]]||"OGS: "+o[1], o[1]==="ok"?"ok":"bad", 8000); showTab("profile"); },400); } }
-{ const h=location.hash.match(/^#(ogs|kgs|igs|dgs|playgo|fox)\/([0-9a-z-]+)$/i); if(h) setTimeout(()=>openGame(h[1],h[2]),700); }
+{ const h=location.hash.match(/^#(ogs|kgs|igs|dgs|playgo|fox|tygem)\/([0-9a-z-]+)$/i);
+  if(h){ const go=(n=0)=>{ const on=S.status&&S.status.servers&&S.status.servers[h[1]];
+      if(on) openGame(h[1],h[2]); else if(n<20) setTimeout(()=>go(n+1),500); };   // wait for status: Tygem only if it's on
+    setTimeout(go,700); } }
 </script>
 </body>
 </html>

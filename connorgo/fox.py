@@ -268,7 +268,13 @@ class Fox:
     async def request(self, msg_id, server_type, payload=b"", server_id=None, timeout=12):
         fut = asyncio.get_running_loop().create_future()
         self.pending.setdefault((msg_id, server_type), []).append(fut)
-        await self.send(msg_id, server_type, payload, server_id)
+        try:
+            await self.send(msg_id, server_type, payload, server_id)
+        except BaseException:
+            lst = self.pending.get((msg_id, server_type), [])
+            if fut in lst:
+                lst.remove(fut)           # nothing went out, so no reply will come for this slot
+            raise
         try:
             return await asyncio.wait_for(fut, timeout)
         except asyncio.TimeoutError:
@@ -598,12 +604,14 @@ class Fox:
                 log.info("Fox: resuming game %s", gid)
                 await self.start_my_game(gid, st, sid)
 
-    async def start_my_game(self, gid, st, sid, users=(), ai=None, color=None):
+    async def start_my_game(self, gid, st, sid, users=(), ai=None, color=None, size=None):
         self.mine[gid] = (st, sid)
         self.syn.setdefault(gid, 0)
         self.watching.add(gid)
         g = self.games.get(gid) or self.new_state(gid)
         g["mine"] = True
+        if size:
+            g["size"] = size
         for u in users:
             u = pd(u)
             col = {1: "black", 2: "white"}.get(u.get(6))
@@ -798,9 +806,7 @@ class Fox:
                 raise RuntimeError("Fox wouldn't start an AI game (%s) — the free AI games may be used up for today" % d.get(1))
             gid = key_id(d[2])
             k = pd(d[2])
-            await self.start_my_game(gid, k.get(1), k.get(2), ai=grade, color=color)
-            g = self.games[gid]
-            g["size"] = size
+            await self.start_my_game(gid, k.get(1), k.get(2), ai=grade, color=color, size=size)
             return {"game_id": gid}
         if op == "create_seek":
             self.need_login()
