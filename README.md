@@ -129,6 +129,13 @@ apps and websites do. They are **off by default**; turn them on under **Me → E
   risk for your account.
 - ConnorGo never works around paid features or limits, and it doesn't automate play. Please keep it that way in forks.
 
+## Updates
+
+ConnorGo checks GitHub once a day for a new version (just two file downloads, no account or tracking; you can turn it
+off in Me → Updates). When one is out, the Me tab shows a dot and **Me → Updates** lists what changed with an
+**Update now** button. Updating restarts ConnorGo, which takes about 30 seconds. It works for installs made with `uv`
+(the normal way); with Docker, pull the new image instead.
+
 ## Reporting a problem
 
 In the app, open **Me → Report a problem**, describe what happened, tap **Preview** to see exactly what will be sent

@@ -24,7 +24,15 @@ os.environ.setdefault("GAMELOG_DIR", str(HOME_DIR / "gamelogs"))
 SETTINGS = HOME_DIR / "settings.json"
 HOST = os.environ.get("CONNORGO_HOST", "127.0.0.1")
 PORT = int(os.environ.get("CONNORGO_PORT", os.environ.get("GOCLIENT_PORT", "8101")))
-VERSION = "0.8.0"
+def _version():
+    try:
+        from importlib.metadata import version
+        return version("connorgo")
+    except Exception:
+        return "0.0.0-dev"
+
+
+VERSION = _version()
 # Servers ConnorGo reaches by copying how their own apps talk to them (no official API). Off until the user turns them
 # on in Me > Experimental servers, with a warning: they can break without notice and the server may suspend accounts.
 EXPERIMENTAL = {"playgo": "PlayGo", "fox": "Fox", "tygem": "Tygem"}
@@ -51,6 +59,8 @@ class Hub:
         self.clients = set()
         self.adapters = {}
         self.gamelog = gamelog.GameLog()
+        self.update = {"current": VERSION, "latest": None, "available": False, "notes": [], "checked": None,
+                       "error": None, "can_update": False, "why_not": ""}
 
     async def broadcast(self, msg):
         try:
@@ -71,7 +81,7 @@ class Hub:
             if k in EXPERIMENTAL:
                 st["experimental"] = True
             servers[k] = st
-        return {"ev": "status", "version": VERSION, "servers": servers,
+        return {"ev": "status", "version": VERSION, "servers": servers, "update": self.update,
                 "experimental": {k: {"label": v, "on": k in self.adapters} for k, v in EXPERIMENTAL.items()}}
 
 
@@ -963,6 +973,11 @@ async def api_settings(request):
         if not same_origin(request):
             return web.json_response({"ok": False, "error": "bad origin"}, status=403)
         body = await request.json()
+        if "update_check" in body:
+            st["update_check"] = bool(body["update_check"])
+        if "experimental" not in body:
+            save_settings(st)
+            return web.json_response({"ok": True})
         on = [k for k in body.get("experimental", []) if k in EXPERIMENTAL]
         st["experimental"] = on
         save_settings(st)
@@ -977,7 +992,8 @@ async def api_settings(request):
         await hub.broadcast(hub.status())
         off_running = [k for k in hub.adapters if k in EXPERIMENTAL and k not in on]
         return web.json_response({"ok": True, "started": started, "restart_needed": off_running})
-    return web.json_response({"experimental": st.get("experimental", [])}, headers={"Cache-Control": "no-store"})
+    return web.json_response({"experimental": st.get("experimental", []), "update_check": st.get("update_check", True)},
+                             headers={"Cache-Control": "no-store"})
 
 
 # ---------- OGS sign-in with OGS's own OAuth (for accounts made with Google, GitHub or Facebook) ----------
@@ -1222,6 +1238,75 @@ async def on_startup(app):
         hub.adapters["tygem"] = tygem.Tygem(hub, read_cred)
     for a in hub.adapters.values():
         await a.start()
+    import updater
+    hub.update["can_update"], hub.update["why_not"] = updater.how_installed()
+    app["update_task"] = asyncio.ensure_future(update_loop(hub))
+
+
+# ---------- update check ----------
+def update_checks_on():
+    return os.environ.get("CONNORGO_NO_UPDATE_CHECK") != "1" and load_settings().get("update_check", True)
+
+
+async def check_update(hub):
+    import updater
+    u = hub.update
+    try:
+        timeout = aiohttp.ClientTimeout(total=15)
+        hdr = {"User-Agent": f"ConnorGo/{VERSION}"}
+        async with aiohttp.ClientSession(timeout=timeout, headers=hdr) as s:
+            async with s.get(f"{updater.RAW}/pyproject.toml") as r:
+                r.raise_for_status()
+                latest = updater.remote_version(await r.text())
+            notes = ""
+            async with s.get(f"{updater.RAW}/CHANGELOG.md") as r:
+                if r.status == 200:
+                    notes = await r.text()
+        if not latest:
+            raise ValueError("no version in pyproject.toml")
+        u.update(latest=latest, error=None, checked=int(time.time()),
+                 available=updater.parse_version(latest) > updater.parse_version(VERSION),
+                 notes=updater.notes_between(notes, VERSION, latest))
+        if u["available"]:
+            log.info("update available: %s -> %s", VERSION, latest)
+    except Exception as e:
+        u.update(error=f"couldn't check ({e.__class__.__name__})", checked=int(time.time()))
+    await hub.broadcast(hub.status())
+
+
+async def update_loop(hub):
+    import updater
+    await asyncio.sleep(30)
+    while True:
+        if update_checks_on():
+            await check_update(hub)
+        await asyncio.sleep(updater.CHECK_EVERY)
+
+
+async def api_update(request):
+    return web.json_response(dict(request.app["hub"].update, checks_on=update_checks_on()),
+                             headers={"Cache-Control": "no-store"})
+
+
+async def api_update_check(request):
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    hub = request.app["hub"]
+    await check_update(hub)
+    return web.json_response(dict(hub.update, ok=not hub.update["error"]))
+
+
+async def api_update_run(request):
+    import updater
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    ok, err, exit_self = updater.start_update(HOME_DIR)
+    if not ok:
+        return web.json_response({"ok": False, "error": err})
+    log.info("update started")
+    if exit_self:   # Windows: quit so the helper can replace our files
+        asyncio.get_running_loop().call_later(1.0, os._exit, 0)
+    return web.json_response({"ok": True})
 
 
 def main():
@@ -1251,6 +1336,9 @@ def main():
     app.router.add_get("/oauth/ogs/callback", ogs_oauth_callback)
     app.router.add_get("/api/phone", api_phone)
     app.router.add_post("/api/phone/serve", api_phone_serve)
+    app.router.add_get("/api/update", api_update)
+    app.router.add_post("/api/update/check", api_update_check)
+    app.router.add_post("/api/update/run", api_update_run)
     app.router.add_get("/api/report/status", api_report_status)
     app.router.add_post("/api/report/preview", api_report_preview)
     app.router.add_post("/api/report/send", api_report_send)

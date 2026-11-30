@@ -82,6 +82,9 @@ def summary(running=None, autostart=None, servers=None, experimental=None, port=
             tail = p.read_text(encoding="utf-8", errors="replace").splitlines()[-40:]
             break
     lines += ["", "### Last log lines", "```", *(tail or ["(no log yet)"]), "```"]
+    up = HOME_DIR / "update.log"
+    if up.exists():
+        lines += ["", "### Last update", "```", *up.read_text(encoding="utf-8", errors="replace").splitlines()[-12:], "```"]
     return redact("\n".join(lines))
 
 

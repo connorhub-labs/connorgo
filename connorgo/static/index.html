@@ -16,6 +16,8 @@ header h1{font-size:17px;margin:0;flex:1}
 nav{display:flex;background:var(--panel);border-bottom:1px solid var(--line)}
 nav button{flex:1;background:none;border:0;color:var(--dim);padding:11px 0;font:inherit;border-bottom:2px solid transparent}
 nav button.on{color:var(--text);border-color:var(--accent)}
+nav button{position:relative}
+nav button .udot{position:absolute;top:7px;right:calc(50% - 16px);width:8px;height:8px;border-radius:50%;background:var(--accent)}
 main{padding:12px;max-width:760px;margin:0 auto}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
 .row{display:flex;align-items:center;gap:10px}
@@ -340,7 +342,7 @@ function onEvent(m){
   switch(m.ev){
     case "status": S.status=m; SERVERS=LOGINS=ALL_SERVERS.filter(([k])=>m.servers&&m.servers[k]);
       if(!LABEL[S.srv]||!m.servers[S.srv]) { if(S.srv!=="all") S.srv="ogs"; }
-      renderStatus(); if(S.tab==="profile"&&!S.game&&!$("#llist")) renderProfile(); break;
+      renderStatus(); updDot(); if(S.tab==="profile"&&!S.game&&!$("#llist")&&!S.updating&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
     case "games": {
         // a game of mine that wasn't there before (automatch found someone, a seek or challenge was accepted): open it
         S.seenGames=S.seenGames||new Set(); const first=!S.gamesLoaded?.[m.server];
@@ -459,8 +461,61 @@ function renderProfile(){
     </div>`;}).join("")+meExtras();
   bindProf();
 }
+function updDot(){
+  const b=document.querySelector('nav button[data-t="profile"]'); if(!b) return;
+  const on=!!(S.status&&S.status.update&&S.status.update.available), d=b.querySelector(".udot");
+  if(on&&!d){ const x=document.createElement("span"); x.className="udot"; x.setAttribute("aria-label","update available"); b.appendChild(x); }
+  if(!on&&d) d.remove();
+}
+function updateCard(){
+  const u=S.status?.update; if(!u) return "";
+  let h=`<div class="sect">Updates</div><div class="card" id="upd"><div class="row"><div class="grow"><b>ConnorGo ${esc(u.current)}</b>`;
+  if(u.available){
+    h+=`<div class="sub">Version <b>${esc(u.latest)}</b> is available.</div></div></div>`;
+    if(u.notes&&u.notes.length) h+=`<ul class="sub" style="margin:6px 0 0 18px;padding:0">${u.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>`;
+    h+=u.can_update?`<div class="sub" style="margin-top:6px">Updating restarts ConnorGo (about 30 seconds). Games in progress reconnect afterwards.</div>
+        <div class="actions"><button class="b pri" id="uRun">Update now</button></div>`
+      :`<div class="sub" style="margin-top:6px">One-click update isn't available here: ${esc(u.why_not)}.</div>`;
+  } else {
+    h+=`<div class="sub">${u.error?esc(u.error):u.checked?"Up to date":"Not checked yet"}</div></div>
+      <button class="b" id="uChk">Check now</button></div>`;
+  }
+  h+=`<div class="row" style="margin-top:10px"><div class="grow sub">Check for updates once a day</div>
+    <button class="sw${S.updChecks!==false?" on":""}" id="uAuto" role="switch" aria-checked="${S.updChecks!==false}" aria-label="Check for updates"></button></div></div>`;
+  return h;
+}
+function bindUpdate(){
+  const chk=$("#uChk"), run=$("#uRun"), auto=$("#uAuto");
+  if(chk) chk.onclick=async()=>{ chk.disabled=true; chk.textContent="Checking…"; toast("Checking for updates…","wait",0);
+    try{ const r=await (await fetch("/api/update/check",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
+      if(!r.ok) throw new Error(r.error||"failed");
+      S.status.update=r; toast(r.available?`Version ${r.latest} is available ✓`:"You're up to date ✓","ok"); updDot(); renderProfile(); }
+    catch(x){ toast("Couldn't check: "+x.message,"bad",7000); chk.disabled=false; chk.textContent="Check now"; } };
+  if(auto) auto.onclick=async()=>{ const on=S.updChecks===false; auto.disabled=true; toast(on?"Turning on update checks…":"Turning off update checks…","wait",0);
+    try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({update_check:on})})).json();
+      if(!r.ok) throw new Error(r.error||"failed"); S.updChecks=on; auto.classList.toggle("on",on); auto.setAttribute("aria-checked",on); toast(on?"Update checks on ✓":"Update checks off ✓","ok"); }
+    catch(x){ toast("Failed: "+x.message,"bad",7000); } auto.disabled=false; };
+  if(run) run.onclick=async()=>{
+    const want=S.status.update.latest;
+    if(!confirm(`Update ConnorGo to ${want}? It restarts, so any game you're playing disconnects for about 30 seconds.`)) return;
+    run.disabled=true; run.textContent="Updating…"; S.updating=true; toast("Updating — ConnorGo will restart…","wait",0);
+    try{ const r=await (await fetch("/api/update/run",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
+      if(!r.ok) throw new Error(r.error||"failed"); }
+    catch(x){ S.updating=false; toast("Update didn't start: "+x.message,"bad",9000); run.disabled=false; run.textContent="Update now"; return; }
+    const t0=Date.now(); let wentDown=false;
+    const poll=async()=>{
+      let v=null; try{ v=(await (await fetch("/api/update",{cache:"no-store"})).json()).current; }catch(e){ wentDown=true; }
+      if(v===want){ toast(`Updated to ${want} ✓`,"ok",4000); setTimeout(()=>location.reload(),1200); return; }
+      if(Date.now()-t0>180000){ S.updating=false;
+        toast(wentDown&&v?"ConnorGo restarted but the update didn't install. Me → Report a problem includes the update log.":"The update didn't finish. Try again, or send a report from Me → Report a problem.","bad",0);
+        run.disabled=false; run.textContent="Update now"; return; }
+      setTimeout(poll,3000);
+    };
+    setTimeout(poll,4000);
+  };
+}
 function meExtras(){
-  return `<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
+  return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
       <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div></div>
     <div class="sect">Phone or tablet</div><div class="card" id="phone"><div class="sub">Checking Tailscale…</div></div>
     <div class="sect">Servers</div>`+accountsCard()+expCard()+reportCard();
@@ -520,7 +575,8 @@ async function loadPhone(){
 }
 function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   const m=$("#manage"); if(m) m.onclick=openLogins;
-  loadPhone(); bindReport();
+  loadPhone(); bindReport(); bindUpdate();
+  if(S.updChecks===undefined){ S.updChecks=null; fetch("/api/settings",{cache:"no-store"}).then(r=>r.json()).then(d=>{ S.updChecks=d.update_check!==false; const a=$("#uAuto"); if(a){ a.classList.toggle("on",S.updChecks); a.setAttribute("aria-checked",S.updChecks); } }).catch(()=>{}); }
   document.querySelectorAll("[data-exp]").forEach(b=>b.onclick=async()=>{
     const k=b.dataset.exp, ex=S.status?.experimental||{}, on=Object.keys(ex).filter(x=>ex[x].on&&x!==k);
     const turnOn=!ex[k]?.on;
