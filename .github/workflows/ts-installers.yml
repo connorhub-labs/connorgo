@@ -306,9 +306,11 @@ jobs:
             echo "::warning::no release signing key in this repo's secrets: the APK is signed with a throwaway key, so it can't update an earlier install"
           fi
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease -PconnorgoVersion="$V"
+          # release: what's published; debug: the same app, for the emulator check (it logs and allows run-as)
+          ./gradlew --no-daemon assembleRelease assembleDebug -PconnorgoVersion="$V"
           mkdir -p "$RUNNER_TEMP/out"
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/ConnorGo.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/ConnorGo-debug.apk"
           ls -la "$RUNNER_TEMP/out"
       - name: Enable KVM for the emulator
         run: |
@@ -322,15 +324,17 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            adb install -r "$RUNNER_TEMP/out/ConnorGo.apk"
+            adb install -r "$RUNNER_TEMP/ConnorGo-debug.apk"
             adb logcat -c
             adb shell am start -n com.connorgo.app/.MainActivity
-            sleep 40
+            sleep 45
             adb logcat -d > "$RUNNER_TEMP/logcat.txt" || true
-            grep -E "Capacitor/Console|chromium" "$RUNNER_TEMP/logcat.txt" | tail -60 || true
-            grep -q "INFO" "$RUNNER_TEMP/logcat.txt" || (echo "the core didn't log anything" && exit 1)
-            ! grep -E "Uncaught|TypeError|ReferenceError" "$RUNNER_TEMP/logcat.txt" | grep -i console || (echo "JavaScript errors" && exit 1)
+            grep -E "Capacitor|AndroidRuntime|com.connorgo" "$RUNNER_TEMP/logcat.txt" | tail -80 || true
+            adb shell run-as com.connorgo.app ls -la files/connorgo files/connorgo/gamelogs || true
             adb shell pidof com.connorgo.app || (echo "the app isn't running" && exit 1)
+            grep -q "app started" "$RUNNER_TEMP/logcat.txt" || (echo "the core didn't start" && exit 1)
+            adb shell run-as com.connorgo.app test -f files/connorgo/gamelogs/.scrubbed-tygem-login || (echo "the core didn't write its files" && exit 1)
+            ! grep -E "Capacitor/Console.*(Uncaught|TypeError|ReferenceError)" "$RUNNER_TEMP/logcat.txt" || (echo "JavaScript errors" && exit 1)
       - uses: actions/upload-artifact@v7
         if: always()
         with:
