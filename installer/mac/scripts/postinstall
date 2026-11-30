@@ -28,16 +28,17 @@ fi
 uv tool install --force --python 3.12 "$SPEC"
 CG="$(uv tool dir --bin)/connorgo"
 "$CG" autostart on
-for i in $(seq 1 30); do
-    if curl -fsS -o /dev/null http://localhost:8101/api/settings; then
+# a slow first start isn't a failed install: wait up to 90 s, then finish anyway
+for i in $(seq 1 90); do
+    if curl -fsS -m 5 -o /dev/null http://127.0.0.1:8101/api/settings; then
         echo "ConnorGo is installed and running."
         open http://localhost:8101 || true
         exit 0
     fi
     sleep 1
 done
-echo "FAILED: ConnorGo was installed but isn't answering on http://localhost:8101"
-exit 1
+echo "ConnorGo is installed but was still starting after 90 seconds; it may take a moment to open."
+exit 0
 EOF
 status=$?
 if [ $status -ne 0 ]; then

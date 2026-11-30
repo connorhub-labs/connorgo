@@ -15,11 +15,13 @@ import webbrowser
 HERE = pathlib.Path(__file__).resolve().parent
 PORT = int(os.environ.get("CONNORGO_PORT", "8101"))
 URL = f"http://localhost:{PORT}"
+# checks go to 127.0.0.1: the server is IPv4-only and Windows tries ::1 first for "localhost" (~2 s delay)
+PROBE = f"http://127.0.0.1:{PORT}"
 
 
 def running():
     try:
-        with urllib.request.urlopen(URL + "/api/settings", timeout=3) as r:
+        with urllib.request.urlopen(PROBE + "/api/settings", timeout=3) as r:
             return r.status == 200
     except Exception:
         return False
