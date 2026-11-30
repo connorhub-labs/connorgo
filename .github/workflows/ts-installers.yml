@@ -7,6 +7,8 @@
 # always point to the newest: https://github.com/connorhub-labs/connorgo/releases/latest/download/<file>
 # Each installer carries its own Node runtime (latest Node 22, checked against nodejs.org's SHA256SUMS), so nothing
 # is downloaded at install time.
+# On pull requests only the app bundle and the Android app are built (while the new servers are being worked on); the
+# computer installers and the iPhone build run on main, where a release needs all of them, and when started by hand.
 name: Installers (TypeScript)
 
 on:
@@ -59,6 +61,7 @@ jobs:
   windows:
     name: Windows installer
     needs: app
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -147,6 +150,7 @@ jobs:
   mac:
     name: Mac installer
     needs: app
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
@@ -211,6 +215,7 @@ jobs:
   linux:
     name: Linux ${{ matrix.arch }}
     needs: app
+    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -362,6 +367,7 @@ jobs:
 
   ios:
     name: iPhone/iPad app (simulator)
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
