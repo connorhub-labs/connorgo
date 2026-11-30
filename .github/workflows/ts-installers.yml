@@ -184,8 +184,9 @@ jobs:
           connorgo status
           osascript -l JavaScript /Applications/ConnorGo.app/Contents/Resources/app/tray/tray-mac.js --check
           # KeepAlive: killing the server brings it back (what an update relies on)
-          pkill -f "connorgo.js serve"; sleep 8
-          curl -fsS -o /dev/null http://127.0.0.1:8101/api/settings || { echo "launchd didn't restart it"; exit 1; }
+          pkill -f "connorgo.js serve"; up=no
+          for i in $(seq 1 30); do sleep 1; curl -fsS -m 2 -o /dev/null http://127.0.0.1:8101/api/settings && { up=yes; break; }; done
+          [ "$up" = yes ] || { echo "launchd didn't restart it"; exit 1; }      # launchd waits up to 10 s between starts
           sleep 3; pgrep -fl tray-mac.js || { echo "the menu-bar icon isn't running:"; tail -20 ~/.connorgo/connorgo-stdout.log; exit 1; }
       - name: Update it to a newer release (served locally) and check it restarts as that version
         run: |
