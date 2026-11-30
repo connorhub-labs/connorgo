@@ -29,6 +29,8 @@ export const CATALOG: Record<string, ServerInfo> = {
   playgo: { label: "PlayGo", kinds: ["live"],                   play: true, watch: true, experimental: true },
   fox:    { label: "Fox",    kinds: ["live"],                   play: true, watch: true, experimental: true },
   tygem:  { label: "Tygem",  kinds: ["live"],                   play: true, watch: true, experimental: true },
+  playok: { label: "PlayOK", kinds: ["live"],                   play: false, watch: true, experimental: true },
+  yike:   { label: "Yike",   kinds: ["live"],                   play: false, watch: true, experimental: true },
 };
 
 /** The order servers appear in: the main ones first, then the experimental ones. */

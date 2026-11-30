@@ -201,8 +201,8 @@ let CAT={};                                    // server -> {label,kinds,play,wa
 let SERVERS=ALL_SERVERS.filter(([k])=>!EXP.has(k));
 // servers in the Watch tab: the ones you play on and the ones you only watch
 let WATCHERS=SERVERS;
-// running servers: you can save a login for them
-let LOGINS=SERVERS;
+// running servers you can save a login for, and every running server
+let LOGINS=SERVERS, ONLINE=SERVERS;
 const LABEL=Object.fromEntries(ALL_SERVERS);
 const modeOf=k=>CAT[k]?.mode||"play";
 const tabServers=t=>(t||S.tab)==="watch"?WATCHERS:SERVERS;
@@ -371,7 +371,8 @@ function onEvent(m){
         ALL_SERVERS=Object.values(CAT).map(c=>[c.key,c.label]); for(const [k,l] of ALL_SERVERS) LABEL[k]=l;
         for(const k of EXP) if(!CAT[k]?.experimental) EXP.delete(k); for(const c of Object.values(CAT)) if(c.experimental) EXP.add(c.key); }
       const run=ALL_SERVERS.filter(([k])=>m.servers&&m.servers[k]);
-      LOGINS=run;
+      LOGINS=run.filter(([k])=>CAT[k]?.play!==false);           // watch-only servers have no login
+      ONLINE=run;
       SERVERS=run.filter(([k])=>modeOf(k)==="play");
       WATCHERS=run.filter(([k])=>modeOf(k)!=="hidden"&&CAT[k]?.watch!==false);
       for(const k of Object.keys(S.games)) if(!m.servers?.[k]) delete S.games[k];     // a server just hidden: its games go
@@ -435,9 +436,9 @@ function srvState(k){
 function renderStatus(){
   const p=$("#srv");
   if(!S.status){p.textContent="…";return}
-  const n=LOGINS.filter(([k])=>srvState(k)[0]==="ok").length;
-  p.title=LOGINS.map(([k,l])=>{const s=srvState(k)[0]; return l+(s==="ok"?" ✓":s==="guest"?" ◐":" ✕");}).join("  ");
-  p.textContent=`${LOGINS.filter(([k])=>srvState(k)[0]!=="off").length} of ${LOGINS.length} online`;
+  const n=ONLINE.filter(([k])=>srvState(k)[0]!=="off").length;
+  p.title=ONLINE.map(([k,l])=>{const s=srvState(k)[0]; return l+(s==="ok"?" ✓":s==="guest"?" ◐":" ✕");}).join("  ");
+  p.textContent=`${n} of ${ONLINE.length} online`;
   p.className="pill "+(n?"ok":"bad");
   renderSrvBar();
   if(S.tab==="games"&&!S.game&&!$("#llist")) renderGames();

@@ -5,7 +5,7 @@
  * On desktop these travel over the /ws WebSocket; in the phone app they are plain function calls.
  */
 import type { Platform } from "./platform";
-import { Store, LOGIN_SERVERS } from "./store";
+import { Store } from "./store";
 import { errText, rankStr, withTimeout, type Json } from "./util";
 import { CATALOG, SERVER_ORDER, type Mode } from "./servers";
 
@@ -289,7 +289,8 @@ export class Hub {
   /** Watch list across all servers and/or filtered by how far the games have got. */
   async watchFiltered(req: Json): Promise<Json> {
     const srv = req.server;
-    const names = srv === "all" ? LOGIN_SERVERS.filter((k) => this.adapters.has(k) && k !== "dgs")
+    const names = srv === "all" ? SERVER_ORDER.filter((k) => this.adapters.has(k) && CATALOG[k].watch && CATALOG[k].kinds.includes("live")
+                                                    && this.modes[k] !== "hidden")
                                 : (this.adapters.has(srv) ? [srv] : []);
     const phase = req.phase || "all";
     const base = { size: req.size ?? "all", hide_bots: req.hide_bots ?? true,

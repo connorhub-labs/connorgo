@@ -16,6 +16,8 @@ export * from "./tygem_ai";
 export * from "./tygem_play";
 export * from "./experimental";
 export * from "./servers";
+export * from "./playok";
+export * from "./yike";
 export * from "./gamelog";
 export * as report from "./report";
 export * as update from "./update";
