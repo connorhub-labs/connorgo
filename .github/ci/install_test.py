@@ -177,21 +177,22 @@ def connorgo(*args, check=True):
 # ---------- the steps ----------
 @step("0. (Mac) README install on a fresh Mac's PATH, only Apple's Python 3.9")
 def s_fresh_mac():
-    """The test machine has newer Pythons on PATH; a new Mac has only /usr/bin/python3. Does the README's command
-    still work there? Uninstalls afterwards; the steps below don't depend on this one."""
+    """The test machine has newer Pythons on PATH; a new Mac has only /usr/bin/python3 (3.9). The README's command
+    (with --python 3.12, which uv downloads) must still work there. Uninstalls afterwards; the steps below don't depend on this one."""
     env = dict(os.environ, PATH=os.pathsep.join([str(pathlib.Path(UV).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))
     for k in ("UV_PYTHON", "PYTHONHOME", "VIRTUAL_ENV", "pythonLocation"):
         env.pop(k, None)
     run(["/usr/bin/python3", "--version"], check=False, env=env)
     try:
-        run([UV, "tool", "install", f"connorgo[playgo] @ {(WORK / 'current.zip').as_uri()}"], env=env)
+        run([UV, "tool", "install", "--python", "3.12", f"connorgo[playgo] @ {(WORK / 'current.zip').as_uri()}"],
+            env=env)
     finally:
         run([UV, "tool", "uninstall", "connorgo"], check=False, env=env)
 
 
 @step("1. install with uv from a zip, like the README")
 def s_install():
-    run([UV, "tool", "install", f"connorgo[playgo] @ {(WORK / 'current.zip').as_uri()}"])
+    run([UV, "tool", "install", "--python", "3.12", f"connorgo[playgo] @ {(WORK / 'current.zip').as_uri()}"])
     connorgo("status", check=False)
 
 

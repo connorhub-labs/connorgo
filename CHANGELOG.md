@@ -4,6 +4,13 @@ ConnorGo checks this file and the version in `pyproject.toml` to tell you about 
 To release: add a `## x.y.z` section at the top with short bullet points people will read, then bump `version` in
 `pyproject.toml` to match. Every install sees it within a day.
 
+## 0.9.3
+
+- Mac: installing works on a Mac that only has Apple's built-in Python. The install command now asks uv for
+  Python 3.12, which uv downloads by itself.
+- One-tap update works when ConnorGo starts at login on a Mac, and on Linux when a setting has a space in it.
+- Tested on real macOS, Windows and Linux machines on every change (install, start at login, update, stop).
+
 ## 0.9.2
 
 - Home-screen icon: ConnorGo now has its own icon, a black stone on teal. On your phone, open ConnorGo in Chrome, tap

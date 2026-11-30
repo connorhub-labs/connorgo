@@ -47,10 +47,11 @@ Then open a new shell, or use the full path the installer printed (usually `~/.l
 ## 3. Install ConnorGo
 
 ```sh
-uv tool install "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"
+uv tool install --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"
 ```
 
-This downloads the code as a zip, so Git isn't needed.
+This downloads the code as a zip, so Git isn't needed. Keep `--python 3.12`: uv downloads that Python if it's missing.
+Without it, uv can pick an older Python already on the computer (a Mac has Apple's 3.9) and the install fails.
 
 If `connorgo` isn't found afterwards, run `uv tool update-shell` and open a new shell (or call it by its full path,
 `~/.local/bin/connorgo`).
@@ -96,7 +97,7 @@ Confirm `connorgo status` says it's running, then tell the person:
 
 ## Updating and removing
 
-- Update: run the install command again with `--force --refresh` (`uv tool install --force --refresh "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"`), then restart it (`connorgo autostart off` then `connorgo autostart on`).
+- Update: run the install command again with `--force --refresh` (`uv tool install --force --refresh --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"`), then restart it (`connorgo autostart off` then `connorgo autostart on`).
 - Remove: `connorgo autostart off`, then `uv tool uninstall connorgo`. Their data stays in `~/.connorgo`; delete that
   folder only if they ask, since it holds their saved logins and game logs.
 
