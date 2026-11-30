@@ -23,7 +23,7 @@ export function tail(path: string, n: number, budget = 64 * 1024): string[] {
 function have(tool: string): boolean {
   const exe = tool + (process.platform === "win32" ? ".exe" : "");
   const dirs = (process.env.PATH || "").split(process.platform === "win32" ? ";" : ":");
-  dirs.push(join(homedir(), ".local", "bin"), join(process.env.ProgramFiles || "C:/Program Files", "Tailscale"), "/Applications/Tailscale.app/Contents/MacOS");
+  dirs.push(join(homedir(), ".local", "bin"));
   return dirs.some((d) => d && (existsSync(join(d, exe)) || existsSync(join(d, tool.charAt(0).toUpperCase() + tool.slice(1)))));
 }
 
@@ -34,6 +34,6 @@ export async function diagnostics(autostartState?: string): Promise<report.DiagI
   for (const p of [join(HOME, "connorgo.log"), join(HOME, "connorgo-stdout.log")]) { logTail = tail(p, 40); if (logTail.length) break; }
   return {
     os: `${osType()} ${release()} (${arch()})`, runtime: `Node: ${process.version} (${process.execPath})`, home: homedir(), user,
-    port: PORT, autostart: autostartState, tools: { Tailscale: have("tailscale") }, logTail, updateTail: tail(join(HOME, "update.log"), 12),
+    port: PORT, autostart: autostartState, logTail, updateTail: tail(join(HOME, "update.log"), 12),
   };
 }

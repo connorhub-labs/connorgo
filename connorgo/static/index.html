@@ -251,7 +251,7 @@ function bindAltLogins(){
     box.innerHTML = (d.connected?`<div style="margin-bottom:6px"><b>Connected with OGS OAuth ✓</b> <button class="b danger" id="oa_rm" style="min-height:34px;padding:4px 10px">Disconnect</button></div>`:"")+
       `1. On OGS, open <a href="https://online-go.com/oauth2/applications/" target="_blank" rel="noopener" style="color:var(--accent)">your OAuth applications</a> and register one: any name, Client type <b>Public</b>, Authorization grant type <b>Authorization code</b>, Redirect URI exactly:
       <div style="margin:6px 0;font-weight:600;word-break:break-all;color:var(--text)">${esc(d.redirect_uri)}</div>
-      If you open ConnorGo at more than one address (for example on your phone through Tailscale), add each one's /oauth/ogs/callback, one per line.<br>
+      If you use ConnorGo at more than one address (for example the phone app as well), add each one's Redirect URI, one per line.<br>
       2. Paste its Client ID and tap Connect. OGS asks you to allow ConnorGo, then sends you back here.
       <label class="f" style="margin-top:6px">Client ID<input id="oa_cid" autocomplete="off" spellcheck="false" value="${esc(d.client_id||"")}"></label>
       <div class="actions"><button class="b pri" id="oa_go">Connect with OGS</button></div>`;
@@ -538,7 +538,7 @@ function bindUpdate(){
 function meExtras(){
   return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
       <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div></div>
-    ${window.CONNORGO_APP?"":`<div class="sect">Phone or tablet</div><div class="card" id="phone"><div class="sub">Checking Tailscale…</div></div>`}
+    <div class="sect">Another device</div>${copyCard()}
     <div class="sect">Servers</div>`+accountsCard()+expCard()+reportCard();
 }
 function reportCard(){
@@ -580,29 +580,48 @@ function expCard(){
     ${Object.entries(ex).map(([k,v])=>`<div class="row" style="margin-top:8px"><div class="grow"><b>${esc(v.label)}</b> <span class="sub">${v.on?"on":"off"}</span></div>
       <button class="sw${v.on?" on":""}" data-exp="${k}" role="switch" aria-checked="${!!v.on}" aria-label="${esc(v.label)} (experimental)"></button></div>`).join("")}</div>`;
 }
-async function loadPhone(){
-  const el=$("#phone"); if(!el) return;
-  let d; try{ d=await (await fetch("/api/phone",{cache:"no-store"})).json(); }catch(e){ el.innerHTML=`<div class="sub">Couldn't check Tailscale.</div>`; return; }
-  if($("#phone")!==el) return;                 // Me was redrawn meanwhile: that card isn't this one
-  const steps=`<div class="sub" style="margin-top:6px">To use ConnorGo on your phone away from home: install <a href="https://tailscale.com/download" target="_blank" rel="noopener" style="color:var(--accent)">Tailscale</a> on this computer and on the phone, and sign in to both with the same account (Google works). Nothing is opened to the internet.</div>`;
-  if(d.already){ const u=location.origin; el.innerHTML=`<b>Phone access already works</b><div class="sub" style="margin-top:4px">You opened ConnorGo at this address, so your other devices can use it too:</div>
-      <div style="margin:6px 0;font-weight:600;word-break:break-all">${esc(u)}</div><div class="qr"><img alt="QR code: scan it with the phone's camera" src="/api/qr?u=${encodeURIComponent(u)}"><div class="sub">Or scan this with the phone's camera.</div></div><div class="actions"><button class="b" id="pcopy">Copy link</button></div>`;
-    el.querySelector("#pcopy").onclick=()=>{ navigator.clipboard?.writeText(u).then(()=>toast("Link copied ✓","ok"),()=>toast("Copy it from the screen","bad")); }; return; }
-  if(!d.installed){ el.innerHTML=`<b>Use ConnorGo away from home</b>`+steps; return; }
-  if(!d.running){ el.innerHTML=`<b>Tailscale is installed but not connected</b><div class="sub">Open Tailscale on this computer and sign in.</div>`+steps; return; }
-  if(d.serving && d.url){ el.innerHTML=`<b>Phone access is on</b><div class="sub" style="margin-top:4px">On your phone (with Tailscale on), open:</div>
-      <div style="margin:6px 0;font-weight:600;word-break:break-all">${esc(d.url)}</div><div class="qr"><img alt="QR code: scan it with the phone's camera" src="/api/qr?u=${encodeURIComponent(d.url)}"><div class="sub">Or scan this with the phone's camera.</div></div><div class="actions"><button class="b" id="pcopy">Copy link</button></div>`;
-    el.querySelector("#pcopy").onclick=()=>{ navigator.clipboard?.writeText(d.url).then(()=>toast("Link copied ✓","ok"),()=>toast("Copy it from the screen","bad")); }; return; }
-  el.innerHTML=`<b>Turn on phone access</b><div class="sub" style="margin-top:4px">Tailscale is connected as <b>${esc(d.dns_name||"this computer")}</b>. This shares ConnorGo with your own Tailscale devices only (it runs <code>${esc(d.command)}</code>).</div>
-    <div class="actions"><button class="b pri" id="pserve">Turn on phone access</button></div>`;
-  el.querySelector("#pserve").onclick=async(e)=>{ const b=e.target; b.disabled=true; b.textContent="Sending…"; toast("Turning on phone access…","wait",0);
-    try{ const r=await (await fetch("/api/phone/serve",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
-      if(!r.ok) throw new Error(r.error); toast("Phone access is on ✓","ok"); loadPhone(); }
-    catch(x){ toast("Couldn't turn it on: "+x.message,"bad",9000); b.disabled=false; b.textContent="Turn on phone access"; } };
+function copyCard(){
+  const app=!!window.CONNORGO_APP;
+  return `<div class="card" id="copycard">${app?"":`<b>Copy to another device</b>
+    <div class="sub" style="margin-top:4px">Puts your saved logins and settings on your phone or another computer: show a code here, then scan it in the ConnorGo app (Me → Receive from another device). It works once, for 5 minutes, and only on your home network.</div>
+    <div id="cpout"></div><div class="actions"><button class="b pri" id="cpstart">Show copy code</button></div>`}
+    <div style="${app?"":"margin-top:14px;border-top:1px solid var(--line);padding-top:12px"}"><b>Receive from another device</b>
+    <div class="sub" style="margin-top:4px">On the device that has your logins, open ConnorGo → Me → Copy to another device. ${app?"Then scan its code here.":"Then paste its code here."} Logins you've saved here for the same servers are replaced.</div>
+    <label class="f" style="margin-top:6px">Copy code<input id="cpcode" autocomplete="off" spellcheck="false" placeholder="https://…/api/copy/…#k=…"></label>
+    <div class="actions">${app?`<button class="b pri" id="cpscan">Scan code</button>`:""}<button class="b${app?"":" pri"}" id="cprecv">Receive</button></div><div class="sub" id="cpres"></div></div></div>`;
+}
+function bindCopy(){
+  const st=$("#cpstart"), rv=$("#cprecv"), sc=$("#cpscan");
+  if(st) st.onclick=async()=>{ st.disabled=true; st.textContent="Making the code…"; toast("Making a copy code…","wait",0);
+    try{ const r=await (await fetch("/api/copy/start",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
+      if(!r.ok) throw new Error(r.error||"failed");
+      const what=(r.servers.length?r.servers.map(s=>s.toUpperCase()).join(", "):"no logins")+(r.ogs_oauth?" + OGS sign-in":"");
+      $("#cpout").innerHTML=`<div class="qr"><div style="width:180px;height:180px;flex:none;background:#fff;border-radius:8px;overflow:hidden">${r.svg.replace("<svg",'<svg width="180" height="180"')}</div>
+        <div class="sub">Scan it in the ConnorGo app. Contains: ${esc(what)} and settings. <b>Only scan it with your own device.</b><br><span id="cptime"></span></div></div>
+        <div class="actions"><button class="b" id="cpcopy">Copy code as text</button></div>`;
+      $("#cpcopy").onclick=()=>navigator.clipboard?.writeText(r.code).then(()=>toast("Code copied ✓","ok"),()=>toast("Couldn't copy it","bad"));
+      const end=Date.now()+r.expires_in*1000; clearInterval(S.cpT);
+      S.cpT=setInterval(()=>{ const t=$("#cptime"); if(!t){ clearInterval(S.cpT); return; } const left=Math.max(0,Math.round((end-Date.now())/1000));
+        t.textContent=left?`Expires in ${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}`:"Expired: make a new one if it wasn't scanned";
+        if(!left){ clearInterval(S.cpT); const q=$("#cpout .qr div"); if(q) q.style.opacity=".15"; } },1000);
+      toast("Copy code ready ✓","ok"); st.textContent="Make a new code"; }
+    catch(x){ toast("Couldn't make a code: "+x.message,"bad",8000); st.textContent="Show copy code"; }
+    st.disabled=false; };
+  const receive=async(code)=>{ code=(code||"").trim(); if(!code){ toast("Paste or scan a copy code first","bad"); return; }
+    rv.disabled=true; rv.textContent="Receiving…"; toast("Receiving your logins…","wait",0); $("#cpres").textContent="";
+    try{ const r=await (await fetch("/api/copy/receive",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})})).json();
+      if(!r.ok) throw new Error(r.error||"failed");
+      $("#cpcode").value=""; toast(`Copied ✓ ${r.servers.length} login${r.servers.length===1?"":"s"}`,"ok",5000);
+      $("#cpres").textContent=`Copied: ${r.servers.map(s=>s.toUpperCase()).join(", ")||"no logins"}${r.ogs_oauth?" + OGS sign-in":""}${r.settings?" and settings":""}. Signing in now.`; }
+    catch(x){ toast("Not copied: "+x.message,"bad",9000); $("#cpres").textContent="Not copied: "+x.message; }
+    rv.disabled=false; rv.textContent="Receive"; };
+  if(rv) rv.onclick=()=>receive($("#cpcode").value);
+  if(sc) sc.onclick=async()=>{ try{ const c=await window.ConnorGoScan(); if(c){ $("#cpcode").value=c; receive(c); } }
+    catch(x){ toast("Couldn't scan: "+x.message,"bad",7000); } };
 }
 function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   const m=$("#manage"); if(m) m.onclick=openLogins;
-  loadPhone(); bindReport(); bindUpdate();
+  bindCopy(); bindReport(); bindUpdate();
   if(S.updChecks===undefined){ S.updChecks=null; fetch("/api/settings",{cache:"no-store"}).then(r=>r.json()).then(d=>{ S.updChecks=d.update_check!==false; const a=$("#uAuto"); if(a){ a.classList.toggle("on",S.updChecks); a.setAttribute("aria-checked",S.updChecks); } }).catch(()=>{}); }
   document.querySelectorAll("[data-exp]").forEach(b=>b.onclick=async()=>{
     const k=b.dataset.exp, ex=S.status?.experimental||{}, on=Object.keys(ex).filter(x=>ex[x].on&&x!==k);

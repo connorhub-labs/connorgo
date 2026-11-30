@@ -914,3 +914,20 @@ up = {"parse": [[v, list(updater.parse_version(v))] for v in ["0.9.9", "1.2", "v
       "changelog": CL}
 (OUT / "update.json").write_text(json.dumps(up, indent=0, ensure_ascii=False))
 print("update fixtures written")
+
+# ---------- copy to another device: the encrypted format both versions share ----------
+import copyout  # noqa: E402
+import tempfile as _tf  # noqa: E402
+_d = pathlib.Path(_tf.mkdtemp())
+(_d / "logins").mkdir()
+(_d / "logins" / "kgs.cred").write_text("chris\nsecret pw\n")
+(_d / "logins" / "ogs.cred").write_text("aoeui1\nxyz\n")
+(_d / "logins" / "ogs.oauth.json").write_text('{"access_token": "a", "refresh_token": "r"}')
+(_d / "logins" / "BAD.cred").write_text("ignored\nx\n")
+(_d / "settings.json").write_text('{"experimental": ["fox"], "note": "café"}')
+_b = copyout.bundle(_d / "logins", _d / "settings.json", "0.9.9")
+_key, _iv = bytes(range(32)), bytes(range(100, 112))
+_, _blob = copyout.seal(_b, _key, _iv)
+copy_fx = {"bundle": _b, "key": copyout.b64u(_key), "iv": copyout.b64u(_iv), "blob": _blob}
+(OUT / "copy.json").write_text(json.dumps(copy_fx, indent=0, ensure_ascii=False))
+print("copy fixtures written")

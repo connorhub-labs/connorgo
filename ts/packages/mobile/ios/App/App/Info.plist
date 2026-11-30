@@ -62,5 +62,7 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>ConnorGo uses the camera only to scan a copy code from your other device.</string>
 </dict>
 </plist>

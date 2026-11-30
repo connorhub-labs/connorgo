@@ -46,7 +46,8 @@ and uninstalls it; `ts-mobile.yml` builds the APK and the iOS simulator app and 
 | OGS, KGS, IGS, DGS | ported, parity-tested |
 | PlayGo, Fox, Tygem (watching, AI games, playing people), opt-in switch | ported, parity-tested |
 | Game logs, problem reports, update check | ported, parity-tested |
-| Desktop: server, guard, Tailscale phone access, CLI, start at login, tray, self-update | done |
+| Desktop: server, guard, CLI, start at login, tray, self-update | done |
+| Copy to another device (QR; app scans, computers paste) | done, format shared with Python |
 | Installers: Windows, Mac (universal), Linux x64/ARM64 | built and install-tested in CI |
 | Android app | APK built and started on an emulator in CI |
 | iPhone/iPad app | built and started on the simulator in CI; real devices need signing (below) |

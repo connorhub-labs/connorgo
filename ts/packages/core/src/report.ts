@@ -19,7 +19,7 @@ export interface DiagInfo {
   user?: string;                 // the account name, replaced by "<user>"
   port?: number;
   autostart?: string;
-  tools?: Record<string, boolean>;   // "Tailscale": true
+  tools?: Record<string, boolean>;   // tools found on the device, e.g. {"git": true}
   logTail?: string[];
   updateTail?: string[];
 }

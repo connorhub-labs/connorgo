@@ -14,8 +14,11 @@ install sees it within a day.
 - Updating is faster: Update now downloads the new version, checks it and restarts in a few seconds.
 - Update now from an older version moves you to this one, keeping your logins, settings and game history. On a Mac it
   opens the installer, which asks for your password once.
+- **Copy to another device:** a QR code on your computer puts your saved logins and settings on your phone (scan it in
+  the app) or another computer, encrypted and once, over your home network. Tailscale isn't part of ConnorGo any more:
+  phones use the app.
 - Everything else works as before: every server, the experimental ones (still opt-in), game logs, problem reports,
-  phone access with Tailscale, the tray icon and the commands.
+  the tray icon and the commands.
 
 ## 0.9.9
 

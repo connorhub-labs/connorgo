@@ -3,7 +3,7 @@
  * `new WebSocket(".../ws")` and `fetch("/api/...")` reach the hub and the api functions directly, so the page itself
  * is the very same file the desktop serves.
  */
-import { api, report, update as upd, type Hub, type Client } from "@connorgo/core";
+import { api, copy, report, update as upd, type Hub, type Client } from "@connorgo/core";
 
 const realFetch = window.fetch.bind(window);
 const RealWebSocket = window.WebSocket;
@@ -29,7 +29,9 @@ async function apiRoute(hub: Hub, path: string, method: string, body: unknown): 
   if (path === "/api/report/status") return reply(await report.reportStatus(hub));
   if (path === "/api/report/preview" && post) return reply(await report.reportPreview(hub, body));
   if (path === "/api/report/send" && post) return reply(await report.reportSend(hub, body));
-  if (path === "/api/phone") return jsonResponse({ app: true, already: false });
+  if (path === "/api/copy/receive" && post) return reply(await copy.receive(hub, (body as any)?.code));
+  if (path === "/api/copy/start" && post)
+    return jsonResponse({ ok: false, error: "copy from a computer: open ConnorGo there, then Me → Copy to another device" });
   return jsonResponse({ ok: false, error: "not available in the app" }, 404);
 }
 

@@ -105,9 +105,16 @@ test("the WebSocket only accepts ConnorGo's own page, and speaks the page protoc
   w.close();
 });
 
-test("QR code for the phone link", async () => {
-  const r = await http("GET", "/api/qr?u=" + encodeURIComponent("https://connorcentral.tail9a4b06.ts.net/"));
+test("copy to another device: a code from the page's own address, collected once", async () => {
+  // opened through another address (as through a reverse proxy): the code points there
+  const r = await http("POST", "/api/copy/start", { Host: "192.168.1.5", Origin: "http://192.168.1.5" }, "{}");
   assert.equal(r.status, 200);
-  assert.match(r.text, /^<svg/);
-  assert.equal((await http("GET", "/api/qr?u=javascript:alert(1)")).status, 400);
+  const d = JSON.parse(r.text);
+  assert.equal(d.ok, true);
+  assert.match(d.code, /^http:\/\/192\.168\.1\.5\/api\/copy\/[A-Za-z0-9_-]+#k=[A-Za-z0-9_-]{43}$/);
+  assert.match(d.svg, /^<svg/);
+  const path = new URL(d.code).pathname;
+  assert.equal((await http("GET", path)).status, 200);
+  assert.equal((await http("GET", path)).status, 404);
+  assert.equal((await http("POST", "/api/copy/start", { Origin: "https://evil.example" }, "{}")).status, 403);
 });

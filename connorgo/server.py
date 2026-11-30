@@ -982,14 +982,13 @@ async def api_login(request):
 
 
 
-# ---------- safety: only this computer, the home network and Tailscale ----------
+# ---------- safety: only this computer and the home network ----------
 PUBLIC_HEADERS = ("Tailscale-Funnel-Request", "Cf-Connecting-Ip", "Cf-Ray", "Fly-Client-Ip", "True-Client-Ip")
 PUBLIC_PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title>ConnorGo</title>
 <body style="font:16px system-ui;background:#14171c;color:#e8ebef;padding:24px;max-width:560px;margin:auto">
-<h2>ConnorGo is private</h2><p>This page was opened through a public link (for example Tailscale Funnel or a Cloudflare
-Tunnel). ConnorGo has no password of its own and holds your Go server logins, so it only answers on this computer, your
-home network and your Tailscale network.</p><p>Use <b>tailscale serve</b> (not funnel) to reach it from your phone.
-If you really want a public link, put your own sign-in in front of it and start ConnorGo with
+<h2>ConnorGo is private</h2><p>This page was opened through a public link (for example a Cloudflare Tunnel). ConnorGo
+has no password of its own and holds your Go server logins, so it only answers on this computer and your home network.
+</p><p>On your phone, use the ConnorGo app instead. If you really want a public link, put your own sign-in in front of it and start ConnorGo with
 <code>CONNORGO_ALLOW_PUBLIC=1</code>.</p></body>"""
 
 
@@ -1262,90 +1261,42 @@ async def api_ogs_oauth_remove(request):
     return web.json_response({"ok": True})
 
 
-# ---------- QR code for the phone link (drawn here so the page needs no outside service) ----------
-async def api_qr(request):
-    text = request.query.get("u", "")
-    if not text.startswith(("http://", "https://")) or len(text) > 300:
-        raise web.HTTPBadRequest(text="u must be an http(s) link of 300 characters or fewer")
-    import segno
-    svg = segno.make(text, error="m").svg_inline(scale=5, border=2, dark="#000", light="#fff")
-    return web.Response(text=svg, content_type="image/svg+xml", headers={"Cache-Control": "no-store"})
-
-
-# ---------- phone access through Tailscale ----------
-async def tailscale(*args, timeout=8):
-    import shutil
-    exe = shutil.which("tailscale")
-    if not exe:
-        for p in ("/Applications/Tailscale.app/Contents/MacOS/Tailscale", r"C:\Program Files\Tailscale\tailscale.exe"):
-            if os.path.exists(p):
-                exe = p
-                break
-    if not exe:
-        return None, "Tailscale isn't installed on this computer"
-    try:
-        # CREATE_NO_WINDOW: ConnorGo runs windowless (pythonw) on Windows, and tailscale.exe is a console program, so
-        # without it every check flashed a console window
-        proc = await asyncio.create_subprocess_exec(exe, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                                                    creationflags=0x08000000 if os.name == "nt" else 0)
-    except Exception as e:
-        return None, f"couldn't run tailscale: {e}"
-    try:
-        out, err = await asyncio.wait_for(proc.communicate(), timeout)
-    except (asyncio.TimeoutError, asyncio.CancelledError) as e:
-        try:
-            proc.kill()
-            await proc.wait()
-        except Exception:
-            pass
-        if isinstance(e, asyncio.CancelledError):
-            raise
-        return None, "tailscale didn't answer in time"
-    if proc.returncode != 0:
-        return None, (err or out).decode(errors="replace").strip()[:300] or f"tailscale exited with {proc.returncode}"
-    return out.decode(errors="replace"), None
-
-
+# ---------- copy to another device (copyout.py) ----------
 def opened_remotely(request):
-    """True when this page was opened through some other address (a reverse proxy, a LAN name, Tailscale)."""
+    """True when this page was opened through some other address (a reverse proxy or a LAN name)."""
     host = request.host.rsplit(":", 1)[0].strip("[]").lower()
     return host not in ("localhost", "127.0.0.1", "::1")
 
 
-async def api_phone(request):
-    if opened_remotely(request):
-        # it already works from other devices (e.g. a reverse proxy like Caddy): don't offer tailscale serve,
-        # which could also clash with that proxy's port 443
-        return web.json_response({"already": True, "url": f"{request.headers.get('X-Forwarded-Proto', request.scheme)}://{request.host}"})
-    out, err = await tailscale("status", "--json")
-    if out is None:
-        return web.json_response({"installed": "isn't installed" not in (err or ""), "error": err})
-    try:
-        st = json.loads(out)
-    except ValueError:
-        return web.json_response({"installed": True, "error": "couldn't read tailscale status"})
-    me = st.get("Self") or {}
-    dns = (me.get("DNSName") or "").rstrip(".")
-    serving = False
-    sout, _ = await tailscale("serve", "status", "--json")
-    if sout:
-        serving = f":{PORT}" in sout or f"127.0.0.1:{PORT}" in sout or f"localhost:{PORT}" in sout
-    return web.json_response({"installed": True, "running": st.get("BackendState") == "Running", "dns_name": dns,
-                              "serving": serving, "url": f"https://{dns}" if dns else None,
-                              "command": f"tailscale serve --bg {PORT}"})
-
-
-async def api_phone_serve(request):
+async def api_copy_start(request):
+    import copyout
     if not same_origin(request):
         return web.json_response({"ok": False, "error": "bad origin"}, status=403)
-    if opened_remotely(request):
-        return web.json_response({"ok": False, "error": "ConnorGo is already reachable at this address; set up phone access from the computer itself"})
-    out, err = await tailscale("serve", "--bg", str(PORT), timeout=20)
-    if out is None:
-        hint = " — on Linux, run it once yourself with sudo, or first run: sudo tailscale set --operator=$USER" \
-            if "access denied" in (err or "").lower() or "permission" in (err or "").lower() else ""
-        return web.json_response({"ok": False, "error": (err or "failed") + hint})
-    return web.json_response({"ok": True})
+    if not opened_remotely(request):
+        return web.json_response({"ok": False, "error": "your phone can't reach localhost: open ConnorGo at the address "
+                                  "other devices use (for example your own domain name), then try again"})
+    b = copyout.bundle(CRED_DIR, SETTINGS, VERSION)
+    oid, key = copyout.offer(b)
+    code = f"{public_base(request)}/api/copy/{oid}#k={key}"
+    import segno
+    svg = segno.make(code, error="m").svg_inline(scale=4, border=2, dark="#000", light="#fff")
+    servers = sorted(n[len("logins/"):-len(".cred")] for n in b["files"] if n.endswith(".cred"))
+    log.info("copy to another device offered (%d files)", len(b["files"]))
+    return web.json_response({"ok": True, "code": code, "svg": svg, "expires_in": copyout.TTL, "servers": servers,
+                              "ogs_oauth": "logins/ogs.oauth.json" in b["files"]}, headers={"Cache-Control": "no-store"})
+
+
+async def api_copy_get(request):
+    import copyout
+    blob = copyout.take(request.match_info["oid"])
+    if blob is None:
+        return web.Response(status=404, text="this copy code was used or has expired", headers={"Cache-Control": "no-store"})
+    log.info("copy to another device collected")
+    return web.Response(text=blob, content_type="text/plain", headers={"Cache-Control": "no-store"})
+
+
+async def api_copy_receive(request):
+    return web.json_response({"ok": False, "error": "receiving a copy needs the new ConnorGo (1.0 or later)"})
 
 
 def _report_servers(hub):
@@ -1517,7 +1468,9 @@ def main():
     app["hub"] = Hub()
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
-    app.router.add_get("/api/qr", api_qr)
+    app.router.add_post("/api/copy/start", api_copy_start)
+    app.router.add_post("/api/copy/receive", api_copy_receive)
+    app.router.add_get("/api/copy/{oid}", api_copy_get)
     app.router.add_get("/api/logins", api_logins)
     app.router.add_post("/api/login", api_login)
     app.router.add_route("*", "/api/settings", api_settings)
@@ -1525,8 +1478,6 @@ def main():
     app.router.add_post("/api/ogs-oauth/start", api_ogs_oauth_start)
     app.router.add_post("/api/ogs-oauth/remove", api_ogs_oauth_remove)
     app.router.add_get("/oauth/ogs/callback", ogs_oauth_callback)
-    app.router.add_get("/api/phone", api_phone)
-    app.router.add_post("/api/phone/serve", api_phone_serve)
     app.router.add_get("/api/update", api_update)
     app.router.add_post("/api/update/check", api_update_check)
     app.router.add_post("/api/update/run", api_update_run)
@@ -1536,10 +1487,7 @@ def main():
     app.router.add_static("/static/", HERE / "static")
     app.on_startup.append(on_startup)
     print(f"\n  ConnorGo {VERSION} is running: open http://localhost:{PORT}\n"
-          f"  Your data: {HOME_DIR}\n"
-          f"  Phone or tablet away from home: install Tailscale here and on the phone, then run\n"
-          f"      tailscale serve --bg {PORT}\n"
-          f"  (or use Me > Phone access in ConnorGo)\n", flush=True)
+          f"  Your data: {HOME_DIR}\n", flush=True)
     web.run_app(app, host=HOST, port=PORT, access_log=None, print=None)
 
 

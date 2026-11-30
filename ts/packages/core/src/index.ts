@@ -18,6 +18,7 @@ export * from "./experimental";
 export * from "./gamelog";
 export * as report from "./report";
 export * as update from "./update";
+export * as copy from "./copy";
 export * as api from "./api";
 
 import { Hub } from "./hub";

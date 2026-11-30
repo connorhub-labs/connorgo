@@ -3,12 +3,19 @@
 import { startCore, api, type Hub } from "@connorgo/core";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
+import { CapacitorBarcodeScanner, CapacitorBarcodeScannerTypeHint } from "@capacitor/barcode-scanner";
 import { capacitorPlatform, memoryLogger } from "./platform-capacitor";
 import { installBridge } from "./bridge";
 import { ConnorNet } from "./connornet";
 
 declare const __CONNORGO_VERSION__: string;
-(window as any).CONNORGO_APP = true;          // the page hides desktop-only things (phone access, Update now)
+(window as any).CONNORGO_APP = true;          // the page shows the app's own parts (Scan code, no copy sending)
+// Me → Receive from another device → Scan code
+(window as any).ConnorGoScan = async (): Promise<string> => {
+  const r = await CapacitorBarcodeScanner.scanBarcode({ hint: CapacitorBarcodeScannerTypeHint.QR_CODE,
+    scanInstructions: "Point at the copy code on the other device's screen", scanButton: false });
+  return r.ScanResult || "";
+};
 
 const log = memoryLogger();
 const hubReady: Promise<Hub> = startCore(capacitorPlatform(__CONNORGO_VERSION__, log));

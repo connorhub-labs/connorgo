@@ -51,7 +51,7 @@ async function summaryText(): Promise<string> {
   const d = await diagnostics(state);
   const up = await running();
   const lines = [report.MARKER, "", `- ConnorGo: ${version()} (desktop)`, `- OS: ${d.os}`, `- ${d.runtime}`, `- Port: ${d.port}`,
-                 `- Running: ${up ? "yes" : "no"}`, `- Autostart: ${state}`, `- Tailscale: ${d.tools?.Tailscale ? "yes" : "no"}`];
+                 `- Running: ${up ? "yes" : "no"}`, `- Autostart: ${state}`];
   if (up) {
     try {
       const st = await (await fetch(PROBE + "/api/settings")).json() as any;

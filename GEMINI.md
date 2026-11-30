@@ -12,7 +12,7 @@ The Python version in `connorgo/*.py` is the reference the TypeScript tests are 
 (`ts/tools/make_fixtures.py`): a behaviour change goes into both until the Python version is retired.
 
 Keep these properties: no password-less exposure to the internet (the `guard` middleware), the page only accepts its
-own origin, logins never leave `~/.connorgo/logins/`, and experimental servers stay opt-in. Don't add automated play
+own origin, logins never leave the device except through Copy to another device (started by the person, encrypted, one-time, home network only), and experimental servers stay opt-in. Don't add automated play
 or anything that works around a server's paid features or limits.
 
 Changes and releases: never push to `main` directly. Make a branch in this repo, open a pull request into `main`, and

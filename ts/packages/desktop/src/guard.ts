@@ -12,10 +12,9 @@ const FORWARD_HEADERS = ["x-forwarded-for", "x-real-ip", "forwarded"];
 
 export const PUBLIC_PAGE = `<!doctype html><meta name=viewport content="width=device-width"><title>ConnorGo</title>
 <body style="font:16px system-ui;background:#14171c;color:#e8ebef;padding:24px;max-width:560px;margin:auto">
-<h2>ConnorGo is private</h2><p>This page was opened through a public link (for example Tailscale Funnel or a Cloudflare
-Tunnel). ConnorGo has no password of its own and holds your Go server logins, so it only answers on this computer, your
-home network and your Tailscale network.</p><p>Use <b>tailscale serve</b> (not funnel) to reach it from your phone.
-If you really want a public link, put your own sign-in in front of it and start ConnorGo with
+<h2>ConnorGo is private</h2><p>This page was opened through a public link (for example a Cloudflare Tunnel). ConnorGo
+has no password of its own and holds your Go server logins, so it only answers on this computer and your home network.
+</p><p>On your phone, use the ConnorGo app instead. If you really want a public link, put your own sign-in in front of it and start ConnorGo with
 <code>CONNORGO_ALLOW_PUBLIC=1</code>.</p></body>`;
 
 export const HOST_PAGE = `<!doctype html><meta name=viewport content="width=device-width"><title>ConnorGo</title>

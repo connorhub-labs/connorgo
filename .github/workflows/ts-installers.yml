@@ -252,6 +252,16 @@ jobs:
           ~/.local/bin/connorgo --version
           ~/.local/bin/connorgo status
           test -f ~/.local/share/applications/connorgo.desktop
+      - name: Copy to another device (the code is served on the home network, once)
+        run: |
+          printf 'me\npw\n' > ~/.connorgo/logins/igs.cred
+          R=$(curl -fsS -X POST -H 'Origin: http://localhost:8101' -H 'Host: localhost:8101' -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8101/api/copy/start)
+          echo "$R" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("ok"), d.get("servers"), d.get("error"), d.get("code","").split("#")[0])'
+          U=$(echo "$R" | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"].split("#")[0])')
+          case "$U" in http://127.*|http://localhost*) echo "the code should use the home-network address"; exit 1;; esac
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$U")" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$U")" = 404
+          rm ~/.connorgo/logins/igs.cred
       - name: Update it to a newer release (served locally) and check it restarts as that version
         run: |
           (node ts/tools/fake-release.js ts/build/next 99.0.0 8198 &)

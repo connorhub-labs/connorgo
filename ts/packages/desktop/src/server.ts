@@ -2,11 +2,10 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
-import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
 import { WebSocketServer, type WebSocket } from "ws";
 import qrcode from "qrcode-generator";
-import { api, report, update as upd, type Hub, type Client } from "@connorgo/core";
+import { api, copy, report, update as upd, type Hub, type Client } from "@connorgo/core";
+import { lanBase, serveCopy } from "./copylan";
 import { howInstalled, runUpdate, RAW } from "./updater";
 import { guard, sameOrigin } from "./guard";
 
@@ -45,28 +44,10 @@ function publicBase(req: IncomingMessage): string {
   return `${proto}://${host}`;
 }
 
-/** True when this page was opened through some other address (a reverse proxy, a LAN name, Tailscale). */
+/** True when this page was opened through some other address (a reverse proxy or a LAN name). */
 function openedRemotely(req: IncomingMessage): boolean {
   const h = (req.headers.host || "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "").toLowerCase();
   return !["localhost", "127.0.0.1", "::1"].includes(h);
-}
-
-function tailscaleExe(): string | null {
-  for (const p of ["/Applications/Tailscale.app/Contents/MacOS/Tailscale", "C:\\Program Files\\Tailscale\\tailscale.exe"])
-    if (existsSync(p)) return p;
-  return "tailscale";
-}
-
-/** Run tailscale with no console window. [stdout, null] or [null, error]. */
-function tailscale(args: string[], timeoutMs = 8000): Promise<[string | null, string | null]> {
-  return new Promise((resolve) => {
-    execFile(tailscaleExe()!, args, { timeout: timeoutMs, windowsHide: true }, (err, out, errOut) => {
-      if (err && (err as any).code === "ENOENT") return resolve([null, "Tailscale isn't installed on this computer"]);
-      if (err && (err as any).killed) return resolve([null, "tailscale didn't answer in time"]);
-      if (err) return resolve([null, (String(errOut || out).trim().slice(0, 300)) || `tailscale exited with ${(err as any).code}`]);
-      resolve([out, null]);
-    });
-  });
 }
 
 export function makeServer(o: ServerOptions): Server {
@@ -103,37 +84,26 @@ export function makeServer(o: ServerOptions): Server {
     if (path === "/api/ogs-oauth/remove" && post) return reply(await api.ogsOauthRemove(hub));
     if (path === "/oauth/ogs/callback" && method === "GET")
       return reply(await api.ogsOauthCallback(hub, Object.fromEntries(url.searchParams)));
-    if (path === "/api/qr" && method === "GET") {
-      const u = url.searchParams.get("u") || "";
-      if (!/^https?:\/\//.test(u) || u.length > 300) return send(res, 400, "u must be an http(s) link of 300 characters or fewer");
+    if (path === "/api/copy/start" && post) {
+      let base: string;
+      try { base = openedRemotely(req) ? publicBase(req) : await lanBase(hub, Number(env.CONNORGO_COPY_PORT || o.port + 2)); }
+      catch (e) { return json(res, 200, { ok: false, error: (e as Error).message }); }
+      const off = await copy.offer(hub);
+      const code = `${base}/api/copy/${off.id}#k=${off.key}`;
       const qr = qrcode(0, "M");
-      qr.addData(u);
+      qr.addData(code);
       qr.make();
-      return send(res, 200, qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }), "image/svg+xml", { "Cache-Control": "no-store" });
+      return json(res, 200, { ok: true, code, svg: qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }),
+                              expires_in: copy.TTL_MS / 1000, servers: off.servers, ogs_oauth: off.ogs_oauth }, true);
     }
-    if (path === "/api/phone" && method === "GET") {
-      if (openedRemotely(req)) return json(res, 200, { already: true, url: publicBase(req) }, true);
-      const [out, err] = await tailscale(["status", "--json"]);
-      if (out === null) return json(res, 200, { installed: !(err || "").includes("isn't installed"), error: err }, true);
-      let st: any;
-      try { st = JSON.parse(out); } catch { return json(res, 200, { installed: true, error: "couldn't read tailscale status" }, true); }
-      const dns = String(st?.Self?.DNSName || "").replace(/\.$/, "");
-      const [sout] = await tailscale(["serve", "status", "--json"]);
-      const serving = Boolean(sout && [`:${o.port}`, `127.0.0.1:${o.port}`, `localhost:${o.port}`].some((x) => sout.includes(x)));
-      return json(res, 200, { installed: true, running: st?.BackendState === "Running", dns_name: dns, serving,
-                              url: dns ? `https://${dns}` : null, command: `tailscale serve --bg ${o.port}` }, true);
+    if (path === "/api/copy/receive" && post) {
+      const b = await body();
+      return reply(await copy.receive(hub, (b as any)?.code));
     }
-    if (path === "/api/phone/serve" && post) {
-      if (openedRemotely(req))
-        return json(res, 200, { ok: false, error: "ConnorGo is already reachable at this address; set up phone access from the computer itself" });
-      const [out, err] = await tailscale(["serve", "--bg", String(o.port)], 20000);
-      if (out === null) {
-        const e = (err || "failed").toLowerCase();
-        const hint = e.includes("access denied") || e.includes("permission")
-          ? " — on Linux, run it once yourself with sudo, or first run: sudo tailscale set --operator=$USER" : "";
-        return json(res, 200, { ok: false, error: (err || "failed") + hint });
-      }
-      return json(res, 200, { ok: true });
+    if (path.startsWith("/api/copy/") && method === "GET") {
+      const blob = serveCopy(hub, path);
+      return blob === null ? send(res, 404, "this copy code was used or has expired", "text/plain; charset=utf-8", { "Cache-Control": "no-store" })
+                           : send(res, 200, blob, "text/plain; charset=utf-8", { "Cache-Control": "no-store" });
     }
     if (path === "/api/update" && method === "GET") {
       const [can, why] = howInstalled();

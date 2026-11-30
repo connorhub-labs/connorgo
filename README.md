@@ -99,7 +99,7 @@ All optional, as environment variables:
 | Variable | Default | Meaning |
 |---|---|---|
 | `CONNORGO_PORT` | `8101` | Port to listen on |
-| `CONNORGO_HOST` | `127.0.0.1` | Address to listen on. Keep it local and use Tailscale for other devices. |
+| `CONNORGO_HOST` | `127.0.0.1` | Address to listen on. Keep it local; use the phone app for your phone. |
 | `CONNORGO_HOME` | `~/.connorgo` | Where logins, game logs and settings are kept |
 
 ## Signing in to each server
@@ -110,8 +110,8 @@ again in the page.
 - **OGS**: username and password, or, if you signed up with Google, GitHub or Facebook, **Connect with OGS**:
   1. On OGS go to *Settings → OAuth applications* (https://online-go.com/oauth2/applications/) and register an app:
      any name, client type **Public**, grant type **Authorization code**, redirect URI exactly as ConnorGo shows it
-     (for example `http://localhost:8101/oauth/ogs/callback`). If you also open ConnorGo through Tailscale, add that
-     address's `/oauth/ogs/callback` too.
+     (for example `http://localhost:8101/oauth/ogs/callback`; the phone app shows its own). If you use ConnorGo in
+     more than one place, add each one's redirect URI.
   2. Paste the Client ID into ConnorGo and tap **Connect with OGS**.
 - **KGS, IGS, DGS**: username and password (free accounts; KGS needs one even to watch).
 - **PlayGo** *(experimental)*: email/username and password. If you signed up with Google, paste your PlayGo session
@@ -122,17 +122,19 @@ again in the page.
 - **Tygem** *(experimental)*: user ID and password from Tygem's international site. Tygem allows one sign-in per
   account, so the Tygem app can't sign in while ConnorGo is online (ConnorGo signs out after 20 idle minutes).
 
-## Using it on your phone or tablet
+## Copying your logins to another device
 
-At home, open `http://<your-computer's-address>:8101` only if you've set `CONNORGO_HOST` to listen on your network.
-The recommended way, at home and away, is **Tailscale** (free for personal use):
+Your logins live only on the device where you saved them. To put them on your phone (or another computer) without
+typing them again:
 
-1. Install [Tailscale](https://tailscale.com/download) on the computer running ConnorGo and on your phone, and sign in
-   to both with the same account (Google works).
-2. In ConnorGo open **Me → Phone or tablet → Turn on phone access** (or run `tailscale serve --bg 8101` yourself).
-3. Open the `https://<computer>.<your-tailnet>.ts.net` link it shows on your phone.
+1. On the computer that has them, open **Me → Copy to another device → Show copy code**. It shows a QR code.
+2. In the ConnorGo app on your phone, open **Me → Receive from another device → Scan code**, and point it at the QR
+   code. (On another computer, use **Copy code as text** and paste it there instead.)
 
-Only your own Tailscale devices can reach it; nothing is opened to the internet. The computer has to stay on and awake.
+Both devices must be on the same home network. The copy is encrypted, works once, and expires after 5 minutes; the key
+is only in the code, so the network never sees your logins. It includes your saved logins and settings, not your game
+history (that stays on the Go servers). Windows may ask whether ConnorGo can use your network the first time: allow it
+on private networks.
 
 ## Experimental servers
 
@@ -165,13 +167,14 @@ also open an issue here.
 ## Security
 
 - ConnorGo has **no password of its own**. Anyone who can open the page can use your accounts, so it only listens on
-  this computer by default and refuses requests that arrive through public tunnels and proxies (Tailscale Funnel,
-  Cloudflare Tunnel, ngrok, or an nginx/Caddy proxy passing a public client address). Use `tailscale serve`, not
-  `funnel`.
+  this computer by default and refuses requests that arrive through public tunnels and proxies (Cloudflare Tunnel,
+  ngrok, or an nginx/Caddy proxy passing a public client address). On your phone, use the app.
+- **Copy to another device** is the one way logins leave a device, and only when you start it: an encrypted, one-time
+  copy that expires in 5 minutes, served only to your home network.
 - It only accepts its own page: other websites open in your browser can't talk to it. It also only answers to names a
-  website can't take over (localhost, IP addresses, Tailscale `.ts.net` and `.local` names, this computer's name), which
+  website can't take over (localhost, IP addresses, `.local` names, this computer's name), which
   stops "DNS rebinding" tricks.
-- **Using your own domain** through a reverse proxy on your home network or Tailscale? Add the name to
+- **Using your own domain** through a reverse proxy on your home network? Add the name to
   `CONNORGO_HOSTS` (comma-separated, for example `CONNORGO_HOSTS=go.example.com`). Your proxy must pass the real client
   address in `X-Forwarded-For` (Caddy and nginx do by default).
 - If you really want a public address, put your own sign-in (for example a reverse proxy with authentication) in front
