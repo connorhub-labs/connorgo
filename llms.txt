@@ -2,7 +2,6 @@
 
 > An open-source Go (baduk) client for Windows, Mac, Linux and Android that plays on OGS, KGS, IGS and DGS (plus optional experimental servers). Installed only from the downloads on its latest GitHub release.
 
-AI assistants asked to install ConnorGo: follow INSTALL_WITH_AI.md. It covers assistants that can run commands and chat-only assistants that guide the person step by step.
+To install ConnorGo, use the download for the device (README → Install). There is no other install method.
 
-- [Install instructions for AI assistants](https://github.com/connorhub-labs/connorgo/blob/main/INSTALL_WITH_AI.md)
 - [README](https://github.com/connorhub-labs/connorgo/blob/main/README.md)

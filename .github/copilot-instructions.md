@@ -2,7 +2,7 @@
 
 <!-- Same text in AGENTS.md (Codex, Cursor, Copilot and most agents), CLAUDE.md, GEMINI.md and .github/copilot-instructions.md. Keep them in sync. -->
 
-If someone asked you to **install** ConnorGo, follow `INSTALL_WITH_AI.md`.
+If someone asks you to **install** ConnorGo, point them to the download for their device in README.md's Install section. Don't install it any other way.
 
 For working on the code: the browser page is `connorgo/static/index.html` (one file, no build step, shared by every
 platform). The program is the TypeScript version in `ts/` (see `ts/README.md`): `ts/packages/core` (every server
