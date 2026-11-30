@@ -96,7 +96,7 @@ export class OGS implements Adapter {
 
   async login(): Promise<void> {
     const s = this.session!;
-    const cred = await this.hub.store.readCred(this.name);
+    const cred = await this.hub.loginFor(this.name);
     this.user = null; this.jwt = ""; this.error = null;
     if (cred) {
       const r = await s.request("POST", `${this.base}/api/v0/login`, {
@@ -138,7 +138,7 @@ export class OGS implements Adapter {
       let restartNow = false;
       try {
         const hdr: Record<string, string> = { "User-Agent": `ConnorGo/${this.hub.platform.version}` };
-        this.tok = (await this.hub.store.readCred(this.name)) ? null : await ogsToken(this.hub);
+        this.tok = (await this.hub.loginFor(this.name)) || this.hub.modes[this.name] === "watch" ? null : await ogsToken(this.hub);
         if (this.tok) hdr["Authorization"] = `Bearer ${this.tok}`;
         this.session = new HttpSession(this.hub.platform.http, hdr);
         const gen = this.loginGen;

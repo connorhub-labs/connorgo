@@ -93,6 +93,11 @@ export class Hub {
   gamelog: GameLog = nullGameLog;
   /** What the person chose for each server (play, watch, hidden); set from the settings by applyModes. */
   modes: Record<string, Mode> = {};
+
+  /** The login a server signs in with: none while the person only watches it (watching is as a guest). */
+  async loginFor(name: string): Promise<[string, string] | null> {
+    return this.modes[name] === "watch" ? null : this.store.readCred(name);
+  }
   update: UpdateInfo;
   /** When a page on this device was last on screen (take_back): the device in use doesn't step aside for another. */
   foregroundAt = 0;

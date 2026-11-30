@@ -50,13 +50,19 @@ export async function stopServer(hub: Hub, key: string): Promise<boolean> {
 }
 
 /** Make the running servers match the saved choices: start what isn't hidden, stop what is. */
-export async function applyModes(hub: Hub): Promise<{ started: string[]; stopped: string[] }> {
+export async function applyModes(hub: Hub): Promise<{ started: string[]; stopped: string[]; switched: string[] }> {
   const st = await hub.store.settings();
+  const before = hub.modes;
   hub.modes = allModes(st);
-  const started: string[] = [], stopped: string[] = [];
+  const started: string[] = [], stopped: string[] = [], switched: string[] = [];
   for (const k of SERVER_ORDER) {
     if (modeOf(st, k) === "hidden") { if (await stopServer(hub, k)) stopped.push(k); }
     else if (await startServer(hub, k).catch((e) => { hub.platform.log.error(`starting ${k}`, e); return false; })) started.push(k);
+    else if (before[k] && before[k] !== hub.modes[k] && hub.adapters.has(k)) {
+      // play <-> watch: sign in with the saved login, or go back to being a guest
+      switched.push(k);
+      await hub.adapters.get(k)!.relogin().catch((e) => hub.platform.log.error(`switching ${k}`, e));
+    }
   }
-  return { started, stopped };
+  return { started, stopped, switched };
 }

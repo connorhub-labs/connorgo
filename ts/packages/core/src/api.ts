@@ -26,6 +26,17 @@ export async function logins(hub: Hub): Promise<ApiResult> {
 }
 
 /** Save, replace or remove one server's login, then make that adapter sign in again. */
+/** A login is for playing: a server only watched as a guest switches to Play and signs in. True if it switched. */
+async function switchToPlay(hub: Hub, srv: string): Promise<boolean> {
+  if (hub.modes[srv] !== "watch") return false;
+  const st = await hub.store.settings();
+  setModes(st, { [srv]: "play" });
+  await hub.store.saveSettings(st);
+  await applyModes(hub);
+  await hub.broadcast(hub.status());
+  return true;
+}
+
 export async function login(hub: Hub, body: Json): Promise<ApiResult> {
   if (!isObj(body)) return bad(400, "bad request");
   const srv = String(body.server ?? "").toLowerCase();
@@ -37,6 +48,7 @@ export async function login(hub: Hub, body: Json): Promise<ApiResult> {
     const err = await hub.store.saveCred(srv, String(body.username ?? ""), String(body.password ?? ""));
     if (err) return bad(400, err);
     hub.platform.log.info(`login for ${srv} saved`);
+    if (await switchToPlay(hub, srv)) return ok({ ok: true, mode: "play" });
   }
   await hub.adapters.get(srv)?.relogin();
   return ok({ ok: true });
@@ -72,9 +84,9 @@ export async function settings(hub: Hub, method: string, body?: Json): Promise<A
   if (changing) setModes(st, want);
   await hub.store.saveSettings(st);
   if (!changing) return ok({ ok: true });
-  const { started, stopped } = await applyModes(hub);
+  const { started, stopped, switched } = await applyModes(hub);
   await hub.broadcast(hub.status());
-  return ok({ ok: true, started, stopped, server_modes: allModes(st), restart_needed: [] });
+  return ok({ ok: true, started, stopped, switched, server_modes: allModes(st), restart_needed: [] });
 }
 
 // ---------- OGS sign-in with OGS's own OAuth (accounts made with Google, GitHub or Facebook) ----------
@@ -122,6 +134,7 @@ export async function ogsOauthCallback(hub: Hub, query: Record<string, string>):
   }
   await hub.store.writeOauth({ client_id: p.client_id, access_token: t.access_token, refresh_token: t.refresh_token ?? null,
                                expires_at: Date.now() / 1000 + Number(t.expires_in ?? 2592000) });
+  if (await switchToPlay(hub, "ogs")) return go("ok");
   await hub.adapters.get("ogs")?.relogin();
   return go("ok");
 }

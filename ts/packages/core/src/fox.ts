@@ -128,7 +128,7 @@ export class Fox implements Adapter {
   // ---------- HTTP login ----------
   async httpLogin(session: HttpSession): Promise<Json> {
     const base = { client_type: CLIENT_TYPE, client_version: CLIENT_VERSION, device_id_md5: this.dev, channel_id: "0" };
-    const cred = await this.hub.store.readCred(this.name);
+    const cred = await this.hub.loginFor(this.name);
     this.error = null;
     if (cred) {
       const r = await session.request("POST", FOX_HTTP + "/cgi/LoginByPassword", { json: { ...base, user_identifier: cred[0], password: md5(cred[1]) } });

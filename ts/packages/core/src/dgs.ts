@@ -181,7 +181,7 @@ export class DGS implements Adapter {
   /** true signed in, false failed, null superseded by relogin(). */
   async login(): Promise<boolean | null> {
     const gen = this.loginGen;
-    const cred = await this.hub.store.readCred(this.name);
+    const cred = await this.hub.loginFor(this.name);
     if (!cred) {
       this.error = "no DGS login saved yet"; this.user = null; this.connected = false;
       return false;

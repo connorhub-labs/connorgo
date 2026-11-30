@@ -292,7 +292,7 @@ async function saveLogin(k,remove,btn){
     const back=()=>{ if($("#llist")) openLogins(); };          // don't pull the person back if they moved on
     if(remove){ toast(LABEL[k]+" login removed ✓","ok"); setTimeout(back,1500); return; }
     if(SOON.has(k)){ toast(LABEL[k]+" login saved ✓ — ConnorGo will use it once the "+LABEL[k]+" connection is ready","ok",7000); back(); return; }
-    toast("Saved ✓ — signing in to "+LABEL[k]+"…","wait",0);
+    toast("Saved ✓ — "+(d.mode==="play"?LABEL[k]+" switched from Watch to Play, ":"")+"signing in to "+LABEL[k]+"…","wait",0);
     const ok=await waitSignIn(k,25000);
     if(ok) toast("Signed in to "+LABEL[k]+" as "+srvState(k)[1]+" ✓","ok",5000);
     else toast(LABEL[k]+" didn't sign in: "+(S.status?.servers?.[k]?.error||"no answer yet — check the username and password"),"bad",9000);
@@ -600,14 +600,14 @@ const MODE_LABEL={play:"Play",watch:"Watch",hidden:"Hidden"};
 function serversCard(){
   const cat=Object.values(CAT);
   if(!cat.length) return "";                       // an older core: no choices to offer
-  const row=c=>{ const can={play:c.play,watch:c.watch,hidden:true};
-    const what=[c.kinds.map(x=>KIND_LABEL[x]||x).join(" + "), [c.play&&"play",c.watch&&"watch"].filter(Boolean).join(" and ")].filter(Boolean).join(" · ");
+  const row=c=>{ const guest=c.guest!==false&&c.watch, can={play:c.play,watch:guest,hidden:true};
+    const what=[c.kinds.map(x=>KIND_LABEL[x]||x).join(" + "), !c.play?"watch only, no account needed":!guest?"needs an account even to watch":"watch as a guest or sign in to play"].join(" · ");
     return `<div class="srow" style="margin-top:12px"><div class="row" style="margin-bottom:6px"><div class="grow"><b>${esc(c.label)}</b>${c.experimental?' <span class="sub" title="Experimental">β</span>':""}
       <div class="sub">${esc(what)}</div></div></div>
       <div class="seg" role="radiogroup" aria-label="${esc(c.label)}" style="grid-template-columns:repeat(3,minmax(0,1fr))">${["play","watch","hidden"].map(md=>
-        `<button data-smode="${esc(c.key)}" data-m="${md}" role="radio" aria-checked="${c.mode===md}" class="${c.mode===md?"on":""}"${can[md]?"":" disabled title=\"ConnorGo can't do this on "+esc(c.label)+"\""}>${MODE_LABEL[md]}</button>`).join("")}</div></div>`; };
+        `<button data-smode="${esc(c.key)}" data-m="${md}" role="radio" aria-checked="${c.mode===md}" class="${c.mode===md?"on":""}"${can[md]?"":` disabled title="${md==="watch"?esc(c.label)+" needs an account even to watch":"ConnorGo only watches on "+esc(c.label)}"`}>${MODE_LABEL[md]}</button>`).join("")}</div></div>`; };
   const main=cat.filter(c=>!c.experimental), exp=cat.filter(c=>c.experimental);
-  return `<div class="card"><div class="sub"><b>Play</b>: the server shows up everywhere. <b>Watch</b>: only in Watch (a game you already have going there still shows in Games). <b>Hidden</b>: ConnorGo doesn't connect to it at all.</div>
+  return `<div class="card"><div class="sub"><b>Play</b>: signs in with your login, for everything (playing, your games, watching). <b>Watch</b>: watches as a guest; your saved login isn't used and the server only shows up under Watch. <b>Hidden</b>: ConnorGo doesn't connect to it at all.</div>
     ${main.map(row).join("")}
     ${exp.length?`<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><b>Experimental</b><div class="sub" style="margin-top:4px">
     These servers have no public way for other apps to connect, so ConnorGo talks to them the way their own apps do.
@@ -625,7 +625,7 @@ function bindServers(){
     try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({server_modes:{[k]:md}})})).json();
       if(!r.ok) throw new Error(r.error||"failed");
       c.mode=md;
-      toast(md==="hidden"?((r.restart_needed||[]).includes(k)?`${l} is hidden ✓ Restart ConnorGo to disconnect it`:`${l} is hidden and disconnected ✓`):md==="watch"?`${l}: watching only ✓`:`${l}: playing and watching ✓`,"ok",5000); }
+      toast(md==="hidden"?((r.restart_needed||[]).includes(k)?`${l} is hidden ✓ Restart ConnorGo to disconnect it`:`${l} is hidden and disconnected ✓`):md==="watch"?`${l}: watching as a guest ✓`:`${l}: signing in to play ✓`,"ok",5000); }
     catch(x){ toast(`${l} not changed: `+x.message,"bad",8000); }
     S.srvBusy=false; if(S.tab==="profile"&&!S.game) renderProfile();
   });

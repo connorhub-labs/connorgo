@@ -274,7 +274,7 @@ export class Tygem implements Adapter {
 
   async start() {
     this.stopped = false;
-    this.cred = await this.hub.store.readCred(this.name);
+    this.cred = await this.hub.loginFor(this.name);
     void this.run();
     if (!this.tag) for (const [tag, url, label] of EXTRA_WATCH) {
       const lob = new TygemLobby(this.hub, tag, url, label);
@@ -292,7 +292,7 @@ export class Tygem implements Adapter {
   }
 
   async relogin() {
-    this.cred = await this.hub.store.readCred(this.name);
+    this.cred = await this.hub.loginFor(this.name);
     this.acctOk = null; this.acctError = null;
     this.kick.set();
     this.ws?.close();
@@ -483,7 +483,7 @@ export class Tygem implements Adapter {
   // ---------- account: profile ----------
   /** A short account session on the Global room server: log in, send one request, return the reply packet. */
   async accountCall(build: (uid: string) => [number, Uint8Array], want: number, timeoutMs = 15000): Promise<Uint8Array> {
-    const cred = await this.hub.store.readCred(this.name);
+    const cred = await this.hub.loginFor(this.name);
     if (!cred) throw new Error("no Tygem login saved");
     let key = 0;
     const ws = await withTimeout(this.hub.platform.ws.connect(GLOBAL_URL, { ...ORIGIN }), 10000, "Tygem didn't answer");
@@ -590,7 +590,7 @@ export class Tygem implements Adapter {
   playOwner(): PlayOwner {
     return {
       hub: this.hub, name: this.name,
-      readCred: () => this.hub.store.readCred(this.name),
+      readCred: () => this.hub.loginFor(this.name),
       setAccount: (ok, error) => { this.acctOk = ok; this.acctError = error; },
       seeksMsg: () => this.seeksMsg(),
       refreshOverview: () => this.refreshOverview(),
@@ -603,7 +603,7 @@ export class Tygem implements Adapter {
   aiOwner(): AIOwner {
     return {
       hub: this.hub, name: this.name,
-      readCred: () => this.hub.store.readCred(this.name),
+      readCred: () => this.hub.loginFor(this.name),
       pushMove: async (a) => { await this.hub.broadcast({ ev: "game", server: this.name, game: this.normAi(a) }); await this.refreshOverview(); },
       pushGame: async (a) => { await this.hub.broadcast({ ev: "game", server: this.name, game: this.normAi(a) }); await this.refreshOverview(); },
       notice: async (text) => { await this.hub.broadcast({ ev: "notice", server: this.name, text: "Tygem: " + text }); },
@@ -646,7 +646,7 @@ export class Tygem implements Adapter {
   }
 
   async challengeAi(m: Json): Promise<Json> {
-    if (!(await this.hub.store.readCred(this.name))) throw new Error("Save your Tygem login first (My games → Manage logins)");
+    if (!(await this.hub.loginFor(this.name))) throw new Error("Save your Tygem login first (My games → Manage logins)");
     const level = pyInt(m.bot_id, 10);
     if (!LEVELS.includes(level)) throw new Error("Pick a strength from 18k to 1k");
     const size = pyInt(m.size, 19);

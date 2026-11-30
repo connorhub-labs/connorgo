@@ -33,19 +33,20 @@ test("each server is play, watch or hidden; hidden ones don't run, and the choic
   const cat = (hub.status() as any).catalog;
   assert.deepEqual(cat.map((c: any) => c.key), ["ogs", "kgs", "igs", "dgs", "playgo", "fox", "tygem", "playok", "yike"]);
   assert.deepEqual(cat.find((c: any) => c.key === "playok"),
-    { key: "playok", label: "PlayOK", kinds: ["live"], play: false, watch: true, experimental: true, mode: "hidden", on: false });
+    { key: "playok", label: "PlayOK", kinds: ["live"], play: false, watch: true, guest: true, experimental: true, mode: "hidden", on: false });
   assert.deepEqual(cat.find((c: any) => c.key === "dgs"),
-    { key: "dgs", label: "DGS", kinds: ["correspondence"], play: true, watch: true, experimental: false, mode: "play", on: true });
+    { key: "dgs", label: "DGS", kinds: ["correspondence"], play: true, watch: true, guest: false, experimental: false, mode: "play", on: true });
   assert.equal(cat.find((c: any) => c.key === "fox").mode, "hidden");
 
   assert.equal((await api.settings(hub, "POST", { server_modes: { kgs: "sometimes" } })).status, 400);
   assert.equal((await api.settings(hub, "POST", { server_modes: { nope: "play" } })).status, 400);
 
-  const r = await api.settings(hub, "POST", { server_modes: { igs: "hidden", kgs: "watch", tygem: "watch" } });
+  const r = await api.settings(hub, "POST", { server_modes: { igs: "hidden", ogs: "watch", kgs: "watch", tygem: "watch" } });
   assert.deepEqual(r.body.stopped, ["igs"]);
   assert.deepEqual(r.body.started, ["tygem"]);
   assert.ok(!hub.adapters.has("igs") && hub.adapters.has("kgs") && hub.adapters.has("tygem"));
-  assert.equal(hub.modes.kgs, "watch");
+  assert.equal(hub.modes.ogs, "watch");
+  assert.equal(hub.modes.kgs, "play");                    // KGS can't be watched as a guest: it stays Play
   const st = await hub.store.settings();
   assert.deepEqual(st.experimental, ["tygem"]);           // older versions see the same choice
   await stopCore(hub);
@@ -53,7 +54,7 @@ test("each server is play, watch or hidden; hidden ones don't run, and the choic
   const again = await startCore(f.platform);
   assert.deepEqual([...again.adapters.keys()].sort(), ["dgs", "kgs", "ogs", "tygem"]);
   assert.deepEqual((await api.settings(again, "GET")).body.server_modes,
-    { ogs: "play", kgs: "watch", igs: "hidden", dgs: "play", playgo: "hidden", fox: "hidden", tygem: "watch",
+    { ogs: "watch", kgs: "play", igs: "hidden", dgs: "play", playgo: "hidden", fox: "hidden", tygem: "watch",
       playok: "hidden", yike: "hidden" });
   // a watch-only server can't be set to play: it watches
   await api.settings(again, "POST", { server_modes: { yike: "play" } });
@@ -62,4 +63,27 @@ test("each server is play, watch or hidden; hidden ones don't run, and the choic
   await api.settings(again, "POST", { server_modes: { igs: "play" } });
   assert.ok(again.adapters.has("igs"));
   await stopCore(again);
+});
+
+test("watch is as a guest: the saved login isn't used until the server is set to Play", async () => {
+  const f = fakePlatform([]);
+  f.files.set("logins/igs.cred", "chris\nsecret\n");
+  f.files.set("settings.json", JSON.stringify({ server_modes: { igs: "watch" } }));
+  const hub: Hub = await startCore(f.platform);
+  assert.equal(await hub.loginFor("igs"), null);
+  assert.deepEqual(await hub.store.readCred("igs"), ["chris", "secret"]);   // still saved, just not used
+  let relogged = 0;
+  const igs = hub.adapters.get("igs")!;
+  const orig = igs.relogin.bind(igs);
+  igs.relogin = async () => { relogged++; return orig(); };
+  const r = await api.settings(hub, "POST", { server_modes: { igs: "play" } });
+  assert.deepEqual(r.body.switched, ["igs"]);
+  assert.equal(relogged, 1);
+  assert.deepEqual(await hub.loginFor("igs"), ["chris", "secret"]);
+  // saving a login while only watching switches that server to Play
+  await api.settings(hub, "POST", { server_modes: { ogs: "watch" } });
+  const s = await api.login(hub, { server: "ogs", username: "chris", password: "pw" });
+  assert.equal(s.body.mode, "play");
+  assert.equal(hub.modes.ogs, "play");
+  await stopCore(hub);
 });

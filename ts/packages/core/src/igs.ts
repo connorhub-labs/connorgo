@@ -190,7 +190,7 @@ export class IGS implements Adapter {
   }
 
   async login() {
-    const cred = await this.hub.store.readCred(this.name);
+    const cred = await this.hub.loginFor(this.name);
     await this.readUntil(["Login:"]);
     if (cred) {
       this.write(cred[0] + "\r\n", true);

@@ -296,7 +296,7 @@ export class KGS implements Adapter {
   async run() {
     let backoff = 5;
     while (!this.stopped) {
-      const cred = await this.hub.store.readCred(this.name);
+      const cred = await this.hub.loginFor(this.name);
       if (!cred) {
         this.error = "no KGS login saved yet";
         this.connected = false;
@@ -350,11 +350,11 @@ export class KGS implements Adapter {
       if (this.loginFailed) {
         // don't hammer KGS with a bad password; wait for the login file to change
         this.loginFailed = false;
-        const was = await this.hub.store.readCred(this.name);
+        const was = await this.hub.loginFor(this.name);
         for (let i = 0; i < 120 && !this.stopped; i++) {
           this.kick.clear();
           await this.kick.wait(10000);
-          if (!same(await this.hub.store.readCred(this.name), was)) break;
+          if (!same(await this.hub.loginFor(this.name), was)) break;
         }
         continue;
       }

@@ -44,13 +44,13 @@ EXPERIMENTAL = {"playgo": "PlayGo", "fox": "Fox", "tygem": "Tygem"}
 # Every server: what kind of Go it has, whether ConnorGo can play and watch there, and (settings "server_modes") what
 # the person chose: play, watch or hidden. Same rules as ts/packages/core/src/servers.ts.
 CATALOG = {
-    "ogs":    {"label": "OGS",    "kinds": ["live", "correspondence"], "play": True, "watch": True, "experimental": False},
-    "kgs":    {"label": "KGS",    "kinds": ["live"],                   "play": True, "watch": True, "experimental": False},
-    "igs":    {"label": "IGS",    "kinds": ["live"],                   "play": True, "watch": True, "experimental": False},
-    "dgs":    {"label": "DGS",    "kinds": ["correspondence"],         "play": True, "watch": True, "experimental": False},
-    "playgo": {"label": "PlayGo", "kinds": ["live"],                   "play": True, "watch": True, "experimental": True},
-    "fox":    {"label": "Fox",    "kinds": ["live"],                   "play": True, "watch": True, "experimental": True},
-    "tygem":  {"label": "Tygem",  "kinds": ["live"],                   "play": True, "watch": True, "experimental": True},
+    "ogs":    {"label": "OGS",    "kinds": ["live", "correspondence"], "play": True, "watch": True, "guest": True, "experimental": False},
+    "kgs":    {"label": "KGS",    "kinds": ["live"],                   "play": True, "watch": True, "guest": False, "experimental": False},
+    "igs":    {"label": "IGS",    "kinds": ["live"],                   "play": True, "watch": True, "guest": True, "experimental": False},
+    "dgs":    {"label": "DGS",    "kinds": ["correspondence"],         "play": True, "watch": True, "guest": False, "experimental": False},
+    "playgo": {"label": "PlayGo", "kinds": ["live"],                   "play": True, "watch": True, "guest": True, "experimental": True},
+    "fox":    {"label": "Fox",    "kinds": ["live"],                   "play": True, "watch": True, "guest": True, "experimental": True},
+    "tygem":  {"label": "Tygem",  "kinds": ["live"],                   "play": True, "watch": True, "guest": True, "experimental": True},
 }
 MODES = ("play", "watch", "hidden")
 
@@ -59,9 +59,10 @@ def fit_mode(k, want):
     c = CATALOG.get(k)
     if not c or want == "hidden":
         return "hidden"
+    can_watch = c["watch"] and c["guest"]          # watching is as a guest
     if want == "play":
-        return "play" if c["play"] else "watch" if c["watch"] else "hidden"
-    return "watch" if c["watch"] else "play" if c["play"] else "hidden"
+        return "play" if c["play"] else "watch" if can_watch else "hidden"
+    return "watch" if can_watch else "play" if c["play"] else "hidden"
 
 
 def mode_of(st, k):
@@ -90,7 +91,7 @@ def make_adapter(hub, k):
         return OGS(hub)
     mod = __import__(k)
     cls = {"kgs": "KGS", "igs": "IGS", "dgs": "DGS", "playgo": "PlayGo", "fox": "Fox", "tygem": "Tygem"}[k]
-    return getattr(mod, cls)(hub, read_cred)
+    return getattr(mod, cls)(hub, login_for)
 
 
 def load_settings():
@@ -145,6 +146,11 @@ class Hub:
         return {"ev": "status", "version": VERSION, "servers": servers, "update": self.update,
                 "experimental": {k: {"label": v, "on": k in self.adapters} for k, v in EXPERIMENTAL.items()},
                 "catalog": catalog}
+
+
+def login_for(name):
+    """The login a server signs in with: none while it's set to Watch (watching is as a guest)."""
+    return None if mode_of(load_settings(), name) == "watch" else read_cred(name)
 
 
 def read_cred(name):
@@ -208,7 +214,7 @@ class OGS:
         asyncio.create_task(self.keepalive_loop())
 
     async def login(self):
-        cred = read_cred(self.name)
+        cred = login_for(self.name)
         self.user, self.jwt, self.error = None, "", None
         if cred:
             async with self.session.post(f"{self.base}/api/v0/login",
@@ -240,7 +246,7 @@ class OGS:
                 if self.session:
                     await self.session.close()
                 hdr = {"User-Agent": f"ConnorGo/{VERSION}"}
-                self.tok = None if read_cred(self.name) else await ogs_token()
+                self.tok = None if login_for(self.name) or mode_of(load_settings(), self.name) == "watch" else await ogs_token()
                 if self.tok:
                     hdr["Authorization"] = f"Bearer {self.tok}"
                 self.session = aiohttp.ClientSession(headers=hdr)
@@ -1185,9 +1191,15 @@ async def api_settings(request):
         if not want:
             save_settings(st)
             return web.json_response({"ok": True})
+        before = {k: mode_of(load_settings(), k) for k in CATALOG}
         set_modes(st, want)
         save_settings(st)
-        started = []
+        started, switched = [], []
+        for k, a in list(hub.adapters.items()):   # play <-> watch: sign in with the saved login, or go back to guest
+            m = mode_of(st, k)
+            if m != "hidden" and before.get(k) not in (m, "hidden") and hasattr(a, "relogin"):
+                switched.append(k)
+                await a.relogin()
         for k in CATALOG:                 # showing one takes effect now; hiding one needs a restart here
             if mode_of(st, k) != "hidden" and k not in hub.adapters:
                 hub.adapters[k] = make_adapter(hub, k)
@@ -1195,7 +1207,7 @@ async def api_settings(request):
                 started.append(k)
         await hub.broadcast(hub.status())
         off_running = [k for k in hub.adapters if mode_of(st, k) == "hidden"]
-        return web.json_response({"ok": True, "started": started, "stopped": [], "restart_needed": off_running,
+        return web.json_response({"ok": True, "started": started, "stopped": [], "switched": switched, "restart_needed": off_running,
                                   "server_modes": {k: mode_of(st, k) for k in CATALOG}})
     return web.json_response({"experimental": st.get("experimental", []), "update_check": st.get("update_check", True),
                               "server_modes": {k: mode_of(st, k) for k in CATALOG}},

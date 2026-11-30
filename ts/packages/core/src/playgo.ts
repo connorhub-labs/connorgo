@@ -94,7 +94,7 @@ export class PlayGo implements Adapter {
 
   async login() {
     const gen = this.loginGen;
-    const cred = await this.hub.store.readCred(this.name);
+    const cred = await this.hub.loginFor(this.name);
     if (!cred) { this.user = null; this.idToken = null; this.error = null; return; }
     let tokens: CognitoTokens;
     try {
