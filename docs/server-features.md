@@ -89,3 +89,12 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
 24. GoMagic, Top online Go servers — https://gomagic.org/play-go-online/
 25. Tygem Go Pro listing — https://apps.apple.com/us/app/tygembaduk/id634756931?uo=4
 26. PlayGo.gg listing (US) — https://apps.apple.com/vu/app/id6783589429
+
+
+## Built and tested two-sided (Nov 30 2026)
+
+KGS: undo ask/allow/decline, chat both ways (KGS delivers players' chat as the move's SGF comment, not as CHAT),
+add time, dead-stone disagreement, timeout, reconnect, handicap/komi/rules/private/custom time, invite a player
+(private game + channel access + a private message; KGS drops the connection if a seat is named at creation),
+choose or decline who answers, rematch, automatch on/off (no match attempted, to avoid pairing a stranger with a
+test account). Not built: teaching games.

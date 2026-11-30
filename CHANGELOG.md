@@ -14,6 +14,11 @@ install sees it within a day.
 - KGS: an open game you post now starts when someone answers it (before, the game never began).
 - KGS: after ConnorGo restarts, your unfinished games are back in My games; the clock shows your byo-yomi periods
   during main time (it showed none).
+- KGS games: **Ask for undo** (your opponent can allow or decline), **chat** with your opponent under the board,
+  **Give 1 min** to your opponent's clock, and **Rematch** at the end (same rules, colours swapped).
+- KGS new games: under More options choose handicap, komi, rules, your own main time and byo-yomi, private, and
+  **Invite a player** by name (they get the invitation in ConnorGo, or as a KGS message). Tick **Let me choose who
+  plays** to pick from the people who answer instead of starting with the first. **Automatch** has its own card.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
