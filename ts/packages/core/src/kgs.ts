@@ -562,9 +562,12 @@ export class KGS implements Adapter {
       this.refreshOverview();
     } else if (ty === "GAME_TIME_EXPIRED") {
       await this.post({ type: "GAME_TIME_EXPIRED", channelId: cid });
-    } else if (ty === "CHALLENGE_JOIN") {
-      if (!this.challenges.has(cid)) this.challenges.set(cid, {});
-      Object.assign(this.challenges.get(cid), m.gameSummary || {});
+    } else if (ty === "CHALLENGE_JOIN" || (ty === "CHANNEL_ALREADY_JOINED" && this.pendingAccept.has(cid))) {
+      // ALREADY_JOINED: answering again after being declined (we're still in the challenge), so submit again
+      if (ty === "CHALLENGE_JOIN") {
+        if (!this.challenges.has(cid)) this.challenges.set(cid, {});
+        Object.assign(this.challenges.get(cid)!, m.gameSummary || {});
+      }
       const fut = this.pendingAccept.get(cid);
       if (fut && !fut.done) {
         const prop = (this.challenges.get(cid) || {}).initialProposal || (this.roomChallenges.get(cid) || {}).initialProposal
