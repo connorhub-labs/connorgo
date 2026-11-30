@@ -16,6 +16,8 @@ export interface HttpRequest {
 
 export interface HttpResponse {
   status: number;
+  /** The final URL, after any redirects. */
+  url: string;
   /** Lower-case header names. */
   headers: Record<string, string>;
   /** Every Set-Cookie header, unjoined. */

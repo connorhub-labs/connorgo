@@ -1,0 +1,462 @@
+/**
+ * Dragon Go Server (DGS): turn-based (correspondence) games over the DGS quick-suite. Port of dgs.py.
+ * DGS has no push channel, so the adapter polls: your games every 2 minutes, an open game every 20 seconds.
+ * Needs an account. New game offers can't be created through the API, only joined.
+ */
+import type { Adapter, Hub } from "./hub";
+import { HttpSession, parseJson } from "./session";
+import { nodes } from "./sgf";
+import { errText, isObj, localShort, pyInt, qs, same, Signal, sleep, stripTags, unescapeHtml, type Json } from "./util";
+
+export const DGS_BASE = "https://www.dragongoserver.net/";
+
+export function sgfXy(s: string | undefined): [number, number] {
+  if (!s || s.length < 2 || s === "tt") return [-1, -1];
+  return [s.charCodeAt(0) - 97, s.charCodeAt(1) - 97];
+}
+
+/** DGS game record: the root info and the main line only. */
+export function parseSgf(txt: string): [Record<string, string[]>, [string, [number, number]][]] {
+  const root: Record<string, string[]> = {};
+  const moves: [string, [number, number]][] = [];
+  for (const node of nodes(txt)) {
+    for (const [k, vs] of Object.entries(node)) {
+      if (k === "B" || k === "W") moves.push([k, vs.length ? sgfXy(vs[0]) : [-1, -1]]);
+      else if (!moves.length) (root[k] ??= []).push(...vs);
+    }
+  }
+  return [root, moves];
+}
+
+/** DGS rating like '3k (-7%)' -> '3k'; numbers or empty -> ''. */
+export const rk = (v: unknown) => (typeof v === "string" && v ? v.split(" ")[0] : "");
+
+const tryInt = (v: unknown): number | undefined => { try { return pyInt(v); } catch { return undefined; } };
+
+/** DGS lists come as rows + a 'list_header' of dotted field names; turn them back into nested objects. */
+export function untable(d: Json): Json {
+  const hdr = d.list_header, rows = d.list_result;
+  if (hdr && Array.isArray(rows) && rows.length && Array.isArray(rows[0])) {
+    d.list_result = rows.map((row: Json[]) => {
+      const obj: Json = {};
+      for (let i = 0; i < Math.min(hdr.length, row.length); i++) {
+        const parts = String(hdr[i]).split(".");
+        let cur = obj;
+        for (const part of parts.slice(0, -1)) cur = (cur[part] ??= {});
+        cur[parts[parts.length - 1]] = row[i];
+      }
+      return obj;
+    });
+  }
+  for (const k of ["list_totals", "list_size", "list_has_next"]) {
+    if (k in d) { const n = tryInt(d[k]); if (n !== undefined) d[k] = n; }
+  }
+  return d;
+}
+
+export function dgsRank(text: string): string {
+  const m = /^(\d+)\s*(kyu|dan|pro)/.exec(text || "");
+  return m ? `${m[1]}${m[2][0]}` : "";
+}
+
+const cell = (html: string) => unescapeHtml(stripTags(html)).replaceAll(" ", " ").trim();
+
+/** The "All running games" page: rows, and the highest from_row it links to (no regexes over the page). */
+export function parseAllGames(html: string): [Json[], number] {
+  const rows: Json[] = [];
+  let i = 0;
+  for (;;) {
+    const tr = html.indexOf('<tr class="Row', i);
+    if (tr < 0) break;
+    let j = tr + 14;
+    const digitsStart = j;
+    while (j < html.length && html[j] >= "0" && html[j] <= "9") j++;
+    const open = html.indexOf(">", j);
+    if (j === digitsStart || open < 0) { i = tr + 1; continue; }
+    const end = html.indexOf("</tr>", open);
+    if (end < 0) break;
+    const inner = html.slice(open + 1, end);
+    i = end + 5;
+    const td: string[] = [];
+    for (let k = 0; ;) {
+      const a = inner.indexOf("<td", k);
+      if (a < 0) break;
+      const b = inner.indexOf(">", a);
+      const c = b < 0 ? -1 : inner.indexOf("</td>", b);
+      if (c < 0) break;
+      td.push(cell(inner.slice(b + 1, c)));
+      k = c + 5;
+    }
+    if (td.length < 21 || !/^\d+$/.test(td[0])) continue;
+    const num = (v: string) => tryInt(v) ?? 0;
+    const sz = num(td[14]);
+    rows.push({ id: parseInt(td[0], 10), size: `${sz}x${sz}`, width: sz, moves: num(td[17]),
+                black: { name: td[5] || td[4], rank: dgsRank(td[6]) },
+                white: { name: td[9] || td[8], rank: dgsRank(td[10]) },
+                bot: false, ranked: td[18] === "Yes", handicap: num(td[15]),
+                stage: td[20] ? `last move ${localShort(td[20])}` : "" });
+  }
+  let last = 0;
+  for (let k = html.indexOf("from_row="); k >= 0; k = html.indexOf("from_row=", k + 1)) {
+    let e = k + 9;
+    while (e < html.length && html[e] >= "0" && html[e] <= "9") e++;
+    if (e > k + 9) last = Math.max(last, parseInt(html.slice(k + 9, e), 10));
+  }
+  return [rows, last];
+}
+
+const LABELS: Record<string, string> = { games_running: "Games running", games_finished: "Games finished",
+  games_rated: "Rated games", elo9: "9×9 rating", elo13: "13×13 rating", elo19: "19×19 rating", rating_status: "Rating status" };
+const SKIP = new Set(["hero_games_next", "diff_opps_games_all", "games_mpg", "elogamepuzzleprovisional"]);
+
+/** Copy rank / rating / win-loss style fields out of an account record (field names vary by server). */
+export function pickStats(d: Json, out: Json): Json {
+  if (!isObj(d)) return out;
+  for (const [k, v] of Object.entries(d)) {
+    if (isObj(v)) { pickStats(v, out); continue; }
+    if (Array.isArray(v) || typeof v === "boolean" || v === null || v === undefined || v === "") continue;
+    const kl = k.toLowerCase();
+    if (SKIP.has(kl)) continue;
+    if (!/rank|rating|elo|win|los|lost|games|played|draw/.test(kl)) continue;
+    if (["rank", "rankname", "rank_name"].includes(kl) && !out.rank) out.rank = String(v);
+    else if (["rating", "elo", "rating2"].includes(kl) && !out.rating)
+      out.rating = String(typeof v === "number" && !Number.isInteger(v) ? Math.round(v) : v);
+    else if (["wins", "won", "games_won", "gameswon"].includes(kl) && (out.wins === undefined || out.wins === null)) out.wins = v;
+    else if (["losses", "lost", "games_lost", "gameslost"].includes(kl) && (out.losses === undefined || out.losses === null)) out.losses = v;
+    else (out.extra ??= []).push([LABELS[kl] ?? k, String(v)]);
+  }
+  return out;
+}
+
+const ALL_GAMES_PARAMS = { uid: "all", sort1: "13", rsf13: "1", rsf13tu: "16" };   // last move within a day, newest first
+
+interface DgsGame { info: Json; root: Record<string, string[]>; moves: [string, [number, number]][]; score?: Json }
+
+export class DGS implements Adapter {
+  readonly name = "dgs";
+  readonly label = "DGS";
+  session: HttpSession | null = null;
+  connected = false;
+  user: Json = null;
+  error: string | null = null;
+  games = new Map<number, DgsGame>();
+  watching = new Set<number>();
+  overview: Json[] = [];
+  wroom: Json[] = [];
+  private kick = new Signal();
+  private loginGen = 0;
+  private stopped = false;
+  private watchTimer: ReturnType<typeof setInterval> | null = null;
+  private allTotal: [number, number, number] | null = null;
+
+  constructor(private hub: Hub) {}
+
+  status(): Json {
+    return { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
+  }
+
+  async start() {
+    this.stopped = false;
+    void this.run();
+    this.watchTimer = setInterval(() => void this.watchTick(), 20000);
+  }
+
+  async stop() {
+    this.stopped = true;
+    if (this.watchTimer) clearInterval(this.watchTimer);
+    this.kick.set();
+  }
+
+  async relogin() {
+    this.loginGen++;
+    this.connected = false; this.user = null; this.overview = [];
+    this.kick.set();
+  }
+
+  private get(url: string) {
+    return this.session!.get(url);
+  }
+
+  /** true signed in, false failed, null superseded by relogin(). */
+  async login(): Promise<boolean | null> {
+    const gen = this.loginGen;
+    const cred = await this.hub.store.readCred(this.name);
+    if (!cred) {
+      this.error = "no DGS login saved yet"; this.user = null; this.connected = false;
+      return false;
+    }
+    this.session = new HttpSession(this.hub.platform.http, { "User-Agent": "ConnorGo/0.3" });
+    const r = await this.get(DGS_BASE + "login.php?" + qs({ quick_mode: "1", userid: cred[0], passwd: cred[1] }));
+    if (gen !== this.loginGen) return null;
+    if (r.status !== 200) {
+      this.error = `DGS isn't answering properly (${r.status})`; this.user = null; this.connected = false;
+      return false;
+    }
+    if (r.text.slice(0, 200).includes("Error") || r.text.includes("#Error")) {
+      this.error = `DGS login failed: ${r.text.trim().slice(0, 120)}`; this.user = null; this.connected = false;
+      return false;
+    }
+    this.user = { id: cred[0], username: cred[0] }; this.error = null; this.connected = true;
+    return true;
+  }
+
+  async profile(): Promise<Json> {
+    const out: Json = { extra: [], url: "https://www.dragongoserver.net/userinfo.php" };
+    const d = await this.q({ obj: "user", cmd: "info", uid: "mine" });
+    pickStats(d, out);
+    if (!out.rank && out.extra.some((x: Json) => x[0] === "Rating status" && x[1] === "NONE")) {
+      out.rank = "not rated yet";
+      out.extra = out.extra.filter((x: Json) => x[0] !== "Rating status");
+    }
+    out.extra = out.extra.slice(0, 8);
+    return out;
+  }
+
+  async q(params: Record<string, string>): Promise<Json> {
+    const gid = params.gid;
+    if (gid !== undefined) {
+      const shown = Object.fromEntries(Object.entries(params).filter(([k]) => k !== "passwd" && k !== "password"));
+      this.hub.gamelog.raw(this.name, gid, "out", { params: shown });
+    }
+    for (const attempt of [1, 2]) {
+      const r = await this.get(DGS_BASE + "quick_do.php?" + qs(params));
+      const d = parseJson(r.text);
+      if (!isObj(d)) throw new Error(`DGS sent something unexpected (${r.status})`);
+      if (gid !== undefined) this.hub.gamelog.raw(this.name, gid, "in", { resp: d });
+      if (d.error === "not_logged_in" && attempt === 1) { await this.login(); continue; }
+      if (d.error) throw new Error(`DGS: ${d.error_msg || d.error}`);
+      return untable(d);
+    }
+    throw new Error("DGS: not signed in");
+  }
+
+  async run() {
+    while (!this.stopped) {
+      try {
+        if (!this.connected) {
+          const ok = await this.login();
+          if (ok === null) continue;          // superseded by relogin(): sign in again right away with the new login
+          await this.hub.broadcast(this.hub.status());
+          if (!ok) {
+            this.kick.clear();
+            await this.kick.wait(120000);
+            continue;
+          }
+        }
+        await this.refreshOverview();
+      } catch (e) {
+        this.hub.platform.log.warn(`DGS: ${errText(e)}`);
+        this.error = `connection: ${errText(e)}`.slice(0, 200);
+        this.connected = false;
+        await this.hub.broadcast(this.hub.status());
+      }
+      if (this.stopped) break;
+      this.kick.clear();
+      await this.kick.wait(120000);
+    }
+  }
+
+  private async watchTick() {
+    for (const gid of [...this.watching]) {
+      try { await this.load(gid, true); } catch (e) { this.hub.platform.log.info(`DGS load ${gid}: ${errText(e)}`); }
+    }
+  }
+
+  async refreshOverview() {
+    const d = await this.q({ obj: "game", cmd: "list", view: "running", uid: "mine", with: "user_id", limit: "all" });
+    const games: Json[] = [];
+    for (const g of d.list_result || []) {
+      const me = (g.black_user || {}).id === g.my_id ? "black" : "white";
+      const opp = g[me === "black" ? "white_user" : "black_user"] || {};
+      games.push({ server: this.name, id: g.id, size: `${g.size}x${g.size}`,
+                   opponent: opp.handle ?? null, opponent_rank: rk(opp.rating),
+                   color: me, my_turn: g.move_uid === g.my_id && g.status === "PLAY",
+                   phase: g.status === "SCORE" || g.status === "SCORE2" ? "stone removal" : "play",
+                   speed: "correspondence", moves: g.move_count ?? 0 });
+    }
+    if (!same(games, this.overview)) {
+      this.overview = games;
+      await this.hub.broadcast({ ev: "games", server: this.name, games });
+    }
+  }
+
+  async load(gid: number, push = false): Promise<DgsGame> {
+    const info = await this.q({ obj: "game", cmd: "info", gid: String(gid), with: "user_id" });
+    const r = await this.get(DGS_BASE + "sgf.php?" + qs({ gid: String(gid), quick_mode: "1", no_cache: "1", owned_comments: "N" }));
+    if (r.status !== 200 || !r.text.trimStart().startsWith("(;")) {
+      // an error page instead of a game record: keep what we had rather than show an empty board
+      const had = this.games.get(gid);
+      if (had) return had;
+      throw new Error(`DGS didn't send the game record (${r.status})`);
+    }
+    const [root, moves] = parseSgf(r.text);
+    const old = this.games.get(gid);
+    const g: DgsGame = { info, root, moves };
+    if (info.status === "SCORE" || info.status === "SCORE2") {
+      try { g.score = await this.q({ obj: "game", cmd: "status_score", gid: String(gid), move_id: String(info.move_id) }); }
+      catch { g.score = null; }
+    }
+    this.games.set(gid, g);
+    if (push && old) {
+      if (moves.length === old.moves.length + 1 && info.status === old.info.status) {
+        const [x, y] = moves[moves.length - 1][1];
+        await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, x, y });
+        await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.clock(gid) });
+      } else if (!same(moves, old.moves) || info.status !== old.info.status || !same(g.score ?? null, old.score ?? null)) {
+        await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+      }
+    }
+    return g;
+  }
+
+  clock(gid: number): Json {
+    const info = this.games.get(gid)!.info;
+    const toMove = ({ B: "black", W: "white" } as Json)[info.move_color] ?? null;
+    const side = (c: string) => ({ main: 0, periods: 0, period_time: 0, text: (info[c + "_gameinfo"] || {}).remtime || "" });
+    return { to_move: toMove, black: side("black"), white: side("white"), elapsed: 0, last_move: null, paused: true };
+  }
+
+  norm(gid: number): Json {
+    const g = this.games.get(gid)!;
+    const { info, root, moves } = g;
+    const size = pyInt((root.SZ && root.SZ.length ? root.SZ : [info.size ?? 19])[0]);
+    const init = { black: (root.AB || []).map((v) => [...sgfXy(v)]), white: (root.AW || []).map((v) => [...sgfXy(v)]) };
+    const st = info.status;
+    const phase = st === "FINISHED" ? "finished" : st === "SCORE" || st === "SCORE2" ? "stone removal" : "play";
+    let me: string | null = null;
+    if ((info.black_user || {}).id === info.my_id) me = "black";
+    else if ((info.white_user || {}).id === info.my_id) me = "white";
+    const removed: number[][] = [];
+    const sc = g.score || {};
+    for (const k of ["black_dead", "white_dead"]) {
+      const s: string = sc[k] || "";
+      for (let i = 0; i + 1 < s.length; i += 2) removed.push([...sgfXy(s.slice(i, i + 2))]);
+    }
+    const score = info.score || "";
+    const ss = String(score);
+    const winner = ss.startsWith("B+") ? "black" : ss.startsWith("W+") ? "white" : null;
+    const pl = (c: string) => { const u = info[c + "_user"] || {}; return { id: u.id ?? null, name: u.handle ?? null, rank: rk(u.rating) }; };
+    return {
+      server: this.name, id: gid, name: null, width: size, height: size,
+      black: pl("black"), white: pl("white"), initial: init,
+      initial_player: moves.length ? (moves[0][0] === "W" ? "white" : "black") : (init.black.length ? "white" : "black"),
+      handicap: info.handicap ?? 0, free_handicap: false, komi: info.komi ?? null,
+      rules: String(info.ruleset || "").toLowerCase(), moves: moves.map((m) => [...m[1]]),
+      phase, removed, outcome: ss.includes("+") ? ss.slice(ss.indexOf("+") + 1) : ss,
+      winner, clock: this.clock(gid), speed: "correspondence", time: info.time_limit ?? null,
+      me, url: `${DGS_BASE}game.php?gid=${gid}`, can_mark: true,
+    };
+  }
+
+  // ---------- actions ----------
+  async act(op: string, m: Json): Promise<Json> {
+    if (!this.connected) throw new Error(this.error || "DGS is not connected");
+    const xy = () => String.fromCharCode(97 + pyInt(m.x)) + String.fromCharCode(97 + pyInt(m.y));
+    if (op === "open") {
+      const gid = pyInt(m.game_id);
+      await this.load(gid);
+      this.watching.add(gid);            // after a successful load: no polling for games that won't open
+      return this.norm(gid);
+    }
+    if (op === "close") { this.watching.delete(pyInt(m.game_id)); return null; }
+    if (["move", "pass", "resign", "mark_dead", "accept_score"].includes(op)) {
+      const gid = pyInt(m.game_id);
+      const info = (await this.load(gid)).info;
+      const mid = String(info.move_id);
+      const base = { obj: "game", gid: String(gid), move_id: mid };
+      if (op === "move") await this.q({ ...base, cmd: "move", move: xy() });
+      else if (op === "pass") await this.q({ ...base, cmd: "move", move: "pass" });
+      else if (op === "resign") await this.q({ ...base, cmd: "resign" });
+      else if (op === "mark_dead") await this.q({ ...base, cmd: "score", toggle: "uniq", move: xy() });
+      else await this.q({ ...base, cmd: "score", move: "", agree: "1" });
+      try {
+        await this.load(gid);
+        await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+      } catch (e) {                       // DGS took the action; the board catches up on the next poll
+        this.hub.platform.log.info(`DGS ${op} ${gid} done, but the refresh failed: ${errText(e)}`);
+      }
+      void this.refreshOverview().catch(() => {});
+      return null;
+    }
+    if (op === "reject_score") throw new Error("On DGS, tap stones to toggle them, then Accept");
+    if (op === "games") { await this.refreshOverview(); return this.overview; }
+    if (op === "seeks") {
+      const d = await this.q({ obj: "wroom", cmd: "list", with: "user_id", limit: "50" });
+      const out = (d.list_result || []).map((w: Json) => {
+        const u = w.user || {};
+        return { id: w.id ?? null, user: u.handle ?? null, rank: rk(u.rating), size: `${w.size}x${w.size}`, width: w.size ?? null,
+                 ranked: Boolean(w.rated), handicap: w.handicap ?? 0, rules: String(w.ruleset || "").toLowerCase(),
+                 speed: "correspondence", time: w.time_limit ?? null,
+                 mine: !w.join && u.handle === this.user.username, can: Boolean(w.join), name: w.comment ?? null };
+      });
+      this.wroom = out;
+      return out;
+    }
+    if (op === "accept_seek") {
+      await this.q({ obj: "wroom", cmd: "join", wrid: String(m.challenge_id) });
+      await sleep(1000);
+      await this.refreshOverview();
+      return {};
+    }
+    if (op === "cancel_seek") { await this.q({ obj: "wroom", cmd: "delete", wrid: String(m.challenge_id) }); return null; }
+    if (op === "create_seek")
+      throw new Error("DGS doesn't let apps post new game offers — post one on dragongoserver.net and it will show up here");
+    if (op === "bots") return [];
+    if (op === "watchlist") {
+      try { return await this.allRunning(m); } catch (e) {
+        this.hub.platform.log.info(`DGS all running games page: ${errText(e)} — falling back to the observed list`);
+      }
+      const d = await this.q({ obj: "game", cmd: "list", view: "observe", uid: "all", with: "user_id", limit: "50",
+                               off: String(pyInt(m.from, 0)) });
+      const out: Json[] = [];
+      const want = String(m.size ?? "all");
+      for (const g of d.list_result || []) {
+        const b = g.black_user || {}, w = g.white_user || {}, sz = g.size;
+        if (want === "other" && [9, 13, 19].includes(sz)) continue;
+        if (!["all", "other", `${sz}x${sz}`].includes(want)) continue;
+        out.push({ id: g.id, size: `${sz}x${sz}`, moves: g.move_count ?? null,
+                   black: { name: b.handle ?? null, rank: rk(b.rating) }, white: { name: w.handle ?? null, rank: rk(w.rating) },
+                   bot: false, ranked: Boolean(g.rated), handicap: g.handicap ?? 0, stage: "being watched" });
+      }
+      const tot = d.list_totals ?? -1;
+      return { total: tot >= 0 ? tot : out.length + (d.list_has_next ? 50 : 0), games: out };
+    }
+    throw new Error(`${op} isn't available on DGS`);
+  }
+
+  async page(path: string, params: Record<string, string>): Promise<string> {
+    for (const attempt of [1, 2]) {
+      const r = await this.get(DGS_BASE + path + "?" + qs(params));
+      if (r.url.includes("not_logged_in")) {
+        if (attempt === 1 && (await this.login())) continue;
+        throw new Error("DGS wants a login for that page");
+      }
+      return r.text;
+    }
+    throw new Error("DGS: not signed in");
+  }
+
+  /** Every game on DGS with a move in the last day (the site's "All running games" page), newest move first. */
+  async allRunning(m: Json): Promise<Json> {
+    const frm = pyInt(m.from, 0), limit = Math.min(100, pyInt(m.limit, 50));
+    const html = await this.page("show_games.php", { ...ALL_GAMES_PARAMS, maxrows: String(limit), from_row: String(frm) });
+    let [rows, lastFrom] = parseAllGames(html);
+    if (!rows.length && frm === 0 && !html.includes("All running games")) throw new Error("unexpected page");
+    let total: number;
+    if (frm >= lastFrom) total = frm + rows.length;
+    else {
+      const c = this.allTotal;
+      if (c && Date.now() - c[0] < 300000 && c[1] === limit) total = c[2];
+      else {                                // read the last page once to get the exact count
+        const [tail] = parseAllGames(await this.page("show_games.php",
+          { ...ALL_GAMES_PARAMS, maxrows: String(limit), from_row: String(lastFrom) }));
+        total = lastFrom + tail.length;
+        this.allTotal = [Date.now(), limit, total];
+      }
+    }
+    const size = String(m.size ?? "all");
+    if (size === "other") rows = rows.filter((g) => ![9, 13, 19].includes(g.width));
+    else if (size !== "all") rows = rows.filter((g) => g.size === size);
+    return { total, games: rows };
+  }
+}

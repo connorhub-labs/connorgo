@@ -28,9 +28,9 @@ export function fakePlatform(routes: Route[]) {
         requests.push(req);
         for (const r of routes) {
           const res = r(req);
-          if (res) return { status: 200, headers: {}, setCookies: [], text: "", ...res };
+          if (res) return { status: 200, url: req.url, headers: {}, setCookies: [], text: "", ...res };
         }
-        return { status: 404, headers: {}, setCookies: [], text: "not found" };
+        return { status: 404, url: req.url, headers: {}, setCookies: [], text: "not found" };
       },
     },
     ws: { async connect(url, headers) { const s = new FakeWs(url, headers || {}); sockets.push(s); return s; } },

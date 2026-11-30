@@ -71,3 +71,42 @@ ogs = {"gamedata": gd, "user": o.user, "norm": o.norm(99), "seeks": o.seeks_msg(
        "summary": o.summary(99, ov_e, gd), "seeks_in": list(seeks.values()), "bots_in": o.bots}
 (OUT / "ogs.json").write_text(json.dumps(ogs, indent=1))
 print("fixtures written to", OUT)
+
+# ---------- DGS ----------
+import os, asyncio
+os.environ["TZ"] = "America/Los_Angeles"
+time.tzset()
+import dgs  # noqa: E402
+
+ALL_HTML = ('<html>All running games<table>'
+            '<tr class="Row1"><td>1555001</td><td>x</td><td>x</td><td>x</td><td>Alice A.</td><td>alice</td><td>3 kyu (+5%)</td>'
+            '<td>x</td><td>Bob</td><td></td><td>2 dan</td><td>x</td><td>x</td><td>x</td><td>19</td><td>2</td><td>x</td>'
+            '<td>142</td><td>Yes</td><td>x</td><td>2026-11-29 21:30</td></tr>'
+            '<tr class="Row2"><td>1555002</td>' + '<td>&amp;&nbsp;y</td>' * 13 + '<td>9</td><td>abc</td><td>x</td><td>7</td>'
+            '<td>No</td><td>x</td><td></td></tr>'
+            '<tr class="Row1"><td>nope</td></tr><tr class="Header"><td>1</td></tr>'
+            '</table><a href="show_games.php?from_row=50">next</a><a href="show_games.php?from_row=250">last</a></html>')
+GAME_SGF = "(;GM[1]SZ[13]PB[alice]PW[bob]HA[2]AB[dd][jj]KM[0.5];W[gg];B[];W[cc](;B[dj])(;B[ee]))"
+info = {"status": "SCORE", "move_color": "W", "black_user": {"id": 11, "handle": "alice", "rating": "3k (-7%)"},
+        "white_user": {"id": 12, "handle": "bob", "rating": 1234}, "my_id": 12, "handicap": 2, "komi": 0.5,
+        "ruleset": "JAPANESE", "time_limit": "F: 7d + 1d", "score": "W+12.5", "move_id": 4,
+        "black_gameinfo": {"remtime": "5d 3h"}, "white_gameinfo": {}}
+d = dgs.DGS(None, None)
+root, moves = dgs.parse_sgf(GAME_SGF)
+d.games[77] = {"info": info, "root": root, "moves": moves, "score": {"black_dead": "aabb", "white_dead": "c"}}
+info2 = dict(info, status="FINISHED", score="B+R", my_id=99)
+d.games[78] = {"info": info2, "root": {"SZ": ["19"]}, "moves": [], "score": None}
+user_info = {"id": 3, "handle": "chris", "rating": "5k (+0%)", "rating_status": "RATED", "games_running": 4,
+             "stats": {"games_won": 10, "games_lost": "3", "elo19": 1501.6, "hero_games_next": 3, "games_finished": 20,
+                       "flag": True, "rank": "5 kyu"}}
+pick_out = dgs.pick_stats(user_info, {"extra": []})
+table = {"list_header": ["id", "black_user.id", "black_user.handle", "size"], "list_result": [[1, 11, "a", 19], [2, 12, "b", 9]],
+         "list_totals": "2", "list_size": 2, "list_has_next": "0"}
+dgs_fx = {"parse_sgf": [GAME_SGF, [root, moves]], "rk": [[v, dgs.rk(v)] for v in ["3k (-7%)", "", None, 1200, "5d"]],
+          "dgs_rank": [[v, dgs.dgs_rank(v)] for v in ["3 kyu (+5%)", "2 dan", "1pro", "", "x 3 kyu"]],
+          "untable": [table, dgs.untable(json.loads(json.dumps(table)))],
+          "all_games": [ALL_HTML, list(dgs.parse_all_games(ALL_HTML))],
+          "games": {"77": d.games[77], "78": d.games[78]}, "norm77": d.norm(77), "norm78": d.norm(78),
+          "pick_stats": [user_info, pick_out]}
+(OUT / "dgs.json").write_text(json.dumps(dgs_fx, indent=1))
+print("dgs fixtures written")

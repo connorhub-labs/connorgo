@@ -106,3 +106,60 @@ export function withTimeout<T>(p: Promise<T>, ms: number, what = "timed out"): P
 }
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)) || "error";
+
+/** Like asyncio.Event: set() wakes wait(); wait(ms) also returns after ms. */
+export class Signal {
+  private isSet = false;
+  private waiters: (() => void)[] = [];
+  set(): void { this.isSet = true; const w = this.waiters; this.waiters = []; for (const f of w) f(); }
+  clear(): void { this.isSet = false; }
+  wait(ms: number): Promise<void> {
+    if (this.isSet) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(t); resolve(); };
+      const t = setTimeout(() => { this.waiters = this.waiters.filter((f) => f !== done); resolve(); }, ms);
+      this.waiters.push(done);
+    });
+  }
+}
+
+/** A query string from params in order (like aiohttp's params=). */
+export const qs = (params: Record<string, string>) => new URLSearchParams(params).toString();
+
+/** Python's html.unescape for what Go server pages use: named basics and numeric references. */
+export function unescapeHtml(s: string): string {
+  const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: "\u00a0", "#39": "'" };
+  return s.replace(/&(#x[0-9a-fA-F]{1,6}|#\d{1,7}|[a-zA-Z]{2,8});/g, (m, e: string) => {
+    if (e[0] === "#") {
+      const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+    }
+    return named[e] ?? m;
+  });
+}
+
+/** Remove <...> tags without a regex (linear on any input). */
+export function stripTags(s: string): string {
+  let out = "", i = 0;
+  while (i < s.length) {
+    const lt = s.indexOf("<", i);
+    if (lt < 0) { out += s.slice(i); break; }
+    const gt = s.indexOf(">", lt + 1);
+    if (gt < 0) { out += s.slice(i); break; }
+    out += s.slice(i, lt);
+    i = gt + 1;
+  }
+  return out;
+}
+
+/** Python-style "%b %d %H:%M" of a UTC "YYYY-MM-DD HH:MM", in this device's time zone; unchanged if it doesn't parse. */
+export function localShort(t: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(t);
+  if (!m) return t;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
+  const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()];
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${mon} ${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

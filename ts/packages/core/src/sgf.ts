@@ -2,7 +2,7 @@
 import type { Json } from "./util";
 
 
-type Node = Record<string, string[]>;
+export type Node = Record<string, string[]>;
 
 const isUpper = (c: string) => c >= "A" && c <= "Z";
 const isSpace = (c: string) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v";
@@ -40,7 +40,8 @@ function props(chunk: string): Node {
   return node;
 }
 
-function nodes(sgf: string): Node[] {
+/** Main-line nodes as {prop: [values]} (sgf.py _nodes). */
+export function nodes(sgf: string): Node[] {
   const s = sgf.includes("(;") ? sgf.slice(sgf.indexOf("(;") + 1) : sgf;
   // The main line is everything up to the first ')': SGF lists the main branch first at every fork
   const out: string[] = [];

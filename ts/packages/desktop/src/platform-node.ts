@@ -88,7 +88,7 @@ export function nodePlatform(home: string, version: string, log: Logger): Platfo
                                          signal: AbortSignal.timeout(req.timeoutMs ?? 20000) });
         const headers: Record<string, string> = {};
         r.headers.forEach((v, k) => { headers[k] = v; });
-        return { status: r.status, headers, setCookies: r.headers.getSetCookie?.() ?? [], text: await r.text() };
+        return { status: r.status, url: r.url || req.url, headers, setCookies: r.headers.getSetCookie?.() ?? [], text: await r.text() };
       },
     },
     ws: {
