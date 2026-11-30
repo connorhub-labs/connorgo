@@ -13,7 +13,7 @@ Fox (fox.py, reverse-engineered gateway protocol; watching only).
 Your data lives in CONNORGO_HOME (default ~/.connorgo): logins/<server>.cred (line 1 username, line 2 password,
 mode 0600), logins/ogs.oauth.json, gamelogs/, settings.json. Nothing leaves this computer except to the Go servers.
 """
-import asyncio, json, logging, os, time, pathlib
+import asyncio, json, logging, os, sys, time, pathlib
 import aiohttp
 from aiohttp import web
 
@@ -1179,7 +1179,12 @@ async def api_report_send(request):
     if not same_origin(request):
         return web.json_response({"ok": False, "error": "bad origin"}, status=403)
     try:
-        data = await request.json()
+        raw = await request.read()
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252", errors="replace")  # Windows PowerShell 5.1 sends ANSI by default
+        data = json.loads(text)
         title = diag.redact(str(data.get("title") or "Problem report"))[:100]
         body = diag.redact(str(data.get("body") or ""))[:30000]
     except Exception:
@@ -1229,8 +1234,10 @@ def main():
     # log to the terminal and to ~/.connorgo/connorgo.log (read by `connorgo doctor` for bug reports)
     from logging.handlers import RotatingFileHandler
     fh = RotatingFileHandler(HOME_DIR / "connorgo.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")
+    # pythonw (Windows autostart) has no console: sys.stderr is None there
+    handlers = [fh] + ([logging.StreamHandler()] if sys.stderr is not None else [])
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
-                        handlers=[logging.StreamHandler(), fh])
+                        handlers=handlers, force=True)
     app = web.Application(middlewares=[guard])
     app["hub"] = Hub()
     app.router.add_get("/", index)

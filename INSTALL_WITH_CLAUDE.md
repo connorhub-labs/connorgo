@@ -38,8 +38,10 @@ Then open a new shell, or use the full path the installer printed (usually `~/.l
 ## 3. Install ConnorGo
 
 ```sh
-uv tool install "connorgo[playgo] @ git+https://github.com/connorhub-labs/connorgo"
+uv tool install "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"
 ```
+
+This downloads the code as a zip, so Git isn't needed.
 
 If `connorgo` isn't found afterwards, run `uv tool update-shell` and open a new shell (or call it by its full path,
 `~/.local/bin/connorgo`).
@@ -85,7 +87,7 @@ Confirm `connorgo status` says it's running, then tell the person:
 
 ## Updating and removing
 
-- Update: `uv tool upgrade connorgo`, then restart it (`connorgo autostart off` then `connorgo autostart on`).
+- Update: run the install command again with `--force --refresh` (`uv tool install --force --refresh "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"`), then restart it (`connorgo autostart off` then `connorgo autostart on`).
 - Remove: `connorgo autostart off`, then `uv tool uninstall connorgo`. Their data stays in `~/.connorgo`; delete that
   folder only if they ask, since it holds their saved logins and game logs.
 
@@ -111,7 +113,7 @@ project so it gets fixed:
      ```
      The body must contain a line `## ConnorGo diagnostics` (put the OS, Python version, the failing command and the
      error under it), or the service refuses it. On Windows without Python, use
-     `Invoke-RestMethod -Method Post -ContentType 'application/json' -Body (Get-Content report.json -Raw) -Uri https://connorgo-report.cmconnor.workers.dev/report`.
+     `Invoke-RestMethod -Method Post -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes((Get-Content report.json -Raw -Encoding UTF8))) -Uri https://connorgo-report.cmconnor.workers.dev/report`.
    - Fallback if the service can't be reached and they have GitHub: `gh issue create --repo connorhub-labs/connorgo --label
      install --title "<summary>" --body-file <report file>`.
 5. Tell them it was sent. The answer includes a reference number; the report itself is private to the developers.

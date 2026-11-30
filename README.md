@@ -46,13 +46,13 @@ you, showing it to you first, with personal details removed.
 With [uv](https://docs.astral.sh/uv/getting-started/installation/) (it fetches Python for you):
 
 ```sh
-uv tool install "connorgo[playgo] @ git+https://github.com/connorhub-labs/connorgo"
+uv tool install "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"
 connorgo autostart on        # start now and every time you log in
 ```
 
-Then open **http://localhost:8101**. To just try it without installing: `uvx --from git+https://github.com/connorhub-labs/connorgo connorgo --open`.
+Then open **http://localhost:8101**. To just try it without installing: `uvx --from https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip connorgo --open`.
 
-Other commands: `connorgo status`, `connorgo doctor` (diagnostics), `connorgo report "what went wrong"` (send a problem report, shown to you first), `connorgo autostart off`, `uv tool upgrade connorgo`, `uv tool uninstall connorgo`.
+Other commands: `connorgo status`, `connorgo doctor` (diagnostics), `connorgo report "what went wrong"` (send a problem report, shown to you first), `connorgo autostart off`, `uv tool install --force --refresh "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"` (update), `uv tool uninstall connorgo`.
 (Plain `pip install` works too; drop `[playgo]` if you won't use PlayGo.)
 
 ### Docker

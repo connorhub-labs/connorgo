@@ -45,6 +45,16 @@ def version():
         return "unknown"
 
 
+def _have(tool):
+    # the autostart copy may run with an older PATH than a fresh terminal, so also look where installers put tools
+    if shutil.which(tool):
+        return True
+    exe = tool + (".exe" if os.name == "nt" else "")
+    return any((d / exe).exists() for d in (pathlib.Path.home() / ".local" / "bin", pathlib.Path.home() / ".cargo" / "bin",
+                                             pathlib.Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Tailscale",
+                                             pathlib.Path("/Applications/Tailscale.app/Contents/MacOS")))
+
+
 def summary(running=None, autostart=None, servers=None, experimental=None, port=None):
     """The redacted diagnostics block (markdown)."""
     lines = [MARKER, "",
@@ -57,7 +67,7 @@ def summary(running=None, autostart=None, servers=None, experimental=None, port=
         lines.append(f"- Running: {'yes' if running else 'no'}")
     if autostart is not None:
         lines.append(f"- Autostart: {autostart}")
-    lines.append(f"- uv: {'yes' if shutil.which('uv') else 'no'} · Tailscale: {'yes' if shutil.which('tailscale') else 'no'}")
+    lines.append(f"- uv: {'yes' if _have('uv') else 'no'} · Tailscale: {'yes' if _have('tailscale') else 'no'}")
     if experimental is not None:
         lines.append(f"- Experimental servers on: {', '.join(experimental) or 'none'}")
     if servers:
