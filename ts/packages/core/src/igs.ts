@@ -16,9 +16,23 @@ const LET = "ABCDEFGHJKLMNOPQRST";
 const GAMELINE = /^7 \[\s*(\d+)\]\s+(\S+) \[([^\]]*)\] vs\.\s+(\S+) \[([^\]]*)\] \(\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?[\d.]+)\s+(-?\d+)\s+(\w+)\)\s*\(\s*(\d+)\)/;
 const GAMEHDR = /^15 Game (\d+) I: (\S+) \((-?\d+) (-?\d+) (-?\d+)\) vs (\S+) \((-?\d+) (-?\d+) (-?\d+)\)/;
 const MOVELINE = /^15\s+(\d+)\((B|W)\): (.+)$/;
-const MATCHREQ = /Use <(match [^>]+)> or <decline (\S+)> to respond/;
 const MATCHDESC = /Match\[(\d+)x\d+\] in (\d+) minutes requested with (\S+) as (White|Black)/;
 const RESULT = /^9 \{Game (\d+): (\S+) vs (\S+) : (.+)\}/;
+
+/** "... Use <match bob B 19 10 10> or <decline bob> to respond." -> [command, name]; a linear scan, no regex. */
+export function matchRequest(line: string): [string, string] | null {
+  for (let i = line.indexOf("Use <match "); i >= 0; i = line.indexOf("Use <match ", i + 1)) {
+    const gt = line.indexOf(">", i + 11);
+    if (gt < 0) return null;                        // no '>' after this one: none after the later ones either
+    if (gt > i + 11 && line.startsWith("> or <decline ", gt)) {
+      const a = gt + 14, b = line.indexOf(">", a);
+      const name = b < 0 ? "" : line.slice(a, b);
+      if (name && !/\s/.test(name) && line.startsWith("> to respond", b)) return [line.slice(i + 5, gt), name];
+    }
+    i = Math.max(i, gt - 11);                       // the next try starts after this '>'
+  }
+  return null;
+}
 
 export function coordToXy(c: string, size: number): [number, number] | null {
   const m = /^([A-HJ-T])(\d+)$/.exec(c.trim().toUpperCase());
@@ -366,10 +380,10 @@ export class IGS implements Adapter {
       this.lastDesc = `${m[1]}×${m[1]}, ${m[2]} min, you play ${m[4] === "White" ? "Black" : "White"}`;
       return;
     }
-    m = MATCHREQ.exec(line);
-    if (m) {
-      const opp = m[2];
-      this.requests.set(opp, { cmd: m[1], desc: this.lastDesc });
+    const req = matchRequest(line);
+    if (req) {
+      const opp = req[1];
+      this.requests.set(opp, { cmd: req[0], desc: this.lastDesc });
       await this.hub.broadcast(this.seeksMsg());
       await this.hub.broadcast({ ev: "notice", server: this.name, text: `${opp} wants to play you on IGS` });
       return;

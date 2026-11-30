@@ -41,6 +41,7 @@ export function untable(d: Json): Json {
       const obj: Json = {};
       for (let i = 0; i < Math.min(hdr.length, row.length); i++) {
         const parts = String(hdr[i]).split(".");
+        if (parts.some((x) => x === "__proto__" || x === "constructor" || x === "prototype")) continue;   // never touch prototypes
         let cur = obj;
         for (const part of parts.slice(0, -1)) cur = (cur[part] ??= {});
         cur[parts[parts.length - 1]] = row[i];

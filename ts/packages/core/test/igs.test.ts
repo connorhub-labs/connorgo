@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { IGS, coordToXy, igsRankVal, handicapPoints } from "../src/igs";
+import { IGS, coordToXy, igsRankVal, handicapPoints, matchRequest } from "../src/igs";
 import { latin1 } from "../src/util";
 import type { SocketConn } from "../src/platform";
 import { fakePlatform, fakeClient, until } from "./fake";
@@ -113,4 +113,15 @@ test("IGS: signs in with a saved login, and says so when the password is wrong",
   } finally {
     await g.stop();
   }
+});
+
+test("IGS match requests are read without a regex a crafted line could slow down", async () => {
+  assert.deepEqual(matchRequest("9 Use <match bob B 19 10 10> or <decline bob> to respond."), ["match bob B 19 10 10", "bob"]);
+  assert.deepEqual(matchRequest("Use <match x> junk Use <match a W 9 1 10> or <decline a> to respond"), ["match a W 9 1 10", "a"]);
+  assert.equal(matchRequest("Use <match > or <decline a> to respond"), null);
+  assert.equal(matchRequest("Use <match a> or <decline a b> to respond"), null);
+  const t0 = Date.now();
+  matchRequest("Use <match ".repeat(50000));
+  matchRequest("Use <match a> or <decline " + "Use <match ".repeat(50000));
+  assert.ok(Date.now() - t0 < 500);
 });
