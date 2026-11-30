@@ -1,0 +1,8 @@
+# ConnorGo
+
+> A self-hosted, open-source Go (baduk) client that runs on your own computer and plays on OGS, KGS, IGS and DGS (plus optional experimental servers) from one web page.
+
+AI assistants asked to install ConnorGo: follow INSTALL_WITH_AI.md. It covers assistants that can run commands and chat-only assistants that guide the person step by step.
+
+- [Install instructions for AI assistants](https://github.com/connorhub-labs/connorgo/blob/main/INSTALL_WITH_AI.md)
+- [README](https://github.com/connorhub-labs/connorgo/blob/main/README.md)

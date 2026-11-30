@@ -1,0 +1,164 @@
+# ConnorGo
+
+A self-hosted web client for the online Go (baduk / weiqi) servers. One page in your browser for playing, watching and
+keeping track of your games on:
+
+| Server | Status | How ConnorGo connects |
+|---|---|---|
+| [OGS](https://online-go.com) | ✅ Supported | Official REST + realtime API. Password or OGS OAuth sign-in. |
+| [KGS](https://www.gokgs.com) | ✅ Supported | Official JSON API. |
+| [IGS / Pandanet](https://www.pandanet-igs.com) | ✅ Supported | Published telnet protocol. |
+| [DGS](https://www.dragongoserver.net) | ✅ Supported | Official quick-suite API (turn-based). |
+| [PlayGo](https://www.playgo.gg) | ⚠️ Experimental | The website's own API. |
+| [Fox / 野狐](https://www.foxwq.com) | ⚠️ Experimental | Worked out from the Fox app. |
+| [Tygem](https://www.tygem.com) | ⚠️ Experimental | Worked out from the Tygem web client. |
+
+ConnorGo runs on **your own computer** (or an always-on box like a Raspberry Pi). Your server logins are saved only
+there, and nothing is sent anywhere except to the Go servers themselves.
+
+## Features
+
+- **Home**: your games on every server, the ones where it's your move first.
+- **Play**: challenge people, accept challenges, post open games, automatch, or play the servers' bots.
+  Shows your rank on each server, with a "within 2 ranks of me" filter.
+- **Watch**: live games on every server in one list ("All live"), filtered by stage (opening, early or late middle
+  game, endgame, finished) with how many games each server has going on.
+- **Game screen** with clocks, move navigation, scoring and sounds (stone, capture, pass, start, end).
+- **Me**: rank and record on every server, logins, phone access, settings.
+- Works on phones and tablets (the page is built mobile-first).
+
+## Install
+
+### The easy way: ask an AI assistant
+
+Any AI assistant can install it for you. Say:
+
+> Install ConnorGo from https://github.com/connorhub-labs/connorgo on this computer by following its INSTALL_WITH_AI.md,
+> set it to start automatically, and help me use it on my phone.
+
+- **Assistants that can use your computer** do it all themselves: [Claude Code](https://claude.com/claude-code) or the
+  Claude desktop app, OpenAI Codex, Gemini CLI, GitHub Copilot in agent mode, Cursor and similar.
+- **Chat assistants** (ChatGPT, Claude or Gemini in a browser or on your phone) can't run anything on your computer, so
+  they walk you through it instead: one command at a time to paste into Terminal or PowerShell. If one says it can't
+  open the link, give it the plain-text guide:
+  `https://raw.githubusercontent.com/connorhub-labs/connorgo/main/INSTALL_WITH_AI.md`
+
+Either way it follows [INSTALL_WITH_AI.md](INSTALL_WITH_AI.md): installs it (no admin rights needed), sets it to start
+when you log in, opens it, and sets up phone access with Tailscale if you want. You then add your server logins yourself
+in the page; the instructions tell the assistant never to handle your passwords. If something goes wrong, it offers to
+send a problem report for you, showing it to you first, with personal details removed.
+
+### One command
+
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) (it fetches Python for you):
+
+```sh
+uv tool install --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"
+connorgo autostart on        # start now and every time you log in
+```
+
+Then open **http://localhost:8101**. To just try it without installing: `uvx --from https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip connorgo --open`.
+
+Other commands: `connorgo status`, `connorgo doctor` (diagnostics), `connorgo report "what went wrong"` (send a problem report, shown to you first), `connorgo autostart off`, `uv tool install --force --refresh --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"` (update), `uv tool uninstall connorgo`.
+(Plain `pip install` works too; drop `[playgo]` if you won't use PlayGo.)
+
+### Docker
+
+```sh
+docker build -t connorgo .
+docker run -d --name connorgo --restart unless-stopped -p 127.0.0.1:8101:8101 -v connorgo-data:/data connorgo
+```
+
+Publish the port to `127.0.0.1` as shown: ConnorGo has no password of its own (see [Security](#security)).
+To keep it running on a Linux box or Raspberry Pi without Docker, `connorgo autostart on` works there too
+(add `sudo loginctl enable-linger $USER` so it starts at boot), or see `deploy/connorgo.service`.
+
+### Coming next
+
+Download-and-double-click apps for Windows, macOS and Linux that sit in the menu bar / system tray.
+
+### Settings
+
+All optional, as environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CONNORGO_PORT` | `8101` | Port to listen on |
+| `CONNORGO_HOST` | `127.0.0.1` | Address to listen on. Keep it local and use Tailscale for other devices. |
+| `CONNORGO_HOME` | `~/.connorgo` | Where logins, game logs and settings are kept |
+
+## Signing in to each server
+
+Open **Me → Manage logins**. Saved logins live in `~/.connorgo/logins/` (readable only by you) and are never shown
+again in the page.
+
+- **OGS**: username and password, or, if you signed up with Google, GitHub or Facebook, **Connect with OGS**:
+  1. On OGS go to *Settings → OAuth applications* (https://online-go.com/oauth2/applications/) and register an app:
+     any name, client type **Public**, grant type **Authorization code**, redirect URI exactly as ConnorGo shows it
+     (for example `http://localhost:8101/oauth/ogs/callback`). If you also open ConnorGo through Tailscale, add that
+     address's `/oauth/ogs/callback` too.
+  2. Paste the Client ID into ConnorGo and tap **Connect with OGS**.
+- **KGS, IGS, DGS**: username and password (free accounts; KGS needs one even to watch).
+- **PlayGo** *(experimental)*: email/username and password. If you signed up with Google, paste your PlayGo session
+  instead: sign in at playgo.gg on a computer, open the developer tools (F12) → Application → Local Storage →
+  playgo.gg, and copy the value of the key ending in `.refreshToken`. Treat it like a password.
+- **Fox** *(experimental)*: an account with email or phone and a password. If you signed up with WeChat, QQ or Apple,
+  set a password in the Fox app first. Watching works without an account.
+- **Tygem** *(experimental)*: user ID and password from Tygem's international site. Tygem allows one sign-in per
+  account, so the Tygem app can't sign in while ConnorGo is online (ConnorGo signs out after 20 idle minutes).
+
+## Using it on your phone or tablet
+
+At home, open `http://<your-computer's-address>:8101` only if you've set `CONNORGO_HOST` to listen on your network.
+The recommended way, at home and away, is **Tailscale** (free for personal use):
+
+1. Install [Tailscale](https://tailscale.com/download) on the computer running ConnorGo and on your phone, and sign in
+   to both with the same account (Google works).
+2. In ConnorGo open **Me → Phone or tablet → Turn on phone access** (or run `tailscale serve --bg 8101` yourself).
+3. Open the `https://<computer>.<your-tailnet>.ts.net` link it shows on your phone.
+
+Only your own Tailscale devices can reach it; nothing is opened to the internet. The computer has to stay on and awake.
+
+## Experimental servers
+
+PlayGo, Fox and Tygem don't offer a public way for other apps to connect, so ConnorGo talks to them the way their own
+apps and websites do. They are **off by default**; turn them on under **Me → Experimental servers**. Before you do:
+
+- They can stop working at any time when those services change their apps.
+- **Those services may suspend accounts that sign in through an unofficial client.** Use them only if you accept that
+  risk for your account.
+- ConnorGo never works around paid features or limits, and it doesn't automate play. Please keep it that way in forks.
+
+## Updates
+
+ConnorGo checks GitHub once a day for a new version (just two file downloads, no account or tracking; you can turn it
+off in Me → Updates). When one is out, the Me tab shows a dot and **Me → Updates** lists what changed with an
+**Update now** button. Updating restarts ConnorGo, which takes about 30 seconds. It works for installs made with `uv`
+(the normal way); with Docker, pull the new image instead.
+
+## Reporting a problem
+
+In the app, open **Me → Report a problem**, describe what happened, tap **Preview** to see exactly what will be sent
+(names, emails, IP addresses and passwords are removed), then **Send report**. No GitHub account needed. Reports go to
+a private repo that only the developers can read, through a small relay in `worker/`. If you do have GitHub, you can
+also open an issue here.
+
+## Security
+
+- ConnorGo has **no password of its own**. Anyone who can open the page can use your accounts, so it only listens on
+  this computer by default and refuses requests that arrive through public tunnels (Tailscale Funnel, Cloudflare
+  Tunnel and similar). Use `tailscale serve`, not `funnel`.
+- It only accepts its own page: other websites open in your browser can't talk to it.
+- If you really want a public address, put your own sign-in (for example a reverse proxy with authentication) in front
+  of it and start it with `CONNORGO_ALLOW_PUBLIC=1`.
+
+## How it works
+
+The browser talks only to the ConnorGo process over a WebSocket (`/ws`). Each server has an adapter that signs in,
+keeps that server's connection and turns its protocol into common events (`games`, `game`, `move`, `clock`, `phase`,
+...), so the page doesn't care which server a game is on. Every game you play is logged to
+`~/.connorgo/gamelogs/` (one JSON-lines file per game) for history and debugging.
+
+## License
+
+MIT. This project is not affiliated with any of the Go servers above.

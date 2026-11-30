@@ -1,0 +1,1370 @@
+#!/usr/bin/env python3
+"""ConnorGo - one self-hosted web client for several Go servers.
+
+The browser talks only to this process (WebSocket /ws). Each Go server gets an adapter that logs in,
+keeps its own connection and turns that server's protocol into the common events below, so the page
+doesn't care which server a game is on.
+
+Browser -> server:  {"id": n, "op": "...", "server": "ogs", ...}   answered with {"re": n, "ok": bool, "error"?, "data"?}
+Server -> browser:  {"ev": "status"|"games"|"game"|"move"|"clock"|"phase"|"removed"|"seeks"|"bots"|"gameerror"|"notice", "server": ...}
+
+Adapters: OGS (here), KGS (kgs.py, JSON API), IGS/Pandanet (igs.py, telnet), DGS (dgs.py, quick-suite), PlayGo (playgo.py, REST + WebSocket),
+Fox (fox.py, reverse-engineered gateway protocol; watching only).
+Your data lives in CONNORGO_HOME (default ~/.connorgo): logins/<server>.cred (line 1 username, line 2 password,
+mode 0600), logins/ogs.oauth.json, gamelogs/, settings.json. Nothing leaves this computer except to the Go servers.
+"""
+import asyncio, json, logging, mimetypes, os, sys, time, pathlib
+import aiohttp
+from aiohttp import web
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")   # home-screen install
+
+HERE = pathlib.Path(__file__).resolve().parent
+HOME_DIR = pathlib.Path(os.environ.get("CONNORGO_HOME", pathlib.Path.home() / ".connorgo")).expanduser()
+CRED_DIR = pathlib.Path(os.environ.get("GOCLIENT_CRED_DIR", HOME_DIR / "logins"))
+os.environ.setdefault("GAMELOG_DIR", str(HOME_DIR / "gamelogs"))
+SETTINGS = HOME_DIR / "settings.json"
+HOST = os.environ.get("CONNORGO_HOST", "127.0.0.1")
+PORT = int(os.environ.get("CONNORGO_PORT", os.environ.get("GOCLIENT_PORT", "8101")))
+def _version():
+    try:
+        from importlib.metadata import version
+        return version("connorgo")
+    except Exception:
+        return "0.0.0-dev"
+
+
+VERSION = _version()
+# Servers ConnorGo reaches by copying how their own apps talk to them (no official API). Off until the user turns them
+# on in Me > Experimental servers, with a warning: they can break without notice and the server may suspend accounts.
+EXPERIMENTAL = {"playgo": "PlayGo", "fox": "Fox", "tygem": "Tygem"}
+
+
+def load_settings():
+    try:
+        return json.loads(SETTINGS.read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def save_settings(d):
+    HOME_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=2))
+    os.replace(tmp, SETTINGS)
+log = logging.getLogger("goclient")
+
+
+class Hub:
+    def __init__(self):
+        import gamelog
+        self.clients = set()
+        self.adapters = {}
+        self.gamelog = gamelog.GameLog()
+        self.update = {"current": VERSION, "latest": None, "available": False, "notes": [], "checked": None,
+                       "error": None, "can_update": False, "why_not": ""}
+
+    async def broadcast(self, msg):
+        try:
+            self.gamelog.on_broadcast(msg)
+        except Exception:
+            log.exception("game log")
+        data = json.dumps(msg)
+        for ws in list(self.clients):
+            try:
+                await ws.send_str(data)
+            except Exception:
+                self.clients.discard(ws)
+
+    def status(self):
+        servers = {}
+        for k, a in self.adapters.items():
+            st = a.status()
+            if k in EXPERIMENTAL:
+                st["experimental"] = True
+            servers[k] = st
+        return {"ev": "status", "version": VERSION, "servers": servers, "update": self.update,
+                "experimental": {k: {"label": v, "on": k in self.adapters} for k, v in EXPERIMENTAL.items()}}
+
+
+def read_cred(name):
+    p = CRED_DIR / f"{name}.cred"
+    try:
+        lines = p.read_text().splitlines()
+        if len(lines) >= 2 and lines[0].strip():
+            return lines[0].strip(), lines[1]
+    except (FileNotFoundError, PermissionError):
+        pass
+    return None
+
+
+def enc(x, y):
+    """OGS packed coordinate: 'dd' style, pass = '..'"""
+    if x < 0 or y < 0:
+        return ".."
+    return chr(97 + x) + chr(97 + y)
+
+
+class OGS:
+    name = "ogs"
+    label = "OGS"
+    base = "https://online-go.com"
+    ws_url = "wss://online-go.com/"
+
+    def __init__(self, hub):
+        self.hub = hub
+        self.session = None
+        self.ws = None
+        self.connected = False
+        self.user = None          # {"id", "username", "ranking"}
+        self.jwt = ""
+        self.csrf = ""
+        self.error = None
+        self.games = {}           # game_id -> gamedata (OGS shape)
+        self.watching = set()
+        self.seeks = {}           # challenge_id -> seek
+        self.bots = {}
+        self.overview = []
+        self.req_id = 0
+        self.pending = {}         # req id -> future
+        self.keepalive = {}       # challenge_id -> (game_id, until)
+        self.task = None
+
+    def status(self):
+        return {"label": self.label, "connected": self.connected,
+                "user": self.user, "error": self.error, "signed_in": bool(self.user)}
+
+    # ---------- connection ----------
+    async def relogin(self):
+        self.overview = []
+        if self.ws:
+            await self.ws.close()
+
+    async def start(self):
+        self.task = asyncio.create_task(self.run())
+        asyncio.create_task(self.keepalive_loop())
+
+    async def login(self):
+        cred = read_cred(self.name)
+        self.user, self.jwt, self.error = None, "", None
+        if cred:
+            async with self.session.post(f"{self.base}/api/v0/login",
+                                         json={"username": cred[0], "password": cred[1]},
+                                         headers={"Referer": self.base + "/"}) as r:
+                if r.status != 200:
+                    body = (await r.text())[:200]
+                    self.error = f"login failed ({r.status}): {body}"
+                    log.warning("OGS %s", self.error)
+        async with self.session.get(f"{self.base}/api/v1/ui/config") as r:
+            cfg = await r.json()
+        self.csrf = cfg.get("csrf_token", "")
+        u = cfg.get("user") or {}
+        tok = getattr(self, "tok", None)
+        if (cred or tok) and u.get("id") and not u.get("anonymous"):
+            self.jwt = cfg.get("user_jwt", "")
+            self.user = {"id": u["id"], "username": u.get("username"), "ranking": u.get("ranking")}
+            if tok and not self.jwt:
+                self.error = "signed in with OGS OAuth, but OGS sent no live-game token — playing may not work"
+        elif tok:
+            self.error = "OGS didn't accept the saved OAuth sign-in — connect again from Me > Logins"
+        elif not cred:
+            self.error = "not signed in (no OGS login saved yet)"
+
+    async def run(self):
+        backoff = 2
+        while True:
+            try:
+                if self.session:
+                    await self.session.close()
+                hdr = {"User-Agent": f"ConnorGo/{VERSION}"}
+                self.tok = None if read_cred(self.name) else await ogs_token()
+                if self.tok:
+                    hdr["Authorization"] = f"Bearer {self.tok}"
+                self.session = aiohttp.ClientSession(headers=hdr)
+                await self.login()
+                async with self.session.ws_connect(self.ws_url, heartbeat=None, max_msg_size=0) as ws:
+                    self.ws = ws
+                    await self.send("authenticate", {"jwt": self.jwt, "client": "connorgo",
+                                                     "client_version": VERSION, "device_id": "connorgo"})
+                    self.connected = True
+                    backoff = 2
+                    await self.send("seek_graph/connect", {"channel": "global"})
+                    for gid in list(self.watching):
+                        await self.send("game/connect", {"game_id": gid, "chat": False})
+                    await self.hub.broadcast(self.hub.status())
+                    if self.user:
+                        asyncio.create_task(self.refresh_overview())
+                    pinger = asyncio.create_task(self.ping_loop())
+                    try:
+                        async for m in ws:
+                            if m.type == aiohttp.WSMsgType.TEXT:
+                                try:
+                                    await self.on_message(json.loads(m.data))
+                                except Exception:
+                                    log.exception("OGS message")
+                            elif m.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSED):
+                                break
+                    finally:
+                        pinger.cancel()
+            except Exception as e:
+                log.warning("OGS connection: %r", e)
+                self.error = f"connection: {e!r}"[:200]
+            self.connected = False
+            self.ws = None
+            await self.hub.broadcast(self.hub.status())
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 60)
+
+    async def ping_loop(self):
+        while True:
+            await self.send("net/ping", {"client": int(time.time() * 1000), "drift": 0, "latency": 0})
+            await asyncio.sleep(10)
+
+    async def keepalive_loop(self):
+        # Live challenges we created must be kept alive about once a second until accepted.
+        while True:
+            await asyncio.sleep(1)
+            now = time.time()
+            for cid, (gid, until) in list(self.keepalive.items()):
+                if now > until:
+                    self.keepalive.pop(cid, None)
+                elif self.connected:
+                    await self.send("challenge/keepalive", {"challenge_id": cid, "game_id": gid})
+
+    async def send(self, cmd, data=None, want_reply=False, timeout=8):
+        if not self.ws:
+            raise RuntimeError("OGS is not connected")
+        if isinstance(data, dict) and data.get("game_id") is not None:
+            self.hub.gamelog.raw(self.name, data["game_id"], "out", cmd=cmd, data=data)
+        if want_reply:
+            self.req_id += 1
+            rid = self.req_id
+            fut = asyncio.get_running_loop().create_future()
+            self.pending[rid] = fut
+            await self.ws.send_str(json.dumps([cmd, data, rid]))
+            try:
+                return await asyncio.wait_for(fut, timeout)
+            finally:
+                self.pending.pop(rid, None)
+        await self.ws.send_str(json.dumps([cmd, data] if data is not None else [cmd]))
+
+    async def history(self):
+        if not self.user:
+            return []
+        d = await self.rest("GET", f"/api/v1/players/{self.user['id']}/games/?ended__isnull=false&ordering=-ended&page_size=50")
+        out = []
+        for g in d.get("results", []):
+            pl = g.get("players") or {}
+            me = "black" if (pl.get("black") or {}).get("id") == self.user["id"] else "white"
+            opp = pl.get("white" if me == "black" else "black") or {}
+            lost = g.get("black_lost") if me == "black" else g.get("white_lost")
+            other_lost = g.get("white_lost") if me == "black" else g.get("black_lost")
+            res = "lost" if lost and not other_lost else "won" if other_lost and not lost else ""
+            try:
+                tc = json.loads(g.get("time_control_parameters") or "{}")
+            except ValueError:
+                tc = {}
+            out.append({"server": self.name, "id": g.get("id"), "ended": (g.get("ended") or "")[:19].replace("T", " "),
+                        "t": None, "color": me, "opponent": opp.get("username"), "opponent_rank": rank_str(opp.get("ranking")),
+                        "result": res, "outcome": g.get("outcome") or "", "size": f"{g.get('width')}x{g.get('height')}",
+                        "moves": None, "ranked": g.get("ranked"), "speed": tc.get("speed", ""), "name": g.get("name"),
+                        "utc": True})
+        return out
+
+    async def profile(self):
+        d = await self.rest("GET", f"/api/v1/players/{self.user['id']}/")
+        ov = (d.get("ratings") or {}).get("overall") or {}
+        out = {"username": d.get("username") or self.user["username"], "rank": rank_str(d.get("ranking")),
+               "url": f"{self.base}/player/{self.user['id']}", "extra": []}
+        if ov.get("rating"):
+            out["rating"] = f"{round(ov['rating'])} ± {round(ov.get('deviation') or 0)}"
+        if d.get("country"):
+            out["extra"].append(["Country", str(d["country"]).upper()])
+        return out
+
+    async def history_game(self, gid):
+        import sgf
+        async with self.session.get(f"{self.base}/api/v1/games/{int(gid)}/sgf") as r:
+            if r.status != 200:
+                raise RuntimeError(f"OGS has no record of game {gid}")
+            text = await r.text()
+        return sgf.to_snapshot(text, self.name, int(gid), (self.user or {}).get("username"), f"{self.base}/game/{int(gid)}")
+
+    async def rest(self, method, path, body=None):
+        headers = {"X-CSRFToken": self.csrf, "Referer": self.base + "/"}
+        async with self.session.request(method, self.base + path, json=body, headers=headers) as r:
+            txt = await r.text()
+            try:
+                data = json.loads(txt) if txt else {}
+            except ValueError:
+                data = {"raw": txt[:300]}
+            if r.status >= 400:
+                if isinstance(data, dict):
+                    msg = data.get("error") or data.get("detail") or data.get("raw") or txt[:200]
+                else:
+                    msg = txt[:200]
+                raise RuntimeError(f"OGS said {r.status}: {msg}")
+            return data
+
+    # ---------- incoming ----------
+    async def on_message(self, msg):
+        if not isinstance(msg, list) or not msg:
+            return
+        head = msg[0]
+        if isinstance(head, str) and head.startswith("game/"):
+            parts = head.split("/")
+            if len(parts) > 2 and parts[1].isdigit():
+                self.hub.gamelog.raw(self.name, int(parts[1]), "in", ev=head, data=msg[1] if len(msg) > 1 else None)
+        if isinstance(head, int):  # reply to a request
+            fut = self.pending.get(head)
+            if fut and not fut.done():
+                err = msg[2] if len(msg) > 2 else None
+                if err:
+                    fut.set_exception(RuntimeError(str(err.get("message", err) if isinstance(err, dict) else err)))
+                else:
+                    fut.set_result(msg[1] if len(msg) > 1 else None)
+            return
+        ev, data = head, (msg[1] if len(msg) > 1 else None)
+        if ev == "seekgraph/global":
+            changed = False
+            for s in data or []:
+                cid = s.get("challenge_id")
+                if s.get("delete") or s.get("game_started"):
+                    if s.get("game_started"):
+                        self.keepalive.pop(cid, None)
+                    changed |= self.seeks.pop(cid, None) is not None
+                elif cid:
+                    self.seeks[cid] = s
+                    changed = True
+            if changed:
+                await self.hub.broadcast(self.seeks_msg())
+        elif ev == "active-bots":
+            self.bots = data or {}
+            await self.hub.broadcast(self.bots_msg())
+        elif ev == "active_game":
+            asyncio.create_task(self.refresh_overview(delay=1))
+            # a challenge of ours was accepted -> stop keepalive
+            gid = (data or {}).get("id")
+            for cid, (g, _) in list(self.keepalive.items()):
+                if g == gid:
+                    self.keepalive.pop(cid, None)
+        elif ev == "notification":
+            pass
+        elif ev.startswith("game/"):
+            parts = ev.split("/")
+            if len(parts) < 3 or not parts[1].isdigit():
+                return
+            gid, kind = int(parts[1]), "/".join(parts[2:])
+            g = self.games.get(gid)
+            if kind == "gamedata":
+                self.games[gid] = data
+                await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
+            elif g is None:
+                return
+            elif kind == "move":
+                mv = data.get("move") or []
+                g.setdefault("moves", []).append(mv)
+                await self.hub.broadcast({"ev": "move", "server": self.name, "game_id": gid,
+                                          "move_number": data.get("move_number"),
+                                          "x": mv[0] if mv else -1, "y": mv[1] if len(mv) > 1 else -1})
+            elif kind == "clock":
+                g["clock"] = data
+                await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": gid, "clock": self.norm_clock(data)})
+            elif kind == "phase":
+                g["phase"] = data
+                await self.hub.broadcast({"ev": "phase", "server": self.name, "game_id": gid, "phase": data})
+            elif kind == "removed_stones":
+                if isinstance(data, dict) and "all_removed" in data:
+                    g["removed"] = data["all_removed"]
+                    await self.hub.broadcast({"ev": "removed", "server": self.name, "game_id": gid,
+                                              "removed": dec_list(data["all_removed"])})
+            elif kind == "removed_stones_accepted":
+                pass
+            elif kind == "error":
+                await self.hub.broadcast({"ev": "gameerror", "server": self.name, "game_id": gid, "error": str(data)})
+
+    # ---------- normalising ----------
+    def norm_clock(self, c):
+        if not c:
+            return None
+        cur = c.get("current_player")
+        def side(t):
+            if isinstance(t, (int, float)):
+                return {"main": t, "periods": 0, "period_time": 0}
+            t = t or {}
+            return {"main": t.get("thinking_time", 0), "periods": t.get("periods", 0),
+                    "period_time": t.get("period_time", 0), "moves_left": t.get("moves_left")}
+        to_move = "black" if cur == c.get("black_player_id") else "white" if cur == c.get("white_player_id") else None
+        return {"to_move": to_move, "black": side(c.get("black_time")), "white": side(c.get("white_time")),
+                "last_move": c.get("last_move"), "paused": bool(c.get("paused_since")),
+                # seconds the player to move has used since their clock was last set
+                "elapsed": max(0.0, ((c.get("now") or time.time() * 1000) - (c.get("last_move") or time.time() * 1000)) / 1000)}
+
+    def norm(self, gid):
+        g = self.games.get(gid) or {}
+        players = g.get("players") or {}
+        def pl(color):
+            p = players.get(color) or {}
+            return {"id": p.get("id"), "name": p.get("username"), "rank": rank_str(p.get("ranking") or p.get("rank"))}
+        init = g.get("initial_state") or {}
+        tcp = g.get("time_control") or {}
+        return {
+            "server": self.name, "id": gid, "name": g.get("game_name"),
+            "width": g.get("width", 19), "height": g.get("height", 19),
+            "black": pl("black"), "white": pl("white"),
+            "initial": {"black": dec_list(init.get("black", "")), "white": dec_list(init.get("white", ""))},
+            "initial_player": g.get("initial_player", "black"),
+            "handicap": g.get("handicap", 0), "free_handicap": bool(g.get("free_handicap_placement")),
+            "komi": g.get("komi"), "rules": g.get("rules"),
+            "moves": [[m[0], m[1]] for m in g.get("moves", []) if isinstance(m, list) and len(m) >= 2],
+            "phase": g.get("phase"), "removed": dec_list(g.get("removed") or ""),
+            "outcome": g.get("outcome"), "winner": ("black" if g.get("winner") == players.get("black", {}).get("id")
+                                                   else "white" if g.get("winner") == players.get("white", {}).get("id") else None),
+            "clock": self.norm_clock(g.get("clock")),
+            "speed": tcp.get("speed"), "time": tc_str(tcp),
+            "me": ("black" if self.user and players.get("black", {}).get("id") == self.user["id"]
+                   else "white" if self.user and players.get("white", {}).get("id") == self.user["id"] else None),
+            "url": f"{self.base}/game/{gid}", "can_mark": True,
+        }
+
+    def seeks_msg(self):
+        out = []
+        for s in self.seeks.values():
+            tcp = s.get("time_control_parameters") or {}
+            out.append({"id": s.get("challenge_id"), "user": s.get("username"), "rank": rank_str(s.get("rank")),
+                        "size": f"{s.get('width')}x{s.get('height')}", "width": s.get("width"),
+                        "ranked": s.get("ranked"), "handicap": s.get("handicap"), "rules": s.get("rules"),
+                        "speed": tcp.get("speed"), "time": tc_str(tcp), "min_rank": s.get("min_rank"),
+                        "max_rank": s.get("max_rank"), "mine": bool(self.user and s.get("user_id") == self.user["id"]),
+                        "name": s.get("name"), "color": s.get("challenger_color")})
+        return {"ev": "seeks", "server": self.name, "seeks": out}
+
+    def bots_msg(self):
+        out = []
+        for b in self.bots.values():
+            cfg = b.get("config") or {}
+            out.append({"id": b.get("id"), "name": b.get("username"), "rank": rank_str(b.get("ranking")),
+                        "sizes": cfg.get("allowed_board_sizes"), "ranking": b.get("ranking"),
+                        "speeds": cfg.get("allowed_time_control_speeds") or cfg.get("allowed_speeds")})
+        out.sort(key=lambda b: -(b["ranking"] or 0))
+        return {"ev": "bots", "server": self.name, "bots": out}
+
+    async def refresh_overview(self, delay=0):
+        if delay:
+            await asyncio.sleep(delay)
+        if not self.user:
+            return
+        try:
+            ov = await self.rest("GET", "/api/v1/ui/overview")
+        except Exception as e:
+            log.warning("overview: %r", e)
+            return
+        games = []
+        for e in ov.get("active_games", []):
+            gid = e.get("id")
+            j = e.get("json") or {}
+            if gid and j:
+                # keep a summary; full state arrives via game/connect
+                games.append(self.summary(gid, e, j))
+        self.overview = games
+        await self.hub.broadcast({"ev": "games", "server": self.name, "games": games})
+
+    def summary(self, gid, e, j):
+        players = j.get("players") or {}
+        clock = j.get("clock") or {}
+        me_color = None
+        if self.user:
+            if (players.get("black") or {}).get("id") == self.user["id"]:
+                me_color = "black"
+            elif (players.get("white") or {}).get("id") == self.user["id"]:
+                me_color = "white"
+        my_turn = bool(self.user and clock.get("current_player") == self.user["id"] and j.get("phase") == "play")
+        opp = players.get("white" if me_color == "black" else "black") or {}
+        return {"server": self.name, "id": gid, "name": e.get("name") or j.get("game_name"),
+                "size": f"{j.get('width')}x{j.get('height')}", "opponent": opp.get("username"),
+                "opponent_rank": rank_str(opp.get("ranking") or opp.get("rank")),
+                "color": me_color, "my_turn": my_turn, "phase": j.get("phase"),
+                "speed": (j.get("time_control") or {}).get("speed"), "moves": len(j.get("moves") or [])}
+
+    async def watchlist(self, m):
+        """Games other people are playing right now (OGS gamelist, strongest first)."""
+        where = {}
+        size = str(m.get("size", "all"))
+        if size != "all":
+            for n in ("9x9", "13x13", "19x19", "other"):
+                where["hide_" + n] = (n != size)
+        if m.get("hide_bots", True):
+            where["hide_bot_games"] = True
+        lst = "corr" if m.get("list") == "corr" else "live"
+        r = await self.send("gamelist/query", {"list": lst, "sort_by": "rank", "where": where,
+                                               "from": int(m.get("from", 0)), "limit": min(100, int(m.get("limit", 50)))},
+                            want_reply=True, timeout=10) or {}
+        out = []
+        for g in r.get("results", []):
+            b, w = g.get("black") or {}, g.get("white") or {}
+            def pl(p):
+                return {"name": p.get("username"), "rank": "pro" if p.get("professional") else rank_str(p.get("rank")),
+                        "id": p.get("id")}
+            out.append({"id": g.get("id"), "name": g.get("name"), "size": f"{g.get('width')}x{g.get('height')}",
+                        "black": pl(b), "white": pl(w), "moves": g.get("move_number"), "bot": bool(g.get("bot_game")),
+                        "ranked": bool(g.get("ranked")), "handicap": g.get("handicap") or 0,
+                        "stage": "opening" if g.get("in_beginning") else "middle game" if g.get("in_middle") else "endgame" if g.get("in_end") else ""})
+        return {"total": r.get("size", len(out)), "games": out}
+
+    # ---------- actions ----------
+    async def act(self, op, m):
+        if op in ("move", "pass", "resign", "accept_score", "reject_score", "cancel_game", "mark_dead") and not self.user:
+            raise RuntimeError("Sign in to OGS first")
+        gid = m.get("game_id")
+        if op == "open":
+            gid = int(gid)
+            self.watching.add(gid)
+            await self.send("game/connect", {"game_id": gid, "chat": False})
+            if gid in self.games:
+                return self.norm(gid)
+            return None
+        if op == "close":
+            self.watching.discard(int(gid))
+            await self.send("game/disconnect", {"game_id": int(gid)})
+            return None
+        if op == "move":
+            await self.send("game/move", {"game_id": int(gid), "move": enc(int(m["x"]), int(m["y"]))})
+            return None
+        if op == "pass":
+            await self.send("game/move", {"game_id": int(gid), "move": ".."})
+            return None
+        if op == "resign":
+            await self.send("game/resign", {"game_id": int(gid)})
+            return None
+        if op == "cancel_game":
+            await self.send("game/cancel", {"game_id": int(gid)})
+            return None
+        if op == "accept_score":
+            g = self.games.get(int(gid)) or {}
+            await self.send("game/removed_stones/accept", {"game_id": int(gid), "stones": g.get("removed") or "",
+                                                           "strict_seki_mode": False})
+            return None
+        if op == "reject_score":
+            await self.send("game/removed_stones/reject", {"game_id": int(gid)})
+            return None
+        if op == "mark_dead":
+            g = self.games.get(int(gid)) or {}
+            pt = enc(int(m["x"]), int(m["y"]))
+            cur = g.get("removed") or ""
+            is_dead = any(cur[i:i + 2] == pt for i in range(0, len(cur) - 1, 2))
+            await self.send("game/removed_stones/set", {"game_id": int(gid), "removed": not is_dead, "stones": pt})
+            return None
+        if op == "games":
+            await self.refresh_overview()
+            return self.overview
+        if op == "watchlist":
+            return await self.watchlist(m)
+        if op == "seeks":
+            return self.seeks_msg()["seeks"]
+        if op == "bots":
+            return self.bots_msg()["bots"]
+        if op == "accept_seek":
+            if not self.user:
+                raise RuntimeError("Sign in to OGS first")
+            r = await self.rest("POST", f"/api/v1/challenges/{int(m['challenge_id'])}/accept", {})
+            asyncio.create_task(self.refresh_overview(delay=1))
+            return {"game_id": (r or {}).get("game") or (r or {}).get("game_id")}
+        if op in ("create_seek", "challenge_bot"):
+            if not self.user:
+                raise RuntimeError("Sign in to OGS first")
+            body = challenge_body(m)
+            path = "/api/v1/challenges" if op == "create_seek" else f"/api/v1/players/{int(m['bot_id'])}/challenge"
+            r = await self.rest("POST", path, body)
+            cid, g = r.get("challenge"), r.get("game")
+            if cid and body["game"]["time_control_parameters"].get("speed") != "correspondence":
+                self.keepalive[cid] = (g, time.time() + 900)
+            asyncio.create_task(self.refresh_overview(delay=2))
+            return {"challenge_id": cid, "game_id": g}
+        if op == "cancel_seek":
+            cid = int(m["challenge_id"])
+            self.keepalive.pop(cid, None)
+            await self.rest("DELETE", f"/api/v1/challenges/{cid}")
+            return None
+        if op == "relogin":
+            if self.ws:
+                await self.ws.close()
+            return None
+        raise RuntimeError(f"unknown op {op}")
+
+
+TIME_PRESETS = {
+    # name: (speed, OGS time_control_parameters)
+    "blitz": ("blitz", {"system": "byoyomi", "time_control": "byoyomi", "main_time": 30, "period_time": 5, "periods": 5}),
+    "live": ("live", {"system": "byoyomi", "time_control": "byoyomi", "main_time": 600, "period_time": 30, "periods": 5}),
+    "live_fast": ("live", {"system": "fischer", "time_control": "fischer", "initial_time": 300, "time_increment": 10, "max_time": 600}),
+    "correspondence": ("correspondence", {"system": "fischer", "time_control": "fischer", "initial_time": 259200,
+                                          "time_increment": 86400, "max_time": 604800}),
+}
+
+
+def challenge_body(m):
+    size = int(m.get("size", 19))
+    speed, tcp = TIME_PRESETS.get(m.get("time", "live"), TIME_PRESETS["live"])
+    tcp = dict(tcp, speed=speed, pause_on_weekends=speed == "correspondence")
+    ranked = bool(m.get("ranked", False)) and size in (9, 13, 19)
+    return {
+        "initialized": False, "min_ranking": -1000, "max_ranking": 1000,
+        "challenger_color": m.get("color", "automatic"),
+        "game": {"name": m.get("name") or "Friendly game", "rules": m.get("rules", "japanese"), "ranked": ranked,
+                 "width": size, "height": size, "handicap": int(m.get("handicap", 0)) if not ranked else -1,
+                 "komi_auto": "automatic", "komi": None, "disable_analysis": False, "initial_state": None,
+                 "private": False, "time_control": tcp["system"], "time_control_parameters": tcp,
+                 "pause_on_weekends": tcp["pause_on_weekends"]},
+    }
+
+
+def dec_list(s):
+    if not s or not isinstance(s, str):
+        return []
+    out = []
+    for i in range(0, len(s) - 1, 2):
+        a, b = s[i], s[i + 1]
+        if a == "." or b == ".":
+            continue
+        out.append([ord(a) - 97, ord(b) - 97])
+    return out
+
+
+def rank_str(r):
+    if r is None:
+        return ""
+    try:
+        r = float(r)
+    except (TypeError, ValueError):
+        return str(r)
+    if r < 30:
+        return f"{max(1, int(30 - r))}k"
+    return f"{min(9, int(r - 29))}d"
+
+
+def tc_str(t):
+    if not t:
+        return ""
+    sysn = t.get("system") or t.get("time_control")
+    def d(s):
+        s = int(s or 0)
+        if s >= 86400 and s % 86400 == 0:
+            return f"{s // 86400}d"
+        if s >= 3600:
+            return f"{s // 3600}h"
+        if s >= 60:
+            return f"{s // 60}m"
+        return f"{s}s"
+    if sysn == "byoyomi":
+        return f"{d(t.get('main_time'))} + {t.get('periods')}x{d(t.get('period_time'))}"
+    if sysn == "fischer":
+        return f"{d(t.get('initial_time'))} +{d(t.get('time_increment'))}"
+    if sysn == "simple":
+        return f"{d(t.get('per_move'))}/move"
+    if sysn == "absolute":
+        return d(t.get("total_time"))
+    if sysn == "canadian":
+        return f"{d(t.get('main_time'))} + {t.get('stones_per_period')}/{d(t.get('period_time'))}"
+    return sysn or ""
+
+
+# ---------- web ----------
+async def ws_handler(request):
+    hub = request.app["hub"]
+    if request.headers.get("Origin") and not same_origin(request):
+        raise web.HTTPForbidden(text="ConnorGo only accepts its own page")   # stops other websites using your accounts
+    ws = web.WebSocketResponse(heartbeat=25)
+    await ws.prepare(request)
+    hub.clients.add(ws)
+    await ws.send_str(json.dumps(hub.status()))
+    for a in hub.adapters.values():
+        if hasattr(a, "seeks_msg"):
+            await ws.send_str(json.dumps(a.seeks_msg()))
+            await ws.send_str(json.dumps(a.bots_msg()))
+        await ws.send_str(json.dumps({"ev": "games", "server": a.name, "games": a.overview}))
+    try:
+        async for m in ws:
+            if m.type != aiohttp.WSMsgType.TEXT:
+                continue
+            try:
+                req = json.loads(m.data)
+            except ValueError:
+                continue
+            asyncio.create_task(handle_req(hub, ws, req))
+    finally:
+        hub.clients.discard(ws)
+    return ws
+
+
+async def merged_profiles(hub):
+    """Your account on every server: name, rank, rating and record where the server tells us.
+    Only server data: servers without a stats call get their record from their own game history (recent games)."""
+    async def one(name, a):
+        st = a.status()
+        u = st.get("user") or {}
+        p = {"server": name, "label": a.label, "signed_in": bool(st.get("signed_in")), "connected": bool(st.get("connected")),
+             "username": u.get("username") or "", "rank": u.get("rank") or rank_str(u.get("ranking")) if u else "",
+             "extra": []}
+        if not p["signed_in"]:
+            p["note"] = st.get("note") or st.get("error") or "not signed in"
+            return p
+        if hasattr(a, "profile"):
+            try:
+                got = await asyncio.wait_for(a.profile(), 20)
+                p.update({k: v for k, v in (got or {}).items() if v not in (None, "")})
+            except Exception as e:
+                p["error"] = str(e) or e.__class__.__name__
+        if p.get("wins") is None and hasattr(a, "history"):
+            try:
+                games = await asyncio.wait_for(a.history(), 20)
+                won = sum(1 for g in games if g.get("result") == "won")
+                lost = sum(1 for g in games if g.get("result") == "lost")
+                p["recent"] = {"games": len(games), "won": won, "lost": lost}
+            except Exception:
+                pass
+        return p
+    return await asyncio.gather(*[one(n, a) for n, a in hub.adapters.items()])
+
+
+async def merged_history(hub):
+    """Completed games: from each server's own history where we can read it, plus ConnorGo's game logs
+    for servers that don't offer one (or games the server list doesn't cover)."""
+    out, from_server, errors = [], set(), {}
+    async def one(name, a):
+        try:
+            return name, await asyncio.wait_for(a.history(), 20)
+        except Exception as e:
+            errors[name] = str(e) or e.__class__.__name__
+            return name, None
+    jobs = [one(n, a) for n, a in hub.adapters.items() if hasattr(a, "history")]
+    for name, games in await asyncio.gather(*jobs):
+        if games is not None:
+            from_server.add(name)
+            for g in games:
+                g["source"] = "server"
+            out += games
+    for g in hub.gamelog.history():
+        if g["server"] not in from_server:
+            g["source"] = "log"
+            out.append(g)
+    import datetime
+    for g in out:                       # server lists are in UTC; show everything in this computer's local time
+        if g.pop("utc", False) and g.get("ended"):
+            try:
+                dt = datetime.datetime.strptime(g["ended"][:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+                g["ended"] = dt.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                pass
+    out.sort(key=lambda g: g.get("ended") or "", reverse=True)
+    return {"games": out, "errors": errors, "from_server": sorted(from_server)}
+
+
+# ---------- watching: all servers, filtered by how far the game has got ----------
+PHASES = {"opening": (0, 20), "early": (20, 70), "late": (70, 120), "end": (120, 10 ** 9)}
+WATCH_CAP = 400                         # games fetched per server for a filtered or all-servers list
+_watch_cache = {}
+
+
+def phase_of(g):
+    if g.get("finished"):
+        return "finished"
+    n = g.get("moves")
+    if not isinstance(n, int):
+        return None                     # this server's list doesn't say how many moves have been played
+    return next(k for k, (lo, hi) in PHASES.items() if lo <= n < hi)
+
+
+async def fetch_watch(a, m):
+    games, total, frm = [], None, 0
+    while len(games) < WATCH_CAP:
+        r = await asyncio.wait_for(a.act("watchlist", dict(m, **{"from": frm, "limit": 100})), 20) or {}
+        got = r.get("games") or []
+        if total is None:
+            total = r.get("total", len(got))
+        if not got:
+            break
+        games += got
+        frm += len(got)
+        if total is not None and frm >= total:
+            break
+    return (total if total is not None and total >= 0 else len(games)), games
+
+
+async def watch_filtered(hub, req):
+    """Watch list across all servers and/or filtered by phase (opening / early or late middle game / endgame /
+    finished), with how many games each server has going on."""
+    srv = req.get("server")
+    # "All live": every server except DGS (correspondence only), and OGS's live list
+    names = [k for k in LOGIN_SERVERS if k in hub.adapters and k != "dgs"] if srv == "all" else \
+        ([srv] if srv in hub.adapters else [])
+    phase = req.get("phase") or "all"
+    base = {"size": req.get("size", "all"), "hide_bots": req.get("hide_bots", True),
+            "list": "live" if srv == "all" else req.get("list", "live")}
+    key = json.dumps([names, phase, base])
+    frm, limit = int(req.get("from", 0)), int(req.get("limit", 50))
+    hit = _watch_cache.get(key)
+    if frm == 0 or not hit or time.time() - hit[0] > 120:
+        res = await asyncio.gather(*(fetch_watch(hub.adapters[k], base) for k in names), return_exceptions=True)
+        per, counts, errors = {}, {}, {}
+        for k, r in zip(names, res):
+            if isinstance(r, BaseException):
+                errors[k] = str(r) or r.__class__.__name__
+                continue
+            total, games = r
+            keep = []
+            for g in games:
+                g = dict(g, server=k)
+                ph = phase_of(g)
+                if phase == "all" or ph == phase:
+                    keep.append(g)
+            per[k] = keep
+            counts[k] = {"total": total, "fetched": len(games), "match": len(keep),
+                         "moves_known": any(isinstance(g.get("moves"), int) for g in games) or not games}
+        # mix the servers' lists (each is strongest first) so every server shows near the top
+        merged, i = [], 0
+        while any(i < len(v) for v in per.values()):
+            merged += [v[i] for v in per.values() if i < len(v)]
+            i += 1
+        hit = (time.time(), merged, counts, errors)
+        _watch_cache[key] = hit
+        for k in [k for k, v in _watch_cache.items() if time.time() - v[0] > 600]:
+            _watch_cache.pop(k, None)
+    _, merged, counts, errors = hit
+    return {"total": len(merged), "games": merged[frm:frm + limit], "counts": counts, "errors": errors}
+
+
+async def handle_req(hub, ws, req):
+    rid = req.get("id")
+    t0 = time.time()
+    res, err = None, None
+    try:
+        if req.get("op") == "clientlog":
+            hub.gamelog.client(req.get("server"), req.get("game_id"), str(req.get("text", ""))[:500], req.get("extra"))
+            res = None
+        elif req.get("op") == "status":
+            res = hub.status()
+        elif req.get("op") == "history":
+            res = await merged_history(hub)
+        elif req.get("op") == "profiles":
+            res = await merged_profiles(hub)
+        elif req.get("op") == "history_game":
+            a = hub.adapters.get(req.get("server"))
+            res = None
+            if a and hasattr(a, "history_game"):
+                try:
+                    res = await a.history_game(req.get("game_id"))
+                except Exception as e:
+                    log.info("history_game %s %s: %r", req.get("server"), req.get("game_id"), e)
+            if res is None:
+                res = hub.gamelog.snapshot(req.get("server"), req.get("game_id"))
+        elif req.get("op") == "watchlist" and (req.get("server") == "all" or (req.get("phase") or "all") != "all"):
+            res = await watch_filtered(hub, req)
+        else:
+            a = hub.adapters.get(req.get("server", "ogs"))
+            if not a:
+                raise RuntimeError(f"unknown server {req.get('server')}")
+            res = await a.act(req.get("op"), req)
+        out = {"re": rid, "ok": True, "data": res}
+    except Exception as e:
+        log.info("op %s failed: %r", req.get("op"), e)
+        err = str(e) or e.__class__.__name__
+        out = {"re": rid, "ok": False, "error": err}
+    if req.get("op") not in ("status", "clientlog", "history", "history_game", "profiles"):
+        try:
+            hub.gamelog.on_action(req, err is None, res, err, int((time.time() - t0) * 1000))
+        except Exception:
+            log.exception("game log action")
+    try:
+        await ws.send_str(json.dumps(out))
+    except Exception:
+        pass
+
+
+LOGIN_SERVERS = ("ogs", "kgs", "igs", "dgs", "playgo", "fox", "tygem")
+
+
+def same_origin(request):
+    origin = request.headers.get("Origin", "")
+    return origin and origin.split("://", 1)[-1] == request.host
+
+
+async def api_logins(request):
+    """List which servers have a saved login (usernames only, never passwords)."""
+    out = {}
+    for k in LOGIN_SERVERS:
+        c = read_cred(k)
+        out[k] = {"saved": bool(c), "username": c[0] if c else None}
+    return web.json_response(out, headers={"Cache-Control": "no-store"})
+
+
+async def api_login(request):
+    """Save, replace or remove one server's login, then make that adapter sign in again."""
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    try:
+        body = await request.json()
+    except ValueError:
+        return web.json_response({"ok": False, "error": "bad request"}, status=400)
+    srv = str(body.get("server", "")).lower()
+    if srv not in LOGIN_SERVERS:
+        return web.json_response({"ok": False, "error": "unknown server"}, status=400)
+    path = CRED_DIR / f"{srv}.cred"
+    if body.get("remove"):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        log.info("login for %s removed", srv)
+    else:
+        user = str(body.get("username", "")).strip()
+        pw = str(body.get("password", ""))
+        if not user or not pw or "\n" in user or "\n" in pw or len(user) > 100 or len(pw) > 4000:   # PlayGo refresh tokens are long
+            return web.json_response({"ok": False, "error": "enter a username and password"}, status=400)
+        tmp = path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(user + "\n" + pw + "\n")
+        os.replace(tmp, path)
+        log.info("login for %s saved (user %s)", srv, user)
+    a = request.app["hub"].adapters.get(srv)
+    if a and hasattr(a, "relogin"):
+        await a.relogin()
+    return web.json_response({"ok": True})
+
+
+
+# ---------- safety: only this computer, the home network and Tailscale ----------
+PUBLIC_HEADERS = ("Tailscale-Funnel-Request", "Cf-Connecting-Ip", "Cf-Ray", "Fly-Client-Ip", "True-Client-Ip")
+PUBLIC_PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title>ConnorGo</title>
+<body style="font:16px system-ui;background:#14171c;color:#e8ebef;padding:24px;max-width:560px;margin:auto">
+<h2>ConnorGo is private</h2><p>This page was opened through a public link (for example Tailscale Funnel or a Cloudflare
+Tunnel). ConnorGo has no password of its own and holds your Go server logins, so it only answers on this computer, your
+home network and your Tailscale network.</p><p>Use <b>tailscale serve</b> (not funnel) to reach it from your phone.
+If you really want a public link, put your own sign-in in front of it and start ConnorGo with
+<code>CONNORGO_ALLOW_PUBLIC=1</code>.</p></body>"""
+
+
+def private_ip(ip):
+    import ipaddress
+    try:
+        a = ipaddress.ip_address((ip or "").split("%")[0])
+    except ValueError:
+        return False
+    return a.is_loopback or a.is_private or a.is_link_local or a in ipaddress.ip_network("100.64.0.0/10")
+
+
+@web.middleware
+async def guard(request, handler):
+    if os.environ.get("CONNORGO_ALLOW_PUBLIC") != "1":
+        if any(h in request.headers for h in PUBLIC_HEADERS) or not private_ip(request.remote):
+            return web.Response(status=403, text=PUBLIC_PAGE, content_type="text/html")
+    return await handler(request)
+
+
+def public_base(request):
+    proto = request.headers.get("X-Forwarded-Proto") or request.scheme
+    host = request.headers.get("X-Forwarded-Host") or request.host
+    return f"{proto}://{host}"
+
+
+# ---------- settings: experimental servers ----------
+async def api_settings(request):
+    hub = request.app["hub"]
+    st = load_settings()
+    if request.method == "POST":
+        if not same_origin(request):
+            return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+        body = await request.json()
+        if "update_check" in body:
+            st["update_check"] = bool(body["update_check"])
+        if "experimental" not in body:
+            save_settings(st)
+            return web.json_response({"ok": True})
+        on = [k for k in body.get("experimental", []) if k in EXPERIMENTAL]
+        st["experimental"] = on
+        save_settings(st)
+        started = []
+        for k in on:                      # turning one on takes effect now; turning one off needs a restart
+            if k not in hub.adapters:
+                mod = __import__(k)
+                cls = {"playgo": "PlayGo", "fox": "Fox", "tygem": "Tygem"}[k]
+                hub.adapters[k] = getattr(mod, cls)(hub, read_cred)
+                await hub.adapters[k].start()
+                started.append(k)
+        await hub.broadcast(hub.status())
+        off_running = [k for k in hub.adapters if k in EXPERIMENTAL and k not in on]
+        return web.json_response({"ok": True, "started": started, "restart_needed": off_running})
+    return web.json_response({"experimental": st.get("experimental", []), "update_check": st.get("update_check", True)},
+                             headers={"Cache-Control": "no-store"})
+
+
+# ---------- OGS sign-in with OGS's own OAuth (for accounts made with Google, GitHub or Facebook) ----------
+OGS_OAUTH = "https://online-go.com/oauth2/"
+_oauth_pending = {}                       # state -> {"verifier", "client_id", "redirect", "t"}
+
+
+def oauth_file():
+    return CRED_DIR / "ogs.oauth.json"
+
+
+def read_oauth():
+    try:
+        return json.loads(oauth_file().read_text())
+    except (FileNotFoundError, ValueError, PermissionError):
+        return None
+
+
+def write_oauth(d):
+    CRED_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = oauth_file().with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, oauth_file())
+
+
+async def ogs_token(session=None):
+    """The saved OGS OAuth access token, refreshed when it is within a few days of expiring (tokens last 30 days)."""
+    d = read_oauth()
+    if not d or not d.get("access_token"):
+        return None
+    if d.get("refresh_token") and time.time() > d.get("expires_at", 0) - 3 * 86400:
+        own = session is None
+        s = session or aiohttp.ClientSession()
+        try:
+            async with s.post(OGS_OAUTH + "token/", data={"grant_type": "refresh_token", "refresh_token": d["refresh_token"],
+                                                          "client_id": d["client_id"]}) as r:
+                if r.status == 200:
+                    t = await r.json()
+                    d.update(access_token=t["access_token"], refresh_token=t.get("refresh_token", d["refresh_token"]),
+                             expires_at=time.time() + int(t.get("expires_in", 2592000)))
+                    write_oauth(d)
+                else:
+                    log.warning("OGS token refresh failed: %s %s", r.status, (await r.text())[:200])
+        finally:
+            if own:
+                await s.close()
+    return d["access_token"]
+
+
+async def api_ogs_oauth(request):
+    d = read_oauth() or {}
+    return web.json_response({"connected": bool(d.get("access_token")), "client_id": d.get("client_id"),
+                              "redirect_uri": public_base(request) + "/oauth/ogs/callback"},
+                             headers={"Cache-Control": "no-store"})
+
+
+async def api_ogs_oauth_start(request):
+    import base64, hashlib, secrets, urllib.parse
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    body = await request.json()
+    cid = str(body.get("client_id", "")).strip()
+    if not cid or len(cid) > 200:
+        return web.json_response({"ok": False, "error": "paste the Client ID from your OGS application"}, status=400)
+    verifier = base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b"=").decode()
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    state = secrets.token_urlsafe(24)
+    redirect = public_base(request) + "/oauth/ogs/callback"
+    for k in [k for k, v in _oauth_pending.items() if time.time() - v["t"] > 900]:
+        _oauth_pending.pop(k, None)
+    _oauth_pending[state] = {"verifier": verifier, "client_id": cid, "redirect": redirect, "t": time.time()}
+    q = urllib.parse.urlencode({"client_id": cid, "response_type": "code", "redirect_uri": redirect, "scope": "read write",
+                                "state": state, "code_challenge": challenge, "code_challenge_method": "S256"})
+    return web.json_response({"ok": True, "url": OGS_OAUTH + "authorize/?" + q})
+
+
+async def ogs_oauth_callback(request):
+    state = request.query.get("state", "")
+    p = _oauth_pending.pop(state, None)
+    if not p:
+        raise web.HTTPFound("/#ogs-oauth=expired")
+    if request.query.get("error") or not request.query.get("code"):
+        raise web.HTTPFound("/#ogs-oauth=denied")
+    async with aiohttp.ClientSession() as s:
+        async with s.post(OGS_OAUTH + "token/", data={"grant_type": "authorization_code", "code": request.query["code"],
+                                                      "redirect_uri": p["redirect"], "client_id": p["client_id"],
+                                                      "code_verifier": p["verifier"]}) as r:
+            if r.status != 200:
+                log.warning("OGS token exchange failed: %s %s", r.status, (await r.text())[:300])
+                raise web.HTTPFound("/#ogs-oauth=failed")
+            t = await r.json()
+    write_oauth({"client_id": p["client_id"], "access_token": t["access_token"], "refresh_token": t.get("refresh_token"),
+                 "expires_at": time.time() + int(t.get("expires_in", 2592000))})
+    a = request.app["hub"].adapters.get("ogs")
+    if a:
+        await a.relogin()
+    raise web.HTTPFound("/#ogs-oauth=ok")
+
+
+async def api_ogs_oauth_remove(request):
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    try:
+        oauth_file().unlink()
+    except FileNotFoundError:
+        pass
+    a = request.app["hub"].adapters.get("ogs")
+    if a:
+        await a.relogin()
+    return web.json_response({"ok": True})
+
+
+# ---------- phone access through Tailscale ----------
+async def tailscale(*args, timeout=8):
+    import shutil
+    exe = shutil.which("tailscale")
+    if not exe:
+        for p in ("/Applications/Tailscale.app/Contents/MacOS/Tailscale", r"C:\Program Files\Tailscale\tailscale.exe"):
+            if os.path.exists(p):
+                exe = p
+                break
+    if not exe:
+        return None, "Tailscale isn't installed on this computer"
+    try:
+        proc = await asyncio.create_subprocess_exec(exe, *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except Exception as e:
+        return None, f"couldn't run tailscale: {e}"
+    if proc.returncode != 0:
+        return None, (err or out).decode(errors="replace").strip()[:300] or f"tailscale exited with {proc.returncode}"
+    return out.decode(errors="replace"), None
+
+
+def opened_remotely(request):
+    """True when this page was opened through some other address (a reverse proxy, a LAN name, Tailscale)."""
+    host = request.host.rsplit(":", 1)[0].strip("[]").lower()
+    return host not in ("localhost", "127.0.0.1", "::1")
+
+
+async def api_phone(request):
+    if opened_remotely(request):
+        # it already works from other devices (e.g. a reverse proxy like Caddy): don't offer tailscale serve,
+        # which could also clash with that proxy's port 443
+        return web.json_response({"already": True, "url": f"{request.headers.get('X-Forwarded-Proto', request.scheme)}://{request.host}"})
+    out, err = await tailscale("status", "--json")
+    if out is None:
+        return web.json_response({"installed": "isn't installed" not in (err or ""), "error": err})
+    try:
+        st = json.loads(out)
+    except ValueError:
+        return web.json_response({"installed": True, "error": "couldn't read tailscale status"})
+    me = st.get("Self") or {}
+    dns = (me.get("DNSName") or "").rstrip(".")
+    serving = False
+    sout, _ = await tailscale("serve", "status", "--json")
+    if sout:
+        serving = f":{PORT}" in sout or f"127.0.0.1:{PORT}" in sout or f"localhost:{PORT}" in sout
+    return web.json_response({"installed": True, "running": st.get("BackendState") == "Running", "dns_name": dns,
+                              "serving": serving, "url": f"https://{dns}" if dns else None,
+                              "command": f"tailscale serve --bg {PORT}"})
+
+
+async def api_phone_serve(request):
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    if opened_remotely(request):
+        return web.json_response({"ok": False, "error": "ConnorGo is already reachable at this address; set up phone access from the computer itself"})
+    out, err = await tailscale("serve", "--bg", str(PORT), timeout=20)
+    if out is None:
+        hint = " — on Linux, run it once yourself with sudo, or first run: sudo tailscale set --operator=$USER" \
+            if "access denied" in (err or "").lower() or "permission" in (err or "").lower() else ""
+        return web.json_response({"ok": False, "error": (err or "failed") + hint})
+    return web.json_response({"ok": True})
+
+
+def _report_servers(hub):
+    # state and error only: no usernames
+    return {k: {"label": st.get("label") or k, "connected": st.get("connected"), "signed_in": st.get("signed_in"),
+                "error": st.get("error")} for k, st in hub.status()["servers"].items()}
+
+
+def _report_diag(hub):
+    import diag
+    return diag.summary(running=True, servers=_report_servers(hub),
+                        experimental=[k for k in EXPERIMENTAL if k in hub.adapters], port=PORT)
+
+
+async def api_report_status(request):
+    return web.json_response({"servers": _report_servers(request.app["hub"])})
+
+
+async def api_report_preview(request):
+    """Build the report the person will see before anything is sent."""
+    import diag
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    try:
+        what = str((await request.json()).get("what") or "")[:4000]
+    except Exception:
+        what = ""
+    title, body = diag.build_report(what, _report_diag(request.app["hub"]))
+    return web.json_response({"ok": True, "title": title, "body": body,
+                              "configured": "REPORT_RELAY_URL" not in diag.REPORT_URL})
+
+
+async def api_report_send(request):
+    """Send exactly the report the person previewed (redacted again on the way out)."""
+    import diag
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    try:
+        raw = await request.read()
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252", errors="replace")  # Windows PowerShell 5.1 sends ANSI by default
+        data = json.loads(text)
+        title = diag.redact(str(data.get("title") or "Problem report"))[:100]
+        body = diag.redact(str(data.get("body") or ""))[:30000]
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad request"}, status=400)
+    if diag.MARKER not in body:
+        return web.json_response({"ok": False, "error": "the diagnostics section is missing"}, status=400)
+    try:
+        url = await asyncio.get_running_loop().run_in_executor(None, diag.send_report, title, body)
+    except RuntimeError as e:
+        return web.json_response({"ok": False, "error": str(e)})
+    log.info("problem report sent")
+    return web.json_response({"ok": True, "url": url})
+
+
+async def index(request):
+    return web.FileResponse(HERE / "static" / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+async def on_startup(app):
+    import kgs, igs, dgs
+    hub = app["hub"]
+    hub.adapters["ogs"] = OGS(hub)
+    hub.adapters["kgs"] = kgs.KGS(hub, read_cred)
+    hub.adapters["igs"] = igs.IGS(hub, read_cred)
+    hub.adapters["dgs"] = dgs.DGS(hub, read_cred)
+    on = set(load_settings().get("experimental", []))
+    if "playgo" in on:
+        import playgo
+        hub.adapters["playgo"] = playgo.PlayGo(hub, read_cred)
+    if "fox" in on:
+        import fox
+        hub.adapters["fox"] = fox.Fox(hub, read_cred)
+    if "tygem" in on:
+        import tygem
+        hub.adapters["tygem"] = tygem.Tygem(hub, read_cred)
+    for a in hub.adapters.values():
+        await a.start()
+    import updater
+    hub.update["can_update"], hub.update["why_not"] = updater.how_installed()
+    app["update_task"] = asyncio.ensure_future(update_loop(hub))
+
+
+# ---------- update check ----------
+def update_checks_on():
+    return os.environ.get("CONNORGO_NO_UPDATE_CHECK") != "1" and load_settings().get("update_check", True)
+
+
+async def check_update(hub):
+    import updater
+    u = hub.update
+    try:
+        timeout = aiohttp.ClientTimeout(total=15)
+        hdr = {"User-Agent": f"ConnorGo/{VERSION}"}
+        async with aiohttp.ClientSession(timeout=timeout, headers=hdr) as s:
+            async with s.get(f"{updater.RAW}/pyproject.toml") as r:
+                r.raise_for_status()
+                latest = updater.remote_version(await r.text())
+            notes = ""
+            async with s.get(f"{updater.RAW}/CHANGELOG.md") as r:
+                if r.status == 200:
+                    notes = await r.text()
+        if not latest:
+            raise ValueError("no version in pyproject.toml")
+        u.update(latest=latest, error=None, checked=int(time.time()),
+                 available=updater.parse_version(latest) > updater.parse_version(VERSION),
+                 notes=updater.notes_between(notes, VERSION, latest))
+        if u["available"]:
+            log.info("update available: %s -> %s", VERSION, latest)
+    except Exception as e:
+        u.update(error=f"couldn't check ({e.__class__.__name__})", checked=int(time.time()))
+    await hub.broadcast(hub.status())
+
+
+async def update_loop(hub):
+    import updater
+    await asyncio.sleep(30)
+    while True:
+        if update_checks_on():
+            await check_update(hub)
+        await asyncio.sleep(updater.CHECK_EVERY)
+
+
+async def api_update(request):
+    return web.json_response(dict(request.app["hub"].update, checks_on=update_checks_on()),
+                             headers={"Cache-Control": "no-store"})
+
+
+async def api_update_check(request):
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    hub = request.app["hub"]
+    await check_update(hub)
+    return web.json_response(dict(hub.update, ok=not hub.update["error"]))
+
+
+async def api_update_run(request):
+    import updater
+    if not same_origin(request):
+        return web.json_response({"ok": False, "error": "bad origin"}, status=403)
+    ok, err, exit_self = updater.start_update(HOME_DIR)
+    if not ok:
+        return web.json_response({"ok": False, "error": err})
+    log.info("update started")
+    if exit_self:   # Windows: quit so the helper can replace our files
+        asyncio.get_running_loop().call_later(1.0, os._exit, 0)
+    return web.json_response({"ok": True})
+
+
+def main():
+    for d in (HOME_DIR, CRED_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(d, 0o700)
+        except OSError:
+            pass
+    # log to the terminal and to ~/.connorgo/connorgo.log (read by `connorgo doctor` for bug reports)
+    from logging.handlers import RotatingFileHandler
+    fh = RotatingFileHandler(HOME_DIR / "connorgo.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")
+    # pythonw (Windows autostart) has no console: sys.stderr is None there
+    handlers = [fh] + ([logging.StreamHandler()] if sys.stderr is not None else [])
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
+                        handlers=handlers, force=True)
+    app = web.Application(middlewares=[guard])
+    app["hub"] = Hub()
+    app.router.add_get("/", index)
+    app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/api/logins", api_logins)
+    app.router.add_post("/api/login", api_login)
+    app.router.add_route("*", "/api/settings", api_settings)
+    app.router.add_get("/api/ogs-oauth", api_ogs_oauth)
+    app.router.add_post("/api/ogs-oauth/start", api_ogs_oauth_start)
+    app.router.add_post("/api/ogs-oauth/remove", api_ogs_oauth_remove)
+    app.router.add_get("/oauth/ogs/callback", ogs_oauth_callback)
+    app.router.add_get("/api/phone", api_phone)
+    app.router.add_post("/api/phone/serve", api_phone_serve)
+    app.router.add_get("/api/update", api_update)
+    app.router.add_post("/api/update/check", api_update_check)
+    app.router.add_post("/api/update/run", api_update_run)
+    app.router.add_get("/api/report/status", api_report_status)
+    app.router.add_post("/api/report/preview", api_report_preview)
+    app.router.add_post("/api/report/send", api_report_send)
+    app.router.add_static("/static/", HERE / "static")
+    app.on_startup.append(on_startup)
+    print(f"\n  ConnorGo {VERSION} is running: open http://localhost:{PORT}\n"
+          f"  Your data: {HOME_DIR}\n"
+          f"  Phone or tablet away from home: install Tailscale here and on the phone, then run\n"
+          f"      tailscale serve --bg {PORT}\n"
+          f"  (or use Me > Phone access in ConnorGo)\n", flush=True)
+    web.run_app(app, host=HOST, port=PORT, access_log=None, print=None)
+
+
+if __name__ == "__main__":
+    main()

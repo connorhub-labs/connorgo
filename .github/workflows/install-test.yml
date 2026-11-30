@@ -1,0 +1,51 @@
+# Installs ConnorGo on real macOS, Windows and Linux machines and checks install, start at login, the page and
+# icons, one-tap update and autostart off. See .github/ci/install_test.py. Start it by hand from the Actions tab
+# (Run workflow), and it also runs on every change to main.
+name: Install test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: macOS, os: macos-latest}
+          - {name: Windows, os: windows-latest}
+          - {name: Linux, os: ubuntu-latest}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5   # only runs the test script; ConnorGo gets its own Python from uv
+        with:
+          python-version: "3.12"
+
+      - name: Install uv with the install guide's command
+        if: runner.os != 'Windows'
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+
+      - name: Install uv with the install guide's command
+        if: runner.os == 'Windows'
+        run: powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+      - name: Install, start at login, check, update, stop
+        run: python .github/ci/install_test.py
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.name }}
+          path: ci-logs/
+          if-no-files-found: ignore

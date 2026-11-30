@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "connorgo"
+version = "0.9.3"
+description = "A self-hosted web client for the online Go (baduk/weiqi) servers: OGS, KGS, IGS, DGS, plus experimental PlayGo, Fox and Tygem"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = ["aiohttp>=3.9"]
+
+[project.optional-dependencies]
+playgo = ["pycognito"]
+
+[project.scripts]
+connorgo = "connorgo.__main__:main"
+
+[tool.setuptools]
+packages = ["connorgo"]
+
+[tool.setuptools.package-data]
+connorgo = ["static/*"]
