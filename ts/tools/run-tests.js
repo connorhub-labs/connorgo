@@ -7,5 +7,5 @@ for (const p of readdirSync(join(__dirname, "..", "packages"))) {
   const d = join(__dirname, "..", "packages", p, "dist", "test");
   if (existsSync(d)) for (const f of readdirSync(d)) if (f.endsWith(".test.js")) files.push(join(d, f));
 }
-const r = spawnSync(process.execPath, ["--test", ...files], { stdio: "inherit" });
+const r = spawnSync(process.execPath, ["--test", "--test-timeout=60000", ...files], { stdio: "inherit" });
 process.exit(r.status ?? 1);

@@ -107,17 +107,17 @@ export function withTimeout<T>(p: Promise<T>, ms: number, what = "timed out"): P
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)) || "error";
 
-/** Like asyncio.Event: set() wakes wait(); wait(ms) also returns after ms. */
+/** Like asyncio.Event: set() wakes wait(); wait(ms) resolves true when set, false after ms. */
 export class Signal {
   private isSet = false;
   private waiters: (() => void)[] = [];
   set(): void { this.isSet = true; const w = this.waiters; this.waiters = []; for (const f of w) f(); }
   clear(): void { this.isSet = false; }
-  wait(ms: number): Promise<void> {
-    if (this.isSet) return Promise.resolve();
+  wait(ms: number): Promise<boolean> {
+    if (this.isSet) return Promise.resolve(true);
     return new Promise((resolve) => {
-      const done = () => { clearTimeout(t); resolve(); };
-      const t = setTimeout(() => { this.waiters = this.waiters.filter((f) => f !== done); resolve(); }, ms);
+      const done = () => { clearTimeout(t); resolve(true); };
+      const t = setTimeout(() => { this.waiters = this.waiters.filter((f) => f !== done); resolve(false); }, ms);
       this.waiters.push(done);
     });
   }
@@ -163,3 +163,28 @@ export function localShort(t: string): string {
 }
 
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** A promise you settle from outside (like an asyncio future). */
+export class Deferred<T = Json> {
+  readonly promise: Promise<T>;
+  done = false;
+  private res!: (v: T) => void;
+  private rej!: (e: Error) => void;
+  constructor() {
+    this.promise = new Promise<T>((a, b) => { this.res = a; this.rej = b; });
+    this.promise.catch(() => {});        // an unwatched failure isn't a crash
+  }
+  resolve(v: T) { if (!this.done) { this.done = true; this.res(v); } }
+  reject(e: Error) { if (!this.done) { this.done = true; this.rej(e); } }
+}
+
+/** Python's str() for values that end up in text: None -> "None", True -> "True". */
+export function pyStr(v: unknown): string {
+  if (v === null || v === undefined) return "None";
+  if (v === true) return "True";
+  if (v === false) return "False";
+  return String(v);
+}
+
+/** Python's str.title(): each run of letters gets a capital first letter, the rest lower case. */
+export const pyTitle = (s: string) => s.replace(/[A-Za-z]+/g, (w) => w[0].toUpperCase() + w.slice(1).toLowerCase());

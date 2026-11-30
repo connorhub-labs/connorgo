@@ -26,6 +26,7 @@ export function fakePlatform(routes: Route[]) {
     http: {
       async request(req) {
         requests.push(req);
+        await new Promise((r) => setImmediate(r));    // a real network never answers in the same tick
         for (const r of routes) {
           const res = r(req);
           if (res) return { status: 200, url: req.url, headers: {}, setCookies: [], text: "", ...res };

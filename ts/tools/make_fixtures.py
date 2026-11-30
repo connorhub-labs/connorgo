@@ -110,3 +110,105 @@ dgs_fx = {"parse_sgf": [GAME_SGF, [root, moves]], "rk": [[v, dgs.rk(v)] for v in
           "pick_stats": [user_info, pick_out]}
 (OUT / "dgs.json").write_text(json.dumps(dgs_fx, indent=1))
 print("dgs fixtures written")
+
+# ---------- KGS: the same KGS messages in, everything the page is sent out ----------
+import kgs  # noqa: E402
+
+
+class FakeLog:
+    def raw(self, *a, **k): pass
+    def is_mine(self, *a): return False
+    def on_broadcast(self, *a): pass
+
+
+class FakeHub:
+    def __init__(self):
+        self.sent = []
+        self.gamelog = FakeLog()
+    async def broadcast(self, m):
+        self.sent.append(json.loads(json.dumps(m)))
+    def status(self):
+        return {"ev": "status"}
+
+
+def kgs_events():
+    root = [{"type": "PROP_GROUP_ADDED", "nodeId": 0, "props": [
+                {"name": "RULES", "size": 13, "komi": 0.5, "handicap": 2, "rules": "japanese", "timeSystem": "byo_yomi",
+                 "mainTime": 600, "byoYomiTime": 30, "byoYomiPeriods": 5},
+                {"name": "ADDSTONE", "color": "white", "loc": {"x": 9, "y": 9}}]}]
+    ev = list(root)
+    for i, (c, x, y) in enumerate([("black", 3, 3), ("black", 9, 3), ("white", 6, 6)], 1):
+        ev += [{"type": "CHILD_ADDED", "nodeId": i - 1, "childNodeId": i},
+               {"type": "PROP_ADDED", "nodeId": i, "prop": {"name": "MOVE", "color": c, "loc": {"x": x, "y": y}}}]
+    ev += [{"type": "ACTIVATED", "nodeId": 3}]
+    return ev
+
+
+players = {"black": {"name": "chris", "rank": "5k"}, "white": {"name": "opp", "rank": "3k?"}}
+KGS_IN = [
+    {"type": "GLOBAL_GAMES_JOIN", "channelId": 900, "containerType": "ACTIVES", "games": [
+        {"channelId": 501, "gameType": "ranked", "size": 19, "moveNum": 120, "players": {"black": {"name": "a", "rank": "2d"}, "white": {"name": "b", "rank": "1p"}}},
+        {"channelId": 502, "gameType": "free", "size": 9, "players": {"black": {"name": "GnuBot", "rank": "5k", "authLevel": "robot_ranked"}, "white": {"name": "c", "rank": "10k"}}},
+        {"channelId": 503, "gameType": "demonstration", "size": 19},
+        {"channelId": 504, "gameType": "free", "size": 13, "event": True, "over": True, "players": {"black": {"name": "d", "rank": "?"}, "white": {"name": "e", "rank": "30k"}}},
+        {"channelId": 77, "gameType": "ranked", "size": 13, "name": "my game", "players": players}]},
+    {"type": "GLOBAL_GAMES_JOIN", "channelId": 901, "containerType": "CHALLENGES", "games": [
+        {"channelId": 601, "name": "anyone?", "players": {"challengeCreator": {"name": "human", "rank": "4k"}},
+         "initialProposal": {"gameType": "ranked", "rules": {"size": 19, "rules": "japanese", "timeSystem": "byo_yomi", "mainTime": 300, "byoYomiTime": 30, "byoYomiPeriods": 5}}},
+        {"channelId": 602, "players": {"challengeCreator": {"name": "weakbot", "rank": "20k", "flags": "r"}},
+         "initialProposal": {"gameType": "free", "rules": {"size": 9, "timeSystem": "absolute", "mainTime": 120}}},
+        {"channelId": 603, "players": {"challengeCreator": {"name": "x", "rank": "1d"}}, "initialProposal": {"rules": {"timeSystem": "none"}}}]},
+    {"type": "GAME_LIST", "channelId": 901, "games": [{"channelId": 604, "players": {"challengeCreator": {"name": "y", "rank": "2k"}},
+        "initialProposal": {"gameType": "free", "rules": {"size": 13, "timeSystem": "canadian", "mainTime": 900, "byoYomiStones": 25, "byoYomiTime": 600}}}]},
+    {"type": "GAME_CONTAINER_REMOVE_GAME", "channelId": 901, "gameId": 603},
+    {"type": "GAME_JOIN", "channelId": 77, "sgfEvents": kgs_events(), "gameSummary": {"players": players, "gameType": "ranked"},
+     "clocks": {"black": {"time": 512.5, "running": True}, "white": {"time": 600, "periodsLeft": 5}},
+     "actions": [{"action": "MOVE", "user": {"name": "chris"}}]},
+    {"type": "GAME_UPDATE", "channelId": 77, "sgfEvents": [{"type": "CHILD_ADDED", "nodeId": 3, "childNodeId": 4},
+        {"type": "PROP_ADDED", "nodeId": 4, "prop": {"name": "MOVE", "color": "black", "loc": {"x": 2, "y": 10}}}, {"type": "ACTIVATED", "nodeId": 4}]},
+    {"type": "GAME_STATE", "channelId": 77, "clocks": {"black": {"time": 500}, "white": {"time": 590, "running": True}},
+     "actions": [{"action": "MOVE", "user": {"name": "opp"}}]},
+    {"type": "GAME_UPDATE", "channelId": 77, "sgfEvents": [{"type": "PROP_CHANGED", "nodeId": 4, "prop": {"name": "MOVE", "color": "black", "loc": {"x": 3, "y": 10}}}]},
+    {"type": "GAME_STATE", "channelId": 77, "actions": [{"action": "SCORE", "user": {"name": "chris"}}], "doneId": 3},
+    {"type": "GAME_UPDATE", "channelId": 77, "sgfEvents": [{"type": "PROP_ADDED", "nodeId": 4, "prop": {"name": "DEAD", "loc": {"x": 6, "y": 6}}}]},
+    {"type": "GAME_OVER", "channelId": 77, "score": "B+RESIGN"},
+    {"type": "UNJOIN", "channelId": 77},
+]
+ARCHIVE = {"type": "ARCHIVE_JOIN", "channelId": 950, "games": [
+    {"timestamp": "2026-11-20T03:04:05.123Z", "gameType": "ranked", "size": 19, "score": 6.5, "revision": 2,
+     "players": {"white": {"name": "Chris", "rank": "5k"}, "black": {"name": "foe", "rank": "4k"}}},
+    {"timestamp": "2026-11-21T10:00:00.000Z", "gameType": "free", "size": 9, "score": "W+TIME",
+     "players": {"white": {"name": "foe2"}, "black": {"name": "chris", "rank": "5k"}}},
+    {"timestamp": "2026-11-22T10:00:00.000Z", "gameType": "free", "score": 0, "players": {"white": {"name": "chris"}, "black": {"name": "z"}}},
+    {"timestamp": "2026-11-23T10:00:00.000Z", "gameType": "free", "score": "b+3.5x", "players": {"white": {"name": "chris"}, "black": {"name": "z"}}},
+    {"timestamp": "2026-11-24T10:00:00.000Z", "inPlay": True, "players": {"white": {"name": "chris"}, "black": {"name": "z"}}},
+    {"timestamp": "2026-11-25T10:00:00.000Z", "gameType": "review", "players": {"owner": {"name": "chris"}}},
+    {"timestamp": "2026-11-26T10:00:00.000Z", "players": {"white": {"name": "p"}, "black": {"name": "q"}}}]}
+
+
+async def kgs_run():
+    hub = FakeHub()
+    k = kgs.KGS(hub, None)
+    k.user = {"id": "chris", "username": "chris", "rank": "5k"}
+    k.connected = True
+    posted = []
+    async def post(msg):
+        posted.append(msg)
+        if msg.get("type") == "JOIN_ARCHIVE_REQUEST":
+            asyncio.get_running_loop().call_soon(lambda: asyncio.ensure_future(k.on_message(ARCHIVE)))
+    k.post = post
+    per = []
+    for m in KGS_IN:
+        hub.sent.clear()
+        await k.on_message(json.loads(json.dumps(m)))
+        await asyncio.sleep(0)
+        per.append(list(hub.sent))
+    wl = [k.watchlist({}), k.watchlist({"size": "19x19", "hide_bots": False}), k.watchlist({"size": "other", "from": 0, "limit": 1})]
+    hist = await k.history()
+    return {"in": KGS_IN, "out": per, "watchlist": wl, "archive": ARCHIVE, "history": hist, "posted": posted,
+            "rank_val": [[r, kgs.rank_val(r)] for r in ["3k", "2d?", "1p", "?", "", None, "10k?", "x"]],
+            "kgs_time": [[r, kgs.kgs_time(r)] for r in [{"timeSystem": "byo_yomi", "mainTime": 90, "byoYomiTime": 30},
+                         {"timeSystem": "none"}, {}, {"timeSystem": "absolute", "mainTime": 3600}]]}
+
+(OUT / "kgs.json").write_text(json.dumps(asyncio.run(kgs_run()), indent=1))
+print("kgs fixtures written")
