@@ -195,9 +195,6 @@ export class IGS implements Adapter {
         const closed = new Promise<void>((resolve) => conn.onClose((why) => { this.closedWhy = why; this.rawWake?.(); resolve(); }));
         conn.onData((d) => this.onData(d));
         await this.login();
-        this.connected = true;
-        backoff = 5;
-        await this.hub.broadcast(this.hub.status());
         this.lineMode = true;
         const rest = this.raw; this.raw = "";
         if (rest) this.feedLines(rest);
@@ -207,6 +204,10 @@ export class IGS implements Adapter {
           await this.cmd("toggle open true");
           if (this.looking) await this.cmd("toggle looking true");
         }
+        // only now: a request sent before client mode is on would get output we can't read
+        this.connected = true;
+        backoff = 5;
+        await this.hub.broadcast(this.hub.status());
         for (const g of [...this.watching]) await this.cmd(`observe ${g}`);
         keep = setInterval(() => { this.cmd("ayt").catch(() => {}); }, 240000);
         await closed;
