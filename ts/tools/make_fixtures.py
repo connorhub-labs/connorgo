@@ -564,3 +564,61 @@ async def tygem_run():
 
 (OUT / "tygem.json").write_text(json.dumps(asyncio.run(tygem_run()), indent=1, ensure_ascii=False))
 print("tygem fixtures written")
+
+# ---------- Tygem AI games: the board (captures, ko, suicide, scoring), clock and result report ----------
+import tygem_ai  # noqa: E402
+
+
+def board_game(n, count, seed):
+    b = tygem_ai.Board(n)
+    x = seed
+    log = []
+    c = 1
+    for _ in range(count):
+        x = (x * 1103515245 + 12345) % (1 << 31)
+        px, py = x % n, (x // n) % n
+        err = b.play(px, py, c)
+        log.append([px, py, c, err, dict((str(k), v) for k, v in b.caps.items()), list(b.ko) if b.ko else None])
+        if not err:
+            c = 3 - c
+    dead = sorted({(px, py) for py in range(n) for px in range(n) if b.b[py][px] and (px + py) % 7 == 0})
+    return {"n": n, "count": count, "seed": seed, "log": log, "final": b.b, "dead": [list(d) for d in dead],
+            "score": b.score(set(dead), 6.5), "score0": b.score(set(), 0.5)}
+
+
+class FakeOwner:
+    name = "tygem"
+a = tygem_ai.AIGame(FakeOwner(), "ai1", 19, 10, "white", "10m")
+a.moves = [[3, 3]] * 37
+rem = []
+for start_main, periods, used in [(600, 3, 10), (600, 3, 600), (600, 3, 640), (0, 3, 95), (0, 3, 100), (0, 1, 31), (5, 3, 4.5)]:
+    a.main_left, a.periods_left, a.turn_start = start_main, periods, 1000.0
+    rem.append([start_main, periods, used, list(a.remaining(1000.0 + used))])
+ai_fx = {"boards": [board_game(9, 400, 7), board_game(13, 600, 99), board_game(19, 900, 12345)],
+         "vertex": [[x, y, n, tygem_ai.gtp_vertex(x, y, n)] for x, y, n in [(0, 0, 19), (18, 18, 19), (-1, -1, 9), (8, 0, 9)]],
+         "parse": [[s, n, list(v) if isinstance(v, tuple) else v] for s, n in [(" Q16", 19), ("pass", 9), ("RESIGN", 19), ("j9", 9), ("a1", 19)]
+                   for v in [tygem_ai.parse_vertex(s, n)]],
+         "remaining": rem,
+         "reports": [[w, how, m, (a.me, a.level, len(a.moves)), None] for w, how, m in [("white", "resignation", 0), ("black", "time", 0),
+                                                                                       (None, "draw", 0), ("white", "12.5 points", 12.5)]],
+         "time_text": [[k, tygem_ai.AIGame(FakeOwner(), "x", 9, 1, "black", k).time_text()] for k in ["5m", "10m", "byo", "nope"]],
+         "grades": [[g, tygem_ai.grade_rank(g)] for g in [0, 9, 17, 18, 20]]}
+# the GAME_DONE_IND bytes, from the real report() with a fake socket
+async def reports():
+    out = []
+    for r in ai_fx["reports"]:
+        b = tygem_ai.AIGame(FakeOwner(), "ai1", 19, 10, "white", "10m")
+        b.moves = [[3, 3]] * 37
+        got = []
+        async def send(cmd, body=b"", got=got):
+            got.append(body.hex())
+        b.send = send
+        b.rsp = asyncio.Queue()
+        await b.rsp.put("= ok")
+        await b.report(r[0], r[1], r[2])
+        r[4] = got[0]
+        out.append(r)
+    return out
+ai_fx["reports"] = asyncio.run(reports())
+(OUT / "tygem_ai.json").write_text(json.dumps(ai_fx))
+print("tygem ai fixtures written")

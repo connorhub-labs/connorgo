@@ -7,6 +7,7 @@
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { cat, hex, utf8 } from "./bytes";
+import { AIGame, gradeRank, LEVELS, type AIOwner } from "./tygem_ai";
 import { Deferred, errText, latin1, pyInt, same, Signal, sleep, withTimeout, type Json } from "./util";
 
 export const WATCH_URL = "ws://150.109.82.29:12420";     // Championship / live room server
@@ -244,7 +245,8 @@ export class Tygem implements Adapter {
   joinWait = new Map<number, Deferred<number>>();
   listWait: Deferred<boolean> | null = null;
   overview: Json[] = [];
-  aiGames = new Map<string, Json>();
+  aiGames = new Map<string, AIGame>();
+  aiSeq = 0;
   acctOk: boolean | null = null;
   acctError: string | null = null;
   play: TygemPlay = noPlay;
@@ -536,23 +538,97 @@ export class Tygem implements Adapter {
     return out;
   }
 
-  // ---------- games against Tygem's AI and people: see tygem_ai.ts / tygem_play.ts ----------
-  bots(): Json[] { return []; }
+  // ---------- games against Tygem's AI (tygem_ai.ts) ----------
+  bots(): Json[] {
+    return [...LEVELS].reverse().map((g) => ({ id: g, name: `KataGo ${gradeRank(g)}`, rank: gradeRank(g), sizes: [9, 19] }));
+  }
   seeksMsg(): Json { return { ev: "seeks", server: this.name, seeks: this.play.online ? this.play.seeks() : [] }; }
   botsMsg(): Json { return { ev: "bots", server: this.name, bots: this.bots() }; }
 
+  normAi(a: AIGame): Json {
+    const meName = (this.cred || ["you"])[0];
+    const players: Json = { [a.me]: { id: meName, name: meName, rank: "" },
+                            [a.ai]: { id: "AI_KataGo", name: "Tygem KataGo", rank: gradeRank(a.level) } };
+    const outcome = a.error && a.outcome === "AI disconnected" ? "AI disconnected — the game ended without a result" : a.outcome;
+    return { server: this.name, id: a.id, name: "vs Tygem's KataGo AI", width: a.n, height: a.n,
+             black: players.black, white: players.white, initial: { black: [], white: [] }, initial_player: "black",
+             handicap: 0, free_handicap: false, komi: a.komi, rules: "Korean", moves: a.moves.map((m) => [...m]),
+             phase: a.phase === "starting" ? "play" : a.phase, removed: a.removedSorted(), outcome, winner: a.winner,
+             clock: a.clock(), speed: "live", time: a.timeText(), me: a.me, url: "https://www.tygem.com/",
+             can_mark: a.phase === "stone removal", score: a.score };
+  }
+
+  /** What AI games call back into. */
+  aiOwner(): AIOwner {
+    return {
+      hub: this.hub, name: this.name,
+      readCred: () => this.hub.store.readCred(this.name),
+      pushMove: async (a) => { await this.hub.broadcast({ ev: "game", server: this.name, game: this.normAi(a) }); await this.refreshOverview(); },
+      pushGame: async (a) => { await this.hub.broadcast({ ev: "game", server: this.name, game: this.normAi(a) }); await this.refreshOverview(); },
+      notice: async (text) => { await this.hub.broadcast({ ev: "notice", server: this.name, text: "Tygem: " + text }); },
+    };
+  }
+
   async refreshOverview() {
     const games: Json[] = [];
+    for (const a of this.aiGames.values()) {
+      if (a.phase === "play" || a.phase === "stone removal")
+        games.push({ server: this.name, id: a.id, size: `${a.n}x${a.n}`, opponent: "Tygem KataGo", opponent_rank: gradeRank(a.level),
+                     color: a.me, my_turn: a.phase === "stone removal" || a.toMove() === a.me, phase: a.phase, speed: "live", moves: a.moves.length });
+    }
+    for (const g of this.play.games.values()) {
+      if (["play", "stone removal", "ending"].includes(g.phase))
+        games.push({ server: this.name, id: g.id, size: `${g.n}x${g.n}`, opponent: g.opp.nick, opponent_rank: tygemRank(g.opp.geuk),
+                     color: g.me, my_turn: g.phase === "stone removal" || (g.phase === "play" && g.toMove() === g.me),
+                     phase: g.phase === "ending" ? "play" : g.phase, speed: "live", moves: g.moves.length });
+    }
     if (!same(games, this.overview)) {
       this.overview = games;
       await this.hub.broadcast({ ev: "games", server: this.name, games });
     }
   }
 
+  async actAi(op: string, gid: string, m: Json): Promise<Json> {
+    const a = this.aiGames.get(gid);
+    if (!a) throw new Error("That AI game is gone (ConnorGo restarted?)");
+    if (op === "open") return this.normAi(a);
+    if (op === "close") return null;
+    if (op === "move") await a.playMine(pyInt(m.x), pyInt(m.y));
+    else if (op === "pass") await a.playMine(-1, -1);
+    else if (op === "resign") await a.resign();
+    else if (op === "mark_dead") {
+      a.toggleDead(pyInt(m.x), pyInt(m.y));
+      await this.hub.broadcast({ ev: "removed", server: this.name, game_id: a.id, removed: a.removedSorted() });
+    } else if (op === "accept_score") { await a.acceptScore(); return this.normAi(a); }
+    else throw new Error(`${op} isn't available in games against the AI`);
+    return null;
+  }
+
+  async challengeAi(m: Json): Promise<Json> {
+    if (!(await this.hub.store.readCred(this.name))) throw new Error("Save your Tygem login first (My games → Manage logins)");
+    const level = pyInt(m.bot_id, 10);
+    if (!LEVELS.includes(level)) throw new Error("Pick a strength from 18k to 1k");
+    const size = pyInt(m.size, 19);
+    if (size !== 9 && size !== 19) throw new Error("Tygem's AI plays 9×9 and 19×19");
+    let color = m.color ?? "automatic";
+    if (color !== "black" && color !== "white") color = Math.random() < 0.5 ? "black" : "white";
+    // keep finished AI games for an hour (so they can still be opened), then let them go
+    for (const [key, old] of [...this.aiGames])
+      if (old.phase === "finished" && now() - (old.finishedAt ?? now()) > 3600) this.aiGames.delete(key);
+    this.aiSeq += 1;
+    const gid = `ai${Math.trunc(now()) % 100000}${this.aiSeq}`;
+    const a = new AIGame(this.aiOwner(), gid, size, level, color, m.time ?? "10m");
+    try { await a.start(); } catch (e) { await a.close(); throw e; }   // don't leave a half-open session behind
+    this.aiGames.set(gid, a);
+    await this.hub.broadcast({ ev: "game", server: this.name, game: this.normAi(a) });
+    await this.refreshOverview();
+    return { game_id: gid };
+  }
+
   // ---------- actions ----------
   async act(op: string, m: Json): Promise<Json> {
     const gid = m.game_id;
-    if (typeof gid === "string" && gid.startsWith("ai")) throw notYet("Games against the AI");
+    if (typeof gid === "string" && gid.startsWith("ai")) return this.actAi(op, gid, m);
     if (typeof gid === "string" && gid[0] === "r" && /^\d+$/.test(gid.slice(1))) throw notYet("Playing people");
     if (typeof gid === "string" && this.lobbies.has(gid[0]) && /^\d+$/.test(gid.slice(1)))
       return this.lobbies.get(gid[0])!.act(op, { ...m, game_id: pyInt(gid.slice(1)) });
@@ -560,7 +636,7 @@ export class Tygem implements Adapter {
     if (op === "seeks") { await this.play.ensure(); return this.play.seeks(); }
     if (op === "accept_seek" || op === "cancel_seek" || op === "find") { await this.play.ensure(); return null; }
     if (op === "bots") return this.bots();
-    if (op === "challenge_bot") throw notYet("Games against the AI");
+    if (op === "challenge_bot") return this.challengeAi(m);
     if (!this.connected) throw new Error(this.error || "Tygem is not connected");
     if (op === "watchlist") return this.watchlist(m);
     if (op === "open") return this.open(pyInt(m.game_id));
