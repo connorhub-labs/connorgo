@@ -1,0 +1,129 @@
+# The phone and tablet apps (ts/packages/mobile, Capacitor): the same page and core as the desktop.
+#   Android: builds ConnorGo.apk, installs it on an emulator, starts it and checks the core came up.
+#   iPhone/iPad: builds the app for the simulator, installs it, starts it and checks the core came up. An .ipa for
+#   real devices needs an Apple Developer account to sign it (see ts/README.md).
+name: TS mobile
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build the web part and sync it into the Android project
+        working-directory: ts
+        run: |
+          npm ci
+          npm run build
+          npm run build:www -w packages/mobile
+          cd packages/mobile && npx cap sync android
+      - name: Build ConnorGo.apk
+        working-directory: ts/packages/mobile/android
+        env:
+          CONNORGO_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          CONNORGO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CONNORGO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          CONNORGO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          V="$(sed -nE 's/^version *= *"([^"]+)".*/\1/p' ../../../../pyproject.toml)"
+          if [ -n "$CONNORGO_KEYSTORE_B64" ]; then
+            echo "$CONNORGO_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export CONNORGO_KEYSTORE="$RUNNER_TEMP/release.jks"
+          else
+            echo "::warning::no release signing key in this repo's secrets: the APK is signed with a throwaway key, so it can't update an earlier install"
+          fi
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease -PconnorgoVersion="$V"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/ConnorGo.apk"
+          ls -la "$RUNNER_TEMP/out"
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Install and start it on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install -r "$RUNNER_TEMP/out/ConnorGo.apk"
+            adb logcat -c
+            adb shell am start -n com.connorgo.app/.MainActivity
+            sleep 40
+            adb logcat -d > "$RUNNER_TEMP/logcat.txt" || true
+            grep -E "Capacitor/Console|chromium" "$RUNNER_TEMP/logcat.txt" | tail -60 || true
+            grep -q "INFO" "$RUNNER_TEMP/logcat.txt" || (echo "the core didn't log anything" && exit 1)
+            ! grep -E "Uncaught|TypeError|ReferenceError" "$RUNNER_TEMP/logcat.txt" | grep -i console || (echo "JavaScript errors" && exit 1)
+            adb shell pidof com.connorgo.app || (echo "the app isn't running" && exit 1)
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-app
+          path: |
+            ${{ runner.temp }}/out/ConnorGo.apk
+            ${{ runner.temp }}/logcat.txt
+
+  ios:
+    name: iPhone/iPad app (simulator)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Build the web part and sync it into the Xcode project
+        working-directory: ts
+        run: |
+          npm ci
+          npm run build
+          npm run build:www -w packages/mobile
+          cd packages/mobile && npx cap sync ios
+      - name: Build for the simulator
+        working-directory: ts/packages/mobile/ios/App
+        run: |
+          V="$(sed -nE 's/^version *= *"([^"]+)".*/\1/p' ../../../../../pyproject.toml)"
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
+            MARKETING_VERSION="$V" CURRENT_PROJECT_VERSION=1 CODE_SIGNING_ALLOWED=NO build | tail -20
+          APP="$(find "$RUNNER_TEMP/dd/Build/Products" -name App.app -maxdepth 2 | head -1)"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+      - name: Install and start it on a simulator
+        run: |
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if "iPhone" in x["name"]))')"
+          xcrun simctl boot "$UDID"
+          xcrun simctl install "$UDID" "$APP"
+          (xcrun simctl launch --console-pty "$UDID" com.connorgo.app > "$RUNNER_TEMP/console.txt" 2>&1 &)
+          sleep 45
+          tail -60 "$RUNNER_TEMP/console.txt"
+          grep -q "INFO" "$RUNNER_TEMP/console.txt" || { echo "the core didn't log anything"; exit 1; }
+          if grep -E "\[error\].*(Uncaught|TypeError|ReferenceError)" "$RUNNER_TEMP/console.txt"; then echo "JavaScript errors"; exit 1; fi
+          xcrun simctl spawn "$UDID" launchctl list | grep -q com.connorgo.app || { echo "the app isn't running"; exit 1; }
+          (cd "$(dirname "$APP")" && zip -qr "$RUNNER_TEMP/ConnorGo-simulator.zip" App.app)
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ios-simulator-app
+          path: |
+            ${{ runner.temp }}/ConnorGo-simulator.zip
+            ${{ runner.temp }}/console.txt

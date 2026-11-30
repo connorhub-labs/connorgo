@@ -1,0 +1,22 @@
+/** The app's own native plugin (android/.../ConnorNetPlugin.kt, ios/App/App/ConnorNetPlugin.swift): HTTP without the
+ *  WebView's cookies or CORS, WebSockets with the headers Go servers want (Origin, cookies) and binary frames, and raw
+ *  TCP for IGS. Bytes cross the bridge as base64. */
+import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+
+export interface NetEvent { id: string; type: "text" | "binary" | "data" | "close"; text?: string; b64?: string; reason?: string }
+
+export interface ConnorNetPlugin {
+  httpRequest(o: { method: string; url: string; headers: Record<string, string>; body?: string; timeoutMs: number }):
+    Promise<{ status: number; url: string; headers: Record<string, string>; setCookies: string[]; text: string }>;
+  wsConnect(o: { url: string; headers: Record<string, string> }): Promise<{ id: string }>;
+  wsSend(o: { id: string; text?: string; b64?: string }): Promise<void>;
+  wsClose(o: { id: string }): Promise<void>;
+  tcpConnect(o: { host: string; port: number; tls: boolean; timeoutMs: number }): Promise<{ id: string }>;
+  tcpWrite(o: { id: string; b64: string }): Promise<void>;
+  tcpClose(o: { id: string }): Promise<void>;
+  /** Keep the connections up for a while after the app goes to the background (Android foreground service). */
+  keepAlive(o: { on: boolean; text?: string }): Promise<void>;
+  addListener(ev: "ws" | "tcp", fn: (e: NetEvent) => void): Promise<PluginListenerHandle>;
+}
+
+export const ConnorNet = registerPlugin<ConnorNetPlugin>("ConnorNet");

@@ -4,13 +4,15 @@
   "description": "ConnorGo in TypeScript: one core for desktop (Node) and phones/tablets (Capacitor). See ts/README.md.",
   "workspaces": [
     "packages/core",
-    "packages/desktop"
+    "packages/desktop",
+    "packages/mobile"
   ],
   "scripts": {
-    "build": "tsc -b packages/core packages/desktop",
+    "build": "tsc -b packages/core packages/desktop && tsc -p packages/mobile --noEmit",
     "test": "npm run build && node tools/run-tests.js",
     "start": "npm run build && node packages/desktop/dist/src/cli.js",
-    "bundle": "node tools/bundle.js"
+    "bundle": "node tools/bundle.js",
+    "mobile": "npm run build:www -w packages/mobile && cd packages/mobile && npx cap sync"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",

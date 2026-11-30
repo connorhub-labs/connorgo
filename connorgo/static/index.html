@@ -538,7 +538,7 @@ function bindUpdate(){
 function meExtras(){
   return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
       <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div></div>
-    <div class="sect">Phone or tablet</div><div class="card" id="phone"><div class="sub">Checking Tailscale…</div></div>
+    ${window.CONNORGO_APP?"":`<div class="sect">Phone or tablet</div><div class="card" id="phone"><div class="sub">Checking Tailscale…</div></div>`}
     <div class="sect">Servers</div>`+accountsCard()+expCard()+reportCard();
 }
 function reportCard(){
