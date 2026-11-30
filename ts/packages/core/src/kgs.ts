@@ -192,6 +192,13 @@ export class KGS implements Adapter {
   autoAccept = true;
   /** people who answered our open game and are waiting for us, when autoAccept is off */
   answers = new Map<string, Json>();
+  /** the one player invited to our open game (private challenge), if any */
+  invitee: string | null = null;
+  /** challenges listed in rooms we're in (private invitations show up only there) */
+  roomChallenges = new Map<number, Json>();
+  /** private conversation channel per user name */
+  convos = new Map<string, number>();
+  private convoKey = 1000;
   /** automatch is on with these preferences */
   automatch: Json | null = null;
   pendingAccept = new Map<number, Deferred<Json>>();
@@ -363,7 +370,8 @@ export class KGS implements Adapter {
       try {
         this.session = new HttpSession(this.hub.platform.http);
         this.games.clear(); this.actives.clear(); this.challenges.clear(); this.rejoining.clear();
-        this.roomId = null; this.myChallenge = null; this.answers.clear(); this.automatch = null;      // room membership and challenges end with a session
+        this.roomId = null; this.myChallenge = null; this.answers.clear(); this.automatch = null; this.invitee = null;
+        this.roomChallenges.clear(); this.convos.clear();      // room membership and challenges end with a session
         await this.post({ type: "LOGIN", name: cred[0], password: cred[1], locale: "en_US" });
         waker = setInterval(() => { if (this.connected) this.post({ type: "WAKE_UP" }).catch(() => {}); }, 240000);
         while (!this.stopped) {
@@ -478,6 +486,7 @@ export class KGS implements Adapter {
       const target = kind === "ACTIVES" ? this.actives : kind === "CHALLENGES" ? this.challenges : null;
       for (const g of m.games || []) {
         if (target) target.set(g.channelId, g);
+        else if (g.gameType === "challenge") this.roomChallenges.set(g.channelId, g);
         const mine = this.games.get(g.channelId);
         if (mine) Object.assign(mine.summary, g);
       }
@@ -488,6 +497,7 @@ export class KGS implements Adapter {
       const gid = m.gameId;
       if (kind === "ACTIVES") this.actives.delete(gid);
       else if (kind === "CHALLENGES" && this.challenges.delete(gid)) await this.hub.broadcast(this.seeksMsg());
+      else this.roomChallenges.delete(gid);
     } else if (ty === "GAME_JOIN") {
       let g = this.games.get(cid);
       if (!g) { g = { tree: new Tree(), summary: {}, state: {} }; this.games.set(cid, g); }
@@ -557,12 +567,25 @@ export class KGS implements Adapter {
       Object.assign(this.challenges.get(cid), m.gameSummary || {});
       const fut = this.pendingAccept.get(cid);
       if (fut && !fut.done) {
-        const prop = (this.challenges.get(cid) || {}).initialProposal || m.initialProposal;
+        const prop = (this.challenges.get(cid) || {}).initialProposal || (this.roomChallenges.get(cid) || {}).initialProposal
+          || m.initialProposal;
         if (!prop) fut.reject(new Error("challenge has no proposal"));
         else {
           this.hub.platform.log.info(`KGS submitting ${JSON.stringify(this.fillMe(prop))}`);
           await this.post({ type: "CHALLENGE_SUBMIT", channelId: cid, ...this.fillMe(prop) });
         }
+      }
+    } else if (ty === "CONVO_JOIN") {
+      const who = (m.user || {}).name;
+      if (who) this.convos.set(who, cid);
+    } else if (ty === "CHAT" && [...this.convos.values()].includes(cid)) {
+      // a private message; game invitations from ConnorGo carry the challenge and room so the app can open them
+      const who = pyStr((m.user || {}).name);
+      if (who !== this.user?.username) {
+        const inv = /\(KGS challenge (\d+) in room (\d+)\)/.exec(String(m.text ?? ""));
+        if (inv) await this.hub.broadcast({ ev: "invite", server: this.name, from: who, challenge_id: Number(inv[1]),
+                                             room_id: Number(inv[2]), text: String(m.text).replace(inv[0], "").trim() });
+        else await this.hub.broadcast({ ev: "notice", server: this.name, text: `KGS message from ${who}: ${pyStr(m.text)}` });
       }
     } else if (ty === "CHALLENGE_CREATED" && m.callbackKey === this.createKey) {
       this.myChallenge = (m.game || {}).channelId ?? null;
@@ -572,7 +595,9 @@ export class KGS implements Adapter {
       // Only the owner sends CHALLENGE_PROPOSAL; CHALLENGE_SUBMIT is the challenger's message, and KGS ignores it
       // from the owner (open games posted from ConnorGo never started until this was fixed).
       const who = pyStr((m.user || {}).name);
-      if (this.autoAccept) {
+      if (this.invitee && who !== this.invitee) {
+        await this.post({ type: "CHALLENGE_DECLINE", channelId: cid, name: who });     // not the player we invited
+      } else if (this.autoAccept || this.invitee) {
         await this.post({ type: "CHALLENGE_PROPOSAL", channelId: cid, ...upstream(m.proposal || {}) });
         await this.hub.broadcast({ ev: "notice", server: this.name, text: `${who} answered your KGS game — starting` });
       } else {
@@ -593,7 +618,7 @@ export class KGS implements Adapter {
       const fut = this.pendingAccept.get(cid);
       this.pendingAccept.delete(cid);
       fut?.resolve(gid);
-      if (cid === this.myChallenge) { this.myChallenge = null; this.answers.clear(); }
+      if (cid === this.myChallenge) { this.myChallenge = null; this.answers.clear(); this.invitee = null; }
       if (gid) this.watching.add(gid);
       this.refreshOverview();
     } else if (ty === "UNJOIN" || ty === "CLOSE") {
@@ -796,6 +821,22 @@ export class KGS implements Adapter {
     return robots ? { ev: "bots", server: this.name, bots: out } : { ev: "seeks", server: this.name, seeks: out };
   }
 
+  /** Send a private message, opening the conversation first. */
+  async message(name: string, text: string): Promise<void> {
+    let ch = this.convos.get(name);
+    if (!ch) {
+      const fut = this.wait("CONVO_JOIN");
+      this.convoKey = (this.convoKey % 60000) + 1;
+      await this.post({ type: "CONVO_REQUEST", callbackKey: this.convoKey, name });
+      let joined: Json;
+      try { joined = await withTimeout(fut.promise, 8000, `couldn't reach ${name} on KGS`); } finally { this.unwait("CONVO_JOIN", fut); }
+      ch = joined?.channelId;
+      if (ch) this.convos.set(name, ch);
+      if (!ch) throw new Error(`couldn't reach ${name} on KGS`);
+    }
+    await this.post({ type: "CHAT", channelId: ch, text: text.slice(0, 1000) });
+  }
+
   answersMsg(): Json {
     return { ev: "seek_answers", server: this.name, challenge_id: this.myChallenge,
              answers: [...this.answers.values()].map((a) => ({ name: a.name, rank: a.rank })) };
@@ -929,6 +970,12 @@ export class KGS implements Adapter {
         const cid = pyInt(m.challenge_id || m.bot_id);
         const old = this.pendingAccept.get(cid);
         if (old && !old.done) throw new Error("Already answering that game — wait a moment");
+        if (m.room_id && !this.challenges.has(cid) && !this.roomChallenges.has(cid)) {
+          // an invitation: the private game is only listed in the inviter's room
+          await this.post({ type: "JOIN_REQUEST", channelId: pyInt(m.room_id) });
+          for (let i = 0; i < 20 && !this.roomChallenges.has(cid); i++) await sleep(250);
+          if (!this.roomChallenges.has(cid)) throw new Error("That invitation isn't open any more");
+        }
         const fut = new Deferred<Json>();
         this.pendingAccept.set(cid, fut);
         try {
@@ -943,8 +990,13 @@ export class KGS implements Adapter {
         if (!this.roomId) throw new Error("not in a KGS room yet, try again in a moment");
         if (this.myChallenge) throw new Error("You already have an open KGS game — cancel it first");
         const prop = kgsProposal(this.user.username, m);
+        // KGS drops the connection if a seat is named at creation: invite by making the game private, giving the
+        // opponent access, and telling them in a private message
+        const invitee = String(m.opponent ?? "").trim() || null;
+        if (invitee) { for (const p of prop.players) if (p.name === invitee) delete p.name; prop.private = true; }
         this.autoAccept = m.auto_accept !== false;
         this.answers.clear();
+        this.invitee = invitee;
         this.createKey += 1;
         const fut = this.wait("CHALLENGE_CREATED");
         await this.post({ type: "CHALLENGE_CREATE", channelId: this.roomId, callbackKey: this.createKey,
@@ -953,6 +1005,12 @@ export class KGS implements Adapter {
           await withTimeout(fut.promise, 10000, "KGS didn't confirm the game was posted");
         } finally {
           this.unwait("CHALLENGE_CREATED", fut);
+        }
+        if (this.myChallenge && invitee) {
+          await this.post({ type: "CHANNEL_ADD_ACCESS", channelId: this.myChallenge, name: invitee });
+          const r = prop.rules, kind = prop.gameType === "ranked" ? "ranked" : "free";
+          await this.message(invitee, `${this.user.username} invites you to a ${r.size}x${r.size} ${kind} game`
+            + `${r.handicap ? `, ${r.handicap} stones` : ""}, komi ${r.komi} (KGS challenge ${this.myChallenge} in room ${this.roomId})`);
         }
         return this.myChallenge ? { challenge_id: this.myChallenge } : {};
       }

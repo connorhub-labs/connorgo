@@ -314,3 +314,40 @@ test("KGS: choosing who plays your open game, and automatch on/off", async () =>
   await k.act("automatch_stop", {});
   assert.deepEqual(posted.at(-1), { type: "AUTOMATCH_CANCEL" });
 });
+
+test("KGS: inviting one player (private game + access + a private message), and receiving an invitation", async () => {
+  const f = fakePlatform([]);
+  const hub = new Hub(f.platform);
+  const k = new KGS(hub);
+  k.user = { id: "chris", username: "chris", rank: "5k" };
+  k.connected = true; k.roomId = 13;
+  const posted: any[] = [];
+  (k as any).post = async (msg: any) => {
+    posted.push(msg);
+    if (msg.type === "CHALLENGE_CREATE") await k.onMessage({ type: "CHALLENGE_CREATED", callbackKey: msg.callbackKey, game: { channelId: 88 } });
+    if (msg.type === "CONVO_REQUEST") setTimeout(() => k.onMessage({ type: "CONVO_JOIN", callbackKey: msg.callbackKey, channelId: 500, user: { name: msg.name } }), 5);
+  };
+  const page = fakeClient();
+  hub.clients.add(page);
+  await k.act("create_seek", { size: 13, opponent: "xeno", color: "black" });
+  const create = posted.find((p) => p.type === "CHALLENGE_CREATE");
+  assert.equal(create.global, false); assert.equal(create.proposal.private, true);
+  assert.deepEqual(create.proposal.players, [{ role: "black", name: "chris" }, { role: "white" }]);   // no named seat
+  assert.deepEqual(posted.find((p) => p.type === "CHANNEL_ADD_ACCESS"), { type: "CHANNEL_ADD_ACCESS", channelId: 88, name: "xeno" });
+  const msg = posted.at(-1);
+  assert.equal(msg.type, "CHAT"); assert.equal(msg.channelId, 500);
+  assert.match(msg.text, /chris invites you to a 13x13 free game.*\(KGS challenge 88 in room 13\)/);
+  // someone else answering is turned away; the invited player starts at once
+  const prop = (who: string) => ({ gameType: "free", rules: { size: 13 }, players: [{ role: "black", user: { name: "chris" } }, { role: "white", user: { name: who } }] });
+  await k.onMessage({ type: "CHALLENGE_SUBMIT", channelId: 88, user: { name: "bob" }, proposal: prop("bob") });
+  assert.deepEqual(posted.at(-1), { type: "CHALLENGE_DECLINE", channelId: 88, name: "bob" });
+  await k.onMessage({ type: "CHALLENGE_SUBMIT", channelId: 88, user: { name: "xeno" }, proposal: prop("xeno") });
+  assert.equal(posted.at(-1).type, "CHALLENGE_PROPOSAL");
+  // the other side: the private message becomes an invitation the page can accept
+  await k.onMessage({ type: "CONVO_JOIN", channelId: 501, user: { name: "ann" } });
+  await k.onMessage({ type: "CHAT", channelId: 501, user: { name: "ann" }, text: "ann invites you to a 9x9 free game, komi 6.5 (KGS challenge 99 in room 7)" });
+  assert.deepEqual(page.got.filter((e: any) => e.ev === "invite").at(-1),
+    { ev: "invite", server: "kgs", from: "ann", challenge_id: 99, room_id: 7, text: "ann invites you to a 9x9 free game, komi 6.5" });
+  await k.onMessage({ type: "CHAT", channelId: 501, user: { name: "ann" }, text: "hi there" });
+  assert.equal(page.got.at(-1).text, "KGS message from ann: hi there");
+});
