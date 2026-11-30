@@ -15,7 +15,7 @@ dependencies = ["aiohttp>=3.9"]
 playgo = ["pycognito"]
 
 [project.scripts]
-connorgo = "connorgo.__main__:run"
+connorgo = "connorgo.__main__:main"
 
 [tool.setuptools]
 packages = ["connorgo"]

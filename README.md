@@ -29,25 +29,45 @@ there, and nothing is sent anywhere except to the Go servers themselves.
 
 ## Install
 
-You need Python 3.10 or newer.
+### The easy way: ask Claude
+
+If you have [Claude Code](https://claude.com/claude-code) or the Claude desktop app with access to your computer, say:
+
+> Install ConnorGo from https://github.com/OWNER/connorgo on this computer, set it to start automatically, and help me
+> use it on my phone.
+
+It follows [INSTALL_WITH_CLAUDE.md](INSTALL_WITH_CLAUDE.md): installs it (no admin rights needed), sets it to start when
+you log in, opens it, and sets up phone access with Tailscale if you want. You then add your server logins yourself in
+the page; the instructions tell Claude never to handle your passwords.
+
+### One command
+
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) (it fetches Python for you):
 
 ```sh
-pip install "connorgo[playgo] @ git+https://github.com/OWNER/connorgo.git"
-connorgo
+uv tool install "connorgo[playgo] @ git+https://github.com/OWNER/connorgo"
+connorgo autostart on        # start now and every time you log in
 ```
 
-Then open **http://localhost:8101**. (Drop `[playgo]` if you won't use PlayGo.)
+Then open **http://localhost:8101**. To just try it without installing: `uvx --from git+https://github.com/OWNER/connorgo connorgo --open`.
 
-Or with Docker:
+Other commands: `connorgo status`, `connorgo autostart off`, `uv tool upgrade connorgo`, `uv tool uninstall connorgo`.
+(Plain `pip install` works too; drop `[playgo]` if you won't use PlayGo.)
+
+### Docker
 
 ```sh
 docker build -t connorgo .
-docker run -d --name connorgo -p 127.0.0.1:8101:8101 -v connorgo-data:/data connorgo
+docker run -d --name connorgo --restart unless-stopped -p 127.0.0.1:8101:8101 -v connorgo-data:/data connorgo
 ```
 
 Publish the port to `127.0.0.1` as shown: ConnorGo has no password of its own (see [Security](#security)).
+To keep it running on a Linux box or Raspberry Pi without Docker, `connorgo autostart on` works there too
+(add `sudo loginctl enable-linger $USER` so it starts at boot), or see `deploy/connorgo.service`.
 
-To keep it running on a Linux box or Raspberry Pi, see `deploy/connorgo.service`.
+### Coming next
+
+Download-and-double-click apps for Windows, macOS and Linux that sit in the menu bar / system tray.
 
 ### Settings
 
