@@ -13,7 +13,9 @@ import { APP_DIR, ENTRY, HOME, INSTALLED, NODE } from "./paths";
 import { winVbs } from "./autostart";
 
 export const ASSET = "connorgo-app.tar.gz";
-const API = `https://api.github.com/repos/${upd.REPO}/releases/tags/`;
+// CONNORGO_RELEASE_API / CONNORGO_UPDATE_RAW: the install tests point these at a local copy of a newer release
+const API = process.env.CONNORGO_RELEASE_API || `https://api.github.com/repos/${upd.REPO}/releases/tags/`;
+export const RAW = process.env.CONNORGO_UPDATE_RAW || upd.RAW;
 
 function say(m: string) {
   try { mkdirSync(HOME, { recursive: true }); appendFileSync(join(HOME, "update.log"), `${new Date().toISOString().replace("T", " ").slice(0, 19)} ${m}\n`); }

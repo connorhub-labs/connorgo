@@ -13,10 +13,11 @@ const crypto = require("node:crypto");
 
 const ts = path.resolve(__dirname, "..");
 const repo = path.resolve(ts, "..");
-const out = path.join(ts, "build", "app");
-const version = /^version\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.join(repo, "pyproject.toml"), "utf8"))[1];
+const out = path.join(path.resolve(process.env.CONNORGO_BUILD_DIR || path.join(ts, "build")), "app");
+const version = process.env.CONNORGO_VERSION || /^version\s*=\s*"([^"]+)"/m.exec(fs.readFileSync(path.join(repo, "pyproject.toml"), "utf8"))[1];
 
-fs.rmSync(path.join(ts, "build"), { recursive: true, force: true });
+const buildDir = path.resolve(process.env.CONNORGO_BUILD_DIR || path.join(ts, "build"));
+fs.rmSync(buildDir, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 buildSync({
   entryPoints: [path.join(ts, "packages", "desktop", "src", "cli.ts")],
@@ -32,8 +33,8 @@ fs.writeFileSync(path.join(out, "VERSION"), version + "\n");
 fs.writeFileSync(path.join(out, ".connorgo-app"), "ConnorGo app folder: self-update replaces the files here\n");
 fs.copyFileSync(path.join(repo, "LICENSE"), path.join(out, "LICENSE"));
 
-const tgz = path.join(ts, "build", "connorgo-app.tar.gz");
+const tgz = path.join(buildDir, "connorgo-app.tar.gz");
 execFileSync("tar", ["-czf", tgz, "-C", out, "."]);
 const sum = crypto.createHash("sha256").update(fs.readFileSync(tgz)).digest("hex");
-fs.writeFileSync(path.join(ts, "build", "SHA256SUMS"), `${sum}  connorgo-app.tar.gz\n`);
+fs.writeFileSync(path.join(buildDir, "SHA256SUMS"), `${sum}  connorgo-app.tar.gz\n`);
 console.log(`built ConnorGo ${version}: ${path.relative(ts, out)} and ${path.relative(ts, tgz)} (${(fs.statSync(tgz).size / 1024).toFixed(0)} KB)`);

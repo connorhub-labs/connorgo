@@ -8,6 +8,7 @@ import { makeServer } from "./server";
 import { diagnostics } from "./diag-node";
 import { autostart } from "./autostart";
 import { HOME, PORT, findStatic, version } from "./paths";
+import { RAW, howInstalled } from "./updater";
 
 export { findStatic } from "./paths";
 
@@ -28,7 +29,7 @@ export function listen(server: Server, port: number, host: string, waitMs = 2000
 
 function updateLoop(hub: Hub) {
   const tick = async () => {
-    if (process.env.CONNORGO_NO_UPDATE_CHECK !== "1" && (await upd.updateChecksOn(hub))) await upd.checkUpdate(hub);
+    if (process.env.CONNORGO_NO_UPDATE_CHECK !== "1" && (await upd.updateChecksOn(hub))) await upd.checkUpdate(hub, RAW);
   };
   setTimeout(() => { void tick(); setInterval(() => void tick(), upd.CHECK_EVERY_MS).unref(); }, 30000).unref();
 }
@@ -48,6 +49,7 @@ export async function main() {
     return diagnostics(state);
   };
   const hub = await startCore(platform);
+  [hub.update.can_update, hub.update.why_not] = howInstalled();
   const server = makeServer({ hub, staticDir: findStatic(), port: PORT });
   await listen(server, PORT, host);
   log.info(`ConnorGo ${v} (desktop, Node ${process.version}) on http://localhost:${PORT}`);

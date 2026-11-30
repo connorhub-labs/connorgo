@@ -39,9 +39,10 @@ export function notesBetween(changelog: string, current: string, latest: string,
   return out.slice(0, limit);
 }
 
-export async function checkUpdate(hub: Hub): Promise<void> {
+/** raw: where main's files are (tests point it at a local copy). */
+export async function checkUpdate(hub: Hub, raw = RAW): Promise<void> {
   const u = hub.update;
-  const get = (path: string) => hub.platform.http.request({ method: "GET", url: `${RAW}/${path}`, timeoutMs: 15000,
+  const get = (path: string) => hub.platform.http.request({ method: "GET", url: `${raw}/${path}`, timeoutMs: 15000,
                                                             headers: { "User-Agent": `ConnorGo/${hub.platform.version}` } });
   try {
     const r = await get("pyproject.toml");

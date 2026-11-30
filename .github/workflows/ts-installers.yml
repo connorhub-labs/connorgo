@@ -31,6 +31,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run bundle
+      - name: A newer app archive for the update tests (version 99.0.0)
+        run: CONNORGO_VERSION=99.0.0 CONNORGO_BUILD_DIR=build/next node tools/bundle.js
       - name: Smoke test the bundle
         run: |
           export CONNORGO_HOME="$RUNNER_TEMP/h" CONNORGO_PORT=8120 CONNORGO_NO_UPDATE_CHECK=1
@@ -47,6 +49,8 @@ jobs:
             ts/build/app
             ts/build/connorgo-app.tar.gz
             ts/build/SHA256SUMS
+            ts/build/next/connorgo-app.tar.gz
+            ts/build/next/SHA256SUMS
           include-hidden-files: true
 
   windows:
@@ -111,6 +115,15 @@ jobs:
           $ok = $false
           foreach ($i in 1..30) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 http://127.0.0.1:8101/api/settings | Out-Null; $ok = $true; break } catch { Start-Sleep 1 } }
           if (-not $ok) { throw "didn't come back" }
+      - name: Update it to a newer release (served locally) and check it restarts as that version
+        run: |
+          Start-Process -WindowStyle Hidden node -ArgumentList 'ts/tools/fake-release.js', 'ts/build/next', '99.0.0', '8199'
+          Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*connorgo.js*serve*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          $env:CONNORGO_UPDATE_RAW = 'http://127.0.0.1:8199/raw'; $env:CONNORGO_RELEASE_API = 'http://127.0.0.1:8199/api/'; $env:CONNORGO_NO_UPDATE_CHECK = '1'
+          & "$env:LOCALAPPDATA\ConnorGo\bin\connorgo.cmd" autostart on
+          node ts/tools/update-e2e.js 99.0.0
+          if ($LASTEXITCODE -ne 0) { Get-Content "$env:USERPROFILE\.connorgo\update.log"; throw "update failed" }
+          Get-Content "$env:USERPROFILE\.connorgo\update.log"
       - name: Uninstall it
         run: |
           $p = Start-Process "$env:LOCALAPPDATA\ConnorGo\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
@@ -170,6 +183,14 @@ jobs:
           # KeepAlive: killing the server brings it back (what an update relies on)
           pkill -f "connorgo.js serve"; sleep 8
           curl -fsS -o /dev/null http://127.0.0.1:8101/api/settings || { echo "launchd didn't restart it"; exit 1; }
+          sleep 3; pgrep -fl tray-mac.js || { echo "the menu-bar icon isn't running:"; tail -20 ~/.connorgo/connorgo-stdout.log; exit 1; }
+      - name: Update it to a newer release (served locally) and check it restarts as that version
+        run: |
+          (node ts/tools/fake-release.js ts/build/next 99.0.0 8199 &)
+          CONNORGO_UPDATE_RAW=http://127.0.0.1:8199/raw CONNORGO_RELEASE_API=http://127.0.0.1:8199/api/ CONNORGO_NO_UPDATE_CHECK=1 connorgo autostart on
+          sleep 5
+          node ts/tools/update-e2e.js 99.0.0 || { cat ~/.connorgo/update.log; exit 1; }
+          cat ~/.connorgo/update.log
       - name: Uninstall it
         run: |
           connorgo uninstall
@@ -227,6 +248,15 @@ jobs:
           ~/.local/bin/connorgo --version
           ~/.local/bin/connorgo status
           test -f ~/.local/share/applications/connorgo.desktop
+      - name: Update it to a newer release (served locally) and check it restarts as that version
+        run: |
+          (node ts/tools/fake-release.js ts/build/next 99.0.0 8199 &)
+          pkill -f "connorgo.js serve" || true; sleep 1
+          export CONNORGO_UPDATE_RAW=http://127.0.0.1:8199/raw CONNORGO_RELEASE_API=http://127.0.0.1:8199/api/ CONNORGO_NO_UPDATE_CHECK=1
+          if systemctl --user show-environment >/dev/null 2>&1; then ~/.local/bin/connorgo autostart on; else (~/.local/bin/connorgo serve > /tmp/s.log 2>&1 &); fi
+          sleep 4
+          node ts/tools/update-e2e.js 99.0.0 || { cat ~/.connorgo/update.log; exit 1; }
+          cat ~/.local/share/connorgo/app/VERSION
       - name: Uninstall it
         run: |
           ~/.local/bin/connorgo uninstall || sh ~/.local/share/connorgo/uninstall.sh

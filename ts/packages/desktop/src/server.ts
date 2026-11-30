@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { WebSocketServer, type WebSocket } from "ws";
 import qrcode from "qrcode-generator";
 import { api, report, update as upd, type Hub, type Client } from "@connorgo/core";
-import { howInstalled, runUpdate } from "./updater";
+import { howInstalled, runUpdate, RAW } from "./updater";
 import { guard, sameOrigin } from "./guard";
 
 const MIME: Record<string, string> = {
@@ -140,7 +140,7 @@ export function makeServer(o: ServerOptions): Server {
       return json(res, 200, { ...hub.update, can_update: can, why_not: why, checks_on: await upd.updateChecksOn(hub) }, true);
     }
     if (path === "/api/update/check" && post) {
-      await upd.checkUpdate(hub);
+      await upd.checkUpdate(hub, RAW);
       return json(res, 200, { ...hub.update, ok: !hub.update.error });
     }
     if (path === "/api/update/run" && post) return json(res, 200, await runUpdate(hub));
