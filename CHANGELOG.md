@@ -10,6 +10,9 @@ install sees it within a day.
 - Windows setup no longer says "could not be set up" when ConnorGo installed fine. Its last check timed out because
   Windows tries IPv6 first for "localhost"; it now checks 127.0.0.1, waits longer, and treats a slow first start as
   success. The Mac installer and the tray icon got the same fix.
+- No more console windows flashing on Windows when the Me tab checks Tailscale (for example after turning on the
+  experimental servers).
+- The phone link in Me → Phone or tablet now has a QR code to scan with the phone's camera.
 
 ## 0.9.8
 
