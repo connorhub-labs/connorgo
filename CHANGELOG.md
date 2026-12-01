@@ -48,6 +48,12 @@ install sees it within a day.
   handicap whenever your ranks differ, and before, ConnorGo couldn't accept. Watching a Tygem handicap game shows its
   stones. A second game right after the first now starts (Tygem refused it), a declined challenge says why in plain
   words, and a game resigned in its first few moves shows as cancelled, as Tygem records it.
+- PlayGo (experimental) games against people: **Challenge a player** by their PlayGo name (board, time, colour,
+  handicap) from Play, withdraw it while it waits, and challenges to you show as cards to accept or decline. In games
+  from a challenge: **Ask for undo** (if declined, PlayGo lets you ask again after 30 seconds), and **Pause** /
+  **Resume clock**. **Force count** when PlayGo judges the game decided, and **Cancel game** in an automatch game
+  before both players have moved. Handicap games start with White to move, and games counted by PlayGo show the
+  winning margin (it was blank). PlayGo has emotes but no chat, so there's no chat box.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and

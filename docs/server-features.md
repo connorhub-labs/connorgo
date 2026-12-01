@@ -82,6 +82,16 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    table (2 = (3,15) and (15,3), then (3,3), (15,15), centre, sides), White moves first and gibo numbers still start at
    2. Rooms ≥5000 are on working servers. Not done: Tygem's AI judge (RuleSetCheck 254, SGF analysis): the server
    answered 29 to the web client even on a finished 9×9 board.
+   PlayGo (Dec 2026), from its web app and tested between two ConnorGo copies: challenges are REST
+   (/users/search?q= gives the userId; /challenges/send {targetUserId, size, initialTime, increment, challengerColor,
+   handicap, komi}; accept / decline / revoke {gameId}; /challenges/received and /sent list them) and the websocket
+   says challengeReceived / Accepted / Declined / Revoked. In games from a challenge (isFriendGame): requestUndo
+   {targetMoveNumber = index of your last move, one of the last two} pauses the game (gamePaused with undoRequest);
+   respondUndo {accept}; gameReverted carries the moves left, or gameResumed with undoOutcome "declined" (then PlayGo
+   ignores another ask for 30 s); pauseGame / resumeGame (either player resumes). abort works only in automatch
+   games before both have moved ("friend games must wait 5 hours"). forceCount when forceCountAvailable for your
+   colour. Handicap: initialStones, initialPlayerTurn 1 = White first. gameEnd score is {black, white, margin}.
+   PlayGo has emotes (emoteId) but no chat.
 5. **Conditional moves** (OGS only) — bigger; worth it for correspondence players later.
 
 ## Sources
