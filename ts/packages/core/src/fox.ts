@@ -16,6 +16,10 @@ const FGW_MSG = 26200;
 const SVR_FGW = 20001, SVR_BCAST_MGR = 30016, SVR_GAME_MGR = 30006, SVR_AI = 30058;
 const SVR_ONLINE = 30048, SVR_CHAT_MGR = 30021, SVR_CHAT = 30022;
 /** What a live game against a person supports (AI games: none of these). */
+const CHAT_ERRORS: Record<number, string> = {
+  120103: "Fox doesn't let this account chat here", 120104: "Fox has muted this account's chat",
+  120105: "Too many messages — wait a moment", 120106: "Fox won't send the same message twice in a row",
+  120107: "That message is too long for Fox" };
 // Fox takes undo requests only on your own turn: it takes back your last move and the reply to it
 export const FOX_CAPS = { undo: true, undo_my_turn: true, chat: true, draw: true };
 const GAME_OPS = new Set([107, 108, 203, 206, 213, 402, 403, 405]);
@@ -461,9 +465,9 @@ export class Fox implements Adapter {
       if (live) await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, x: -1, y: -1 });
     } else if (t === 213) {                    // undo
       const d = pd(data);
+      // step = how many moves come off (a game against a person: 2, your move and the reply to it)
       const step = opt(d, 2);
-      if (step !== null && step >= 0 && step < g.moves.length) g.moves.splice(step);
-      else if (g.moves.length) g.moves.pop();
+      g.moves.splice(Math.max(0, g.moves.length - (step !== null && step > 0 ? step : 1)));
       if (live) await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
     } else if (t === 108) {                    // clock update
       this.setClock(g, data);
@@ -897,7 +901,7 @@ export class Fox implements Adapter {
         const info = cat(fInt(1, this.uid ?? 0), fInt(2, 1), fInt(3, 1), fBytes(4, nm), fBytes(5, nm), fInt(6, pyInt(this.loginInfo.dan, 0)),
                          fInt(7, 1), fBytes(8, text), fInt(9, 0));
         const r = pd(await this.request(104, cs[0], cat(fBytes(1, key), fBytes(2, info)), cs[1], 10000, false));
-        if (pn(r, 1) !== 0) throw new Error(`Fox didn't take that message (code ${pn(r, 1)})`);
+        if (pn(r, 1) !== 0) throw new Error(CHAT_ERRORS[pn(r, 1)] ?? `Fox didn't take that message (code ${pn(r, 1)})`);
       }
       return null;
     }

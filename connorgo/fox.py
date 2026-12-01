@@ -526,11 +526,10 @@ class Fox:
                 await self.hub.broadcast({"ev": "move", "server": self.name, "game_id": gid, "x": -1, "y": -1})
         elif t == 213:                          # undo
             d = pd(data)
+            # step = how many moves come off (a game against a person: 2, your move and the reply to it)
             step = d.get(2)
-            if step is not None and 0 <= step < len(g["moves"]):
-                del g["moves"][step:]
-            elif g["moves"]:
-                g["moves"].pop()
+            n = step if step is not None and step > 0 else 1
+            del g["moves"][max(0, len(g["moves"]) - n):]
             if live:
                 await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
         elif t == 108:                          # clock update
