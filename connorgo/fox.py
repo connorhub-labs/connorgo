@@ -494,7 +494,9 @@ class Fox:
             g["size"] = rule.get(1, g["size"])
             g["handicap"] = rule.get(3, 0)
             if 4 in rule:
-                g["komi"] = rule[4] / 100
+                # Chinese rules (9 = 1, Fox's default) count in stones: komi 375 = 3.75 stones = 7.5 points
+                g["chinese"] = rule.get(9, 1) != 2
+                g["komi"] = rule[4] / 100 * (2 if g["chinese"] else 1)
             g["main_time"], g["period_time"], g["periods"] = rule.get(6, 0), rule.get(7, 0), rule.get(8, 0)
             for u in pl(data, 9):
                 u = pd(u)
@@ -545,9 +547,14 @@ class Fox:
             pts, reason = d.get(3), d.get(4)
             pts = s64(pts) if isinstance(pts, int) else None   # -1 (sent as 2^64-1) = no score, e.g. a resignation
             if pts and pts > 0:
-                g["outcome"] = f"{pts / 100:g} points" if pts > 50 else f"{pts} points"
+                v = pts / 100 * (2 if g.get("chinese", True) else 1)
+                g["outcome"] = f"{v:g} points" if pts > 50 else f"{pts} points"
             elif reason is not None:
                 g["outcome"] = {1: "resignation", 2: "time", 3: "resignation", 7: "time"}.get(reason, "")
+            if reason == 4:
+                g["winner"], g["outcome"] = None, "draw (agreed)"
+            elif reason == 8:
+                g["winner"], g["outcome"] = None, "no result (Fox voids very short games)"
             if live:
                 await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
 

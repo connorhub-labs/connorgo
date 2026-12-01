@@ -364,6 +364,18 @@ export class Fox implements Adapter {
       }
       return;
     }
+    if (msgId === 107 && !this.mineBySvr(svr)) {    // a game starting in a room we're in, not via the game manager: a rematch
+      const d = pd(payload);
+      const users = pbList(payload, 9);
+      if (users.some((u) => opt(pd(u), 1) === this.uid) && d.has(11) && d.has(6)) {
+        const gid = `${pn(d, 11)}-${pn(d, 12)}-${pn(d, 6)}-${pn(d, 7)}`;
+        if (!this.mine.has(gid)) {
+          this.hub.gamelog.writeActions({ server: this.name, op: "fox_rematch_start", game_id: gid });
+          await this.startMyGame(gid, pn(d, 11), pn(d, 12), { users });
+          await this.hub.broadcast({ ev: "notice", server: this.name, text: "The rematch has started — it's in My games" });
+        }
+      }
+    }
     if (msgId !== null && GAME_OPS.has(msgId)) {   // pushes from the game server of one of my games
       const gid = this.mineBySvr(svr);
       if (gid) this.hub.gamelog.raw(this.name, gid, "in", { msg: msgId, svr, fields: readable(payload) });
@@ -450,7 +462,9 @@ export class Fox implements Adapter {
       const rule = pd(d.get(1));
       g.size = rule.has(1) ? pn(rule, 1) : g.size;
       g.handicap = pn(rule, 3);
-      if (rule.has(4)) g.komi = pn(rule, 4) / 100;
+      // Chinese rules (9 = 1, Fox's default) count in stones: komi 375 = 3.75 stones = 7.5 points
+      g.chinese = pn(rule, 9, 1) !== 2;
+      if (rule.has(4)) g.komi = pn(rule, 4) / 100 * (g.chinese ? 2 : 1);
       g.main_time = pn(rule, 6); g.period_time = pn(rule, 7); g.periods = pn(rule, 8);
       for (const ub of pbList(data, 9)) {
         const u = pd(ub);
@@ -496,7 +510,7 @@ export class Fox implements Adapter {
       g.winner = COLOR[pn(d, 2, -1)] ?? null;
       const pts = s64(d.get(3));               // -1 (sent as 2^64-1) = no score, e.g. a resignation
       const reason = opt(d, 4);
-      if (pts && pts > 0) g.outcome = pts > 50 ? `${Number((pts / 100).toPrecision(6))} points` : `${pts} points`;
+      if (pts && pts > 0) g.outcome = pts > 50 ? `${Number((pts / 100 * (g.chinese === false ? 1 : 2)).toPrecision(6))} points` : `${pts} points`;
       else if (reason !== null) g.outcome = ({ 1: "resignation", 2: "time", 3: "resignation", 7: "time" } as Json)[reason] ?? "";
       if (reason === 4) { g.winner = null; g.outcome = "draw (agreed)"; }
       if (reason === 8) { g.winner = null; g.outcome = "no result (Fox voids very short games)"; }
@@ -664,10 +678,14 @@ export class Fox implements Adapter {
         if (x.count?.role === mine && x.count?.state === "asked") return;      // our own request coming back
         await count({ ...this.whoElse(gid), state: "asked", timeout: opt(d, 7) });
       } else {
-        const wc = opt(d, 8), n = opt(d, 9);
+        const wc = opt(d, 8);
+        const f = d.get(9);                    // a float: the margin in stones (Chinese) or points
+        const stones = f instanceof Uint8Array && f.length === 4 ? new DataView(f.buffer, f.byteOffset, 4).getFloat32(0, true) : null;
+        const g = this.games.get(gid);
+        const n = stones === null ? null : Math.round(stones * (g.chinese === false ? 1 : 2) * 100);
         const winner = COLOR[wc ?? -1] ?? null;
         await count({ state: "result", winner, margin: n === null ? null : n / 100, text: this.countText(winner, n),
-                      timeout: opt(d, 7), accepted: false, raw_result: opt(d, 4) });
+                      timeout: opt(d, 7), accepted: false });
       }
     } else if (msgId === 306) {                // someone answered a counting step
       if (!pn(d, 1)) {
@@ -699,8 +717,12 @@ export class Fox implements Adapter {
       this.invites.set(cid, { rematch: gid, until: now() + 60 });
       await this.hub.broadcast({ ev: "invite", server: this.name, from: opp.by || "Your opponent", challenge_id: cid, direct: true,
                                  text: `Rematch: ${g.size}×${g.size}, same settings` });
-    } else if (msgId === 508) {
-      if (!pn(d, 1)) await this.hub.broadcast({ ev: "notice", server: this.name, text: "Your opponent declined the rematch" });
+    } else if (msgId === 507 || msgId === 508) {   // 507: the answer to our yes/no; 508: the opponent's answer to ours
+      if (msgId === 508 && !pn(d, 1)) { await this.hub.broadcast({ ev: "notice", server: this.name, text: "Your opponent declined the rematch" }); return; }
+      if (msgId === 507 && pn(d, 1) !== 0) { await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: foxErr("start the rematch", pn(d, 1)) }); return; }
+      // a rematch is played in the same room: say we're ready
+      const svr = this.ended.get(gid);
+      if (svr) await this.send(105, svr[0], new Uint8Array(), svr[1]);
     } else if (msgId === 512) {
       this.invites.delete("rematch:" + gid);
       await this.hub.broadcast({ ev: "notice", server: this.name, text: "The rematch request was withdrawn" });

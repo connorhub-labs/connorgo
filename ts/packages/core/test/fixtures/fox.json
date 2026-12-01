@@ -403,7 +403,7 @@
      "initial_player": "white",
      "handicap": 2,
      "free_handicap": false,
-     "komi": 6.5,
+     "komi": 13.0,
      "rules": "",
      "moves": [],
      "phase": "play",
@@ -500,7 +500,7 @@
      "initial_player": "white",
      "handicap": 2,
      "free_handicap": false,
-     "komi": 6.5,
+     "komi": 13.0,
      "rules": "",
      "moves": [
       [
@@ -510,7 +510,7 @@
      ],
      "phase": "finished",
      "removed": [],
-     "outcome": "6.5 points",
+     "outcome": "13 points",
      "winner": "white",
      "clock": {
       "to_move": null,
@@ -569,7 +569,7 @@
   "initial_player": "white",
   "handicap": 2,
   "free_handicap": false,
-  "komi": 6.5,
+  "komi": 13.0,
   "rules": "",
   "moves": [
    [
@@ -583,7 +583,7 @@
   ],
   "phase": "finished",
   "removed": [],
-  "outcome": "6.5 points",
+  "outcome": "13 points",
   "winner": "white",
   "clock": {
    "to_move": null,
@@ -639,7 +639,7 @@
   "initial_player": "white",
   "handicap": 2,
   "free_handicap": false,
-  "komi": 6.5,
+  "komi": 13.0,
   "rules": "",
   "moves": [],
   "phase": "finished",
@@ -954,7 +954,7 @@
      ],
      "phase": "finished",
      "removed": [],
-     "outcome": "3.5 points",
+     "outcome": "7 points",
      "winner": "black",
      "clock": {
       "to_move": null,
