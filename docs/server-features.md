@@ -77,8 +77,11 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    the last number it saw plus one, and ignores MOVE_EX's move count. Draw = 195/196 (the asker sends DONE code 2);
    count = DEAD_REQ 106 / DEAD_RSP 107; chat = TALK_GAME 97. DONE code 9 = cancelled (a resignation in the first few
    moves), not a draw. The Tygem app offers handicap stones when ranks differ; ConnorGo answers with an even game
-   (MATCH_RSP response 2 = changed conditions, which the host's app shows to accept). Rooms ≥5000 are on working
-   servers. Not done: handicap games, Tygem's AI judge.
+   (MATCH_RSP response 2 = changed conditions, which the host's app shows to accept) when it's over 9 stones; 2-9
+   are played: MATCH rule = stones, dum 0 = komi 0 (the client's SGF has KM[0]), Black's stones on the client's own
+   table (2 = (3,15) and (15,3), then (3,3), (15,15), centre, sides), White moves first and gibo numbers still start at
+   2. Rooms ≥5000 are on working servers. Not done: Tygem's AI judge (RuleSetCheck 254, SGF analysis): the server
+   answered 29 to the web client even on a finished 9×9 board.
 5. **Conditional moves** (OGS only) — bigger; worth it for correspondence players later.
 
 ## Sources

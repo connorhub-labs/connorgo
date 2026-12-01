@@ -43,10 +43,11 @@ install sees it within a day.
   an empty board). A very short game shows as void, as Fox scores it.
 - Tygem (experimental) games against people: **Ask for undo**, **Offer draw**, **Ask to count** (your opponent
   agrees or keeps playing; two passes also start counting), and **chat** with your opponent. Checked against Tygem's
-  own client: moves after an undo now arrive (ConnorGo dropped them), colours match what you agreed, games in Tygem's
-  newer rooms work, and a challenge with handicap stones gets an even-game answer instead of failing, since ConnorGo
-  can't play handicap games on Tygem yet. A second game right after the first now starts (Tygem refused it), and a
-  game resigned in its first few moves shows as cancelled, as Tygem records it.
+  own client: moves after an undo now arrive (ConnorGo dropped them), colours match what you agreed, and games in
+  Tygem's newer rooms work. **Handicap games** (2 to 9 stones, no komi, White moves first) — the Tygem app offers
+  handicap whenever your ranks differ, and before, ConnorGo couldn't accept. Watching a Tygem handicap game shows its
+  stones. A second game right after the first now starts (Tygem refused it), a declined challenge says why in plain
+  words, and a game resigned in its first few moves shows as cancelled, as Tygem records it.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
