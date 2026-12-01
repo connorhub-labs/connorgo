@@ -60,9 +60,9 @@ install sees it within a day.
   Turn them on under Me → Servers.
 - New experimental server: **Little Golem**, turn-based Go (9×9, 13×13, 19×19) with your Little Golem login.
   **Invite a player** by name (board, colour, rated or not, a message); invitations to you show with Accept /
-  Ignore. Moves, pass and resign; messages you send go to the game's chat on Little Golem (replies show there).
-  Little Golem counts the game itself a few minutes after two passes, with every stone on the board alive, so
-  capture dead stones before passing. Little Golem can't withdraw an invitation once it's sent.
+  Ignore, and yours can be withdrawn. Moves, pass, resign and game chat. Little Golem counts the game itself a few
+  minutes after two passes, with every stone on the board alive, so capture dead stones before passing; the result
+  shows with the margin. Ratings show once you have rated games.
 - PlayOK (experimental) now plays too, with a saved PlayOK login: **Open a table** (board, main time, byo-yomi,
   rated or not), optionally inviting a player by name (the table is then private), or **Sit down** at a table where
   someone is waiting. Invitations to you show with Accept / Ignore. In the game: moves, pass, resign, **Ask for undo**

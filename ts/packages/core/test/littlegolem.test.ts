@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Hub } from "../src/hub";
-import { LittleGolem, lgMove, lgPoint } from "../src/littlegolem";
+import { LittleGolem, lgChat, lgCount, lgMove, lgPoint } from "../src/littlegolem";
 import { fakePlatform } from "./fake";
 
 test("Little Golem points: columns from the left, rows from the bottom", () => {
@@ -12,6 +12,17 @@ test("Little Golem points: columns from the left, rows from the bottom", () => {
   assert.equal(lgMove(-1, -1, 19), "pass");
   assert.equal(lgPoint("resign", 9), null);
   assert.equal(lgPoint("zz", 9), null);
+});
+
+test("Little Golem chat page and count line", () => {
+  const html = '<p class="lg-muted">Private conversation between the players.</p><div class="lg-chat-messages">' +
+    '<article class="lg-chat-message" data-message-id="4566203" data-incoming="false"><div class="lg-chat-meta"><a href="/web/players/178302">aoeui1</a><span>2026-12-01 22:16 UTC</span></div><div class="markdown"><p>hello &amp; gl</p>\n</div></article>' +
+    '<article class="lg-chat-message" data-message-id="4566204" data-incoming="true"><div class="lg-chat-meta"><a href="/web/players/2"></a><span>2026-12-01 22:22 UTC</span></div><div class="markdown"><p>white won by 0.5 points</p> </div></article></div>';
+  const lines = lgChat(html, "aoeui1");
+  assert.deepEqual(lines.map((l) => [l.id, l.user, l.text, l.mine]), [[4566203, "aoeui1", "hello & gl", true], [4566204, "Little Golem", "white won by 0.5 points", false]]);
+  assert.equal(lines[0].t, Date.UTC(2026, 11, 1, 22, 16) / 1000);
+  assert.deepEqual(lgCount(lines[1].text), { winner: "white", margin: "0.5 points" });
+  assert.equal(lgCount("hello"), null);
 });
 
 // API answers as Little Golem sent them (2026-12-01), trimmed
@@ -26,15 +37,19 @@ const GAME = (moves: string[], extra = {}) => ({
 test("Little Golem: sign in, my games, moves (with a stale count retried), invitations, the result", async () => {
   let game: any = GAME([]);
   let logins = 0;
+  let chatHtml = "";
   const invitations: any[] = [];
   const sent: any[] = [];
   const f = fakePlatform([(r) => {
-    const body = r.body ? JSON.parse(r.body) : null;
+    let body: any = null; try { body = r.body ? JSON.parse(r.body) : null; } catch { body = r.body; }
     if (r.url.endsWith("/admin/loginPassword")) {
       logins++;
       if (logins === 1) return { status: 500, text: "" };           // Little Golem's occasional hiccup
       return { status: 200, text: JSON.stringify({ token: "t0k", player: { plid: 178302, real_name: "aoeui1" } }) };
     }
+    if (r.url.endsWith("/web/session")) return r.headers?.Authorization === "Bearer t0k" ? { text: '{"token":"x","player":178302}', setCookies: ["lg_web=c00k; Path=/"] } : { status: 401, text: "" };
+    if (r.url.includes("/web/game-chat")) return r.headers?.Cookie?.includes("lg_web=c00k") ? { text: chatHtml } : { status: 200, url: "https://www.littlegolem.net/web/login", text: "login" };
+    if (r.url.endsWith("/web/invitations") && r.method === "POST") { if (r.headers?.Cookie?.includes("lg_web=c00k") && r.body?.includes("action=cancel")) invitations.splice(0); return { text: "ok" }; }
     if (r.headers?.Authorization !== "Bearer t0k") return { status: 401, text: "{}" };
     if (r.url.endsWith("/games/mygames")) return { text: JSON.stringify({ onmove: [game], waiting: [], recent: [] }) };
     if (r.url.endsWith("/games/gamedetail/2574512")) return { text: JSON.stringify(game) };
@@ -53,7 +68,11 @@ test("Little Golem: sign in, my games, moves (with a stale count retried), invit
     }
     if (r.url.endsWith("/players/search")) return { text: JSON.stringify(body.name === "xenograph" ? [{ plid: 178303, real_name: "xenograph" }] : []) };
     if (/\/invitations\/\d+\/response$/.test(r.url)) return { text: JSON.stringify({ game_id: body.accept ? 2574512 : 0 }) };
-    if (r.url.endsWith("/games/message")) { sent.push(body); return { text: JSON.stringify(game) }; }
+    if (r.url.endsWith("/games/message")) {
+      sent.push(body);
+      chatHtml = `<article data-message-id="1" data-incoming="false"><div class="lg-chat-meta"><a href="/web/players/178302">aoeui1</a><span>2026-12-01 22:16 UTC</span></div><div class="markdown"><p>${body.message}</p></div></article>`;
+      return { text: JSON.stringify(game) };
+    }
     return { status: 404, text: "" };
   }]);
   const hub = new Hub(f.platform);
@@ -82,15 +101,22 @@ test("Little Golem: sign in, my games, moves (with a stale count retried), invit
   assert.equal(sent.at(-1).jmove, "pass");
   await a.act("chat", { game_id: "2574512", text: " hello " });
   assert.deepEqual(sent.at(-1), { gameid: 2574512, message: "hello" });
+  assert.deepEqual(a.norm(2574512).chat.map((l: any) => [l.user, l.text, l.mine]), [["aoeui1", "hello", true]]);
 
   // invite someone by name
   await assert.rejects(a.act("create_seek", { opponent: "nobody", size: 9 }), /No Little Golem player called nobody/);
   const r = await a.act("create_seek", { opponent: "xenograph", size: 13, color: "white", rated: false, message: "hi" });
   assert.deepEqual(r, { challenge_id: "189826" });
   assert.deepEqual(invitations[0].variant + "/" + invitations[0].first_player, "GO13/2");
-  assert.deepEqual(a.seeksMsg().seeks.map((s: any) => [s.id, s.user, s.mine, s.size, s.can_cancel]), [["189826", "waiting for xenograph", true, "13x13", false]]);
-  await assert.rejects(a.act("cancel_seek", { challenge_id: "189826" }), /no way to withdraw/);
+  assert.deepEqual(a.seeksMsg().seeks.map((s: any) => [s.id, s.user, s.mine, s.size]), [["189826", "waiting for xenograph", true, "13x13"]]);
+  assert.equal(await a.act("cancel_seek", { challenge_id: "189826" }), null);      // withdrawn through the website
+  assert.deepEqual(a.seeksMsg().seeks, []);
 
+  // Little Golem counts after two passes and posts the result in the chat
+  game = GAME(["cc", "gg", "ee", "dd", "pass", "pass"], { status: 2, results: [0, 2] });
+  chatHtml += '<article data-message-id="2" data-incoming="true"><div class="lg-chat-meta"><a href="/web/players/2"></a><span>2026-12-01 22:22 UTC</span></div><div class="markdown"><p>white won by 3.5 points</p></div></article>';
+  await a.refresh();
+  assert.deepEqual([a.norm(2574512).winner, a.norm(2574512).outcome], ["white", "3.5 points"]);
   // the game ends by resignation
   game = GAME(["cc", "gg", "ee", "dd", "pass", "resign"], { status: 2, results: [2, 0] });
   await a.refresh();

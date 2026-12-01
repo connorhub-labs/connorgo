@@ -896,7 +896,7 @@ function renderPlay(){
       <label class="f">Your colour<select id="fi_color"><option value="automatic">Random</option><option value="black">Black</option><option value="white">White</option></select></label>
       <label class="f">Handicap<select id="fi_hc">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?n+" stones":"None"}</option>`).join("")}</select></label></div>
       <div class="actions"><button class="b pri" id="finv">Send challenge</button></div></div>`;
-  else if(k==="littlegolem") top=`<div id="invites"></div><div class="card"><b>Invite a player on Little Golem</b><div class="sub" style="margin-bottom:8px">Turn-based: each move has days, not minutes. Little Golem counts the game itself after two passes, with every stone on the board counted as alive, so capture dead stones before you pass. Little Golem has no way to withdraw an invitation once it's sent.</div>
+  else if(k==="littlegolem") top=`<div id="invites"></div><div class="card"><b>Invite a player on Little Golem</b><div class="sub" style="margin-bottom:8px">Turn-based: each move has days, not minutes. Little Golem counts the game itself after two passes, with every stone on the board counted as alive, so capture dead stones before you pass.</div>
       <div class="grid2"><label class="f">Their Little Golem name<input id="lg_opp" autocomplete="off" autocapitalize="off"></label>
       <label class="f">Board<select id="lg_size">${[19,13,9].map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
       <label class="f">Your colour<select id="lg_color"><option value="black">Black (you move first)</option><option value="white">White</option></select></label>

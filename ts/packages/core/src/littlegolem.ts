@@ -15,7 +15,7 @@
  *        answers 409. jmove: two letters, column then row counted from the BOTTOM ("cc" is C3), "pass", "resign".
  *        After two passes Little Golem counts the game itself (area count, every stone on the board alive) within a
  *        couple of minutes, so dead stones have to be captured before passing.
- *   POST /games/message {gameid, message}          game chat (sending only: reading it isn't in the app's API)
+ *   POST /games/message {gameid, message}          game chat (sending)
  *   GET  /invitations                              -> [{id, from: {plid, real_name}, to: {…}, gtype, variant, first_player,
  *        message, rated, created_at}] sent and received
  *   POST /invitations {player (plid), gtype "go19", variant, first_player (1 = the inviter, 2 = the invited), rated,
@@ -23,12 +23,19 @@
  *   POST /invitations/<id>/response {accept}       -> {game_id} (the invited player only; there is no withdrawing)
  *   POST /players/search {name}                    -> [{plid, real_name}]
  *   GET  /gameexport/<gid>                         the SGF, once a game has finished
+ *
+ * The website, for what the app's API lacks: POST https://www.littlegolem.net/web/session {"action":"login"} with the same
+ * bearer token gives the website's cookie (lg_web) on a plain 200. Then GET /web/game-chat?id=<gid> is the game chat as
+ * HTML (<article data-message-id data-incoming> with the author's link and the text; author 2 is Little Golem itself,
+ * which posts the count: "white won by 0.5 points"), and POST /web/invitations id=<id>&action=cancel withdraws an
+ * invitation (the website checks Origin).
  */
 import type { Adapter, Hub } from "./hub";
 import { HttpSession } from "./session";
-import { errText, isObj, sleep, type Json } from "./util";
+import { errText, isObj, sleep, unescapeHtml, type Json } from "./util";
 
 export const LG_API = "https://api.littlegolem.net";
+export const LG_WEB = "https://www.littlegolem.net";
 const POLL_MS = 60_000;
 /** Little Golem's Go variants ConnorGo plays: square boards with ordinary rules. */
 export const LG_VARIANTS: Record<string, number> = { GO9: 9, GO13: 13, DEFAULT: 19 };
@@ -41,6 +48,28 @@ export function lgPoint(jmove: string, size: number): number[] | null {
   const x = jmove.charCodeAt(0) - 97, yb = jmove.charCodeAt(1) - 97;
   if (x >= size || yb >= size) return null;
   return [x, size - 1 - yb];
+}
+
+/** The game chat page -> lines; Little Golem's own messages (the count) have user "Little Golem". */
+export function lgChat(html: string, me: string | undefined): Json[] {
+  const out: Json[] = [];
+  for (const m of html.matchAll(/<article[^>]*data-message-id="(\d+)"[^>]*data-incoming="(true|false)"[^>]*>([\s\S]*?)<\/article>/g)) {
+    const body = m[3];
+    const a = /<a href="\/web\/players\/(\d+)">([^<]*)<\/a>/.exec(body);
+    const when = /<span>([^<]*)<\/span>/.exec(body)?.[1] ?? "";
+    const md = /<div class="markdown">([\s\S]*?)<\/div>/.exec(body)?.[1] ?? "";
+    const text = unescapeHtml(md.replace(/<br\s*\/?>/g, "\n").replace(/<\/p>\s*<p>/g, "\n").replace(/<[^>]+>/g, "")).trim();
+    const user = a && a[1] === "2" ? "Little Golem" : unescapeHtml(a?.[2] ?? "");
+    const t = Date.parse(when.replace(" UTC", "Z").replace(" ", "T"));
+    out.push({ id: Number(m[1]), user, text, mine: m[2] === "false" && user === me, t: Number.isFinite(t) ? t / 1000 : 0 });
+  }
+  return out;
+}
+
+/** "white won by 0.5 points" -> {winner: "white", margin: "0.5 points"} */
+export function lgCount(text: string): { winner: string; margin: string } | null {
+  const m = /\b(white|black) won by ([\d.]+) points?/i.exec(text);
+  return m ? { winner: m[1].toLowerCase(), margin: `${m[2]} points` } : null;
 }
 
 /** [2, 6] on 9×9 -> "cc"; a pass -> "pass". */
@@ -60,12 +89,17 @@ export class LittleGolem implements Adapter {
   invitations: Json[] = [];
   private token = "";
   private http: HttpSession;
+  private web: HttpSession;
+  private webOk = false;
+  chats = new Map<number, Json[]>();
+  private opened = new Set<number>();
   private stopped = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private announced = new Set<number>();
 
   constructor(private hub: Hub, private api = LG_API) {
-    this.http = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 ConnorGo", Origin: "https://www.littlegolem.net" });
+    this.http = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 ConnorGo", Origin: LG_WEB });
+    this.web = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 ConnorGo", Origin: LG_WEB, Referer: `${LG_WEB}/web/` });
   }
 
   status(): Json {
@@ -94,6 +128,7 @@ export class LittleGolem implements Adapter {
       try { d = JSON.parse(r.text); } catch { /* not JSON */ }
       if (r.status === 200 && isObj(d) && d.token) {
         this.token = d.token;
+        this.webOk = false;
         const p = d.player || {};
         this.user = { id: p.plid, username: p.real_name || cred[0], rank: "" };
         this.connected = true; this.error = null;
@@ -126,6 +161,37 @@ export class LittleGolem implements Adapter {
     throw new Error(this.error || "Little Golem sign-in failed");
   }
 
+  /** The website's cookie, from the API token (for the chat and withdrawing invitations). */
+  private async webLogin(): Promise<void> {
+    if (this.webOk) return;
+    if (!this.token && !(await this.login())) throw new Error(this.error || "Save a Little Golem login first");
+    const r = await this.web.request("POST", `${LG_WEB}/web/session`, { json: { action: "login" }, headers: { Authorization: `Bearer ${this.token}` } });
+    if (r.status !== 200) throw new Error(`Little Golem's website didn't sign in (${r.status})`);
+    this.webOk = true;
+  }
+
+  private async webGet(path: string): Promise<string> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await this.webLogin();
+      const r = await this.web.get(`${LG_WEB}${path}`);
+      if (r.status === 200 && !/\/web\/login/.test(r.url)) return r.text;
+      this.webOk = false;                                 // the cookie lapsed: sign in again
+    }
+    throw new Error("Little Golem's website didn't answer");
+  }
+
+  /** The game chat (and Little Golem's count line); new lines go to the page. */
+  async loadChat(gid: number, announce = true) {
+    let lines: Json[];
+    try { lines = lgChat(await this.webGet(`/web/game-chat?id=${gid}`), this.user?.username); }
+    catch (e) { this.hub.platform.log.info(`Little Golem chat ${gid}: ${errText(e)}`); return; }
+    const old = this.chats.get(gid) || [];
+    const known = new Set(old.map((l) => l.id));
+    this.chats.set(gid, lines);
+    if (announce && old.length) for (const l of lines) if (!known.has(l.id))
+      await this.hub.broadcast({ ev: "chat", server: this.name, game_id: String(gid), line: l });
+  }
+
   /** Our games and invitations, checked every minute (games here move in days). */
   async refresh() {
     if (!this.token && !(await this.login())) return;
@@ -137,7 +203,15 @@ export class LittleGolem implements Adapter {
       const g = await this.call("GET", `/games/gamedetail/${gid}`);
       if (!isObj(g)) continue;
       this.games.set(gid, g);
+      const mineEntry = (g.players || []).find((e: Json) => e?.player?.plid === this.user?.id);
+      if (this.user && mineEntry?.rating_available && mineEntry.rating) this.user.rank = String(Math.round(mineEntry.rating));
       const changed = !old || (old.moves || []).length !== (g.moves || []).length || old.status !== g.status;
+      if (this.opened.has(gid) || (changed && g.status !== 0)) {
+        const hadCount = (this.chats.get(gid) || []).some((l) => l.user === "Little Golem");
+        await this.loadChat(gid);
+        if (!hadCount && (this.chats.get(gid) || []).some((l) => l.user === "Little Golem") && old)
+          await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+      }
       if (changed && old) await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
       if (!old && g.status === 0 && !(g.moves || []).slice(1).length && !this.announced.has(gid)) {
         this.announced.add(gid);           // a game that just started from an invitation
@@ -169,7 +243,7 @@ export class LittleGolem implements Adapter {
     const seeks = this.invitations.filter((i) => i.from?.plid === this.user?.id).map((i) => {
       const size = LG_VARIANTS[i.variant] || 19;
       return { id: String(i.id), user: `waiting for ${i.to?.real_name || "?"}`, rank: "", mine: true, width: size,
-               size: `${size}x${size}`, speed: "correspondence", time: "days per move", ranked: Boolean(i.rated), can_cancel: false };
+               size: `${size}x${size}`, speed: "correspondence", time: "days per move", ranked: Boolean(i.rated) };
     });
     return { ev: "seeks", server: this.name, seeks };
   }
@@ -194,8 +268,8 @@ export class LittleGolem implements Adapter {
     const g = this.games.get(gid)!;
     const size = LG_VARIANTS[g.variant] || 19;
     const pl = (i: number) => {
-      const p = ((g.players || [])[i] || {}).player || {};
-      return { id: p.plid ?? null, name: p.real_name ?? null, rank: "" };
+      const e = (g.players || [])[i] || {}, p = e.player || {};
+      return { id: p.plid ?? null, name: p.real_name ?? null, rank: e.rating_available && e.rating ? String(Math.round(e.rating)) : "" };
     };
     const black = pl(0), white = pl(1);
     const entries: Json[] = g.moves || [];
@@ -213,7 +287,8 @@ export class LittleGolem implements Adapter {
     if (over) {
       const r: number[] = g.results || [];
       winner = r[0] === 2 ? "black" : r[1] === 2 ? "white" : null;
-      outcome = last === "resign" ? "resignation" : last === "pass" ? "counting" : winner ? "time" : "draw";
+      const count = (this.chats.get(gid) || []).filter((l) => l.user === "Little Golem").map((l) => lgCount(l.text)).find(Boolean);
+      outcome = last === "resign" ? "resignation" : last === "pass" ? (count ? count.margin : "counting") : winner ? "time" : "draw";
     }
     const toMove = over ? null : g.onmove === black.id ? "black" : g.onmove === white.id ? "white" : null;
     const deadline = g.expire_time ? new Date(g.expire_time) : null;
@@ -227,7 +302,8 @@ export class LittleGolem implements Adapter {
       clock: { to_move: toMove, black: side("black"), white: side("white"), elapsed: 0, last_move: null, paused: true },
       speed: "correspondence", time: "days per move", ranked: false, me,
       url: `https://www.littlegolem.net/web/game?id=${gid}`, can_mark: false,
-      caps: me ? { chat: true, chat_send_only: true } : {},
+      caps: me ? { chat: true } : {},
+      chat: (this.chats.get(gid) || []).map(({ user, text, mine, t }) => ({ user, text, mine, t })),
     };
   }
 
@@ -263,9 +339,11 @@ export class LittleGolem implements Adapter {
         const g = await this.call("GET", `/games/gamedetail/${gid}`);
         if (!isObj(g) || g.gtid !== "go19" || !LG_VARIANTS[g.variant]) throw new Error("ConnorGo plays Little Golem's 9×9, 13×13 and 19×19 Go");
         this.games.set(gid, g);
+        this.opened.add(gid);
+        await this.loadChat(gid, false);
         return this.norm(gid);
       }
-      case "close": return null;
+      case "close": this.opened.delete(Number(m.game_id)); return null;
       case "move": case "pass": {
         const gid = Number(m.game_id), g = this.games.get(gid);
         if (!g) throw new Error("Open the game first");
@@ -276,7 +354,10 @@ export class LittleGolem implements Adapter {
       case "resign": await this.send(Number(m.game_id), "resign"); return null;
       case "chat": {
         const text = String(m.text ?? "").trim().slice(0, 1000);
-        if (text) await this.call("POST", "/games/message", { gameid: Number(m.game_id), message: text });
+        if (text) {
+          await this.call("POST", "/games/message", { gameid: Number(m.game_id), message: text });
+          await this.loadChat(Number(m.game_id));             // our line comes back like the page expects
+        }
         return null;
       }
       case "create_seek": {
@@ -303,7 +384,15 @@ export class LittleGolem implements Adapter {
         }
         return null;
       }
-      case "cancel_seek": throw new Error("Little Golem has no way to withdraw an invitation: it stays until they answer it");
+      case "cancel_seek": {
+        const id = Number(m.challenge_id);
+        if (!this.invitations.some((i) => i.id === id && i.from?.plid === this.user?.id)) throw new Error("That invitation is gone");
+        await this.webLogin();
+        await this.web.request("POST", `${LG_WEB}/web/invitations`, { form: { id: String(id), action: "cancel" } });
+        await this.loadInvitations();
+        if (this.invitations.some((i) => i.id === id)) throw new Error("Little Golem didn't withdraw the invitation");
+        return null;
+      }
     }
     throw new Error(`Little Golem: ${op} isn't available`);
   }

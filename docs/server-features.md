@@ -105,9 +105,10 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    BOTTOM ("cc" is C3; the SGF has it as cg), "pass", "resign". After two passes Little Golem counts (area, all stones
    alive) within a few minutes. Invitations: GET/POST /invitations {player plid, gtype go19, variant GO9/GO13/DEFAULT,
    first_player 1 inviter / 2 invited, rated, random_setup, message}; POST /invitations/<id>/response {accept} (only
-   the invited player; no withdrawing). POST /players/search {name}; POST /games/message {gameid, message} (reading
-   game chat isn't in the API); /gameexport/<gid> gives the SGF after the end. The website's own pages
-   (/web/invitations etc.) are forms behind a cookie, and its sign-in checks Origin.
+   the invited player). POST /players/search {name}; POST /games/message {gameid, message}; /gameexport/<gid> gives
+   the SGF after the end. The rest goes through the website: POST /web/session {"action":"login"} with the bearer
+   token gives its cookie on a plain 200; /web/game-chat?id=<gid> is the chat as HTML (author 2 is Little Golem,
+   which posts "white won by 0.5 points"); POST /web/invitations id=<id>&action=cancel withdraws (Origin checked).
    PlayOK (Dec 2026), from its game page's script (go.js) and tested between two ConnorGo copies: sign in with
    POST /en/login.phtml?js=1 (username, pw), which answers {"ksession"}; the room hello carries it instead of the
    guest "+|ap|ge". Games happen at tables: [71] opens one (we're its operator, [73] puts us there), [82, t, value]
