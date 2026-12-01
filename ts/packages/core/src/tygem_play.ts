@@ -1137,7 +1137,7 @@ export class PlaySession {
     }
     const size = this.fixedSize;
     let colour = m.dolsel === 1 ? "White" : "Black";       // 1 = the host (sender) plays Black
-    const extra = m.rule > 1 ? `${m.rule} handicap stones (ConnorGo can't play handicap games yet: decline)` : `komi ${fmtG(6.5 - m.dum)}`;
+    const extra = m.rule > 1 ? `${m.rule} handicap stones (ConnorGo can't play handicap games yet: Accept asks for an even game instead)` : `komi ${fmtG(6.5 - m.dum)}`;
     if (m.dolsel !== 0 && m.dolsel !== 1) colour = "colour by lot";
     const text = `${size}×${size} · ${Math.floor(m.time / 60)} min + ${m.seccnt}×${m.sec}s · ${m.kind === 0 ? "rated" : "friendly"} · you play ${colour} · ${extra}`;
     this.offers.set(m.s_nick, { d: d.slice(), t: now(), text, room: m.room });
@@ -1155,10 +1155,9 @@ export class PlaySession {
     if (!off) throw new Error("Those settings are no longer on offer");
     const d: Uint8Array = off.d;
     const m = this.parseQcn(d);
-    if (accept && m.rule > 1) {
-      this.offers.set(nick, off);                   // keep it so Decline still works
-      throw new Error("ConnorGo can't play handicap games on Tygem yet — decline, or play it in the Tygem app");
-    }
+    // ConnorGo can't play handicap games yet: accepting one sends the settings back without the stones, at komi 6.5
+    // (the Tygem app's "change the conditions" answer; the host's app shows them to accept)
+    const even = accept && m.rule > 1;
     const body = d.slice(4);
     // swap sender and receiver: id+geuk blocks and nick blocks, flip the colour, response 1
     body.set(d.slice(4 + 16, 4 + 32), 0); body.set(d.slice(4, 4 + 16), 16);
@@ -1171,8 +1170,10 @@ export class PlaySession {
       // the colour we agreed to: the Tygem app's start notice (MATCH_IND) doesn't say it the way ConnorGo's does
       if (accept) this.agreedColour.set(m.room, body[dsAt] === 1 ? "black" : "white");
     }
-    body[dsAt + 3] = accept ? 1 : 0;
+    body[dsAt + 3] = accept ? (even ? 2 : 1) : 0;
+    if (even) { body[dsAt - 2] = 0; body[dsAt - 1] = 0; }       // no handicap stones, komi 6.5
     await this.send(P.MATCH_RSP, body);
+    if (even) await this.notice(`Asked ${nick} for an even game (no handicap stones, komi 6.5) — waiting for them to agree`);
     if (!accept) { this.fixed = null; await this.send(P.UNJOIN_REQ, be([m.room, 2], [0, 1], [0, 1])); }
     await this.o.hub.broadcast(this.o.seeksMsg());
   }
@@ -1228,6 +1229,11 @@ export class PlaySession {
     if (had && had.phase !== "finished") return;
     const me = this.me!.nick;
     if (me !== m.r_nick && me !== m.s_nick) return;
+    if (m.rule > 1) {
+      this.fixed = null; this.agreedColour.delete(room); this.pendingSettings.delete(room);
+      await this.notice(`The Tygem game in room ${room} has handicap stones, which ConnorGo can't play yet — please play it in the Tygem app`);
+      return;
+    }
     const iAmSender = m.s_nick === me;
     const senderWhite = m.dolsel === 1;
     const myColor = this.agreedColour.get(room) ?? (iAmSender === senderWhite ? "white" : "black");

@@ -892,7 +892,7 @@ class PlaySession:
         # Show the host's settings and let you decide (Accept / Decline in the Play tab).
         size = self.fixed_size
         if m["rule"] > 1:
-            colour, extra = "White" if m["dolsel"] == 1 else "Black", f"{m['rule']} handicap stones (ConnorGo can't play handicap games yet: decline)"
+            colour, extra = "White" if m["dolsel"] == 1 else "Black", f"{m['rule']} handicap stones (ConnorGo can't play handicap games yet: Accept asks for an even game instead)"
         else:
             colour, extra = "White" if m["dolsel"] == 1 else "Black", f"komi {6.5 - m['dum']:g}"
         if m["dolsel"] not in (0, 1):
@@ -917,9 +917,8 @@ class PlaySession:
             raise RuntimeError("Those settings are no longer on offer")
         d = off["d"]
         m = self.parse_qcn(d)
-        if accept and m["rule"] > 1:
-            self.offers[nick] = off     # keep it so Decline still works
-            raise RuntimeError("ConnorGo can't play handicap games on Tygem yet — decline, or play it in the Tygem app")
+        # ConnorGo can't play handicap games yet: accepting one sends the settings back without the stones, at komi 6.5
+        even = accept and m["rule"] > 1
         body = bytearray(d[4:])
         # swap sender and receiver: id+geuk blocks and nick blocks, flip the colour, response 1
         body[0:16], body[16:32] = d[4 + 16:4 + 32], d[4:4 + 16]
@@ -929,8 +928,13 @@ class PlaySession:
         ds_at = 32 + 2 + 2 + 4
         if body[ds_at] in (0, 1):
             body[ds_at] ^= 1
-        body[ds_at + 3] = 1 if accept else 0
+        body[ds_at + 3] = (2 if even else 1) if accept else 0
+        if even:
+            body[ds_at - 2] = 0     # no handicap stones
+            body[ds_at - 1] = 0     # komi 6.5
         await self.send(P["MATCH_RSP"], bytes(body))
+        if even:
+            await self.notice(f"Asked {nick} for an even game (no handicap stones, komi 6.5) — waiting for them to agree")
         if not accept:
             self.fixed = None
             await self.send(P["UNJOIN_REQ"], struct.pack(">HBB", m["room"], 0, 0))
@@ -989,6 +993,11 @@ class PlaySession:
             return
         me = self.me.nick
         if me not in (m["r_nick"], m["s_nick"]):
+            return
+        if m["rule"] > 1:
+            self.fixed = None
+            self.pending_settings.pop(room, None)
+            await self.notice(f"The Tygem game in room {room} has handicap stones, which ConnorGo can't play yet — please play it in the Tygem app")
             return
         i_am_sender = m["s_nick"] == me
         sender_white = m["dolsel"] == 1
