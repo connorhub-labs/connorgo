@@ -16,7 +16,73 @@ const P = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, WHO_R
   USER_WHO_REQ: 29, USER_WHO_RSP: 30, INVITE_REQ: 67, INVITE_RSP: 68, CREATE_REQ: 54, CREATE_RSP: 55, JOIN_REQ: 56,
   JOIN_RSP: 57, UNJOIN_REQ: 61, MATCH_REQ: 69, MATCH_RSP: 70, MATCH_IND: 113, MOVE: 104, MOVE_EX: 124, PASS: 105,
   DEAD_REQ: 106, DEAD_RSP: 107, LOSE: 112, DONE: 114, TIME: 125, USER_IND: 123, STORE_INFO: 131, USERINFO_REQ: 145, USERINFO_RSP: 146,
-  TALK_GAME: 97 };
+  TALK_GAME: 97, SERVER_NOTIFY: 27, LOGIN_KEY: 153, CREATE_INTEGRAL: 71 };
+/** Rooms numbered 5000 and up live on a "working" server of the room server: room n is room n % 5000 on worker
+ *  floor(n / 5000). The room server tells us the workers (PK_SERVER_NOTIFY_IND, type WORKINGINFO). */
+const MODE_GAMEROOMNO = 5000;
+const WORKINGINFO = 11;
+/** packets whose body starts with the room number */
+const ROOM_CMDS = new Set([56, 57, 61, 69, 70, 97, 101, 102, 103, 104, 105, 106, 107, 112, 113, 114, 123, 124, 125, 131]);
+
+/** A second connection to one working server, for rooms on it. Signs in with the room server's login key. */
+class WorkerLink {
+  ws: WebSocketConn | null = null;
+  key = 0;
+  ready: Deferred<void> | null = null;
+  private pending: [number, Uint8Array][] = [];
+  constructor(private s: PlaySession, public idx: number, public url: string) {}
+
+  async start() {
+    if (this.ready) return this.ready.promise;
+    this.ready = new Deferred<void>();
+    const ready = this.ready;
+    try {
+      const ws = await withTimeout(this.s.platformWs(this.url), 10000, "Tygem's game server didn't answer");
+      this.ws = ws;
+      const split = new PacketSplitter();
+      let queue: Promise<void> = Promise.resolve();
+      ws.onMessage(() => ws.close());
+      ws.onClose(() => { this.ws = null; this.ready = null; ready.reject(new Error("Tygem's game server closed the connection")); this.s.linkClosed(this); });
+      if (!ws.onBinary || !ws.sendBinary) throw new Error("this device can't send binary WebSocket messages");
+      ws.onBinary((data) => {
+        for (const pk of split.push(data)) queue = queue.then(() => this.onPacket(pk).catch((e) => this.s.log(`Tygem worker ${this.idx} packet ${pk[3]}: ${errText(e)}`)));
+      });
+      // PK_LOGIN_KEY: key[4] id[15] rsvd enc[4]; the answer carries this connection's own key in enc
+      this.sendRaw(P.LOGIN_KEY, cat(this.s.loginKey, pad(utf8(this.s.loginId), 15), new Uint8Array(5)));
+      await withTimeout(ready.promise, 10000, "Tygem's game server didn't sign us in");
+    } catch (e) { this.ws?.close(); throw e; }
+  }
+
+  sendRaw(cmd: number, body: Uint8Array) {
+    if (!this.ws?.sendBinary) throw new Error("Not connected to Tygem's game server");
+    this.ws.sendBinary(addCrc(cat(be([4 + body.length, 2], [19, 1], [cmd, 1]), body), this.key));
+  }
+
+  async send(cmd: number, body: Uint8Array) {
+    if (this.ws && this.key) { this.sendRaw(cmd, body); return; }
+    this.pending.push([cmd, body]);
+    await this.start();
+  }
+
+  async onPacket(d: Uint8Array) {
+    const cmd = d[3];
+    this.s.o.hub.gamelog.writeActions({ server: this.s.o.name, op: "tygem_in", worker: this.idx, cmd, hex: hex(d.slice(4, 120)) });
+    if (cmd === P.LOGIN_KEY) {
+      this.key = u32le(d, 24);
+      for (const [c, b] of this.pending.splice(0)) this.sendRaw(c, b);
+      this.ready?.resolve();
+      return;
+    }
+    if (cmd === P.PING) { this.sendRaw(P.PONG, be([pongValue(u32(d, 4)), 4])); return; }
+    if (ROOM_CMDS.has(cmd) && d.length >= 6) {       // working-server room number -> the room server's
+      const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+      v.setUint16(4, this.idx * MODE_GAMEROOMNO + (v.getUint16(4) % MODE_GAMEROOMNO));
+    }
+    await this.s.onPacket(cmd, d);
+  }
+
+  close() { this.ws?.close(); }
+}
 const POS_GAMEJOIN = 2;
 const POS_FOR_SIZE: Record<number, number> = { 19: 1, 13: 12, 9: 10 };
 const SIZE_FOR_POS: Record<number, number> = { 1: 19, 12: 13, 10: 9 };
@@ -566,6 +632,11 @@ export class PlaySession {
   offers = new Map<string, Json>();
   /** players looked up by id (find) who may not be in the room's player list */
   found = new Map<string, Person>();
+  /** working servers (index -> ws url) and our connections to them */
+  workers = new Map<number, string>();
+  links = new Map<number, WorkerLink>();
+  loginKey = new Uint8Array(4);
+  loginId = "";
   fixedSize = 19;
   outgoing = new Map<string, Json>();
   fixed: string | null = null;
@@ -585,7 +656,7 @@ export class PlaySession {
   private findLock = new Mutex();
   private idleTimer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private o: PlayOwner) {}
+  constructor(readonly o: PlayOwner) {}
 
   get online(): boolean { return this.ws !== null && this.me !== null; }
   log(m: string) { this.o.hub.platform.log.info(m); }
@@ -603,7 +674,23 @@ export class PlaySession {
     catch (e) { throw errText(e) === "timeout" ? new Error("Tygem didn't sign you in") : e; }
   }
 
+  platformWs(url: string) { return this.o.hub.platform.ws.connect(url, { Origin: "http://localhost" }); }
+  linkClosed(l: WorkerLink) { if (this.links.get(l.idx) === l) this.links.delete(l.idx); }
+
   async send(cmd: number, body: Uint8Array = new Uint8Array()) {
+    if (ROOM_CMDS.has(cmd) && body.length >= 2 && ((body[0] << 8) | body[1]) >= MODE_GAMEROOMNO) {
+      // a room on a working server: its own connection, its own room number
+      const room = (body[0] << 8) | body[1], idx = Math.floor(room / MODE_GAMEROOMNO);
+      const url = this.workers.get(idx);
+      if (!url) throw new Error(`That Tygem room is on a server ConnorGo doesn't know (${idx})`);
+      let l = this.links.get(idx);
+      if (!l) { l = new WorkerLink(this, idx, url); this.links.set(idx, l); }
+      const b = body.slice();
+      b[0] = ((room % MODE_GAMEROOMNO) >> 8) & 255; b[1] = (room % MODE_GAMEROOMNO) & 255;
+      this.o.hub.gamelog.writeActions({ server: this.o.name, op: "tygem_out", worker: idx, cmd, hex: hex(b.slice(0, 240)) });
+      await l.send(cmd, b);
+      return;
+    }
     if (cmd === P.LOGIN_REQ) this.o.hub.gamelog.writeActions({ server: this.o.name, op: "tygem_out", cmd, hex: "(login: not logged)" });
     else if (cmd !== P.PONG) this.o.hub.gamelog.writeActions({ server: this.o.name, op: "tygem_out", cmd, hex: hex(body.slice(0, 240)) });
     if (!this.ws?.sendBinary) throw new Error("Not connected to Tygem");
@@ -690,6 +777,8 @@ export class PlaySession {
         return;
       }
       this.key = u32le(d, 8);
+      this.loginKey = d.slice(8, 12);
+      this.loginId = (await this.o.readCred())?.[0] ?? "";
       this.o.setAccount(true, null);
     } else if (cmd === P.PING) {
       await this.send(P.PONG, be([pongValue(u32(d, 4)), 4]));
@@ -728,6 +817,17 @@ export class PlaySession {
       if (cmd !== P.WHO_EVENT) await this.o.hub.broadcast(this.o.seeksMsg());
     } else if (cmd === 72) {
       this.findWait?.resolve(d);
+    } else if (cmd === P.SERVER_NOTIFY) {
+      // type, value, size u16, then for WORKINGINFO: count, 3 bytes, entries of idx u8, x u8, port u16, ip[4], domain flag,
+      // 3 bytes, domain[64]; the game port is port + 100
+      if (d[4] === WORKINGINFO && d.length >= 12) {
+        const n = d[8];
+        for (let i = 0, p = 12; i < n && p + 12 <= d.length; i++, p += 76) {
+          const port = u16(d, p + 2) + 100, ip = `${d[p + 4]}.${d[p + 5]}.${d[p + 6]}.${d[p + 7]}`;
+          this.workers.set(d[p], `ws://${ip}:${port}`);
+        }
+        this.log(`Tygem working servers: ${[...this.workers].map(([k, v]) => `${k}=${v}`).join(", ")}`);
+      }
     } else if (cmd === P.INVITE_REQ) {
       await this.onInvite(d);
     } else if (cmd === P.INVITE_RSP) {
