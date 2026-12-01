@@ -98,3 +98,10 @@ add time, dead-stone disagreement, timeout, reconnect, handicap/komi/rules/priva
 (private game + channel access + a private message; KGS drops the connection if a seat is named at creation),
 choose or decline who answers, rematch, automatch on/off (no match attempted, to avoid pairing a stranger with a
 test account). Not built: teaching games.
+
+OGS: undo ask/allow/withdraw (declining = letting play go on, plus a chat note: OGS has no reject), game chat both
+ways with history on connect (malkovich notes shown only to their writer and watchers), pause/resume with pauses
+left, cancel at the start, handicap/komi/rules/private/custom time, challenge a player by name
+(`/players/{id}/challenge`), direct challenges to you (`notification` type `challenge`, accept via
+`/me/challenges/{id}/accept`, decline via DELETE), rematch, automatch (the two test accounts matched each other).
+Not built: conditional moves (correspondence), spectator-only chat.

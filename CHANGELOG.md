@@ -19,6 +19,11 @@ install sees it within a day.
 - KGS new games: under More options choose handicap, komi, rules, your own main time and byo-yomi, private, and
   **Invite a player** by name (they get the invitation in ConnorGo, or as a KGS message). Tick **Let me choose who
   plays** to pick from the people who answer instead of starting with the first. **Automatch** has its own card.
+- OGS games: **Ask for undo** (allow, decline, or withdraw your own request), **chat** with your opponent (earlier
+  messages show when you open the game), **Pause** / **Resume clock**, **Cancel game** at the very start (no result),
+  and **Rematch**. OGS new games get the same More options as KGS (handicap, komi, rules, time, private, invite a
+  player by name), a challenge sent to you shows as an invitation you can accept or decline, and **Automatch** pairs you
+  by board size, speed and rank range.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
