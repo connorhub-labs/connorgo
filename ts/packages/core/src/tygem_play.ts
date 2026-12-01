@@ -751,7 +751,12 @@ export class PlaySession {
       if (bok === 1) {
         this.unique.set(room, u32(d, 4 + 4 + 15 + 1 + 10 + 2));
         await this.send(101, be([room, 2], [0, 1], [0, 1]));
-      } else { await this.notice(`Couldn't join the game room (code ${bok})`); this.fixed = null; }
+      } else {
+        // seen with players in the Tygem Pro app: their room is on another Tygem server, so the number points elsewhere
+        await this.notice(bok === 2 ? "Couldn't join their game room — they're probably on a different Tygem server (the Tygem Pro app uses its own). Players in Tygem Lite or the Tygem website can play you."
+                                    : `Couldn't join the game room (code ${bok})`);
+        this.fixed = null;
+      }
     } else if (cmd === 102 || cmd === 103) {         // GAME_WHO_RSP / _EVENT_RSP
       const room = u16(d, 4);
       const out = this.pendingSettings.get(room), ev = this.joined.get(room);
