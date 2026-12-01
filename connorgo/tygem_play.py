@@ -456,6 +456,7 @@ class PlaySession:
         self.pending_settings = {}          # room -> settings (as host)
         self.unique = {}                    # room -> my unique id in that room
         self.host_rooms = set()
+        self.left_rooms = set()     # finished games' rooms we've left
         self.joined = {}                    # room -> Event: the invited player has entered my room
         self.games = {}                     # room -> HumanGame
         self.last_use = time.time()
@@ -631,7 +632,7 @@ class PlaySession:
         elif cmd == P["INVITE_RSP"]:
             await self.on_invite_rsp(d)
         elif cmd == P["CREATE_RSP"]:
-            room, bok, _ch, uid = struct.unpack_from(">HBBI", d, 4)
+            room, bok, _ch, uid = struct.unpack_from(">HBBI", d, 4) if len(d) >= 12 else (0, 0, 0, 0)
             who, self.creating = getattr(self, "creating", None), None      # the room is for this player
             if bok != 1:
                 await self.notice("Tygem couldn't create the game room")
@@ -775,6 +776,7 @@ class PlaySession:
         if pos == POS_GAMEJOIN:
             # "join my room": only from someone whose challenge we just accepted
             if self.fixed == frm.nick:
+                await self.leave_finished()
                 await self.send(P["JOIN_REQ"], struct.pack(">HBB", room, 0, 0) + bytes(12))
             return
         if pos not in SIZE_FOR_POS:
@@ -827,12 +829,29 @@ class PlaySession:
             return
         self.fixed = self.creating = frm.nick
         self.creating_t = time.time()
+        await self.leave_finished()     # Tygem won't make a new room while we're still in a finished game's room
         size = out["settings"].get("size", 19)
         setup = LINE_SETUP.get(size, 0)
         userdef = (0 | setup << 8) << 16
         body = (bytes([0, setup]) + bytes(12) + bytes([0, 255]) + struct.pack(">H", 0) + bytes([0, 0, 0, 0]) +
                 struct.pack(">HI", 0, userdef) + bytes([0, 0, size, 0]))
         await self.send(P["CREATE_REQ"], body)
+
+    async def leave_finished(self):
+        """Leave the rooms of finished games (the game stays in the list)."""
+        for room, g in list(self.games.items()):
+            if g.phase != "finished" or room in self.left_rooms:
+                continue
+            self.left_rooms.add(room)
+            try:
+                await self.send(P["UNJOIN_REQ"], struct.pack(">HBB", room, 0, 0))
+            except Exception as e:
+                log.info("Tygem room %s: not left: %s", room, e)
+
+    def live_game(self, room):
+        """a game still being played in this room (room numbers come round again)"""
+        g = self.games.get(room)
+        return g is not None and g.phase != "finished"
 
     async def offer_settings_soon(self, room):
         """As the room's host, send the game settings once the other player is in the room; give up (and leave
@@ -843,12 +862,12 @@ class PlaySession:
         except asyncio.TimeoutError:
             log.info("Tygem room %s: partner never joined", room)
         for wait in (30, 60):
-            if room in self.games or room not in self.pending_settings:
+            if self.live_game(room) or room not in self.pending_settings:
                 return
             await self.send_match_req(room)
             for _ in range(wait):
                 await asyncio.sleep(1)
-                if room in self.games or room not in self.pending_settings:
+                if self.live_game(room) or room not in self.pending_settings:
                     return
         out = self.pending_settings.pop(room, None)
         self.fixed = None
@@ -1038,6 +1057,7 @@ class PlaySession:
         self.fixed = None
         g = HumanGame(self, room, m, my_color, opp, host=room in self.host_rooms)
         self.games[room] = g
+        self.left_rooms.discard(room)
         await self.o.hub.broadcast(self.o.seeks_msg())
         await self.push(g)
         await self.o.refresh_overview()

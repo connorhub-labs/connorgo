@@ -1084,6 +1084,9 @@ export class PlaySession {
                                       Uint8Array.from([0, 0, 0, 0]), be([0, 2], [userdef, 4]), Uint8Array.from([0, 0, size, 0])));
   }
 
+  /** A game still being played in this room (room numbers come round again, so a finished one doesn't count). */
+  liveGame(room: number) { const g = this.games.get(room); return !!g && g.phase !== "finished"; }
+
   /** Leave the rooms of finished games (the game stays in the list). */
   async leaveFinished() {
     for (const [room, g] of this.games) {
@@ -1098,11 +1101,11 @@ export class PlaySession {
     const ev = this.joined.get(room);
     try { await withTimeout(ev!.promise, this.offerWaitMs, "never joined"); } catch { this.log(`Tygem room ${room}: partner never joined`); }
     for (const wait of [30, 60]) {
-      if (this.games.has(room) || !this.pendingSettings.has(room)) return;
+      if (this.liveGame(room) || !this.pendingSettings.has(room)) return;
       await this.sendMatchReq(room);
       for (let i = 0; i < wait; i++) {
         await sleep(1000);
-        if (this.games.has(room) || !this.pendingSettings.has(room)) return;
+        if (this.liveGame(room) || !this.pendingSettings.has(room)) return;
       }
     }
     const out = this.pendingSettings.get(room);
