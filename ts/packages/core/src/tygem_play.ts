@@ -287,7 +287,8 @@ export class HumanGame {
     try {
       if (x >= 0) {
         const data = ((c === 1 ? 0 : 1) << 15) | 1024 | ((x & 31) << 5) | (y & 31);
-        await this.s.send(P.MOVE_EX, be([this.room, 2], [data, 2], [this.s.unique.get(this.room) ?? 0, 4], [num, 2], [num + 1, 2]));
+        // the Tygem client sends the number of moves before this one and the gibo number (first move = 2)
+        await this.s.send(P.MOVE_EX, be([this.room, 2], [data, 2], [this.s.unique.get(this.room) ?? 0, 4], [num - 1, 2], [num + 1, 2]));
       } else {
         await this.s.send(P.MOVE, cat(be([this.room, 2], [this.owner, 1], [1, 1], [this.s.unique.get(this.room) ?? 0, 4], [num, 2], [0, 2]),
                                       utf8(`SKI 0 ${num + 1}\n`), new Uint8Array(1)));
@@ -884,8 +885,9 @@ export class PlaySession {
       const g = this.games.get(room);
       if (!g) return;
       if (cmd === P.MOVE_EX) {
+        // the gibo number is what the Tygem client itself goes by (first move = 2)
         const data = u16(d, 6), cnt = u16(d, 12), seq = u16(d, 14);
-        await g.onMove(cnt || seq - 1, data >> 15 ? 2 : 1, (data >> 5) & 31, data & 31);
+        await g.onMove(seq ? seq - 1 : cnt + 1, data >> 15 ? 2 : 1, (data >> 5) & 31, data & 31);
       } else if (cmd === P.MOVE) {
         const nul = d.indexOf(0, 16);
         const text = String.fromCharCode(...d.slice(16, nul < 0 ? d.length : nul));

@@ -197,7 +197,7 @@ class HumanGame:
         try:
             if x >= 0:
                 data = (0 if c == 1 else 1) << 15 | 1024 | (x & 31) << 5 | (y & 31)
-                await self.s.send(P["MOVE_EX"], struct.pack(">HHIHH", self.room, data, self.s.unique.get(self.room, 0), num, num + 1))
+                await self.s.send(P["MOVE_EX"], struct.pack(">HHIHH", self.room, data, self.s.unique.get(self.room, 0), num - 1, num + 1))
             else:
                 txt = f"SKI 0 {num + 1}\n".encode()
                 await self.s.send(P["MOVE"], struct.pack(">HBBIHH", self.room, self.owner, 1, self.s.unique.get(self.room, 0), num, 0) + txt + b"\0")
@@ -669,7 +669,7 @@ class PlaySession:
             if cmd == P["MOVE_EX"]:
                 _room, data, uid, cnt, seq = struct.unpack_from(">HHIHH", d, 4)
                 col = 2 if data >> 15 else 1
-                await g.on_move(cnt or seq - 1, col, (data >> 5) & 31, data & 31)
+                await g.on_move(seq - 1 if seq else cnt + 1, col, (data >> 5) & 31, data & 31)
             elif cmd == P["MOVE"]:
                 _room, _own, _br, uid, cnt, _r = struct.unpack_from(">HBBIHH", d, 4)
                 for line in d[16:].split(b"\0")[0].decode("latin-1").splitlines():
