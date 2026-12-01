@@ -39,7 +39,8 @@ install sees it within a day.
   playing; two passes in a row also end the game with Fox's count), **chat** with your opponent, and **Rematch** at the
   end (a rematch request to you shows as an invitation). You're told when your invitation is declined and when your
   opponent loses their connection. Komi and winning margins now show in points (Fox counts Chinese-rules games in
-  stones, so they showed half). A very short game shows as void, as Fox scores it.
+  stones, so they showed half). A game picked up again after ConnorGo restarts shows its moves so far (it started from
+  an empty board). A very short game shows as void, as Fox scores it.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
