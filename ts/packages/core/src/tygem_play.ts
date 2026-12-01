@@ -640,6 +640,8 @@ export class PlaySession {
   links = new Map<number, WorkerLink>();
   loginKey = new Uint8Array(4);
   loginId = "";
+  /** room -> the colour we accepted in the host's settings */
+  agreedColour = new Map<number, string>();
   fixedSize = 19;
   outgoing = new Map<string, Json>();
   fixed: string | null = null;
@@ -1138,7 +1140,11 @@ export class PlaySession {
     const rBlk = body.slice(nickAt, nickAt + 12), sBlk = body.slice(nickAt + 12, nickAt + 24);
     body.set(sBlk, nickAt); body.set(rBlk, nickAt + 12);
     const dsAt = 32 + 2 + 2 + 4;
-    if (body[dsAt] === 0 || body[dsAt] === 1) body[dsAt] ^= 1;
+    if (body[dsAt] === 0 || body[dsAt] === 1) {
+      body[dsAt] ^= 1;
+      // the colour we agreed to: the Tygem app's start notice (MATCH_IND) doesn't say it the way ConnorGo's does
+      if (accept) this.agreedColour.set(m.room, body[dsAt] === 0 ? "black" : "white");
+    }
     body[dsAt + 3] = accept ? 1 : 0;
     await this.send(P.MATCH_RSP, body);
     if (!accept) { this.fixed = null; await this.send(P.UNJOIN_REQ, be([m.room, 2], [0, 1], [0, 1])); }
@@ -1198,7 +1204,8 @@ export class PlaySession {
     if (me !== m.r_nick && me !== m.s_nick) return;
     const iAmSender = m.s_nick === me;
     const senderWhite = m.dolsel === 1;
-    const myColor = iAmSender === senderWhite ? "white" : "black";
+    const myColor = this.agreedColour.get(room) ?? (iAmSender === senderWhite ? "white" : "black");
+    this.agreedColour.delete(room);
     const oppNick = iAmSender ? m.r_nick : m.s_nick;
     const off = iAmSender ? 8 : 8 + 16;
     const opp = new Person(d.slice(off, off + 15), d[off + 15], oppNick, 0);
