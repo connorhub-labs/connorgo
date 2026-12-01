@@ -102,7 +102,7 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    {email (or login), password} (it answers 500 now and then: try again). /games/mygames, /games/gamedetail/<gid>
    (players: Black first; status 0/2; results 2 won, 0 lost; onmove is a plid; moves[0] is "<komi>|…"),
    POST /games/sendmove {gameid, jmove, nmove = entries in moves} (409 when stale), jmove = column + row from the
-   BOTTOM ("cc" is C3; the SGF has it as cg), "pass", "resign". After two passes Little Golem counts (area, all stones
+   BOTTOM ("cc" is C3; the SGF has it as cg), "pass", "resign" (only on your own turn: otherwise 409). After two passes Little Golem counts (area, all stones
    alive) within a few minutes. Invitations: GET/POST /invitations {player plid, gtype go19, variant GO9/GO13/DEFAULT,
    first_player 1 inviter / 2 invited, rated, random_setup, message}; POST /invitations/<id>/response {accept} (only
    the invited player). POST /players/search {name}; POST /games/message {gameid, message}; /gameexport/<gid> gives

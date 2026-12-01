@@ -96,6 +96,7 @@ test("Little Golem: sign in, my games, moves (with a stale count retried), invit
   assert.deepEqual(sent.slice(-2).map((s) => s.nmove), [2, 3]);
   assert.deepEqual(a.norm(2574512).moves, [[2, 6], [6, 2], [4, 4]]);
   await assert.rejects(a.act("move", { game_id: "2574512", x: 1, y: 1 }), /your opponent's turn/);
+  await assert.rejects(a.act("resign", { game_id: "2574512" }), /only lets you resign on your turn/);
   game = GAME(["cc", "gg", "ee", "dd"]);
   await a.act("pass", { game_id: "2574512" });
   assert.equal(sent.at(-1).jmove, "pass");
