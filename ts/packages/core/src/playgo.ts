@@ -339,6 +339,8 @@ export class PlayGo implements Adapter {
       g._recv = now();
       const was = g.pendingUndo;
       g.pendingUndo = ty === "gamePaused" ? (d.undoRequest ?? null) : null;
+      // after a decline PlayGo ignores another request for the same move
+      if (ty === "gameResumed" && was && d.undoOutcome === "declined") g._undoDeclined = { by: was.by, at: (g.moves || []).length };
       if (ty === "gameResumed" && was && d.undoOutcome === "declined" && was.by === (this.user || {}).id)
         await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo: your opponent declined the undo" });
       await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
@@ -347,7 +349,7 @@ export class PlayGo implements Adapter {
       if (g && Array.isArray(d.moves)) {
         // an undo was allowed: PlayGo sends the moves left
         g.moves = d.moves.map((m: Json) => ({ x: m.x ?? -1, y: m.y ?? -1, color: m.color ?? null }));
-        g.pendingUndo = null;
+        g.pendingUndo = null; g._undoDeclined = null;
         for (const k of ["blackTime", "whiteTime", "lastMoveTime", "capturedBlackByWhite", "capturedWhiteByBlack"]) if (k in d) g[k] = d[k];
         g.turn = d.playerTurn ?? d.turn ?? g.turn;
         g._recv = now();
@@ -457,13 +459,18 @@ export class PlayGo implements Adapter {
     };
   }
 
-  /** Undo, pausing, cancelling and force count, for games against a person (TS-only keys). */
+  undoBlocked(g: Json): boolean {
+    const dd = g._undoDeclined;
+    return Boolean(dd && dd.by === (this.user || {}).id && dd.at === (g.moves || []).length);
+  }
+
+  /** Undo, pausing, cancelling and force count, for games against a person. */
   peopleExtras(g: Json): Json {
     const me = this.myColor(g);
     const pl = g.players || {};
     if (!me || g.botRank || (pl.black || {}).isBot || (pl.white || {}).isBot) return {};
     const friend = Boolean(g.isFriendGame);
-    const caps = { ...PLAYGO_CAPS, undo: friend, pause: friend };
+    const caps = { ...PLAYGO_CAPS, undo: friend && !this.undoBlocked(g), pause: friend };
     const pu = g.pendingUndo;
     let undo: Json = null;
     if (pu) {
@@ -617,6 +624,7 @@ export class PlayGo implements Adapter {
         const me = this.myColor(g);
         if (!g.isFriendGame) throw new Error("PlayGo allows undo only in games from a challenge");
         if (g.pendingUndo) throw new Error("There's already an undo request open");
+        if (this.undoBlocked(g)) throw new Error("Your opponent declined — you can ask again after the next move");
         const mv = g.moves || [], c = me === "black" ? 1 : 2;
         // like PlayGo's own button: back to before your last move (it must be one of the last two)
         let target = -1;

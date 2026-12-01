@@ -363,6 +363,8 @@ class PlayGo:
             g["_recv"] = time.time()
             was = g.get("pendingUndo")
             g["pendingUndo"] = d.get("undoRequest") if ty == "gamePaused" else None
+            if ty == "gameResumed" and was and d.get("undoOutcome") == "declined":
+                g["_undoDeclined"] = {"by": was.get("by"), "at": len(g.get("moves") or [])}   # PlayGo ignores another ask for the same move
             if ty == "gameResumed" and was and d.get("undoOutcome") == "declined" and was.get("by") == (self.user or {}).get("id"):
                 await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo: your opponent declined the undo"})
             await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
@@ -371,7 +373,7 @@ class PlayGo:
             if g is not None and isinstance(d.get("moves"), list):
                 # an undo was allowed: PlayGo sends the moves left
                 g["moves"] = [{"x": mv.get("x", -1), "y": mv.get("y", -1), "color": mv.get("color")} for mv in d["moves"]]
-                g["pendingUndo"] = None
+                g["pendingUndo"] = g["_undoDeclined"] = None
                 g.update({k: d[k] for k in ("blackTime", "whiteTime", "lastMoveTime", "capturedBlackByWhite", "capturedWhiteByBlack") if k in d})
                 g["turn"] = d.get("playerTurn", d.get("turn", g.get("turn")))
                 g["_recv"] = time.time()
@@ -482,6 +484,10 @@ class PlayGo:
                 "me": self.my_color(g), "url": f"https://www.playgo.gg/play/game/{gid}", "can_mark": False,
                 **self.people_extras(g)}
 
+    def undo_blocked(self, g):
+        dd = g.get("_undoDeclined")
+        return bool(dd and dd.get("by") == (self.user or {}).get("id") and dd.get("at") == len(g.get("moves") or []))
+
     def people_extras(self, g):
         """Undo, pausing, cancelling and force count, for games against a person."""
         me = self.my_color(g)
@@ -489,7 +495,7 @@ class PlayGo:
         if not me or g.get("botRank") or (pl.get("black") or {}).get("isBot") or (pl.get("white") or {}).get("isBot"):
             return {}
         friend = bool(g.get("isFriendGame"))
-        caps = dict(PLAYGO_CAPS, undo=friend, pause=friend)
+        caps = dict(PLAYGO_CAPS, undo=friend and not self.undo_blocked(g), pause=friend)
         pu, undo = g.get("pendingUndo"), None
         if pu:
             mine = pu.get("by") == (self.user or {}).get("id")
@@ -682,6 +688,8 @@ class PlayGo:
                 raise RuntimeError("PlayGo allows undo only in games from a challenge")
             if g.get("pendingUndo"):
                 raise RuntimeError("There's already an undo request open")
+            if self.undo_blocked(g):
+                raise RuntimeError("Your opponent declined — you can ask again after the next move")
             mv, c = g.get("moves") or [], 1 if self.my_color(g) == "black" else 2
             # like PlayGo's own button: back to before your last move (it must be one of the last two)
             target = next((i for i in range(len(mv) - 1, max(len(mv) - 3, -1), -1) if mv[i].get("color") == c), -1)
