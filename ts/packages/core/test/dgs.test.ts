@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { DGS, dgsComments, parseSgf, rk, dgsRank, untable, parseAllGames, pickStats } from "../src/dgs";
+import { DGS, dgsComments, dgsError, parseSgf, rk, dgsRank, untable, parseAllGames, pickStats } from "../src/dgs";
 import { fakePlatform, fakeClient, until } from "./fake";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "dgs.json"), "utf8"));
@@ -119,4 +119,11 @@ test("a wrong DGS password is reported", async () => {
   } finally {
     await dgs.stop();
   }
+});
+
+test("DGS errors read as words", () => {
+  assert.equal(dgsError("x", "QuickHandlerGame.prepare(179406,1512964).check.miss_handicap(179406,move,0,2)"), "Place your handicap stones first");
+  assert.equal(dgsError("x", "QuickHandlerGame.prepare(1,2).check.status.finished"), "The game is already over");
+  assert.equal(dgsError("ko", ""), "That's a ko: play elsewhere first");
+  assert.equal(dgsError("odd_thing", "something new"), "DGS: something new");
 });

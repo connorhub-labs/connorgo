@@ -1304,7 +1304,7 @@ function renderActions(){
       h+=`<button class="b quiet" id="a-res" style="grid-column:1/-1">Resign…</button>`;
     } else stt.innerHTML=`Watching live · move ${g.moves.length}`+(g.clock&&g.clock.to_move?` · ${g.clock.to_move==="black"?esc(g.black.name):esc(g.white.name)} to play`:"");
   } else if(g.phase==="stone removal"){
-    stt.innerHTML=`<b>Scoring.</b> Dead stones are marked ✕.`+(g.me?` Tap a stone to mark it dead or alive, then Accept.`:"");
+    stt.innerHTML=`<b>Scoring.</b> Dead stones are marked ✕.`+(g.me?(g.server==="dgs"?` Tap a stone to change it: each change goes to your opponent, who accepts or changes it back. Accept when you agree.`:` Tap a stone to mark it dead or alive, then Accept.`):"");
     if(g.me){ h+=`<button class="b pri" id="a-acc">Accept score</button>`+(g.server==="ogs"?`<button class="b" id="a-rej">Resume play</button>`:""); }
   } else if(g.phase==="finished"){
     const w=g.winner? (g.winner==="black"?g.black.name:g.white.name):null;

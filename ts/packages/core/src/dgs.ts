@@ -50,6 +50,25 @@ export function dgsComments(txt: string, black: string, white: string): { node: 
   return out;
 }
 
+/** DGS errors in words; its messages are internal checks like "QuickHandlerGame.prepare(1,2).check.miss_handicap(...)". */
+export function dgsError(code: string, msg: string): string {
+  const t = `${code} ${msg}`;
+  const known: [RegExp, string][] = [
+    [/miss_handicap/, "Place your handicap stones first"],
+    [/status\.finished/, "The game is already over"],
+    [/not_your_turn|check\.move_uid/i, "It's not your turn"],
+    [/illegal_position/, "That point is taken or off the board"],
+    [/\bsuicide\b/, "That move would be suicide"],
+    [/\bko\b/, "That's a ko: play elsewhere first"],
+    [/early_pass/, "You can't pass yet"],
+    [/invalid_action.*delete|tried to delete/, "It's too late to delete this game (only in its first 10 moves)"],
+    [/wrong_number_of_handicap_stone/, "That's the wrong number of handicap stones"],
+    [/move_id/, "The game moved on in the meantime: check the board and try again"],
+  ];
+  for (const [re, words] of known) if (re.test(t)) return words;
+  return `DGS: ${msg || code}`;
+}
+
 /** DGS rating like '3k (-7%)' -> '3k'; numbers or empty -> ''. */
 export const rk = (v: unknown) => (typeof v === "string" && v ? v.split(" ")[0] : "");
 
@@ -253,7 +272,7 @@ export class DGS implements Adapter {
       if (!isObj(d)) throw new Error(`DGS sent something unexpected (${r.status})`);
       if (gid !== undefined) this.hub.gamelog.raw(this.name, gid, "in", { resp: d });
       if (d.error === "not_logged_in" && attempt === 1) { await this.login(); continue; }
-      if (d.error) throw new Error(`DGS: ${d.error_msg || d.error}`);
+      if (d.error) throw new Error(dgsError(String(d.error), String(d.error_msg || "")));
       return untable(d);
     }
     throw new Error("DGS: not signed in");
@@ -425,6 +444,11 @@ export class DGS implements Adapter {
     if (["move", "pass", "resign", "mark_dead", "accept_score"].includes(op)) {
       const gid = pyInt(m.game_id);
       const info = (await this.load(gid)).info;
+      // marking stones on DGS is your answer too, so the game can already be over when you tap Accept
+      if (op === "accept_score" && info.status === "FINISHED") {
+        await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+        return null;
+      }
       const mid = String(info.move_id);
       const msg = this.pendingMsg.get(gid);
       const base: Record<string, string> = { obj: "game", gid: String(gid), move_id: mid };
