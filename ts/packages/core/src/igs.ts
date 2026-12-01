@@ -423,6 +423,21 @@ export class IGS implements Adapter {
       }
       return;
     }
+    // the count after both players typed 'done' (with 'toggle quiet' on, the {Game N: ...} result line doesn't come)
+    m = /^20 (\S+) \(W:O\):\s*(-?[\d.]+) to (\S+) \(B:#\):\s*(-?[\d.]+)/.exec(line);
+    if (m) {
+      const [wn, ws, bn, bs] = [m[1], parseFloat(m[2]), m[3], parseFloat(m[4])];
+      const gid = [...this.mine].find((id) => { const g = this.games.get(id); return g && g.white === wn && g.black === bn && g.phase !== "finished"; });
+      if (gid !== undefined) {
+        const g = this.games.get(gid)!;
+        const d = Math.round((ws - bs) * 10) / 10;
+        g.phase = "finished";
+        g.result = d > 0 ? `W+${d}` : d < 0 ? `B+${-d}` : "Jigo";
+        await this.pushGame(gid);
+        this.refreshOverview();
+      }
+      return;
+    }
     m = /^51 Say in game (\d+)/.exec(line);
     if (m) { this.sayGame = parseInt(m[1], 10); return; }
     m = /^19 \*(\S+)\*: ?(.*)$/.exec(line);

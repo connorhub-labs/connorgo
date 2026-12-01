@@ -194,8 +194,11 @@ test("IGS: undo (ask, allow, decline), say and add time from the telnet lines", 
   // add time
   await g.act("add_time", { game_id: 16, seconds: 60 });
   assert.equal(sent.at(-1), "addtime 1");
+  // the count after both 'done': black wins by 5.5 (white's score includes IGS's negative komi)
+  g.games.get(16)!.phase = "stone removal";
+  await g.onLine("20 xeno (W:O): -5.5 to chris (B:#):  0.0");
+  assert.deepEqual([g.norm(16).phase, g.norm(16).winner, g.norm(16).outcome], ["finished", "black", "B+5.5"]);
   // rematch asks for the other colour with the same settings
-  g.games.get(16)!.phase = "finished";
   await g.act("rematch", { game_id: 16 });
   assert.equal(sent.at(-1), "match xeno W 9 1 10");
 });

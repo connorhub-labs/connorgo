@@ -1278,6 +1278,7 @@ function renderActions(){
   if(g.phase==="play"){
     if(g.me){
       stt.innerHTML = (g.clock&&g.clock.paused) ? `<b>Clock paused.</b> Either player can resume it.` : myTurn(g) ? `<span class="turn">Your move</span> — tap a point, then tap again (or Confirm) to play`+(S.sel?` · <b>${coord(g,S.sel[0],S.sel[1])}</b>`:"") : "Waiting for opponent…";
+      if(g.server==="igs" && g.moves.length && g.moves[g.moves.length-1][0]<0) stt.innerHTML+=`<div class="sub">IGS starts counting after three passes in a row.</div>`;
       h+=`<button class="b pri" id="a-conf" ${S.sel&&myTurn(g)?"":"disabled"}>Confirm${S.sel?" "+coord(g,S.sel[0],S.sel[1]):""}</button>`;
       h+=`<button class="b" id="a-pass" ${myTurn(g)?"":"disabled"}>Pass</button>`;
       const caps=g.caps||{};
