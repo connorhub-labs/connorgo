@@ -864,7 +864,7 @@ export class PlaySession {
     if ([...this.games.values()].some((g) => ["play", "stone removal", "ending"].includes(g.phase))) throw new Error("Finish your current Tygem game first");
     const size = settings.size ?? 19;
     if (!(size in POS_FOR_SIZE)) throw new Error("Tygem games are 19×19, 13×13 or 9×9");
-    this.outgoing.set(nick, { person: u.person, settings, t: now() });
+    this.outgoing.set(u.person.nick, { person: u.person, settings, t: now() });
     await this.send(P.INVITE_REQ, this.inviteBody(u.person, POS_FOR_SIZE[size]));
     await this.o.hub.broadcast(this.o.seeksMsg());
   }
