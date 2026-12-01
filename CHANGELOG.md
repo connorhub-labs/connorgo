@@ -24,6 +24,10 @@ install sees it within a day.
   and **Rematch**. OGS new games get the same More options as KGS (handicap, komi, rules, time, private, invite a
   player by name), a challenge sent to you shows as an invitation you can accept or decline, and **Automatch** pairs you
   by board size, speed and rank range.
+- IGS games: **Ask for undo** (declining makes it a no-undo game, as IGS does), **chat** with your opponent,
+  **Give 1 min**, and **Rematch** with the same board and clock. A game that ends by counting now shows its result (it
+  stayed in scoring), an accepted challenge no longer stays in the list, and the board says IGS starts counting after
+  three passes in a row.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and

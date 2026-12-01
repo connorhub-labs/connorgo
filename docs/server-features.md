@@ -105,3 +105,9 @@ left, cancel at the start, handicap/komi/rules/private/custom time, challenge a 
 (`/players/{id}/challenge`), direct challenges to you (`notification` type `challenge`, accept via
 `/me/challenges/{id}/accept`, decline via DELETE), rematch, automatch (the two test accounts matched each other).
 Not built: conditional moves (correspondence), spectator-only chat.
+
+IGS: undo via `toggle newundo on` + `undoplease` / `undo` / `noundo` (a decline makes the game no-undo), `say` both ways
+(own lines aren't echoed; IGS adds an automatic "Hi!" on each player's first move), `addtime`, rematch, three passes
+start counting, the `20` score line ends a counted game. Not available: adjourn ("That command is currently disabled"),
+handicap/komi in these games ("Handicap and komi are disable"), choosing colour when ranks differ (the weaker player
+gets Black).
