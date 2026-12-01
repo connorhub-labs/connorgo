@@ -53,7 +53,9 @@ install sees it within a day.
   from a challenge: **Ask for undo** (if declined, PlayGo lets you ask again after 30 seconds), and **Pause** /
   **Resume clock**. **Force count** when PlayGo judges the game decided, and **Cancel game** in an automatch game
   before both players have moved. Handicap games start with White to move, and games counted by PlayGo show the
-  winning margin (it was blank). PlayGo has emotes but no chat, so there's no chat box.
+  winning margin (it was blank). **Emotes**: send the ones on your PlayGo emote wheel (the four free ones if you
+  haven't set one), one every 10 seconds, until 15 seconds after the game ends; your opponent's show on their name
+  for a few seconds. PlayGo has no chat, so there's no chat box.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and

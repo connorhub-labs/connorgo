@@ -91,7 +91,12 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    ignores another ask for 30 s); pauseGame / resumeGame (either player resumes). abort works only in automatch
    games before both have moved ("friend games must wait 5 hours"). forceCount when forceCountAvailable for your
    colour. Handicap: initialStones, initialPlayerTurn 1 = White first. gameEnd score is {black, white, margin}.
-   PlayGo has emotes (emoteId) but no chat.
+   PlayGo has emotes but no chat. Send `{action:"emote", gameId, emoteId}`; both players get
+   `{type:"emote", gameId, color:"black"|"white", emoteId, ts}` (your own comes back too). The app allows one every 10 s,
+   and for 15 s after the end. Emote ids are `<kind>_<character>` (wave/confused/sad/cheer); everyone has
+   wave_sheep, confused_jester, cheer_medusa and sad_dragon; others are unlocked on the Reward Track (some need the paid
+   pass), and `/me` `emoteWheel` (4 slots, null = empty) lists what the player picked. Hiding emotes is
+   `{action:"emoteMute", gameId, muted}`; `{type:"emoteMuteState", gameId, off:[colours]}` then stops both sides sending.
 5. **Conditional moves** (OGS only) — bigger; worth it for correspondence players later.
 
 ## Sources
