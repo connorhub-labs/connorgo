@@ -33,7 +33,7 @@ test("each server is play, watch or hidden; hidden ones don't run, and the choic
   const cat = (hub.status() as any).catalog;
   assert.deepEqual(cat.map((c: any) => c.key), ["ogs", "kgs", "igs", "dgs", "playgo", "fox", "tygem", "playok", "yike"]);
   assert.deepEqual(cat.find((c: any) => c.key === "playok"),
-    { key: "playok", label: "PlayOK", kinds: ["live"], play: false, watch: true, guest: true, experimental: true, mode: "hidden", on: false });
+    { key: "playok", label: "PlayOK", kinds: ["live"], play: true, watch: true, guest: true, experimental: true, mode: "hidden", on: false });
   assert.deepEqual(cat.find((c: any) => c.key === "dgs"),
     { key: "dgs", label: "DGS", kinds: ["correspondence"], play: true, watch: true, guest: false, experimental: false, mode: "play", on: true });
   assert.equal(cat.find((c: any) => c.key === "fox").mode, "hidden");

@@ -71,7 +71,7 @@ test("PlayOK: connects as a guest, lists tables with two players, watches one li
   assert.deepEqual([...a.watching.keys()], [150]);
   await a.act("close", { game_id: "150" });
   assert.deepEqual(ws.sent.at(-1), { i: [73, 150] });
-  await assert.rejects(a.act("move", { game_id: "131", x: 1, y: 1 }), /only watches/);
+  await assert.rejects(a.act("move", { game_id: "131", x: 1, y: 1 }), /Save a PlayOK login/);
   await a.stop();
 });
 

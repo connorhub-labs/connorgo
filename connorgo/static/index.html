@@ -235,6 +235,7 @@ const SIGNUP={ogs:["https://online-go.com/register","Free, instant. Signed up wi
   dgs:["https://www.dragongoserver.net/register.php","Free. Turn-based games only."],
   playgo:["https://www.playgo.gg/","Free. Email + password works directly; signed up with Google? Paste your PlayGo session instead (steps below). Guests can watch."],
   fox:["https://www.foxwq.com/","Make the account in the Fox app with email or phone + a password. Signed up with WeChat, QQ or Apple? Set a password in the Fox app first. Watching works without one."],
+  playok:["https://www.playok.com/en/register.phtml","Free. Watching works without one. New PlayOK accounts can't chat at first."],
   tygem:["http://www.tygemgo.com/emember/member.asp?pn=2","Free, on Tygem's international site (no Korean phone check). User ID and password: 10 characters or fewer each. The site is plain http, so use a password you don't use anywhere else."]};
 const signupLink=(k,txt)=>`<a href="${SIGNUP[k][0]}" target="_blank" rel="noopener" style="color:var(--accent)">${txt||"Create a free "+LABEL[k]+" account"}</a>`;
 function accountsCard(){
@@ -894,11 +895,18 @@ function renderPlay(){
       <label class="f">Your colour<select id="fi_color"><option value="automatic">Random</option><option value="black">Black</option><option value="white">White</option></select></label>
       <label class="f">Handicap<select id="fi_hc">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?n+" stones":"None"}</option>`).join("")}</select></label></div>
       <div class="actions"><button class="b pri" id="finv">Send challenge</button></div></div>`;
+  else if(k==="playok") top=`<div id="invites"></div><div class="card"><b>Open a table on PlayOK</b><div class="sub" style="margin-bottom:8px">PlayOK games are played at tables. ConnorGo opens one and sits you at it; the game starts when someone sits in the other seat (and presses start in PlayOK). Name a player to make the table private and invite them. AGA rules, komi 5.5; after the main time, 25 stones in each byo-yomi period. Keep this page open while you wait.</div>
+      <div class="grid2"><label class="f">Board<select id="pk_size">${[19,13,9].map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
+      <label class="f">Main time<select id="pk_main">${[1,2,3,5,7,10,15,20,30,60].map(m=>`<option value="${m}"${m===15?" selected":""}>${m} min</option>`).join("")}</select></label>
+      <label class="f">Byo-yomi (25 stones in)<select id="pk_byo">${[1,2,3,5,7,10,20].map(m=>`<option value="${m}"${m===5?" selected":""}>${m} min</option>`).join("")}</select></label>
+      <label class="f">Invite (PlayOK name, optional)<input id="pk_opp" autocomplete="off" autocapitalize="off"></label></div>
+      <label class="f" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="pk_rated" checked style="width:auto"> Rated</label>
+      <div class="actions"><button class="b pri" id="pkopen">Open table</button></div></div>`;
   else if(k==="igs") top=`<div class="card"><b>Play on IGS</b><div class="sub" style="margin-bottom:8px">IGS has no open-game board. Either challenge someone below (players marked “looking for a game” are listed first), or tap <b>Put me up for a game</b> to show a ! by your name so others challenge you — their requests appear at the top. Choose the game settings first; they're used for challenges you send. When your ranks differ, IGS gives Black to the weaker player whatever colour you pick.</div>${formHTML("s_")}
       <div class="actions"><button class="b pri" id="post">Put me up for a game</button></div></div>`;
   else if(k==="tygem") top=`<div class="card"><b>Play people on Tygem</b><div class="sub" style="margin-bottom:8px">Pick the settings, then tap <b>Challenge</b> next to a player. Challenges from others show at the top for only a few seconds — Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.</div>${formHTML("s_")}</div>`;
   else top=`<div class="card"><b>DGS waiting room</b><div class="sub">Turn-based game offers. Tap Join to start one. (New offers can only be posted on dragongoserver.net.)</div></div>`;
-  el.innerHTML=srvNote(k,true)+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":"Open games"} on ${l}</h2>
+  el.innerHTML=srvNote(k,true)+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":"Open games"} on ${l}</h2>
       ${k==="igs"||k==="tygem"?igsFilterHTML():""}<div class="row" style="gap:8px;margin-bottom:8px${k==="igs"||k==="tygem"?";display:none":""}"><select id="fs"><option value="all">All sizes</option>${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select>
       ${k==="ogs"||k==="kgs"?`<select id="fsp"><option value="all">All speeds</option><option>live</option><option>blitz</option><option>rapid</option><option>correspondence</option></select>`:""}
       ${PULL.has(k)&&k!=="igs"?`<button class="b" id="sref">Refresh</button>`:""}</div>
@@ -910,6 +918,9 @@ function renderPlay(){
           return submit(k==="igs"?"Marking you as looking":v.opponent?"Sending invitation":"Posting game","create_seek",v,
             k==="igs"?"You're up ✓ — challenges will show at the top":v.opponent?`Invitation sent ✓ — the game starts when ${v.opponent} accepts`:"Game posted ✓ — waiting for an opponent"); })()
           .then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{});
+  if($("#pkopen")) $("#pkopen").onclick=()=>{ const opp=$("#pk_opp").value.trim();
+      submit(opp?"Opening a table and inviting "+opp:"Opening a table","create_seek",{size:+$("#pk_size").value,main_time:+$("#pk_main").value*60,byo_minutes:+$("#pk_byo").value,rated:$("#pk_rated").checked,opponent:opp||undefined},
+        opp?`Table open ✓ — ${opp} is invited; the game opens when they sit down`:"Table open ✓ — waiting for an opponent").catch(()=>{}); };
   if($("#finv")) $("#finv").onclick=()=>{ const opp=$("#fi_opp").value.trim(); if(!opp){ toast(`Enter their ${l} name`,"bad",4000); return; }
       const v={opponent:opp,size:+$("#fi_size").value,main_time:Math.round(+($("#fi_main").value||5)*60),color:$("#fi_color").value,handicap:+$("#fi_hc").value};
       if($("#fi_inc")) v.increment=+($("#fi_inc").value||0); else { v.byo_time=+($("#fi_byo").value||30); v.byo_periods=+($("#fi_per").value||3); }
@@ -1021,10 +1032,10 @@ function renderSeeks(){
   box.innerHTML=igsCount+ss.slice(0,pl?200:80).map(s=>{
     const can = s.can!==false && (s.mine || mr==null || s.min_rank==null || (mr>=s.min_rank-0.5 && mr<=s.max_rank+0.5));
     let btn;
-    if(s.mine) btn=`<button class="b danger" data-cancel="${esc(s.id)}">Cancel</button>`;
+    if(s.mine) btn=`<button class="b danger" data-cancel="${esc(s.id)}">${k==="playok"?"Leave table":"Cancel"}</button>`;
     else if(s.request) btn=`<button class="b pri" data-acc="${esc(s.id)}">Accept</button><button class="b" data-cancel="${esc(s.id)}">Decline</button>`;
     else if(s.player) btn=`<button class="b pri" data-acc="${esc(s.id)}">Challenge</button>`;
-    else btn=`<button class="b pri" data-acc="${esc(s.id)}" ${can?"":"disabled"}>${k==="dgs"?"Join":"Accept"}</button>`;
+    else btn=`<button class="b pri" data-acc="${esc(s.id)}" ${can?"":"disabled"}>${k==="dgs"?"Join":k==="playok"?"Sit down":"Accept"}</button>`;
     const sub = (s.player||s.id==="looking") ? `${esc(s.time)}` : s.request ? `${esc(s.size)}` : `${esc(s.size)} · ${esc(s.speed)} · ${esc(s.time)}${s.rules?" · "+esc(s.rules):""}${s.handicap>0?" · H"+s.handicap:""}${s.name?" · "+esc(s.name):""}`;
     return `<div class="card row"><div class="grow"><div><b>${esc(s.user)}</b> <span class="sub">${esc(s.rank)}</span>${s.ranked&&!s.player&&!s.request?' <span class="pill">ranked</span>':""}${s.request?(s.offer?' <span class="pill ok">game settings — accept?</span>':' <span class="pill ok">wants to play you</span>'):""}</div>
       <div class="sub">${sub}</div></div><div class="row" style="gap:6px">${btn}</div></div>`}).join("");
@@ -1348,6 +1359,12 @@ function renderActions(){
       if(caps.cancel && g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
       h+=`<button class="b quiet" id="a-res" style="grid-column:1/-1">Resign…</button>`;
     } else stt.innerHTML=`Watching live · move ${g.moves.length}`+(g.clock&&g.clock.to_move?` · ${g.clock.to_move==="black"?esc(g.black.name):esc(g.white.name)} to play`:"");
+  } else if(g.phase==="stone removal" && g.server==="playok"){
+    const pc=g.pok_count;
+    stt.innerHTML=`<b>Counting.</b> Dead stones are marked ✕. `+(!g.me?"":pc==="mark"?`Your turn: tap your opponent's dead groups, then <b>Done</b>. <b>Keep playing</b> goes back to the game.`
+      :pc==="agree"?`Your opponent marked the dead groups. Agree, or say no to go back to the game.`:`Waiting for your opponent.`);
+    if(g.me && pc==="mark") h+=`<button class="b pri" id="a-acc">Done</button><button class="b" id="a-rej">Keep playing</button>`;
+    if(g.me && pc==="agree") h+=`<button class="b pri" id="a-acc">Agree</button><button class="b" id="a-rej">No — keep playing</button>`;
   } else if(g.phase==="stone removal"){
     stt.innerHTML=`<b>Scoring.</b> Dead stones are marked ✕.`+(g.me?(g.server==="dgs"?` Tap a stone to change it: each change goes to your opponent, who accepts or changes it back. Accept when you agree.`:` Tap a stone to mark it dead or alive, then Accept.`):"");
     if(g.me){ h+=`<button class="b pri" id="a-acc">Accept score</button>`+(g.server==="ogs"||g.server==="tygem"?`<button class="b" id="a-rej">${g.server==="tygem"?"Don't accept — keep playing":"Resume play"}</button>`:""); }
