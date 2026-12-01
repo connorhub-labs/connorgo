@@ -58,6 +58,12 @@ install sees it within a day.
   for a few seconds. PlayGo has no chat, so there's no chat box.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
+- PlayOK (experimental) now plays too, with a saved PlayOK login: **Open a table** (board, main time, byo-yomi,
+  rated or not), optionally inviting a player by name (the table is then private), or **Sit down** at a table where
+  someone is waiting. Invitations to you show with Accept / Ignore. In the game: moves, pass, resign, **Ask for undo**
+  (and answer your opponent's), counting the PlayOK way (the player to move marks the dead groups, then the other
+  agrees or goes back to play), **Rematch**, and leaving the table afterwards. New PlayOK accounts can't chat at
+  first; PlayOK says so when you try.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
   iPhone/iPad apps** that run everything on the phone itself, so you don't need a computer that stays on.
 - The computer downloads carry everything they need: setup takes seconds and downloads nothing more. New: a Linux

@@ -7,7 +7,7 @@ Researched 2026-11-30 for ConnorGo's play mode. "ConnorGo" is what the app suppo
 
 | | OGS | KGS | IGS (Pandanet) | DGS | Fox | Tygem | PlayGo | PlayOK | ConnorGo today |
 |---|---|---|---|---|---|---|---|---|---|
-| Undo request | ✓ ask, opponent accepts (`game/undo/request`, `game/undo/accept`); only shown when it isn't your turn [1] | ✓ ask, opponent accepts or ignores (`GAME_UNDO_REQUEST` / `GAME_UNDO_ACCEPT`) [2][3] | ✓ `undoplease`; opponent answers `undo` or `noundo` (then the game becomes no-undo) [4] | ✗ (turn-based; no undo) | ✓ 悔棋 [6] | ✓ (asked for by the opponent; ConnorGo declines automatically today) | ? | ✓ (in PlayOK's client) | ✗ |
+| Undo request | ✓ ask, opponent accepts (`game/undo/request`, `game/undo/accept`); only shown when it isn't your turn [1] | ✓ ask, opponent accepts or ignores (`GAME_UNDO_REQUEST` / `GAME_UNDO_ACCEPT`) [2][3] | ✓ `undoplease`; opponent answers `undo` or `noundo` (then the game becomes no-undo) [4] | ✗ (turn-based; no undo) | ✓ 悔棋 [6] | ✓ (asked for by the opponent; ConnorGo declines automatically today) | ? | ✓ (ConnorGo too) | ✗ |
 | Chat with opponent | ✓ game chat; separate "malkovich" log [1] | ✓ game chat; observers' comments are hidden from players except in teaching games [3] | ✓ `say` to opponent, `kibitz` to observers [5] | messages sent with moves | ✓ | ✓ (desktop; the Lite phone app has none) [8] | ✓ (app notes mention chat) [7] | ✓ table chat | ✗ |
 | Pause / adjourn | ✓ pause stops the clock; either player resumes [9] | ✓ adjourns if a player leaves (rejoin continues) | ✓ `adjourn`; continue an adjourned game later [10] | turn-based: vacation | ? | ? | ? | ? | ✗ (rejoins after a restart: KGS ✓) |
 | Add time to opponent | ? | ✓ (Options → Add Time) [3] | ? | ✓ (DGS "add time") ? | ? | ? | ? | ? | ✗ |
@@ -57,7 +57,7 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
 2. **Chat** — every live server has opponent chat. Build a chat strip under the board; KGS also hides observers'
    chat from players, OGS keeps a separate observers' log.
 3. **Pause / adjourn** — OGS pause, IGS adjourn/continue, KGS rejoin (done). Show "paused" and offer Resume.
-4. **Add time** (KGS), **draw** (Fox, Tygem, PlayOK), **cancel early** (OGS, DGS), **score estimate** (Fox,
+4. **Add time** (KGS), **draw** (Fox, Tygem), **cancel early** (OGS, DGS), **score estimate** (Fox,
    Tygem, PlayGo) — smaller, per server.
    Fox (Dec 2026): invitations, undo, draw and game chat are in, from a capture of the Fox PC client. Invite =
    GameSvrMgr 100133 (InvitePlayerRequest); to us: 100143, answer 100144; the account must sign in to the
@@ -97,6 +97,18 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    wave_sheep, confused_jester, cheer_medusa and sad_dragon; others are unlocked on the Reward Track (some need the paid
    pass), and `/me` `emoteWheel` (4 slots, null = empty) lists what the player picked. Hiding emotes is
    `{action:"emoteMute", gameId, muted}`; `{type:"emoteMuteState", gameId, off:[colours]}` then stops both sides sending.
+   PlayOK (Dec 2026), from its game page's script (go.js) and tested between two ConnorGo copies: sign in with
+   POST /en/login.phtml?js=1 (username, pw), which answers {"ksession"}; the room hello carries it instead of the
+   guest "+|ap|ge". Games happen at tables: [71] opens one (we're its operator, [73] puts us there), [82, t, value]
+   + [option] sets ttype (0 public, 2 private), gtype (1 rated), bs, tg (main minutes), tm (Canadian: 25 stones in
+   tm minutes), ud (1 no undo); [95, t, 0] + [name] invites ([75] at their end; [72, t] accepts, [74, t] declines);
+   [83, t, seat] sits, [85, t] starts (both players), [73, t] leaves. [92, t, 0, x+19y, tenths used] moves, 400
+   passes; after two passes the player to move marks the opponent's dead groups (points), then 400 "done" or 441
+   "continue"; the other answers 1 (agree) or 0 (back to play). [93, t, 1, 2] asks for an undo, [93, t, 2|3, 2]
+   allows / refuses (no limit on asking again; a move cancels the request), [93, t, 4] resigns. There's no draw in
+   PlayOK's Go. [90] is the table state (seat to move, result, colours swapped, counting phase, dead stones, seconds
+   left); [95] + ["go", sgf] the record at the end. New accounts can't chat ("as a new user you cannot use chat
+   yet").
 5. **Conditional moves** (OGS only) — bigger; worth it for correspondence players later.
 
 ## Sources
