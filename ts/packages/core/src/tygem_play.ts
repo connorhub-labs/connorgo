@@ -1067,8 +1067,9 @@ export class PlaySession {
   matchBody(room: number, sender: Person, receiver: Person, st: Json, response = 0): Uint8Array {
     const [main, per, cnt] = TIMES[st.time ?? "live"] ?? TIMES.live;
     const color = st.color ?? "automatic";
-    if (!("_dolsel" in st)) st._dolsel = color === "black" ? 0 : color === "white" ? 1 : (Math.random() < 0.5 ? 0 : 1);   // pick once
-    const dolsel = st._dolsel;                       // sender's colour: 0 = black
+    // dolsel in the settings (MATCH_REQ / MATCH_RSP): 1 = the sender plays Black (checked against the Tygem app)
+    if (!("_dolsel" in st)) st._dolsel = color === "black" ? 1 : color === "white" ? 0 : (Math.random() < 0.5 ? 0 : 1);   // pick once
+    const dolsel = st._dolsel;
     const kind = st.ranked ? 0 : 1;                  // UPDOWN (rated) / FRIEND
     return cat(receiver.raw, Uint8Array.from([receiver.geuk]), sender.raw, Uint8Array.from([sender.geuk]),
                be([room, 2], [main, 2], [per, 1], [cnt, 1], [0, 1], [0, 1], [dolsel, 1], [0, 1], [kind, 1], [response, 1]),
@@ -1110,7 +1111,7 @@ export class PlaySession {
       return;
     }
     const size = this.fixedSize;
-    let colour = m.dolsel === 0 ? "White" : "Black";
+    let colour = m.dolsel === 1 ? "White" : "Black";       // 1 = the host (sender) plays Black
     const extra = m.rule > 1 ? `${m.rule} handicap stones (ConnorGo can't play handicap games yet: decline)` : `komi ${fmtG(6.5 - m.dum)}`;
     if (m.dolsel !== 0 && m.dolsel !== 1) colour = "colour by lot";
     const text = `${size}×${size} · ${Math.floor(m.time / 60)} min + ${m.seccnt}×${m.sec}s · ${m.kind === 0 ? "rated" : "friendly"} · you play ${colour} · ${extra}`;
@@ -1143,7 +1144,7 @@ export class PlaySession {
     if (body[dsAt] === 0 || body[dsAt] === 1) {
       body[dsAt] ^= 1;
       // the colour we agreed to: the Tygem app's start notice (MATCH_IND) doesn't say it the way ConnorGo's does
-      if (accept) this.agreedColour.set(m.room, body[dsAt] === 0 ? "black" : "white");
+      if (accept) this.agreedColour.set(m.room, body[dsAt] === 1 ? "black" : "white");
     }
     body[dsAt + 3] = accept ? 1 : 0;
     await this.send(P.MATCH_RSP, body);
@@ -1181,11 +1182,11 @@ export class PlaySession {
       await this.o.hub.broadcast(this.o.seeksMsg());
       return;
     }
-    // MATCH_IND: sender = host (me), receiver = partner, our dolsel
+    // MATCH_IND: sender = host (me), receiver = partner; its dolsel is the partner's answer (1 = the partner plays Black)
     const st = out.settings;
     const size = st.size ?? 19;
     const [main, per, cnt] = st._time ?? TIMES[st.time ?? "live"] ?? TIMES.live;
-    const dolsel = st._dolsel ?? 0;
+    const dolsel = 1 - (st._dolsel ?? 1);
     const kind = st.ranked ? 0 : 1;
     const rcv: Person = out.person, snd = this.me!;
     await this.send(P.MATCH_IND, cat(be([room, 2], [0, 1], [1, 1]), rcv.raw, Uint8Array.from([rcv.geuk]), snd.raw, Uint8Array.from([snd.geuk]),

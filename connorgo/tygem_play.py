@@ -848,8 +848,8 @@ class PlaySession:
         main, per, cnt = TIMES.get(st.get("time", "live"), TIMES["live"])
         color = st.get("color", "automatic")
         if "_dolsel" not in st:                                                  # pick once per offer
-            st["_dolsel"] = {"black": 0, "white": 1}.get(color, random.choice((0, 1)))
-        dolsel = st["_dolsel"]                                                   # sender's colour: 0 = black
+            st["_dolsel"] = {"black": 1, "white": 0}.get(color, random.choice((0, 1)))
+        dolsel = st["_dolsel"]                                  # in MATCH_REQ / MATCH_RSP: 1 = the sender plays Black
         kind = 0 if st.get("ranked") else 1                                     # UPDOWN (rated) / FRIEND
         return (receiver.raw + bytes([receiver.geuk]) + sender.raw + bytes([sender.geuk]) +
                 struct.pack(">HHBBBBBBBB", room, main, per, cnt, 0, 0, dolsel, 0, kind, response) +
@@ -892,9 +892,9 @@ class PlaySession:
         # Show the host's settings and let you decide (Accept / Decline in the Play tab).
         size = self.fixed_size
         if m["rule"] > 1:
-            colour, extra = "White" if m["dolsel"] == 0 else "Black", f"{m['rule']} handicap stones (ConnorGo can't play handicap games yet: decline)"
+            colour, extra = "White" if m["dolsel"] == 1 else "Black", f"{m['rule']} handicap stones (ConnorGo can't play handicap games yet: decline)"
         else:
-            colour, extra = "White" if m["dolsel"] == 0 else "Black", f"komi {6.5 - m['dum']:g}"
+            colour, extra = "White" if m["dolsel"] == 1 else "Black", f"komi {6.5 - m['dum']:g}"
         if m["dolsel"] not in (0, 1):
             colour = "colour by lot"
         mins = m["time"] // 60
@@ -971,7 +971,7 @@ class PlaySession:
         st = out["settings"]
         size = st.get("size", 19)
         main, per, cnt = st.get("_time") or TIMES.get(st.get("time", "live"), TIMES["live"])
-        dolsel = st.get("_dolsel", 0)
+        dolsel = 1 - st.get("_dolsel", 1)               # MATCH_IND carries the partner's answer: 1 = partner plays Black
         kind = 0 if st.get("ranked") else 1
         rcv, snd = out["person"], self.me
         body = (struct.pack(">HBB", room, 0, 1) + rcv.raw + bytes([rcv.geuk]) + snd.raw + bytes([snd.geuk]) +
