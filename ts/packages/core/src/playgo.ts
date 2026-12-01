@@ -326,6 +326,7 @@ export class PlayGo implements Adapter {
       const old = this.games.get(gid);
       if (old?._undoDeclined) d._undoDeclined = old._undoDeclined;      // our own notes, not in PlayGo's state
       for (const k of ["_endedAt", "_emoteAt", "_emoteOff"]) if (old && old[k] != null) d[k] = old[k];
+      if (d.gameEnded && old && !old.gameEnded && d._endedAt == null) d._endedAt = now();   // ended while we watched (resign comes this way)
       this.games.set(gid, d);
       const ws = this.waiters.get(gid) || [];
       this.waiters.delete(gid);

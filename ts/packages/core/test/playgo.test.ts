@@ -76,7 +76,8 @@ test("PlayGo emotes: only the player's own wheel, one per cooldown, and none onc
   assert.deepEqual([g.emotes, g.emotes_off], [[], true]);
   await assert.rejects(p.act("emote", { game_id: "f1", emote: "sad_dragon" }), /turned off/);
   await p.onMessage({ type: "emoteMuteState", gameId: "f1", off: [] });
-  await p.onMessage({ type: "gameEnd", gameId: "f1", winnerColor: 1, winReason: "resign" });
+  await p.onMessage({ type: "joined", gameId: "f1", size: 9, color: 1, isFriendGame: true, gameEnded: true,
+                      players: { black: { username: "chris", userId: "u1" }, white: { username: "pal", userId: "u2" } }, moves: [] });
   assert.equal(p.norm("f1").emotes.length, 4, "a few seconds after the end, still open");
   (p.games.get("f1") as any)._endedAt -= 20;
   assert.deepEqual(p.norm("f1").emotes, []);

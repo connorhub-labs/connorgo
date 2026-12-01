@@ -342,6 +342,8 @@ class PlayGo:
             for k in ("_undoDeclined", "_endedAt", "_emoteAt", "_emoteOff"):    # our own notes, not in PlayGo's state
                 if old.get(k) is not None:
                     d[k] = old[k]
+            if d.get("gameEnded") and old and not old.get("gameEnded") and d.get("_endedAt") is None:
+                d["_endedAt"] = time.time()     # ended while we watched (resign comes this way)
             self.games[gid] = d
             for fut in self.waiters.pop(gid, []):
                 if not fut.done():
