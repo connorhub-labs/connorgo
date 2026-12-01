@@ -369,7 +369,12 @@ export class Fox implements Adapter {
       const users = pbList(payload, 9);
       if (users.some((u) => opt(pd(u), 1) === this.uid) && d.has(11) && d.has(6)) {
         const gid = `${pn(d, 11)}-${pn(d, 12)}-${pn(d, 6)}-${pn(d, 7)}`;
-        if (!this.mine.has(gid)) {
+        // a rematch reuses the room, so the game id is the finished game's: start that game afresh
+        if (!this.mine.has(gid) && this.ended.has(gid)) {
+          this.ended.delete(gid);
+          this.games.delete(gid);
+          this.extra.delete(gid);
+          this.syn.delete(gid);
           this.hub.gamelog.writeActions({ server: this.name, op: "fox_rematch_start", game_id: gid });
           await this.startMyGame(gid, pn(d, 11), pn(d, 12), { users });
           await this.hub.broadcast({ ev: "notice", server: this.name, text: "The rematch has started — it's in My games" });
