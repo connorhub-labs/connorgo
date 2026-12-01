@@ -15,14 +15,17 @@ export const PLAY_URL = "ws://101.33.79.65:12420";
 const P = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, WHO_REQ: 20, WHO_RSP: 21, WHO_EVENT: 22,
   USER_WHO_REQ: 29, USER_WHO_RSP: 30, INVITE_REQ: 67, INVITE_RSP: 68, CREATE_REQ: 54, CREATE_RSP: 55, JOIN_REQ: 56,
   JOIN_RSP: 57, UNJOIN_REQ: 61, MATCH_REQ: 69, MATCH_RSP: 70, MATCH_IND: 113, MOVE: 104, MOVE_EX: 124, PASS: 105,
-  DEAD_REQ: 106, DEAD_RSP: 107, LOSE: 112, DONE: 114, TIME: 125, USER_IND: 123, STORE_INFO: 131, USERINFO_REQ: 145, USERINFO_RSP: 146 };
+  DEAD_REQ: 106, DEAD_RSP: 107, LOSE: 112, DONE: 114, TIME: 125, USER_IND: 123, STORE_INFO: 131, USERINFO_REQ: 145, USERINFO_RSP: 146,
+  TALK_GAME: 97 };
 const POS_GAMEJOIN = 2;
 const POS_FOR_SIZE: Record<number, number> = { 19: 1, 13: 12, 9: 10 };
 const SIZE_FOR_POS: Record<number, number> = { 1: 19, 12: 13, 10: 9 };
 const LINE_SETUP: Record<number, number> = { 9: 2, 13: 8, 19: 0 };
 const TIMES: Record<string, [number, number, number]> = { live: [600, 30, 3], live_fast: [300, 30, 3], blitz: [60, 20, 3], correspondence: [3600, 60, 3] };
 const WIN: Record<string, number> = { black: 0, white: 1, draw: 2, black_resign: 3, white_resign: 4, black_time: 7, white_time: 8 };
-const CHILD_WITHDRAW_REQ = 193, CHILD_EQUAL_REQ = 195, CHILD_RESULT_RSP = 198;
+const CHILD_WITHDRAW_REQ = 193, CHILD_WITHDRAW_RSP = 194, CHILD_EQUAL_REQ = 195, CHILD_EQUAL_RSP = 196, CHILD_RESULT_RSP = 198;
+/** What a game against a person offers on the page. */
+export const TYGEM_CAPS = { undo: true, draw: true, count: true, chat: true };
 const TYPE_PROCESS = 170;
 const START_DEADSTONE = 1, WHITE_RESULT = 4, BLACK_RESULT = 5, SHOW_AUTOGEGA = 8;
 
@@ -137,6 +140,12 @@ export class HumanGame {
   expired = false;
   sending = false;
   started = now();
+  /** chat lines, and the open undo / draw / count request ({role, by, state}) */
+  chat: Json[] = [];
+  undo: Json | null = null;
+  draw: Json | null = null;
+  count: Json | null = null;
+  private undoApplied = false;
   private watchTimer: ReturnType<typeof setInterval> | null;
 
   constructor(private s: PlaySession, public room: number, public m: Json, public me: string, public opp: Person, public host: boolean) {
@@ -264,6 +273,142 @@ export class HumanGame {
     }
   }
 
+  // ---------- requests: undo, draw, counting; chat ----------
+  private colourNo(c: string) { return c === "black" ? 1 : 2; }
+  private mineReq() { return { role: this.me, by: this.s.me?.nick ?? null, state: "asked" }; }
+  private theirReq() { return { role: this.opp_color, by: this.opp.nick, state: "asked" }; }
+  private async userInd(subcmd: number, response = 0) { await this.s.send(P.USER_IND, this.cvn(this.opp, response, subcmd, 0, 0)); }
+
+  /** Take back moves until one of colour col is gone (Tygem's WIT), then rebuild the board. */
+  takeBack(col: string) {
+    while (this.moves.length) {
+      const i = this.moves.length - 1;
+      this.moves.pop();
+      if ((i % 2 === 0 ? "black" : "white") === col) break;
+    }
+    this.board = new Board(this.n);
+    this.moves.forEach(([x, y], i) => { if (x >= 0) this.board.play(x, y, i % 2 === 0 ? 1 : 2); else this.board.ko = null; });
+    for (const c of Object.values(this.clocks)) c.stop();
+    this.clocks[this.toMove()].run();
+  }
+
+  /** the WIT line that tells the other client and the server's record which moves came off */
+  private async sendWit(col: string) {
+    await this.s.send(P.MOVE, cat(be([this.room, 2], [this.owner, 1], [1, 1], [this.s.unique.get(this.room) ?? 0, 4], [this.moves.length, 2], [0, 2]),
+                                  utf8(`WIT 0 ${this.moves.length} ${this.colourNo(col)}\n`), new Uint8Array(1)));
+  }
+
+  async requestUndo() {
+    if (this.phase !== "play") throw new Error("The game isn't in play");
+    if (!this.moves.some((_, i) => (i % 2 === 0 ? "black" : "white") === this.me)) throw new Error("You haven't played a move yet");
+    if (this.undo) throw new Error("There's already an undo request open");
+    await this.userInd(CHILD_WITHDRAW_REQ);
+    this.undo = this.mineReq(); this.undoApplied = false;
+    await this.s.ev(this, "undo", { undo: this.undo });
+  }
+
+  async answerUndo(yes: boolean) {
+    if (!this.undo || this.undo.role === this.me) throw new Error("No undo request to answer");
+    await this.userInd(CHILD_WITHDRAW_RSP, yes ? 1 : 0);
+    this.undo = null;
+    await this.s.ev(this, "undo", { undo: null });
+    if (yes) {                       // the one who allows it takes the moves back and tells everyone (as the Tygem app does)
+      this.takeBack(this.opp_color);
+      try { await this.sendWit(this.opp_color); } catch (e) { this.s.log(`Tygem game ${this.room}: WIT not sent: ${errText(e)}`); }
+      await this.sendTime().catch(() => {});
+      await this.s.push(this);
+    }
+  }
+
+  /** The opponent answered our undo request. On a yes their client sends the WIT; if it doesn't come, apply it ourselves. */
+  async onUndoAnswer(yes: boolean) {
+    if (!this.undo || this.undo.role !== this.me) return;
+    if (!yes) { this.undo = null; await this.s.ev(this, "undo", { undo: null }); await this.s.notice(`${this.opp.nick} declined the undo`); return; }
+    this.later(2500, async () => {
+      if (this.undo?.role === this.me && !this.undoApplied) { await this.applyWit(this.me); await this.sendWit(this.me).catch(() => {}); }
+    });
+  }
+
+  async applyWit(col: string) {
+    if (this.phase !== "play") return;
+    if (col === this.me && this.undo?.role === this.me) { this.undoApplied = true; this.undo = null; await this.s.ev(this, "undo", { undo: null }); }
+    this.takeBack(col);
+    await this.s.push(this);
+  }
+
+  async requestDraw() {
+    if (this.phase !== "play") throw new Error("The game isn't in play");
+    if (this.draw) throw new Error("There's already a draw offer open");
+    await this.userInd(CHILD_EQUAL_REQ);
+    this.draw = this.mineReq();
+    await this.s.ev(this, "draw", { draw: this.draw });
+  }
+
+  async answerDraw(yes: boolean) {
+    if (!this.draw || this.draw.role === this.me) throw new Error("No draw offer to answer");
+    await this.userInd(CHILD_EQUAL_RSP, yes ? 1 : 0);
+    this.draw = null;
+    await this.s.ev(this, "draw", { draw: null });
+    if (yes) this.later(10000, async () => { if (this.phase !== "finished") await this.sendDone(null, ""); });   // the one who asked reports it
+  }
+
+  async onDrawAnswer(yes: boolean) {
+    if (!this.draw || this.draw.role !== this.me) return;
+    this.draw = null;
+    await this.s.ev(this, "draw", { draw: null, declined: !yes });
+    if (yes) { this.phase = "ending"; await this.sendDone(null, ""); await this.s.push(this); }
+  }
+
+  async requestCount() {
+    if (this.phase !== "play") throw new Error("The game isn't in play");
+    if (this.count) throw new Error("You've already asked");
+    const enough = ({ 9: 10, 13: 50 } as Json)[this.n] ?? 100;
+    if (this.moves.length < enough) throw new Error(`Tygem counts only after ${enough} moves on ${this.n}×${this.n} (or two passes in a row)`);
+    await this.s.send(P.DEAD_REQ, this.cvn(this.opp));
+    this.count = this.mineReq();
+    await this.s.ev(this, "count", { count: this.count });
+  }
+
+  async answerCount(yes: boolean) {
+    if (!this.count || this.count.role === this.me) throw new Error("Nothing to answer");
+    await this.s.send(P.DEAD_RSP, this.cvn(this.opp, yes ? 1 : 0));
+    this.count = null;
+    await this.s.ev(this, "count", { count: null });
+    if (yes) await this.startCounting();
+  }
+
+  async onCountAnswer(yes: boolean) {
+    const was = this.count;
+    this.count = null;
+    if (was) await this.s.ev(this, "count", { count: null, declined: !yes });
+    if (yes) await this.startCounting();
+    else if (was) await this.s.notice(`${this.opp.nick} wants to keep playing`);
+  }
+
+  async rejectScore() {
+    if (this.phase !== "stone removal") throw new Error("Not counting");
+    await this.userInd(CHILD_RESULT_RSP, 0);
+    await this.backToPlay("You didn't accept the count — play continues");
+  }
+
+  async sendChat(text: string) {
+    const me = this.s.me!;
+    const body = utf8(String(me.scode).slice(-1) + text);
+    if ([...text].some((ch) => ch.charCodeAt(0) > 0x7f) && [0, 1, 2, 4, 5, 6].includes(me.scode))
+      throw new Error("ConnorGo can send Tygem chat in English letters only for now");
+    const o = this.opp;
+    await this.s.send(P.TALK_GAME, cat(be([this.room, 2], [this.owner, 1], [1, 1]), o.raw, Uint8Array.from([o.geuk]),
+      me.raw, Uint8Array.from([me.geuk]), pad(utf8(me.nick), 10), Uint8Array.from([0, me.scode]), pad(utf8(o.nick), 10),
+      Uint8Array.from([0, o.scode]), be([0, 4], [body.length + 1, 2], [0, 1], [0, 1]), body, new Uint8Array(1)));
+    await this.addChat({ user: me.nick, text, mine: true, t: Date.now() });
+  }
+
+  async addChat(line: Json) {
+    this.chat.push(line);
+    if (this.chat.length > 200) this.chat.splice(0, this.chat.length - 200);
+    await this.s.ev(this, "chat", { line });
+  }
+
   // ---------- counting ----------
   async startCounting() {
     if (this.phase !== "play") return;
@@ -325,6 +470,7 @@ export class HumanGame {
 
   async backToPlay(why: string) {
     this.phase = "play";
+    this.count = null;
     this.removed = new Map();
     this.resultMine = this.resultPartner = null;
     this.clocks[this.toMove()].run();
@@ -356,6 +502,7 @@ export class HumanGame {
     const colour = col === 1 ? "black" : "white";
     if (colour === this.me) return;
     if (this.phase === "stone removal") await this.backToPlay("Your opponent played on — counting cancelled");
+    if (this.undo && this.undo.role === this.me) { this.undo = null; await this.s.ev(this, "undo", { undo: null }); }
     this.clocks[colour].stop();
     if (x >= 0) {
       const err = this.board.play(x, y, col);
@@ -392,6 +539,7 @@ export class HumanGame {
     let [winner, how] = RESULTS[response] ?? [null, ""];
     if (response === 0 || response === 1) how = zipcnt ? `${fmtG(zipcnt / 10)} points` : "points";
     this.phase = "finished"; this.winner = winner; this.outcome = how || (winner ? "" : "draw");
+    this.undo = this.draw = this.count = null;
     for (const c of Object.values(this.clocks)) c.start = null;
     this.stopWatch();
     await this.s.push(this);
@@ -630,6 +778,7 @@ export class PlaySession {
           const parts = line.split(/\s+/).filter(Boolean);
           if (parts.length >= 6 && parts[0] === "STO") await g.onMove(parseInt(parts[2], 10) - 1, parseInt(parts[3], 10), parseInt(parts[4], 10), parseInt(parts[5], 10));
           else if (parts.length >= 3 && parts[0] === "SKI") { const n = parseInt(parts[2], 10) - 1; await g.onMove(n, n % 2 === 1 ? 1 : 2, -1, -1); }
+          else if (parts.length >= 4 && parts[0] === "WIT" && d[6] !== g.owner) await g.applyWit(parts[3] === "1" ? "black" : "white");
         }
       } else if (cmd === P.TIME) {
         if (d[6] !== g.owner) { g.onTime(u32(d, 8), u32(d, 12)); await this.push(g, true); }
@@ -643,12 +792,14 @@ export class PlaySession {
         if (d[6] !== g.owner) {
           const enough = ({ 9: 10, 13: 50 } as Json)[g.n] ?? 100;     // Tygem's own minimum moves before counting
           const ok = g.phase === "play" && (g.lastTwoPasses() || g.moves.length >= enough);
-          await this.send(P.DEAD_RSP, g.cvn(g.opp, ok ? 1 : 0));
-          if (ok) await g.startCounting();
-          else await this.notice(`${g.opp.nick} asked to count — ConnorGo said not yet (pass twice to count)`);
+          if (ok) { g.count = { role: g.opp_color, by: g.opp.nick, state: "asked" }; await this.ev(g, "count", { count: g.count }); }
+          else {
+            await this.send(P.DEAD_RSP, g.cvn(g.opp, 0));
+            await this.notice(`${g.opp.nick} asked to count — too early for Tygem (${enough} moves), so ConnorGo said not yet`);
+          }
         }
       } else if (cmd === P.DEAD_RSP) {
-        if (d[6] !== g.owner && d[36] === 1) await g.startCounting();
+        if (d[6] !== g.owner) await g.onCountAnswer(d[36] === 1);
       } else if (cmd === P.USER_IND) {
         if (d[6] === g.owner) return;
         const response = d[36], subcmd = d[37];
@@ -656,9 +807,20 @@ export class PlaySession {
           if (response === 1) { g.resultPartner = true; await g.checkBoth(); }
           else await g.backToPlay(`${g.opp.nick} didn't agree with the count — play continues`);
         } else if (subcmd === CHILD_WITHDRAW_REQ || subcmd === CHILD_EQUAL_REQ) {
-          await this.send(P.USER_IND, g.cvn(g.opp, 0, subcmd + 1, 0, 0));
-          await this.notice(`${g.opp.nick} asked for an ${subcmd === CHILD_WITHDRAW_REQ ? "undo" : "draw"} — declined`);
-        }
+          if (g.phase !== "play") { await this.send(P.USER_IND, g.cvn(g.opp, 0, subcmd + 1, 0, 0)); return; }
+          const req = { role: g.opp_color, by: g.opp.nick, state: "asked" };
+          if (subcmd === CHILD_WITHDRAW_REQ) { g.undo = req; await this.ev(g, "undo", { undo: req }); }
+          else { g.draw = req; await this.ev(g, "draw", { draw: req }); }
+        } else if (subcmd === CHILD_WITHDRAW_RSP) await g.onUndoAnswer(response === 1);
+        else if (subcmd === CHILD_EQUAL_RSP) await g.onDrawAnswer(response === 1);
+      } else if (cmd === P.TALK_GAME) {
+        // room, owner, flag, receiver id[15] geuk, sender id[15] geuk nick[10] x sCode, receiver nick[10] x sCode,
+        // colour u32, text length u16, 2 bytes, text (its first character is the sender's text code)
+        if (d.length < 72) return;
+        const sender = d.slice(24, 39), scode = d[51], n = u16(d, 68);
+        if (this.me && eq(pad(sender, 15), this.me.raw)) return;       // our own line coming back
+        const text = textSc(d.slice(72, 72 + n), scode).slice(1);
+        if (text) await g.addChat({ user: tygemText(d.slice(40, 50)), text, mine: false, t: Date.now() });
       } else if (cmd === P.STORE_INFO) {
         if (d[6] === TYPE_PROCESS && d.length >= 20) {
           const progress = d[8], result = d[10];
@@ -947,6 +1109,9 @@ export class PlaySession {
   }
 
   notice(text: string) { return this.o.notice(text); }
+
+  /** an event about one game (undo, draw, count, chat) */
+  ev(g: HumanGame, kind: string, body: Json) { return this.o.hub.broadcast({ ev: kind, server: this.o.name, game_id: g.id, ...body }); }
 
   seeks(): Json[] {
     const out: Json[] = [];

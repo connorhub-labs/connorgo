@@ -4,7 +4,7 @@
  * Guests log in with id "+". Joining a room streams the game so far as move packets, then live moves.
  * Playing people (tygem_play) and games against Tygem's AI (tygem_ai) plug in through `play` and `ai`.
  */
-import { HumanGame, PlaySession, type PlayOwner } from "./tygem_play";
+import { HumanGame, PlaySession, TYGEM_CAPS, type PlayOwner } from "./tygem_play";
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { cat, hex, utf8 } from "./bytes";
@@ -566,7 +566,8 @@ export class Tygem implements Adapter {
              initial: { black: [], white: [] }, initial_player: "black", handicap: 0, free_handicap: false, komi: g.komi,
              rules: m.rules ?? "Korean", moves: g.moves.map((x) => [...x]), phase: g.phase === "ending" ? "play" : g.phase,
              removed: g.removedSorted(), outcome: g.outcome, winner: g.winner, clock: g.clockMsg(), speed: "live", time: tm,
-             me: g.me, url: "https://www.tygem.com/", can_mark: g.phase === "stone removal", score: g.score };
+             me: g.me, url: "https://www.tygem.com/", can_mark: g.phase === "stone removal", score: g.score,
+             caps: TYGEM_CAPS, chat: g.chat, undo: g.undo, draw: g.draw, count: g.count };
   }
 
   async actHuman(op: string, gid: string, m: Json): Promise<Json> {
@@ -582,7 +583,18 @@ export class Tygem implements Adapter {
       g.toggleDead(pyInt(m.x), pyInt(m.y));
       await this.hub.broadcast({ ev: "removed", server: this.name, game_id: g.id, removed: g.removedSorted() });
     } else if (op === "accept_score") { await g.acceptScore(); return this.normHuman(g); }
-    else throw new Error(`${op} isn't available on Tygem`);
+    else if (op === "reject_score") await g.rejectScore();
+    else if (op === "undo_request") await g.requestUndo();
+    else if (op === "undo_accept" || op === "undo_decline") await g.answerUndo(op === "undo_accept");
+    else if (op === "draw_offer") await g.requestDraw();
+    else if (op === "draw_accept" || op === "draw_decline") await g.answerDraw(op === "draw_accept");
+    else if (op === "count_request") await g.requestCount();
+    else if (op === "count_accept" || op === "count_decline") await g.answerCount(op === "count_accept");
+    else if (op === "chat") {
+      const text = String(m.text ?? "").trim().slice(0, 100);
+      if (!text) throw new Error("Nothing to send");
+      await g.sendChat(text);
+    } else throw new Error(`${op} isn't available on Tygem`);
     return null;
   }
 

@@ -1332,7 +1332,7 @@ function renderActions(){
     } else stt.innerHTML=`Watching live · move ${g.moves.length}`+(g.clock&&g.clock.to_move?` · ${g.clock.to_move==="black"?esc(g.black.name):esc(g.white.name)} to play`:"");
   } else if(g.phase==="stone removal"){
     stt.innerHTML=`<b>Scoring.</b> Dead stones are marked ✕.`+(g.me?(g.server==="dgs"?` Tap a stone to change it: each change goes to your opponent, who accepts or changes it back. Accept when you agree.`:` Tap a stone to mark it dead or alive, then Accept.`):"");
-    if(g.me){ h+=`<button class="b pri" id="a-acc">Accept score</button>`+(g.server==="ogs"?`<button class="b" id="a-rej">Resume play</button>`:""); }
+    if(g.me){ h+=`<button class="b pri" id="a-acc">Accept score</button>`+(g.server==="ogs"||g.server==="tygem"?`<button class="b" id="a-rej">${g.server==="tygem"?"Don't accept — keep playing":"Resume play"}</button>`:""); }
   } else if(g.phase==="finished"){
     const w=g.winner? (g.winner==="black"?g.black.name:g.white.name):null;
     stt.innerHTML=`<b>Game over.</b> ${w?esc(w)+" wins":""} ${g.outcome?("by "+esc(g.outcome)):""}`;
@@ -1347,7 +1347,7 @@ function renderActions(){
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
   on("a-undo",()=>gsubmit("Asking for an undo","undo_request",{},"Undo requested ✓ — waiting for your opponent").catch(()=>{}));
   on("a-draw",()=>{ if(confirm("Offer your opponent a draw?")) gsubmit("Offering a draw","draw_offer",{},"Draw offered ✓ — waiting for your opponent").catch(()=>{}); });
-  on("a-count",()=>{ if(confirm("Ask your opponent to count the game? If they agree, Fox counts the board and you both accept its count.")) gsubmit("Asking to count","count_request",{},"Asked ✓ — waiting for your opponent").catch(()=>{}); });
+  on("a-count",()=>{ if(confirm(g.server==="fox"?"Ask your opponent to count the game? If they agree, Fox counts the board and you both accept its count.":"Ask your opponent to count the game? If they agree, you both mark the dead stones and accept the score.")) gsubmit("Asking to count","count_request",{},"Asked ✓ — waiting for your opponent").catch(()=>{}); });
   on("a-rematch",()=>gsubmit("Inviting to a rematch","rematch",{},"Rematch invitation sent ✓ — the game starts when they accept").catch(()=>{}));
   on("a-hplace",()=>gsubmit("Placing the handicap stones","set_handicap",{points:[...S.hsel]},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
   on("a-hstd",()=>gsubmit("Placing the handicap stones","set_handicap",{std:true},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
@@ -1364,7 +1364,7 @@ function renderCount(){
   if(!c){ el.innerHTML=""; return; }
   const yesno=(yes,no)=>`<div class="actions" style="margin-top:8px"><button class="b pri" id="c-yes">${yes}</button><button class="b" id="c-no">${no}</button></div>`;
   if(c.state==="asked" && c.role===g.me) el.innerHTML=`<div class="undo-ask sub">You asked to count — waiting for your opponent.</div>`;
-  else if(c.state==="asked") el.innerHTML=`<div class="undo-ask"><b>${esc(c.by||"Your opponent")} asks to count the game.</b> If you agree, ${esc(LABEL[g.server])} counts the board.${yesno("Count now","Keep playing")}</div>`;
+  else if(c.state==="asked") el.innerHTML=`<div class="undo-ask"><b>${esc(c.by||"Your opponent")} asks to count the game.</b> ${g.server==="fox"?"If you agree, Fox counts the board.":"If you agree, you both mark the dead stones and accept the score."}${yesno("Count now","Keep playing")}</div>`;
   else if(c.state==="counting") el.innerHTML=`<div class="undo-ask sub">Counting…</div>`;
   else if(c.state==="result" && c.accepted) el.innerHTML=`<div class="undo-ask sub"><b>${esc(c.text||"")}</b> — you accepted; waiting for your opponent.</div>`;
   else el.innerHTML=`<div class="undo-ask"><b>${esc(c.text||"The count is ready")}.</b> Accept it to end the game, or keep playing.${yesno("Accept count","Keep playing")}</div>`;
