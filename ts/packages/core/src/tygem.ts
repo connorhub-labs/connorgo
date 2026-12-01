@@ -563,7 +563,7 @@ export class Tygem implements Adapter {
     const m = g.m;
     const tm = (m.time ? `${Math.floor(m.time / 60)} min + ` : "") + (m.sec ? `${m.seccnt}×${m.sec}s` : "");
     return { server: this.name, id: g.id, name: null, width: g.n, height: g.n, black: players.black, white: players.white,
-             initial: { black: [], white: [] }, initial_player: "black", handicap: 0, free_handicap: false, komi: g.komi,
+             initial: { black: g.stones.map((p) => [...p]), white: [] }, initial_player: g.hcap ? "white" : "black", handicap: g.hcap, free_handicap: false, komi: g.komi,
              rules: m.rules ?? "Korean", moves: g.moves.map((x) => [...x]), phase: g.phase === "ending" ? "play" : g.phase,
              removed: g.removedSorted(), outcome: g.outcome, winner: g.winner, clock: g.clockMsg(), speed: "live", time: tm,
              me: g.me, url: "https://www.tygem.com/", can_mark: g.phase === "stone removal", score: g.score,

@@ -192,6 +192,23 @@ export interface PlayOwner {
   notice(text: string): Promise<void>;
 }
 
+/** Tygem's handicap points (the Tygem client's own table for 19×19: 2 = top right and bottom left, then the other
+ *  corners, the centre, the sides); smaller boards use the same pattern on their own star points. */
+const HCAP19: number[][] = [[3, 15], [15, 3], [3, 3], [15, 15], [3, 9], [15, 9], [9, 3], [9, 15]];
+export function tygemHandicapPoints(n: number, h: number): number[][] {
+  if (h < 2 || h > 9) return [];
+  const e = n >= 13 ? 3 : 2, c = (n - 1) / 2, f = n - 1 - e;
+  const map = (v: number) => v === 3 ? e : v === 9 ? c : f;
+  let pts = HCAP19.slice(0, 4);
+  if (h === 5) pts = [...pts, [9, 9]];
+  else if (h === 6) pts = HCAP19.slice(0, 6);
+  else if (h === 7) pts = [...HCAP19.slice(0, 6), [9, 9]];
+  else if (h === 8) pts = HCAP19.slice(0, 8);
+  else if (h === 9) pts = [...HCAP19, [9, 9]];
+  else pts = pts.slice(0, h);
+  return pts.map(([x, y]) => [map(x), map(y)]);
+}
+
 export class HumanGame {
   id: string;
   opp_color: string;
@@ -204,6 +221,9 @@ export class HumanGame {
   outcome = ""; winner: string | null = null; score: Json = null;
   clocks: Record<string, Clock>;
   komi: number;
+  /** handicap stones (Black's, placed before the game; White then moves first) */
+  hcap: number;
+  stones: number[][];
   resultMine: boolean | null = null; resultPartner: boolean | null = null;
   doneSent = false;
   expired = false;
@@ -224,11 +244,13 @@ export class HumanGame {
     this.opp_color = me === "black" ? "white" : "black";
     this.owner = host ? 0 : 1;
     this.n = m.boardsize || 19;
-    this.board = new Board(this.n);
+    this.hcap = m.rule > 1 ? m.rule : 0;
+    this.stones = tygemHandicapPoints(this.n, this.hcap);
+    this.board = this.freshBoard();
     const fis = m.fischer ?? 0;
     this.clocks = { black: new Clock(m.time, m.sec, m.seccnt, fis), white: new Clock(m.time, m.sec, m.seccnt, fis) };
     this.komi = m.komi ?? 6.5;
-    this.clocks.black.run();
+    this.clocks[this.toMove()].run();
     this.watchTimer = setInterval(() => void this.clockTick(), 1000);
   }
 
@@ -249,7 +271,10 @@ export class HumanGame {
   }
 
   // ---------- helpers ----------
-  toMove() { return this.moves.length % 2 === 0 ? "black" : "white"; }
+  /** who played move i (0-based): Black first, or White first after handicap stones */
+  colourAt(i: number) { return (i % 2 === 0) === (this.hcap === 0) ? "black" : "white"; }
+  toMove() { return this.colourAt(this.moves.length); }
+  freshBoard() { const b = new Board(this.n); for (const [x, y] of this.stones) b.b[y][x] = 1; return b; }
   lastTwoPasses() { return this.moves.length >= 2 && this.moves[this.moves.length - 1][0] < 0 && this.moves[this.moves.length - 2][0] < 0; }
   removedSorted(): number[][] { return [...this.removed.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((p) => [...p]); }
 
@@ -357,10 +382,10 @@ export class HumanGame {
     while (this.moves.length) {
       const i = this.moves.length - 1;
       this.moves.pop();
-      if ((i % 2 === 0 ? "black" : "white") === col) break;
+      if (this.colourAt(i) === col) break;
     }
-    this.board = new Board(this.n);
-    this.moves.forEach(([x, y], i) => { if (x >= 0) this.board.play(x, y, i % 2 === 0 ? 1 : 2); else this.board.ko = null; });
+    this.board = this.freshBoard();
+    this.moves.forEach(([x, y], i) => { if (x >= 0) this.board.play(x, y, this.colourAt(i) === "black" ? 1 : 2); else this.board.ko = null; });
     for (const c of Object.values(this.clocks)) c.stop();
     this.clocks[this.toMove()].run();
   }
@@ -376,7 +401,7 @@ export class HumanGame {
 
   async requestUndo() {
     if (this.phase !== "play") throw new Error("The game isn't in play");
-    if (!this.moves.some((_, i) => (i % 2 === 0 ? "black" : "white") === this.me)) throw new Error("You haven't played a move yet");
+    if (!this.moves.some((_, i) => this.colourAt(i) === this.me)) throw new Error("You haven't played a move yet");
     if (this.undo) throw new Error("There's already an undo request open");
     await this.userInd(CHILD_WITHDRAW_REQ);
     this.undo = this.mineReq(); this.undoApplied = false;
@@ -1137,7 +1162,7 @@ export class PlaySession {
     }
     const size = this.fixedSize;
     let colour = m.dolsel === 1 ? "White" : "Black";       // 1 = the host (sender) plays Black
-    const extra = m.rule > 1 ? `${m.rule} handicap stones (ConnorGo can't play handicap games yet: Accept asks for an even game instead)` : `komi ${fmtG(6.5 - m.dum)}`;
+    const extra = m.rule > 1 ? `${m.rule} handicap stones${m.rule > 9 ? " (ConnorGo plays 2 to 9: Accept asks for an even game instead)" : ""}` : `komi ${fmtG(6.5 - m.dum)}`;
     if (m.dolsel !== 0 && m.dolsel !== 1) colour = "colour by lot";
     const text = `${size}×${size} · ${Math.floor(m.time / 60)} min + ${m.seccnt}×${m.sec}s · ${m.kind === 0 ? "rated" : "friendly"} · you play ${colour} · ${extra}`;
     this.offers.set(m.s_nick, { d: d.slice(), t: now(), text, room: m.room });
@@ -1157,7 +1182,7 @@ export class PlaySession {
     const m = this.parseQcn(d);
     // ConnorGo can't play handicap games yet: accepting one sends the settings back without the stones, at komi 6.5
     // (the Tygem app's "change the conditions" answer; the host's app shows them to accept)
-    const even = accept && m.rule > 1;
+    const even = accept && m.rule > 9;
     const body = d.slice(4);
     // swap sender and receiver: id+geuk blocks and nick blocks, flip the colour, response 1
     body.set(d.slice(4 + 16, 4 + 32), 0); body.set(d.slice(4, 4 + 16), 16);
@@ -1229,9 +1254,9 @@ export class PlaySession {
     if (had && had.phase !== "finished") return;
     const me = this.me!.nick;
     if (me !== m.r_nick && me !== m.s_nick) return;
-    if (m.rule > 1) {
+    if (m.rule > 9) {
       this.fixed = null; this.agreedColour.delete(room); this.pendingSettings.delete(room);
-      await this.notice(`The Tygem game in room ${room} has handicap stones, which ConnorGo can't play yet — please play it in the Tygem app`);
+      await this.notice(`The Tygem game in room ${room} has ${m.rule} handicap stones, more than ConnorGo can play — please play it in the Tygem app`);
       return;
     }
     const iAmSender = m.s_nick === me;
