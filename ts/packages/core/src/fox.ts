@@ -864,7 +864,18 @@ export class Fox implements Adapter {
         try { await this.send(101, st, fBytes(1, idKey(gid)), sid); } catch { /* fine */ }
         const start = ops.filter((o) => opt(o, 2) === 107);
         if (start.length && this.games.has(gid)) {
-          await this.applyOp(gid, start[0]);
+          // the whole record so far: a game picked up again after a restart already has moves (the record is complete,
+          // so it replaces whatever arrived live meanwhile)
+          const g = this.games.get(gid);
+          g.moves = []; g.initial = { black: [], white: [] };
+          for (const o of ops.sort((x, y) => pn(x, 4) - pn(y, 4))) {
+            const t = opt(o, 2);
+            if (t === null || ![107, 203, 206, 213].includes(t)) continue;
+            await this.applyOp(gid, o);
+            const od = pd(pb(o, 3));
+            const synAt = t === 203 ? 5 : t === 206 ? 2 : t === 213 ? 4 : 0;
+            if (synAt && od.has(synAt)) this.syn.set(gid, pn(pd(od.get(synAt)), 1, this.syn.get(gid) ?? 0));
+          }
           await this.pushOverview();
           await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
           return;
