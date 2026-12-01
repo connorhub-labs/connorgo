@@ -31,7 +31,7 @@ GLOBAL_URL = "ws://101.33.79.65:12420"     # Global room server: account session
 # GAME_DONE_IND result codes (Nnn.WINCODE_*): winner and how
 RESULTS = {0: ("black", ""), 1: ("white", ""), 2: (None, "draw"), 3: ("black", "resignation"), 4: ("white", "resignation"),
            5: ("black", "disconnection"), 6: ("white", "disconnection"), 7: ("black", "time"), 8: ("white", "time"),
-           9: (None, "draw"), 10: ("white", "judgement"), 11: ("black", "judgement")}
+           9: (None, "cancelled"), 10: ("white", "judgement"), 11: ("black", "judgement")}
 
 
 def login_body(uid, pw, mode=0):

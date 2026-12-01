@@ -21,7 +21,7 @@ export const PK = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 8
   USERINFO_REQ: 145, USERINFO_RSP: 146 };
 export const RESULTS: Record<number, [string | null, string]> = { 0: ["black", ""], 1: ["white", ""], 2: [null, "draw"],
   3: ["black", "resignation"], 4: ["white", "resignation"], 5: ["black", "disconnection"], 6: ["white", "disconnection"],
-  7: ["black", "time"], 8: ["white", "time"], 9: [null, "draw"], 10: ["white", "judgement"], 11: ["black", "judgement"] };
+  7: ["black", "time"], 8: ["white", "time"], 9: [null, "cancelled"], 10: ["white", "judgement"], 11: ["black", "judgement"] };
 const JOIN_ERRORS: Record<number, string> = { 0: "bad packet", 2: "that game has ended", 3: "the room has a password",
   4: "the room is full", 10: "too many people watching" };
 const EVALXOR = [[52, 127, 16, 100], [185, 42, 247, 254]];

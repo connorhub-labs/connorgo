@@ -655,6 +655,8 @@ export class PlaySession {
   pendingSettings = new Map<number, Json>();
   unique = new Map<number, number>();
   hostRooms = new Set<number>();
+  /** finished games' rooms we've left */
+  leftRooms = new Set<number>();
   joined = new Map<number, Deferred<boolean>>();
   games = new Map<number, HumanGame>();
   lastUse = now();
@@ -846,7 +848,7 @@ export class PlaySession {
     } else if (cmd === P.INVITE_RSP) {
       await this.onInviteRsp(d);
     } else if (cmd === P.CREATE_RSP) {
-      const room = u16(d, 4), bok = d[6], uid = u32(d, 8);
+      const room = d.length >= 6 ? u16(d, 4) : 0, bok = d.length >= 7 ? d[6] : 0, uid = d.length >= 12 ? u32(d, 8) : 0;
       const who = this.creating;
       this.creating = null;                          // the room is for this player
       if (bok !== 1) { await this.notice("Tygem couldn't create the game room"); this.fixed = null; return; }
@@ -995,6 +997,7 @@ export class PlaySession {
   async onInvite(d: Uint8Array) {
     const [, frm, name, pos, , room] = this.parseInvite(d);
     if (pos === POS_GAMEJOIN) {           // "join my room": only from someone whose challenge we just accepted
+      if (this.fixed === frm.nick) await this.leaveFinished();
       if (this.fixed === frm.nick) await this.send(P.JOIN_REQ, cat(be([room, 2], [0, 1], [0, 1]), new Uint8Array(12)));
       return;
     }
@@ -1046,11 +1049,21 @@ export class PlaySession {
     }
     this.fixed = this.creating = frm.nick;
     this.creatingT = now();
+    await this.leaveFinished();       // Tygem won't make a new room while we're still in a finished game's room
     const size = out.settings.size ?? 19;
     const setup = LINE_SETUP[size] ?? 0;
     const userdef = ((0 | (setup << 8)) << 16) >>> 0;
     await this.send(P.CREATE_REQ, cat(Uint8Array.from([0, setup]), new Uint8Array(12), Uint8Array.from([0, 255]), be([0, 2]),
                                       Uint8Array.from([0, 0, 0, 0]), be([0, 2], [userdef, 4]), Uint8Array.from([0, 0, size, 0])));
+  }
+
+  /** Leave the rooms of finished games (the game stays in the list). */
+  async leaveFinished() {
+    for (const [room, g] of this.games) {
+      if (g.phase !== "finished" || this.leftRooms.has(room)) continue;
+      this.leftRooms.add(room);
+      try { await this.send(P.UNJOIN_REQ, be([room, 2], [0, 1], [0, 1])); } catch (e) { this.log(`Tygem room ${room}: not left: ${errText(e)}`); }
+    }
   }
 
   /** As the room's host, send the settings once the other player is in; give up (and leave) if they never agree. */
@@ -1234,6 +1247,7 @@ export class PlaySession {
     this.fixed = null;
     const g = new HumanGame(this, room, m, myColor, opp, this.hostRooms.has(room));
     this.games.set(room, g);
+    this.leftRooms.delete(room);
     await this.o.hub.broadcast(this.o.seeksMsg());
     await this.push(g);
     await this.o.refreshOverview();
