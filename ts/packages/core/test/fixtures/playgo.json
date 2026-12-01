@@ -245,45 +245,161 @@
   [],
   [
    {
-    "ev": "clock",
+    "ev": "game",
     "server": "playgo",
-    "game_id": "g1",
-    "clock": {
-     "to_move": "white",
+    "game": {
+     "server": "playgo",
+     "id": "g1",
+     "name": null,
+     "width": 9,
+     "height": 9,
      "black": {
-      "main": 270,
-      "periods": 0,
-      "period_time": 0
+      "id": "chris",
+      "name": "chris",
+      "rank": "Elo 1900"
      },
      "white": {
-      "main": 300,
-      "periods": 0,
-      "period_time": 0
+      "id": "PlayGo bot 5k",
+      "name": "PlayGo bot 5k",
+      "rank": ""
      },
-     "last_move": 1,
-     "paused": true
+     "initial": {
+      "black": [
+       [
+        2,
+        2
+       ]
+      ],
+      "white": [
+       [
+        4,
+        4
+       ]
+      ]
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": 5.5,
+     "rules": "",
+     "moves": [
+      [
+       2,
+       6
+      ],
+      [
+       -1,
+       -1
+      ],
+      [
+       6,
+       2
+      ]
+     ],
+     "phase": "play",
+     "removed": [],
+     "outcome": "",
+     "winner": null,
+     "clock": {
+      "to_move": "white",
+      "black": {
+       "main": 270,
+       "periods": 0,
+       "period_time": 0
+      },
+      "white": {
+       "main": 300,
+       "periods": 0,
+       "period_time": 0
+      },
+      "last_move": 1,
+      "paused": true
+     },
+     "speed": "live",
+     "time": "5m +20s",
+     "me": "black",
+     "url": "https://www.playgo.gg/play/game/g1",
+     "can_mark": false
     }
    }
   ],
   [
    {
-    "ev": "clock",
+    "ev": "game",
     "server": "playgo",
-    "game_id": "g1",
-    "clock": {
-     "to_move": "white",
+    "game": {
+     "server": "playgo",
+     "id": "g1",
+     "name": null,
+     "width": 9,
+     "height": 9,
      "black": {
-      "main": 270,
-      "periods": 0,
-      "period_time": 0
+      "id": "chris",
+      "name": "chris",
+      "rank": "Elo 1900"
      },
      "white": {
-      "main": 300,
-      "periods": 0,
-      "period_time": 0
+      "id": "PlayGo bot 5k",
+      "name": "PlayGo bot 5k",
+      "rank": ""
      },
-     "last_move": 1,
-     "paused": false
+     "initial": {
+      "black": [
+       [
+        2,
+        2
+       ]
+      ],
+      "white": [
+       [
+        4,
+        4
+       ]
+      ]
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": 5.5,
+     "rules": "",
+     "moves": [
+      [
+       2,
+       6
+      ],
+      [
+       -1,
+       -1
+      ],
+      [
+       6,
+       2
+      ]
+     ],
+     "phase": "play",
+     "removed": [],
+     "outcome": "",
+     "winner": null,
+     "clock": {
+      "to_move": "white",
+      "black": {
+       "main": 270,
+       "periods": 0,
+       "period_time": 0
+      },
+      "white": {
+       "main": 300,
+       "periods": 0,
+       "period_time": 0
+      },
+      "last_move": 1,
+      "paused": false
+     },
+     "speed": "live",
+     "time": "5m +20s",
+     "me": "black",
+     "url": "https://www.playgo.gg/play/game/g1",
+     "can_mark": false
     }
    }
   ],

@@ -17,6 +17,14 @@ const POOL = { poolId: "us-east-1_OOZAsx4CY", clientId: "3hvi0sjoj4ub0447rgnmcgq
 const BOT_RANKS = [...Array.from({ length: 30 }, (_, i) => `${30 - i}k`), ...Array.from({ length: 9 }, (_, i) => `${i + 1}d`)];
 const TIMES: Record<string, [number, number]> = { blitz: [60, 10], live_fast: [60, 10], live: [300, 20], correspondence: [300, 20] };
 
+/** What a game against a person offers on the page (PlayGo allows undo and pausing only in games from a challenge). */
+export const PLAYGO_CAPS = { undo: true, pause: true, cancel: true, force_count: true };
+const ERRORS: Record<string, string> = {
+  too_many_moves_to_abort: "it's too late to cancel this game — only before the first moves",
+  game_not_found: "that game is gone", challenge_not_pending: "that challenge isn't open any more",
+};
+const errWords = (e: Json) => ERRORS[String(e)] ?? String(e).replace(/_/g, " ");
+
 export const colorName = (c: Json): string | null => (({ 1: "black", 2: "white", black: "black", white: "white" } as Json)[c] ?? null);
 
 /** PlayGo's own Elo -> rank conversion (from its web app): 100 Elo per stone, 3100+ is dan. */
@@ -57,6 +65,9 @@ export class PlayGo implements Adapter {
   waiters = new Map<string, Deferred<boolean>[]>();
   overview: Json[] = [];
   seeking: string | null = null;
+  /** challenges to us (gameId -> PlayGo's challenge), and ours waiting for an answer (gameId -> {to, text}) */
+  received = new Map<string, Json>();
+  sentCh = new Map<string, Json>();
   private seekAttempt = 0;
   private ownerId: Json = null;
   private openSeq = 0;
@@ -132,6 +143,34 @@ export class PlayGo implements Adapter {
     } catch (e) {
       this.hub.platform.log.info(`PlayGo /me: ${errText(e)}`);
     }
+    void this.loadChallenges().catch(() => {});
+  }
+
+  /** Challenges sent to us while we were away, and ours still waiting. */
+  async loadChallenges() {
+    const r = await this.rest("GET", "/challenges/received");
+    for (const c of r.challenges || []) if (c.gameId && !this.received.has(c.gameId)) await this.onChallenge({ ...c, challengerColor: null });
+    const s = await this.rest("GET", "/challenges/sent");
+    this.sentCh.clear();
+    for (const c of s.challenges || []) if (c.gameId) this.sentCh.set(c.gameId, { to: c.targetDisplayName || "someone", text: this.challengeText(c, c.challengerColor) });
+    await this.hub.broadcast(this.seeksMsg());
+  }
+
+  challengeText(c: Json, myColour: Json): string {
+    const ini = c.initialTime ?? 0;
+    const tm = ini ? `${ini >= 60 ? floorDiv(ini, 60) + " min" : ini + "s"} +${c.increment ?? 0}s${c.perMoveTime ? " per move" : ""}` : "";
+    const col = myColour === "black" || myColour === "white" ? `you play ${myColour}` : "colour by lot";
+    const hc = c.handicap ? `${c.handicap} handicap stones` : `komi ${c.komi ?? 6.5}`;
+    return [`${c.size}×${c.size}`, tm, col, hc].filter(Boolean).join(" · ");
+  }
+
+  /** A challenge to us: show it as an invitation (accept or decline). */
+  async onChallenge(c: Json) {
+    const mine = c.yourColor ?? (c.challengerColor === "black" ? "white" : c.challengerColor === "white" ? "black" : null);
+    const inv = { from: c.fromDisplayName || "someone", challenge_id: c.gameId, text: this.challengeText(c, mine) };
+    this.received.set(c.gameId, inv);
+    await this.hub.broadcast({ ev: "invite", server: this.name, ...inv });
+    await this.hub.broadcast(this.seeksMsg());
   }
 
   /** PlayGo's public profile: Elo per board size, record per size. */
@@ -273,7 +312,8 @@ export class PlayGo implements Adapter {
       const n = d.moveNumber;
       if (Number.isInteger(n) && n <= (g.moves || []).length) return;   // PlayGo sends each move twice
       (g.moves ??= []).push(mv);
-      for (const k of ["blackTime", "whiteTime", "capturedBlackByWhite", "capturedWhiteByBlack", "lastMoveTime", "serverTime"])
+      for (const k of ["blackTime", "whiteTime", "capturedBlackByWhite", "capturedWhiteByBlack", "lastMoveTime", "serverTime",
+                       "forceCountAvailable", "forceCountColor"])
         if (k in d) g[k] = d[k];
       g._recv = now();
       g.turn = d.color === 1 ? 1 : 0;
@@ -293,10 +333,44 @@ export class PlayGo implements Adapter {
       await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
       this.refreshOverviewSoon();
     } else if ((ty === "gamePaused" || ty === "gameResumed") && this.games.has(gid)) {
-      this.games.get(gid).isPaused = ty === "gamePaused";
-      await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.clock(gid) });
+      const g = this.games.get(gid);
+      g.isPaused = ty === "gamePaused";
+      for (const k of ["blackTime", "whiteTime", "lastMoveTime", "serverTime"]) if (k in d) g[k] = d[k];
+      g._recv = now();
+      const was = g.pendingUndo;
+      g.pendingUndo = ty === "gamePaused" ? (d.undoRequest ?? null) : null;
+      if (ty === "gameResumed" && was && d.undoOutcome === "declined" && was.by === (this.user || {}).id)
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo: your opponent declined the undo" });
+      await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
     } else if (ty === "gameReverted" && gid) {
-      void this.reload(gid);
+      const g = this.games.get(gid);
+      if (g && Array.isArray(d.moves)) {
+        // an undo was allowed: PlayGo sends the moves left
+        g.moves = d.moves.map((m: Json) => ({ x: m.x ?? -1, y: m.y ?? -1, color: m.color ?? null }));
+        g.pendingUndo = null;
+        for (const k of ["blackTime", "whiteTime", "lastMoveTime", "capturedBlackByWhite", "capturedWhiteByBlack"]) if (k in d) g[k] = d[k];
+        g.turn = d.playerTurn ?? d.turn ?? g.turn;
+        g._recv = now();
+        await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+      } else void this.reload(gid);
+    } else if (ty === "challengeReceived" && gid) {
+      await this.onChallenge(d);
+    } else if (ty === "challengeRevoked" && gid) {
+      const inv = this.received.get(gid);
+      this.received.delete(gid);
+      if (inv) await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayGo: ${inv.from} withdrew their challenge` });
+      await this.hub.broadcast(this.seeksMsg());
+    } else if ((ty === "challengeAccepted" || ty === "challengeDeclined") && gid) {
+      const out = this.sentCh.get(gid);
+      this.sentCh.delete(gid);
+      const who = d.fromDisplayName || (out || {}).to || "Your opponent";
+      if (ty === "challengeAccepted") {
+        this.watching.add(gid);
+        await this.connectGame(gid);
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayGo: ${who} accepted — the game is in My games` });
+        this.refreshOverviewSoon();
+      } else await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayGo: ${who} declined your challenge` });
+      await this.hub.broadcast(this.seeksMsg());
     } else if (ty === "matched" && gid) {
       this.seeking = null;
       this.seekAttempt++;
@@ -306,7 +380,7 @@ export class PlayGo implements Adapter {
       await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo found you a game — it's in My games" });
       this.refreshOverviewSoon();
     } else if (ty === "error") {
-      const text = pyStr(d.message || d.error);
+      const text = errWords(d.message || d.error);
       await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo: " + text });
       if (gid) await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: text });
     }
@@ -379,7 +453,25 @@ export class PlayGo implements Adapter {
       phase: g.gameEnded ? "finished" : "play", removed,
       outcome, winner, clock: this.clock(gid), speed: "live", time: tc,
       me: this.myColor(g), url: `https://www.playgo.gg/play/game/${gid}`, can_mark: false,
+      ...this.peopleExtras(g),
     };
+  }
+
+  /** Undo, pausing, cancelling and force count, for games against a person (TS-only keys). */
+  peopleExtras(g: Json): Json {
+    const me = this.myColor(g);
+    const pl = g.players || {};
+    if (!me || g.botRank || (pl.black || {}).isBot || (pl.white || {}).isBot) return {};
+    const friend = Boolean(g.isFriendGame);
+    const caps = { ...PLAYGO_CAPS, undo: friend, pause: friend };
+    const pu = g.pendingUndo;
+    let undo: Json = null;
+    if (pu) {
+      const mine = pu.by === (this.user || {}).id;
+      undo = { role: mine ? me : (me === "black" ? "white" : "black"), by: mine ? (this.user || {}).username : (pl[me === "black" ? "white" : "black"] || {}).username, state: "asked" };
+    }
+    return { caps, undo, can_cancel: !g.gameEnded && (g.moves || []).length < 2,
+             force_count: !g.gameEnded && Boolean(g.forceCountAvailable) && (!g.forceCountColor || colorName(g.forceCountColor) === me) };
   }
 
   refreshOverviewSoon() {
@@ -427,6 +519,9 @@ export class PlayGo implements Adapter {
 
   seeksMsg(): Json {
     const out: Json[] = [];
+    for (const [gid, c] of this.sentCh)
+      out.push({ id: `ch:${gid}`, user: `Waiting for ${c.to} to answer…`, rank: "", size: c.text, width: null, ranked: false,
+                 handicap: 0, rules: "", speed: "live", time: "challenge sent", mine: true, name: "" });
     if (this.seeking)
       out.push({ id: "seek", user: "Searching for an opponent…", rank: "", size: this.seeking, width: null, ranked: true,
                  handicap: 0, rules: "", speed: "live", time: "automatch", mine: true, name: "" });
@@ -441,7 +536,8 @@ export class PlayGo implements Adapter {
   // ---------- actions ----------
   async act(op: string, m: Json): Promise<Json> {
     if (!this.connected && op !== "watchlist") throw new Error(this.error || "PlayGo is not connected");
-    if (["move", "pass", "resign", "challenge_bot", "create_seek", "cancel_seek", "accept_score"].includes(op) && !this.user)
+    if (["move", "pass", "resign", "challenge_bot", "create_seek", "cancel_seek", "accept_score", "accept_seek", "decline_invite",
+         "undo_request", "undo_accept", "undo_decline", "pause", "resume", "cancel_game", "force_count"].includes(op) && !this.user)
       throw new Error("Save a PlayGo login first (My games → Manage logins)");
     switch (op) {
       case "open": {
@@ -515,7 +611,45 @@ export class PlayGo implements Adapter {
         }
         return { game_id: gid };
       }
+      case "undo_request": {
+        const gid = String(m.game_id);
+        const g = this.games.get(gid) || {};
+        const me = this.myColor(g);
+        if (!g.isFriendGame) throw new Error("PlayGo allows undo only in games from a challenge");
+        if (g.pendingUndo) throw new Error("There's already an undo request open");
+        const mv = g.moves || [], c = me === "black" ? 1 : 2;
+        // like PlayGo's own button: back to before your last move (it must be one of the last two)
+        let target = -1;
+        for (let i = mv.length - 1; i >= 0 && i >= mv.length - 2; i--) if (mv[i].color === c) { target = i; break; }
+        if (target < 0) throw new Error("You have no move to take back");
+        await this.send({ action: "requestUndo", gameId: gid, targetMoveNumber: target });
+        return null;
+      }
+      case "undo_accept": case "undo_decline": {
+        const gid = String(m.game_id);
+        if (!(this.games.get(gid) || {}).pendingUndo) throw new Error("No undo request to answer");
+        await this.send({ action: "respondUndo", gameId: gid, accept: op === "undo_accept" });
+        return null;
+      }
+      case "pause": case "resume":
+        await this.send({ action: op === "pause" ? "pauseGame" : "resumeGame", gameId: String(m.game_id) });
+        return null;
+      case "cancel_game":
+        await this.send({ action: "abort", gameId: String(m.game_id) });
+        return null;
+      case "force_count":
+        await this.send({ action: "forceCount", gameId: String(m.game_id) });
+        return null;
+      case "decline_invite": {
+        const gid = String(m.challenge_id);
+        this.received.delete(gid);
+        try { await this.rest("POST", "/challenges/decline", { gameId: gid }); }
+        catch (e) { if (!/not_found|not_pending/.test(errText(e))) throw e; }
+        await this.hub.broadcast(this.seeksMsg());
+        return null;
+      }
       case "create_seek": {
+        if (m.opponent) return this.invite(String(m.opponent).trim(), m);
         const size = pyInt(m.size, 19);
         const [ini, inc] = TIMES[m.time ?? "live"] || TIMES.live;
         const attempt = ++this.seekAttempt;
@@ -526,16 +660,57 @@ export class PlayGo implements Adapter {
         return { status: d.status ?? null };
       }
       case "cancel_seek":
+        if (String(m.challenge_id ?? "").startsWith("ch:")) {
+          const gid = String(m.challenge_id).slice(3);
+          await this.rest("POST", "/challenges/revoke", { gameId: gid });
+          this.sentCh.delete(gid);
+          await this.hub.broadcast(this.seeksMsg());
+          return null;
+        }
         await this.rest("POST", "/matchmaking/cancel", {});   // on failure the search stays visible to retry
         this.seeking = null;
         await this.hub.broadcast(this.seeksMsg());
         return null;
-      case "accept_seek":
-        throw new Error("PlayGo pairs players automatically — use Post game to search");
+      case "accept_seek": {
+        const gid = String(m.challenge_id ?? "");
+        if (!this.received.has(gid)) throw new Error("That challenge isn't open any more");
+        this.received.delete(gid);
+        await this.hub.broadcast(this.seeksMsg());
+        let d: Json;
+        try { d = await this.rest("POST", "/challenges/accept", { gameId: gid }); }
+        catch (e) { throw new Error(errWords(errText(e).replace(/^PlayGo: /, ""))); }
+        const game = d.gameId || gid;
+        this.watching.add(game);
+        await this.connectGame(game);
+        this.refreshOverviewSoon();
+        return { game_id: game };
+      }
       case "watchlist":
         return this.watchlist(m);
     }
     throw new Error(`${op} isn't available on PlayGo`);
+  }
+
+  /** Challenge a player by their PlayGo name. */
+  async invite(name: string, m: Json): Promise<Json> {
+    if (!name) throw new Error("Enter their PlayGo name");
+    const r = await this.rest("GET", `/users/search?q=${encodeURIComponent(name)}&limit=10`);
+    const users: Json[] = r.users || [];
+    const u = users.find((x) => String(x.displayName).toLowerCase() === name.toLowerCase());
+    if (!u) throw new Error(users.length ? `No PlayGo player called ${name} (did you mean ${users.slice(0, 3).map((x) => x.displayName).join(", ")}?)` : `No PlayGo player called ${name}`);
+    if (u.userId === (this.user || {}).id) throw new Error("That's you");
+    const size = pyInt(m.size, 19);
+    const ini = m.main_time != null ? pyInt(m.main_time) : (TIMES[m.time ?? "live"] || TIMES.live)[0];
+    const inc = m.increment != null ? pyInt(m.increment) : (TIMES[m.time ?? "live"] || TIMES.live)[1];
+    let color = m.color ?? "automatic";
+    if (color !== "black" && color !== "white") color = Math.trunc(now()) % 2 ? "black" : "white";
+    const hc = pyInt(m.handicap, 0);
+    const body: Json = { targetUserId: u.userId, size, initialTime: ini, increment: inc, challengerColor: color,
+                         handicap: hc > 1 ? hc : 0, komi: m.komi != null ? Number(m.komi) : hc > 1 ? 0.5 : 6.5 };
+    const d = await this.rest("POST", "/challenges/send", body);
+    if (d.gameId) this.sentCh.set(d.gameId, { to: u.displayName, text: this.challengeText(body, color) });
+    await this.hub.broadcast(this.seeksMsg());
+    return { status: "sent", challenge_id: d.gameId ?? null };
   }
 
   async watchlist(m: Json): Promise<Json> {
