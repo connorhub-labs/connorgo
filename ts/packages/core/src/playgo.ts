@@ -341,8 +341,8 @@ export class PlayGo implements Adapter {
       g._recv = now();
       const was = g.pendingUndo;
       g.pendingUndo = ty === "gamePaused" ? (d.undoRequest ?? null) : null;
-      // after a decline PlayGo ignores another request for the same move
-      if (ty === "gameResumed" && was && d.undoOutcome === "declined") g._undoDeclined = { by: was.by, at: (g.moves || []).length };
+      // after a decline PlayGo ignores another request for 30 seconds (its own app waits that long)
+      if (ty === "gameResumed" && was && d.undoOutcome === "declined") g._undoDeclined = { by: was.by, until: now() + 30 };
       if (ty === "gameResumed" && was && d.undoOutcome === "declined" && was.by === (this.user || {}).id)
         await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo: your opponent declined the undo" });
       await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
@@ -463,7 +463,7 @@ export class PlayGo implements Adapter {
 
   undoBlocked(g: Json): boolean {
     const dd = g._undoDeclined;
-    return Boolean(dd && dd.by === (this.user || {}).id && dd.at === (g.moves || []).length);
+    return Boolean(dd && dd.by === (this.user || {}).id && now() < dd.until);
   }
 
   /** Undo, pausing, cancelling and force count, for games against a person. */
@@ -626,7 +626,7 @@ export class PlayGo implements Adapter {
         const me = this.myColor(g);
         if (!g.isFriendGame) throw new Error("PlayGo allows undo only in games from a challenge");
         if (g.pendingUndo) throw new Error("There's already an undo request open");
-        if (this.undoBlocked(g)) throw new Error("Your opponent declined — you can ask again after the next move");
+        if (this.undoBlocked(g)) throw new Error(`Your opponent declined — PlayGo lets you ask again in ${Math.ceil(g._undoDeclined.until - now())} s`);
         const mv = g.moves || [], c = me === "black" ? 1 : 2;
         // like PlayGo's own button: back to before your last move (it must be one of the last two)
         let target = -1;

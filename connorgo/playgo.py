@@ -366,7 +366,7 @@ class PlayGo:
             was = g.get("pendingUndo")
             g["pendingUndo"] = d.get("undoRequest") if ty == "gamePaused" else None
             if ty == "gameResumed" and was and d.get("undoOutcome") == "declined":
-                g["_undoDeclined"] = {"by": was.get("by"), "at": len(g.get("moves") or [])}   # PlayGo ignores another ask for the same move
+                g["_undoDeclined"] = {"by": was.get("by"), "until": time.time() + 30}   # PlayGo ignores another ask for 30 s
             if ty == "gameResumed" and was and d.get("undoOutcome") == "declined" and was.get("by") == (self.user or {}).get("id"):
                 await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo: your opponent declined the undo"})
             await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
@@ -488,7 +488,7 @@ class PlayGo:
 
     def undo_blocked(self, g):
         dd = g.get("_undoDeclined")
-        return bool(dd and dd.get("by") == (self.user or {}).get("id") and dd.get("at") == len(g.get("moves") or []))
+        return bool(dd and dd.get("by") == (self.user or {}).get("id") and time.time() < dd.get("until", 0))
 
     def people_extras(self, g):
         """Undo, pausing, cancelling and force count, for games against a person."""
@@ -691,7 +691,7 @@ class PlayGo:
             if g.get("pendingUndo"):
                 raise RuntimeError("There's already an undo request open")
             if self.undo_blocked(g):
-                raise RuntimeError("Your opponent declined — you can ask again after the next move")
+                raise RuntimeError(f"Your opponent declined — PlayGo lets you ask again in {int(g['_undoDeclined']['until'] - time.time()) + 1} s")
             mv, c = g.get("moves") or [], 1 if self.my_color(g) == "black" else 2
             # like PlayGo's own button: back to before your last move (it must be one of the last two)
             target = next((i for i in range(len(mv) - 1, max(len(mv) - 3, -1), -1) if mv[i].get("color") == c), -1)
