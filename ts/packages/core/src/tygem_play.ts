@@ -244,7 +244,7 @@ export class HumanGame {
     this.opp_color = me === "black" ? "white" : "black";
     this.owner = host ? 0 : 1;
     this.n = m.boardsize || 19;
-    this.hcap = m.rule > 1 ? m.rule : 0;
+    this.hcap = m.rule > 1 && m.rule <= 9 ? m.rule : 0;
     this.stones = tygemHandicapPoints(this.n, this.hcap);
     this.board = this.freshBoard();
     const fis = m.fischer ?? 0;
@@ -639,6 +639,8 @@ export class HumanGame {
   async onDone(response: number, zipcnt: number) {
     let [winner, how] = RESULTS[response] ?? [null, ""];
     if (response === 0 || response === 1) how = zipcnt ? `${fmtG(zipcnt / 10)} points` : "points";
+    // Tygem's count is the result; drop ConnorGo's own breakdown if it came out differently
+    if ((response === 0 || response === 1) && this.score && Math.abs(Math.abs(this.score.black - this.score.white) - zipcnt / 10) > 0.01) this.score = null;
     this.phase = "finished"; this.winner = winner; this.outcome = how || (winner ? "" : "draw");
     this.undo = this.draw = this.count = null;
     for (const c of Object.values(this.clocks)) c.start = null;
@@ -1062,7 +1064,7 @@ export class PlaySession {
     if (response !== 1) {
       this.outgoing.delete(frm.nick);
       const why = ({ 0: "declined", 10: "is already playing", 11: "is busy with another request", 12: "doesn't take challenges",
-        13: "doesn't accept those settings", 14: "has blocked you", 19: "didn't answer" } as Json)[response] ?? `said no (${response})`;
+        13: "doesn't accept those settings", 14: "has blocked you", 19: "didn't answer", 15: "can't play: the game needs a fee", 20: "isn't on Tygem's Global server right now (the Tygem Pro app and Tygem's other servers can't be reached from here)", 21: "can't take more games right now" } as Json)[response] ?? `said no (${response})`;
       await this.notice(`${frm.nick} ${why}`);
       await this.o.hub.broadcast(this.o.seeksMsg());
       return;
@@ -1180,7 +1182,7 @@ export class PlaySession {
     if (!off) throw new Error("Those settings are no longer on offer");
     const d: Uint8Array = off.d;
     const m = this.parseQcn(d);
-    // ConnorGo can't play handicap games yet: accepting one sends the settings back without the stones, at komi 6.5
+    // more than 9 handicap stones: accepting sends the settings back without the stones, at komi 6.5
     // (the Tygem app's "change the conditions" answer; the host's app shows them to accept)
     const even = accept && m.rule > 9;
     const body = d.slice(4);

@@ -126,7 +126,10 @@ class HumanGame:
         self.opp, self.host = opp, host
         self.owner = 0 if host else 1
         self.n = match.get("boardsize") or 19
-        self.board = tygem_ai.Board(self.n)
+        from tygem import handicap_points
+        self.hcap = match["rule"] if 1 < match.get("rule", 0) <= 9 else 0   # Black's stones are placed; White moves first
+        self.stones = handicap_points(self.n, self.hcap)
+        self.board = self.fresh_board()
         self.moves = []
         self.phase = "play"
         self.removed = set()
@@ -137,12 +140,21 @@ class HumanGame:
         self.result_mine = self.result_partner = None
         self.done_sent = False
         self.started = time.time()
-        self.clocks["black"].run()
+        self.clocks[self.to_move()].run()
         self.watch = asyncio.create_task(self.clock_watch())
 
     # ---------- helpers ----------
+    def colour_at(self, i):
+        return "black" if (i % 2 == 0) == (self.hcap == 0) else "white"
+
     def to_move(self):
-        return "black" if len(self.moves) % 2 == 0 else "white"
+        return self.colour_at(len(self.moves))
+
+    def fresh_board(self):
+        b = tygem_ai.Board(self.n)
+        for x, y in self.stones:
+            b.b[y][x] = 1
+        return b
 
     def last_two_passes(self):
         return len(self.moves) >= 2 and self.moves[-1][0] < 0 and self.moves[-2][0] < 0
@@ -408,6 +420,9 @@ class HumanGame:
         winner, how = RESULTS.get(response, (None, ""))
         if response in (0, 1):
             how = f"{zipcnt / 10:g} points" if zipcnt else "points"
+            # Tygem's count is the result; drop ConnorGo's own breakdown if it came out differently
+            if self.score and abs(abs(self.score["black"] - self.score["white"]) - zipcnt / 10) > 0.01:
+                self.score = None
         self.phase, self.winner, self.outcome = "finished", winner, how or ("" if winner else "draw")
         for c in self.clocks.values():
             c.start = None
@@ -678,7 +693,7 @@ class PlaySession:
                         await g.on_move(int(parts[2]) - 1, int(parts[3]), int(parts[4]), int(parts[5]))
                     elif len(parts) >= 3 and parts[0] == "SKI":
                         n = int(parts[2]) - 1
-                        await g.on_move(n, 1 if n % 2 == 1 else 2, -1, -1)
+                        await g.on_move(n, 1 if g.colour_at(n - 1) == "black" else 2, -1, -1)
             elif cmd == P["TIME"]:
                 _room, owner, _br, w1, w2 = struct.unpack_from(">HBBII", d, 4)
                 if owner != g.owner:
@@ -802,7 +817,7 @@ class PlaySession:
         if response != 1:
             self.outgoing.pop(frm.nick, None)
             why = {0: "declined", 10: "is already playing", 11: "is busy with another request", 12: "doesn't take challenges",
-                   13: "doesn't accept those settings", 14: "has blocked you", 19: "didn't answer"}.get(response, f"said no ({response})")
+                   13: "doesn't accept those settings", 14: "has blocked you", 19: "didn't answer", 15: "can't play: the game needs a fee", 20: "isn't on Tygem's Global server right now (the Tygem Pro app and Tygem's other servers can't be reached from here)", 21: "can't take more games right now"}.get(response, f"said no ({response})")
             await self.notice(f"{frm.nick} {why}")
             await self.o.hub.broadcast(self.o.seeks_msg())
             return
@@ -892,7 +907,7 @@ class PlaySession:
         # Show the host's settings and let you decide (Accept / Decline in the Play tab).
         size = self.fixed_size
         if m["rule"] > 1:
-            colour, extra = "White" if m["dolsel"] == 1 else "Black", f"{m['rule']} handicap stones (ConnorGo can't play handicap games yet: Accept asks for an even game instead)"
+            colour, extra = "White" if m["dolsel"] == 1 else "Black", f"{m['rule']} handicap stones" + (" (ConnorGo plays 2 to 9: Accept asks for an even game instead)" if m["rule"] > 9 else "")
         else:
             colour, extra = "White" if m["dolsel"] == 1 else "Black", f"komi {6.5 - m['dum']:g}"
         if m["dolsel"] not in (0, 1):
@@ -917,8 +932,8 @@ class PlaySession:
             raise RuntimeError("Those settings are no longer on offer")
         d = off["d"]
         m = self.parse_qcn(d)
-        # ConnorGo can't play handicap games yet: accepting one sends the settings back without the stones, at komi 6.5
-        even = accept and m["rule"] > 1
+        # more than 9 handicap stones: accepting sends the settings back without the stones, at komi 6.5
+        even = accept and m["rule"] > 9
         body = bytearray(d[4:])
         # swap sender and receiver: id+geuk blocks and nick blocks, flip the colour, response 1
         body[0:16], body[16:32] = d[4 + 16:4 + 32], d[4:4 + 16]
@@ -994,10 +1009,10 @@ class PlaySession:
         me = self.me.nick
         if me not in (m["r_nick"], m["s_nick"]):
             return
-        if m["rule"] > 1:
+        if m["rule"] > 9:
             self.fixed = None
             self.pending_settings.pop(room, None)
-            await self.notice(f"The Tygem game in room {room} has handicap stones, which ConnorGo can't play yet — please play it in the Tygem app")
+            await self.notice(f"The Tygem game in room {room} has {m['rule']} handicap stones, more than ConnorGo can play — please play it in the Tygem app")
             return
         i_am_sender = m["s_nick"] == me
         sender_white = m["dolsel"] == 1

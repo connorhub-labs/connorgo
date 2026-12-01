@@ -4,7 +4,7 @@
  * Guests log in with id "+". Joining a room streams the game so far as move packets, then live moves.
  * Playing people (tygem_play) and games against Tygem's AI (tygem_ai) plug in through `play` and `ai`.
  */
-import { HumanGame, PlaySession, TYGEM_CAPS, type PlayOwner } from "./tygem_play";
+import { HumanGame, PlaySession, TYGEM_CAPS, tygemHandicapPoints, type PlayOwner } from "./tygem_play";
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { cat, hex, utf8 } from "./bytes";
@@ -177,7 +177,7 @@ export function parseMatch(d: Uint8Array): Json {
   m.r_nick = tygemText(d.slice(p, p + 10)); p += 12;
   m.s_nick = tygemText(d.slice(p, p + 10)); p += 12;
   if (m.rule === 0) { m.komi = (m.china ? 7.5 : 6.5) - m.dum; m.handicap = 0; }
-  else { m.komi = m.dum === 0 ? 0.5 : -m.dum; m.handicap = m.rule > 1 ? m.rule : 0; }
+  else { m.komi = m.dum === 0 ? (m.rule > 1 ? 0 : 0.5) : -m.dum; m.handicap = m.rule > 1 ? m.rule : 0; }   // handicap games: no komi (the Tygem client shows KM 0)
   const t = m.time, sec = m.sec, cnt = m.seccnt;
   const main = t ? (t >= 60 ? `${Math.floor(t / 60)} min` : `${t}s`) : "";
   const byo = sec && cnt ? `${cnt}×${sec}s` : "";
@@ -474,8 +474,8 @@ export class Tygem implements Adapter {
       return pl;
     };
     return { server: this.name, id: this.gid(room), name: info.comment || null, width: size, height: size,
-             black: p("black"), white: p("white"), initial: { black: [], white: [] }, initial_player: "black",
-             handicap: mt.handicap ?? 0, free_handicap: false, komi: mt.komi ?? null, rules: mt.rules ?? "",
+             black: p("black"), white: p("white"), initial: { black: tygemHandicapPoints(size, mt.handicap ?? 0), white: [] },
+             initial_player: (mt.handicap ?? 0) > 1 ? "white" : "black", handicap: mt.handicap ?? 0, free_handicap: false, komi: mt.komi ?? null, rules: mt.rules ?? "",
              moves, phase: g.phase, removed: [], outcome: g.outcome ?? "", winner: g.winner ?? null,
              clock: this.clock(room), speed: "live", time: mt.time_text ?? "", me: null, url: "https://www.tygem.com/", can_mark: false };
   }

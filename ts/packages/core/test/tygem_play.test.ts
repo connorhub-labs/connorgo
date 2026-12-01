@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Clock, decTime, encTime, Person, PlaySession, setClock, type HumanGame, type PlayOwner } from "../src/tygem_play";
+import { Clock, decTime, encTime, Person, PlaySession, setClock, tygemHandicapPoints, type HumanGame, type PlayOwner } from "../src/tygem_play";
 import { tygemRank } from "../src/tygem";
 import { hex, utf8 } from "../src/bytes";
 import type { Json } from "../src/util";
@@ -151,4 +151,14 @@ test("Tygem undo: the WIT line and later moves take the next gibo numbers, and b
   assert.deepEqual(ga.moves.map((m) => [...m]), [[2, 2], [6, 6], [2, 6], [5, 5]]);
   assert.deepEqual(gb.moves.map((m) => [...m]), ga.moves.map((m) => [...m]));
   ga.stopWatch(); gb.stopWatch();
+});
+
+test("Tygem handicap points follow the Tygem client's table", () => {
+  assert.deepEqual(tygemHandicapPoints(19, 2), [[3, 15], [15, 3]]);
+  assert.deepEqual(tygemHandicapPoints(19, 4), [[3, 15], [15, 3], [3, 3], [15, 15]]);
+  assert.deepEqual(tygemHandicapPoints(19, 5), [[3, 15], [15, 3], [3, 3], [15, 15], [9, 9]]);
+  assert.deepEqual(tygemHandicapPoints(19, 7), [[3, 15], [15, 3], [3, 3], [15, 15], [3, 9], [15, 9], [9, 9]]);
+  assert.equal(tygemHandicapPoints(19, 9).length, 9);
+  assert.deepEqual(tygemHandicapPoints(9, 3), [[2, 6], [6, 2], [2, 2]]);
+  assert.deepEqual(tygemHandicapPoints(19, 1), []);
 });
