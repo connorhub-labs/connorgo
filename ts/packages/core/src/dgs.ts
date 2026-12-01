@@ -28,6 +28,28 @@ export function parseSgf(txt: string): [Record<string, string[]>, [string, [numb
   return [root, moves];
 }
 
+/**
+ * Game messages in a DGS record: the comment on each node, said by the player whose move it is (the root's comment is
+ * Black's, sent with the handicap stones). With owned_comments=1 DGS appends the reader's private notes to the last
+ * comment ("Notes - Name (handle): ..."): those are cut off, they're not a message.
+ */
+export function dgsComments(txt: string, black: string, white: string): { node: number; user: string; text: string }[] {
+  const out: { node: number; user: string; text: string }[] = [];
+  let mv = -1;
+  for (const node of nodes(txt)) {
+    const isMove = "B" in node || "W" in node;
+    if (isMove) mv++;
+    const c = (node.C || []).join("\n");
+    if (!c) continue;
+    let text = c.replace(/\s*Notes - [^\n]*\([^)\n]*\):[\s\S]*$/, "");
+    text = text.replace(/<\/?(c|h|comment|hidden)>/gi, "").trim();
+    if (!text) continue;
+    const who = "W" in node ? white : black;      // the root (handicap) comment is Black's
+    out.push({ node: isMove ? mv : -1, user: who, text });
+  }
+  return out;
+}
+
 /** DGS rating like '3k (-7%)' -> '3k'; numbers or empty -> ''. */
 export const rk = (v: unknown) => (typeof v === "string" && v ? v.split(" ")[0] : "");
 
@@ -131,7 +153,9 @@ export function pickStats(d: Json, out: Json): Json {
 
 const ALL_GAMES_PARAMS = { uid: "all", sort1: "13", rsf13: "1", rsf13tu: "16" };   // last move within a day, newest first
 
-interface DgsGame { info: Json; root: Record<string, string[]>; moves: [string, [number, number]][]; score?: Json }
+interface DgsGame { info: Json; root: Record<string, string[]>; moves: [string, [number, number]][]; score?: Json; chat?: Json[] }
+
+export const DGS_CAPS = { chat: true, cancel: true, chat_with_move: true };
 
 export class DGS implements Adapter {
   readonly name = "dgs";
@@ -144,6 +168,10 @@ export class DGS implements Adapter {
   watching = new Set<number>();
   overview: Json[] = [];
   wroom: Json[] = [];
+  /** a message waiting to go with our next move, per game (DGS messages travel with a move) */
+  pendingMsg = new Map<number, string>();
+  /** invitations already announced to the page */
+  private seenInvites = new Set<number>();
   private kick = new Signal();
   private loginGen = 0;
   private stopped = false;
@@ -283,11 +311,29 @@ export class DGS implements Adapter {
       this.overview = games;
       await this.hub.broadcast({ ev: "games", server: this.name, games });
     }
+    await this.checkInvites().catch((e) => this.hub.platform.log.info(`DGS invitations: ${errText(e)}`));
+  }
+
+  /** Game invitations waiting for us (messages of type INVITATION): each becomes an invitation card on the page. */
+  async checkInvites() {
+    const d = await this.q({ obj: "message", cmd: "list", filter_folders: "NEW,REPLY", with: "user_id", limit: "30" });
+    for (const msg of d.list_result || []) {
+      if (msg.type !== "INVITATION" || msg.game_status !== "INVITED" || this.seenInvites.has(msg.id)) continue;
+      if ((msg.user_from || {}).handle === this.user?.username) continue;      // our own invitation
+      this.seenInvites.add(msg.id);
+      const gs = msg.game_settings || {};
+      const bits = [`${gs.size}x${gs.size}`, gs.rated ? "rated" : "free", gs.handicap > 0 ? `${gs.handicap} stones` : "",
+                    gs.komi !== undefined ? `komi ${gs.komi}` : "", gs.time_limit || "", msg.text ? `"${String(msg.text).slice(0, 80)}"` : ""];
+      await this.hub.broadcast({ ev: "invite", server: this.name, from: (msg.user_from || {}).handle ?? "someone", challenge_id: msg.id,
+                                 direct: true, text: bits.filter(Boolean).join(", ") });
+    }
   }
 
   async load(gid: number, push = false): Promise<DgsGame> {
     const info = await this.q({ obj: "game", cmd: "info", gid: String(gid), with: "user_id" });
-    const r = await this.get(DGS_BASE + "sgf.php?" + qs({ gid: String(gid), quick_mode: "1", no_cache: "1", owned_comments: "N" }));
+    // players see the game messages (private to them during the game) only with owned_comments=1
+    const mine = info.my_id && ((info.black_user || {}).id === info.my_id || (info.white_user || {}).id === info.my_id);
+    const r = await this.get(DGS_BASE + "sgf.php?" + qs({ gid: String(gid), quick_mode: "1", no_cache: "1", owned_comments: mine ? "1" : "0" }));
     if (r.status !== 200 || !/^\(\s*;/.test(r.text.trimStart())) {      // DGS writes "(" and ";" on separate lines
       // an error page instead of a game record: keep what we had rather than show an empty board
       const had = this.games.get(gid);
@@ -297,12 +343,17 @@ export class DGS implements Adapter {
     const [root, moves] = parseSgf(r.text);
     const old = this.games.get(gid);
     const g: DgsGame = { info, root, moves };
+    const bn = (info.black_user || {}).handle ?? (root.PB || [""])[0], wn = (info.white_user || {}).handle ?? (root.PW || [""])[0];
+    const me = this.user?.username;
+    g.chat = dgsComments(r.text, bn, wn).map((c) => ({ user: c.user, text: c.text, mine: c.user === me, t: 0, move: c.node }));
     if (info.status === "SCORE" || info.status === "SCORE2") {
       try { g.score = await this.q({ obj: "game", cmd: "status_score", gid: String(gid), move_id: String(info.move_id) }); }
       catch { g.score = null; }
     }
     this.games.set(gid, g);
     if (push && old) {
+      for (const line of (g.chat || []).slice((old.chat || []).length))
+        await this.hub.broadcast({ ev: "chat", server: this.name, game_id: gid, line });
       if (moves.length === old.moves.length + 1 && info.status === old.info.status) {
         const [x, y] = moves[moves.length - 1][1];
         await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, x, y });
@@ -350,6 +401,13 @@ export class DGS implements Adapter {
       phase, removed, outcome: ss.includes("+") ? ss.slice(ss.indexOf("+") + 1) : ss,
       winner, clock: this.clock(gid), speed: "correspondence", time: info.time_limit ?? null,
       me, url: `${DGS_BASE}game.php?gid=${gid}`, can_mark: true,
+      caps: me && phase !== "finished" ? DGS_CAPS : { chat: Boolean((g.chat || []).length) },
+      chat: (g.chat || []).slice(-100), undo: null,
+      // free handicap: Black places the stones before the first move
+      setup_handicap: phase === "play" && info.game_action === 1 && (info.handicap ?? 0) > 0 && !init.black.length ? info.handicap : 0,
+      // DGS lets a game be deleted only in its first 10 moves
+      can_cancel: Boolean(me) && phase === "play" && (info.move_count ?? 0) - (init.black.length || 0) < 10 && !info.tournament_id,
+      pending_msg: this.pendingMsg.get(gid) ?? null,
     };
   }
 
@@ -368,12 +426,15 @@ export class DGS implements Adapter {
       const gid = pyInt(m.game_id);
       const info = (await this.load(gid)).info;
       const mid = String(info.move_id);
-      const base = { obj: "game", gid: String(gid), move_id: mid };
+      const msg = this.pendingMsg.get(gid);
+      const base: Record<string, string> = { obj: "game", gid: String(gid), move_id: mid };
+      if (msg && op !== "mark_dead") base.msg = msg;
       if (op === "move") await this.q({ ...base, cmd: "move", move: xy() });
       else if (op === "pass") await this.q({ ...base, cmd: "move", move: "pass" });
       else if (op === "resign") await this.q({ ...base, cmd: "resign" });
       else if (op === "mark_dead") await this.q({ ...base, cmd: "score", toggle: "uniq", move: xy() });
       else await this.q({ ...base, cmd: "score", move: "", agree: "1" });
+      if (base.msg) this.pendingMsg.delete(gid);
       try {
         await this.load(gid);
         await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
@@ -384,6 +445,48 @@ export class DGS implements Adapter {
       return null;
     }
     if (op === "reject_score") throw new Error("On DGS, tap stones to toggle them, then Accept");
+    if (op === "set_handicap") {
+      const gid = pyInt(m.game_id);
+      const info = (await this.load(gid)).info;
+      const n = info.handicap ?? 0;
+      let move = "std";
+      if (!m.std) {
+        const pts: Json[] = Array.isArray(m.points) ? m.points : [];
+        if (pts.length !== n) throw new Error(`Place exactly ${n} handicap stones (you chose ${pts.length})`);
+        move = pts.map((p) => String.fromCharCode(97 + pyInt(p[0])) + String.fromCharCode(97 + pyInt(p[1]))).join(",");
+      }
+      const msg = this.pendingMsg.get(gid);
+      await this.q({ obj: "game", cmd: "set_handicap", gid: String(gid), move_id: String(info.move_id), move, ...(msg ? { msg } : {}) });
+      if (msg) this.pendingMsg.delete(gid);
+      await this.load(gid);
+      await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+      void this.refreshOverview().catch(() => {});
+      return null;
+    }
+    if (op === "chat") {
+      // DGS game messages go with a move: keep it until our next move (or pass, resign, score)
+      const gid = pyInt(m.game_id);
+      const text = String(m.text ?? "").trim().slice(0, 2000);
+      const g = this.games.get(gid);
+      if (!g) throw new Error("Open the game first");
+      if (!this.norm(gid).me) throw new Error("DGS messages are only between the two players");
+      if (!text) { this.pendingMsg.delete(gid); return { queued: false }; }
+      this.pendingMsg.set(gid, text);
+      return { queued: true };
+    }
+    if (op === "cancel_game") {
+      const gid = pyInt(m.game_id);
+      const info = (await this.load(gid)).info;
+      await this.q({ obj: "game", cmd: "delete", gid: String(gid), move_id: String(info.move_id) });
+      this.watching.delete(gid);
+      void this.refreshOverview().catch(() => {});
+      return null;
+    }
+    if (op === "decline_invite") {
+      await this.q({ obj: "message", cmd: "decline_inv", mid: String(pyInt(m.challenge_id)) });
+      this.seenInvites.add(pyInt(m.challenge_id));
+      return null;
+    }
     if (op === "games") { await this.refreshOverview(); return this.overview; }
     if (op === "seeks") {
       const d = await this.q({ obj: "wroom", cmd: "list", with: "user_id", limit: "50" });
@@ -396,6 +499,15 @@ export class DGS implements Adapter {
       });
       this.wroom = out;
       return out;
+    }
+    if (op === "accept_seek" && m.direct) {
+      // an invitation (a message): accepting starts the game
+      const mid = String(pyInt(m.challenge_id));
+      const inv = await this.q({ obj: "message", cmd: "info", mid });
+      await this.q({ obj: "message", cmd: "accept_inv", mid });
+      await sleep(800);
+      await this.refreshOverview();
+      return { game_id: inv.game_id || null };
     }
     if (op === "accept_seek") {
       await this.q({ obj: "wroom", cmd: "join", wrid: String(m.challenge_id) });

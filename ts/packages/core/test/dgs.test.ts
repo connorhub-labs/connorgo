@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { DGS, parseSgf, rk, dgsRank, untable, parseAllGames, pickStats } from "../src/dgs";
+import { DGS, dgsComments, parseSgf, rk, dgsRank, untable, parseAllGames, pickStats } from "../src/dgs";
 import { fakePlatform, fakeClient, until } from "./fake";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "dgs.json"), "utf8"));
@@ -22,8 +22,35 @@ test("DGS games look exactly like the Python version's", () => {
   const f = fakePlatform([]);
   const d = new DGS(new Hub(f.platform));
   for (const [k, g] of Object.entries<any>(fx.games)) d.games.set(Number(k), g);
-  assert.deepEqual(d.norm(77), fx.norm77);
-  assert.deepEqual(d.norm(78), fx.norm78);
+  const py = (g: any) => { const { caps, chat, undo, setup_handicap, can_cancel, pending_msg, ...rest } = g; return rest; };   // TS-only fields
+  assert.deepEqual(py(d.norm(77)), fx.norm77);
+  assert.deepEqual(py(d.norm(78)), fx.norm78);
+});
+
+test("DGS: game messages from the record, private notes cut off; free handicap; messages go with the next move", async () => {
+  const sgf = "(;FF[4]SZ[9]HA[2]PB[A (ann)]PW[B (bob)]AB[gg][cc]C[Onegaishimasu]PL[W]\n;MN[1]W[ee]C[hi from white]\n;B[cg]C[and from black\n\nNotes - A (ann): my secret plan])";
+  assert.deepEqual(dgsComments(sgf, "ann", "bob"), [
+    { node: -1, user: "ann", text: "Onegaishimasu" }, { node: 0, user: "bob", text: "hi from white" }, { node: 1, user: "ann", text: "and from black" }]);
+  const f = fakePlatform([]);
+  const d = new DGS(new Hub(f.platform));
+  d.user = { username: "chris" }; d.connected = true;
+  const info = { ...INFO, handicap: 2, game_action: 1, move_id: 0, move_count: 0, handicap_mode: "FREE" };
+  d.games.set(77, { info, root: { SZ: ["9"] }, moves: [], chat: [] });
+  const n = d.norm(77);
+  assert.equal(n.setup_handicap, 2); assert.equal(n.can_cancel, true); assert.equal(n.caps.chat_with_move, true);
+  const sent: any[] = [];
+  (d as any).q = async (p: any) => { sent.push(p); return {}; };
+  (d as any).load = async (gid: number) => d.games.get(gid);
+  assert.deepEqual(await d.act("chat", { game_id: 77, text: "Onegaishimasu" }), { queued: true });
+  await assert.rejects(d.act("set_handicap", { game_id: 77, points: [[2, 2]] }), /exactly 2/);
+  await d.act("set_handicap", { game_id: 77, points: [[2, 2], [6, 6]] });
+  assert.deepEqual(sent.find((p) => p.cmd === "set_handicap"), { obj: "game", cmd: "set_handicap", gid: "77", move_id: "0", move: "cc,gg", msg: "Onegaishimasu" });
+  assert.equal(d.norm(77).pending_msg, null);                 // sent with the stones
+  await d.act("chat", { game_id: 77, text: "good luck" });
+  await d.act("move", { game_id: 77, x: 4, y: 4 });
+  assert.deepEqual(sent.find((p) => p.cmd === "move"), { obj: "game", gid: "77", move_id: "0", cmd: "move", move: "ee", msg: "good luck" });
+  await d.act("cancel_game", { game_id: 77 });
+  assert.ok(sent.some((p) => p.cmd === "delete" && p.gid === "77"));
 });
 
 const INFO = { id: 77, status: "PLAY", move_color: "B", move_id: 3, my_id: 11, size: 9,

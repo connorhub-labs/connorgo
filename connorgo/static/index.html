@@ -1212,6 +1212,7 @@ function renderGame(){
     if(dead) s+=`<path d="M${pad+x*c-6} ${pad+y*c-6}L${pad+x*c+6} ${pad+y*c+6}M${pad+x*c+6} ${pad+y*c-6}L${pad+x*c-6} ${pad+y*c+6}" stroke="#e33" stroke-width="2"/>`;
   }
   if(st.last){const [x,y]=st.last; s+=`<circle cx="${pad+x*c}" cy="${pad+y*c}" r="${c*0.18}" fill="none" stroke="${st.b[y][x]===1?"#fff":"#000"}" stroke-width="2"/>`;}
+  if(live&&g.setup_handicap&&S.hsel&&S.hsel.gid===g.id) for(const [x,y] of S.hsel) s+=`<circle cx="${pad+x*c}" cy="${pad+y*c}" r="${c*0.47}" fill="url(#gk)" opacity=".6"/>`;
   if(S.sel&&live){const [x,y]=S.sel; const col=(g.me==="white")?"gw":"gk"; s+=`<circle cx="${pad+x*c}" cy="${pad+y*c}" r="${c*0.47}" fill="url(#${col})" opacity=".55"/><circle cx="${pad+x*c}" cy="${pad+y*c}" r="${c*0.12}" fill="var(--accent)"/>`;}
   s+=`<rect id="hit" width="${vw}" height="${vh}" fill="transparent"/></svg>`;
   $("#boardwrap").innerHTML=s;
@@ -1259,6 +1260,12 @@ function boardTap(ev,pad,c){
     if(!g._st.b[y][x]){ toast("Tap a stone to mark it dead or alive","wait"); return; }
     gsubmit("Marking "+coord(g,x,y),"mark_dead",{x,y},"Marked "+coord(g,x,y)+" ✓").catch(()=>{}); return;
   }
+  if(g.setup_handicap && g.me==="black"){
+    const hs=S.hsel=(S.hsel&&S.hsel.gid===g.id)?S.hsel:Object.assign([], {gid:g.id});
+    const i=hs.findIndex(p=>p[0]===x&&p[1]===y);
+    if(i>=0) hs.splice(i,1); else if(hs.length<g.setup_handicap) hs.push([x,y]); else { toast(`That's all ${g.setup_handicap} — tap one to take it back`,"wait"); return; }
+    renderGame(); return;
+  }
   if(!myTurn(g)){ toast(g.me?"Not your turn":"You're watching this game","wait"); return; }
   if(g._st.b[y][x]){ toast("That point is taken","wait"); return; }
   if(S.sel && S.sel[0]===x && S.sel[1]===y){ playMove(x,y); return; }
@@ -1275,7 +1282,14 @@ async function playMove(x,y){
 function renderActions(){
   const g=S.game, a=$("#gactions"), stt=$("#gstatus");
   let h="";
-  if(g.phase==="play"){
+  if(g.phase==="play" && g.setup_handicap && g.me){
+    const k=(S.hsel&&S.hsel.gid===g.id)?S.hsel.length:0;
+    if(g.me==="black"){
+      stt.innerHTML=`<b>Place your ${g.setup_handicap} handicap stones.</b> Tap the points (${k} of ${g.setup_handicap}), or use the standard points.`;
+      h+=`<button class="b pri" id="a-hplace" ${k===g.setup_handicap?"":"disabled"}>Place ${g.setup_handicap} stones</button><button class="b" id="a-hstd">Standard points</button>`;
+    } else stt.innerHTML=`Waiting for Black to place ${g.setup_handicap} handicap stones…`;
+    if(g.caps&&g.caps.cancel&&g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
+  } else if(g.phase==="play"){
     if(g.me){
       stt.innerHTML = (g.clock&&g.clock.paused) ? `<b>Clock paused.</b> Either player can resume it.` : myTurn(g) ? `<span class="turn">Your move</span> — tap a point, then tap again (or Confirm) to play`+(S.sel?` · <b>${coord(g,S.sel[0],S.sel[1])}</b>`:"") : "Waiting for opponent…";
       if(g.server==="igs" && g.moves.length && g.moves[g.moves.length-1][0]<0) stt.innerHTML+=`<div class="sub">IGS starts counting after three passes in a row.</div>`;
@@ -1306,9 +1320,11 @@ function renderActions(){
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
   on("a-undo",()=>gsubmit("Asking for an undo","undo_request",{},"Undo requested ✓ — waiting for your opponent").catch(()=>{}));
   on("a-rematch",()=>gsubmit("Inviting to a rematch","rematch",{},"Rematch invitation sent ✓ — the game starts when they accept").catch(()=>{}));
+  on("a-hplace",()=>gsubmit("Placing the handicap stones","set_handicap",{points:[...S.hsel]},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
+  on("a-hstd",()=>gsubmit("Placing the handicap stones","set_handicap",{std:true},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
   on("a-pause",()=>gsubmit("Pausing the clock","pause",{},"Clock paused ✓").catch(()=>{}));
   on("a-resume",()=>gsubmit("Resuming the clock","resume",{},"Clock running again ✓").catch(()=>{}));
-  on("a-cancel",()=>{ if(confirm("Cancel this game? It ends with no result (only possible at the very start).")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
+  on("a-cancel",()=>{ if(confirm("Cancel this game? It ends with no result (only possible near the start).")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
   on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
   renderUndo(); renderChat();
 }
@@ -1332,17 +1348,19 @@ function renderChat(){
   box.hidden=!on; if(!on) return;
   const log=$("#gchatlog"), atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-8;
   const lines=g.chat||[];
-  log.innerHTML=lines.length?lines.map(l=>`<div class="cl${l.mine?" mine":""}"><b>${esc(l.user||"")}</b> ${esc(l.text)}${l.pending?`<span class="st">${l.failed?"failed — not sent":"sending…"}</span>`:""}</div>`).join("")
+  log.innerHTML=lines.length?lines.map(l=>`<div class="cl${l.mine?" mine":""}"><b>${esc(l.user||"")}</b> ${esc(l.text)}${l.pending?`<span class="st">${l.failed?"failed — not sent":l.queued?"goes with your next move":"sending…"}</span>`:""}</div>`).join("")
     :`<div class="sub">${g.me?"No messages yet. Say hello, or gg at the end.":"No messages yet."}</div>`;
   if(atEnd) log.scrollTop=log.scrollHeight;
-  $("#gchatin").placeholder=g.me?"Message your opponent":"Message the players and watchers";
+  $("#gchatin").placeholder=(g.caps||{}).chat_with_move?"Message (sent with your next move)":g.me?"Message your opponent":"Message the players and watchers";
+  $("#gchatform").hidden=!!(g.server==="dgs"&&!((g.caps||{}).chat_with_move));
 }
 $("#gchatform").onsubmit=async e=>{ e.preventDefault();
   const g=S.game, inp=$("#gchatin"), text=inp.value.trim(); if(!g||!text) return;
   const line={user:(S.status?.servers?.[g.server]?.user?.username)||"me",text,mine:true,pending:true,t:Date.now()};
   (g.chat||(g.chat=[])).push(line); inp.value=""; renderChat();
-  try{ await call("chat",{server:g.server,game_id:g.id,text});
-    setTimeout(()=>{ if(line.pending&&!line.failed){ line.pending=false; renderChat(); } },8000); }   // shown once the server echoes it
+  try{ const d=await call("chat",{server:g.server,game_id:g.id,text});
+    if(d&&d.queued){ line.queued=true; renderChat(); toast("Message saved ✓ — it goes with your next move","ok"); }
+    else setTimeout(()=>{ if(line.pending&&!line.failed){ line.pending=false; renderChat(); } },8000); }   // shown once the server echoes it
   catch(x){ line.failed=true; renderChat(); toast("Message not sent: "+x.message,"bad",7000); inp.value=inp.value||text; }
 };
 async function passMove(){
