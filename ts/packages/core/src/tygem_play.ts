@@ -564,6 +564,8 @@ export class PlaySession {
   users = new Map<string, Json>();
   requests = new Map<string, Json>();
   offers = new Map<string, Json>();
+  /** players looked up by id (find) who may not be in the room's player list */
+  found = new Map<string, Person>();
   fixedSize = 19;
   outgoing = new Map<string, Json>();
   fixed: string | null = null;
@@ -663,7 +665,9 @@ export class PlaySession {
       await this.send(163, cat(pad(utf8(uid), 15), new Uint8Array(1)));
       let d: Uint8Array;
       try { d = await withTimeout(this.findWait.promise, 8000, "Tygem didn't answer"); } finally { this.findWait = null; }
-      return { id: textSc(d.slice(4, 19), d[31]), rank: tygemRank(d[19]), nick: tygemText(d.slice(20, 30)), pos: d[32], hex: hex(d.slice(4, 80)) };
+      const nick = tygemText(d.slice(20, 30));
+      if (nick && d[19]) this.found.set(uid, new Person(d.slice(4, 19), d[19], nick, d[31]));
+      return { id: textSc(d.slice(4, 19), d[31]), rank: tygemRank(d[19]), nick, pos: d[32], hex: hex(d.slice(4, 80)) };
     });
   }
 
@@ -850,8 +854,13 @@ export class PlaySession {
 
   async challenge(nick: string, settings: Json) {
     await this.ensure();
-    const u = this.users.get(nick);
-    if (!u) throw new Error(`${nick} isn't in the player list any more`);
+    let u = this.users.get(nick);
+    if (!u) {                          // not in this room's list: look the account up by name
+      await this.find(nick).catch(() => null);
+      const p = this.found.get(nick);
+      if (!p) throw new Error(`${nick} isn't online on Tygem (or isn't in the player list any more)`);
+      u = { nick: p.nick, person: p };
+    }
     if ([...this.games.values()].some((g) => ["play", "stone removal", "ending"].includes(g.phase))) throw new Error("Finish your current Tygem game first");
     const size = settings.size ?? 19;
     if (!(size in POS_FOR_SIZE)) throw new Error("Tygem games are 19×19, 13×13 or 9×9");
