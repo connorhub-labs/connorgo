@@ -299,6 +299,8 @@ export class PlayGo implements Adapter {
     if (gid) this.hub.gamelog.raw(this.name, gid, "in", { msg: d });
     if (ty === "joined" && gid) {
       d._recv = now();
+      const old = this.games.get(gid);
+      if (old?._undoDeclined) d._undoDeclined = old._undoDeclined;      // our own note, not in PlayGo's state
       this.games.set(gid, d);
       const ws = this.waiters.get(gid) || [];
       this.waiters.delete(gid);

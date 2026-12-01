@@ -315,6 +315,8 @@ class PlayGo:
             self.hub.gamelog.raw(self.name, gid, "in", msg=d)
         if ty == "joined" and gid:
             d["_recv"] = time.time()
+            if (self.games.get(gid) or {}).get("_undoDeclined"):
+                d["_undoDeclined"] = self.games[gid]["_undoDeclined"]     # our own note, not in PlayGo's state
             self.games[gid] = d
             for fut in self.waiters.pop(gid, []):
                 if not fut.done():
