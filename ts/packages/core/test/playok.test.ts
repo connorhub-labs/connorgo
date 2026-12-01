@@ -12,10 +12,12 @@ test("PlayOK [90]: whose move, the counting phase, dead stones, colours and seat
                      5, 1, 0, 2, 1, 2, 1, 285, 1, 296], 9)!;
   assert.deepEqual([c.phase, c.dead, c.seats[1]], [1, [[6, 6]], [1, 296]]);
   assert.equal(parse90([90, 164, 15, 0, 8, 3, 3, 1, 1500, -1, 7, -1, -1, 6, 0, 5, 0, 0, 2, 1, 2, 0, 300, 0, 300], 9)!.swapped, true);
+  assert.deepEqual(parse90([90, 164, 15, 0, 8, 3, 0, 1, 300, -1, 7, 25, -1, 6, 0, 5, 0, 0, 2, 1, 2, 0, 60, 0, 59], 9)!.stones, [25, -1]);
   assert.equal(parse90([90, 1, 40], 9), null);
   assert.deepEqual(pokResult("B+Resign"), { winner: "black", outcome: "resignation" });
   assert.deepEqual(pokResult("W+75.5"), { winner: "white", outcome: "75.5 points" });
   assert.deepEqual(pokResult("B+Time"), { winner: "black", outcome: "time" });
+  assert.deepEqual(pokResult("W+Time"), { winner: "white", outcome: "time" });
 });
 
 test("PlayOK play: sign in, open a table and invite, start, moves, undo, counting, result", async () => {
@@ -63,6 +65,9 @@ test("PlayOK play: sign in, open a table and invite, start, moves, undo, countin
                    ["black", "aoeui1", "xenograph", "play", "black", 300, false, 9]);
   assert.deepEqual(a.overview.map((o: any) => [o.id, o.opponent, o.my_turn]), [["164", "xenograph", true]]);
 
+  ws.push({ i: [90, 164, 15, 0, 8, 3, 1, 1, 300, -1, 7, 25, -1, 6, 0, 5, 0, 0, 2, 1, 2, 0, 60, 0, 300] });   // black's main time is up
+  await until(() => a.normMine().clock.black.moves_left === 25);
+  assert.deepEqual(a.normMine().clock.black, { main: 60, moves_left: 25 });
   await a.act("move", { game_id: "164", x: 2, y: 2 });
   assert.deepEqual((ws.sent.at(-1) as any).i.slice(0, 4), [92, 164, 0, 40]);
   ws.push({ i: [92, 164, 160], s: ["c-7"] });

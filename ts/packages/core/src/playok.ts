@@ -55,23 +55,24 @@ export const POK_BYO_MIN = [1, 2, 3, 5, 7, 10, 20];
 
 /** PlayOK's [90] table state, as far as ConnorGo needs it. */
 export interface Pok90 { turn: number; result: number; swapped: boolean; undoOff: boolean; phase: number; dead: number[][];
-                         seats: Record<number, number[]> }
+                         seats: Record<number, number[]>; stones: [number, number] }
 
 /** [90, t, n, seat to move, result, blocks…, players table]. Blocks: [1, time, x] / [2, time, x, y] clock, [3, flags]
  *  (1 = no undo now, 2 = colours swapped), [5, phase (0 play, 1 marking dead stones, 2 agreeing), n, …], [6, n, …]
- *  the dead stones (a bit per point, two ints per row), [7, a, b]. Players table: c, c value types, then c values a seat
+ *  the dead stones (a bit per point, two ints per row), [7, a, b] stones left in each seat's byo-yomi period (-1 = still
+ *  in main time; the seconds are then the period's). Players table: c, c value types, then c values a seat
  *  (type 1 = points / prisoners, 2 = seconds left). */
 export function parse90(b: number[], size: number): Pok90 | null {
   if (b.length < 5 || b.length < b[2] + 4) return null;
   const end = 3 + b[2];
-  const out: Pok90 = { turn: b[3], result: b[4], swapped: false, undoOff: false, phase: 0, dead: [], seats: {} };
+  const out: Pok90 = { turn: b[3], result: b[4], swapped: false, undoOff: false, phase: 0, dead: [], seats: {}, stones: [-1, -1] };
   let c = 5;
   while (c < end) {
     const k = b[c];
     if (k === 1) c += 3;
     else if (k === 2) c += 4;
     else if (k === 3) { const f = b[c + 1] ?? 0; out.undoOff = (f & 1) !== 0; out.swapped = (f & 2) !== 0; c += 2; }
-    else if (k === 7) c += 3;
+    else if (k === 7) { out.stones = [b[c + 1] ?? -1, b[c + 2] ?? -1]; c += 3; }
     else if (k === 6) {
       const d = b[c + 1] ?? 0, words = b.slice(c + 2, c + 2 + d);
       for (let y = 0; y < words.length >> 1; y++) {
@@ -467,7 +468,9 @@ export class PlayOK implements Adapter {
     const time = (c: "black" | "white") => {
       const v = st?.seats[seatOf(c)], types: number[] = (st as Json)?.types || [];
       const k = types.indexOf(2);
-      return { main: v && k >= 0 ? Math.max(0, v[k]) : 0 };
+      const left = st ? st.stones[seatOf(c)] : -1;
+      const main = v && k >= 0 ? Math.max(0, v[k]) : 0;
+      return left > 0 ? { main, moves_left: left } : { main };
     };
     const toMove = st && st.turn >= 0 ? this.colorOf(st.turn) : null;
     const myTurn = me !== null && st !== null && st.turn === m.seat;
