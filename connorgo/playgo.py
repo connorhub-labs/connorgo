@@ -442,7 +442,10 @@ class PlayGo:
                 to_move = "black" if turn == 0 else "white"
             else:
                 mv = g.get("moves") or []
-                to_move = "white" if mv and mv[-1].get("color") == 1 else "black"
+                if mv:
+                    to_move = "white" if mv[-1].get("color") == 1 else "black"
+                else:
+                    to_move = "white" if g.get("initialPlayerTurn") == 1 else "black"   # handicap: White first
         elapsed = 0
         if g.get("serverTime") and g.get("lastMoveTime"):
             elapsed = max(0, g["serverTime"] - g["lastMoveTime"])
@@ -474,7 +477,9 @@ class PlayGo:
         winner = color_name(g.get("winnerColor")) or (g.get("winner") if g.get("winner") in ("black", "white") else None)
         sc = g.get("score")
         outcome = g.get("winReason") or ""
-        if isinstance(sc, (int, float)) and outcome in ("territory", "score", ""):
+        if isinstance(sc, dict) and isinstance(sc.get("margin"), (int, float)) and outcome in ("territory", "score", ""):
+            outcome = f"{abs(sc['margin'])} points"
+        elif isinstance(sc, (int, float)) and outcome in ("territory", "score", ""):
             outcome = f"{abs(sc)} points"
         tc = f"{g.get('initialTime', 0) // 60 if g.get('initialTime', 0) >= 60 else g.get('initialTime')}{'m' if g.get('initialTime', 0) >= 60 else 's'} +{g.get('increment')}s" if g.get("initialTime") else ""
         return {"server": self.name, "id": gid, "name": None, "width": size, "height": size,
@@ -497,7 +502,7 @@ class PlayGo:
         if not me or g.get("botRank") or (pl.get("black") or {}).get("isBot") or (pl.get("white") or {}).get("isBot"):
             return {}
         friend = bool(g.get("isFriendGame"))
-        caps = dict(PLAYGO_CAPS, undo=friend and not self.undo_blocked(g), pause=friend)
+        caps = dict(PLAYGO_CAPS, undo=friend and not self.undo_blocked(g), pause=friend, cancel=not friend)
         pu, undo = g.get("pendingUndo"), None
         if pu:
             mine = pu.get("by") == (self.user or {}).get("id")

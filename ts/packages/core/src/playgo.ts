@@ -411,7 +411,10 @@ export class PlayGo implements Adapter {
     let toMove: string | null = null;
     if (!g.gameEnded) {
       if (turn === 0 || turn === 1) toMove = turn === 0 ? "black" : "white";
-      else { const mv = g.moves || []; toMove = mv.length && mv[mv.length - 1].color === 1 ? "white" : "black"; }
+      else {
+        const mv = g.moves || [];
+        toMove = mv.length ? (mv[mv.length - 1].color === 1 ? "white" : "black") : g.initialPlayerTurn === 1 ? "white" : "black";   // handicap: White first
+      }
     }
     let elapsed = 0;
     if (g.serverTime && g.lastMoveTime) elapsed = Math.max(0, g.serverTime - g.lastMoveTime);
@@ -446,6 +449,7 @@ export class PlayGo implements Adapter {
     const sc = g.score;
     let outcome = g.winReason || "";
     if (typeof sc === "number" && ["territory", "score", ""].includes(outcome)) outcome = `${Math.abs(sc)} points`;
+    else if (isObj(sc) && typeof sc.margin === "number" && ["territory", "score", ""].includes(outcome)) outcome = `${Math.abs(sc.margin)} points`;
     const ini = g.initialTime ?? 0;
     const tc = g.initialTime ? `${ini >= 60 ? floorDiv(ini, 60) : ini}${ini >= 60 ? "m" : "s"} +${pyStr(g.increment)}s` : "";
     const xy = (v: Json) => ((v ?? -1) >= 0 ? (v ?? -1) : -1);
@@ -472,7 +476,8 @@ export class PlayGo implements Adapter {
     const pl = g.players || {};
     if (!me || g.botRank || (pl.black || {}).isBot || (pl.white || {}).isBot) return {};
     const friend = Boolean(g.isFriendGame);
-    const caps = { ...PLAYGO_CAPS, undo: friend && !this.undoBlocked(g), pause: friend };
+    // games from a challenge allow undo and pausing; the others (automatch) can be cancelled before both have moved
+    const caps = { ...PLAYGO_CAPS, undo: friend && !this.undoBlocked(g), pause: friend, cancel: !friend };
     const pu = g.pendingUndo;
     let undo: Json = null;
     if (pu) {
