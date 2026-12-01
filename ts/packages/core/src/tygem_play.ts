@@ -362,10 +362,15 @@ export class HumanGame {
     this.clocks[this.toMove()].run();
   }
 
-  /** the WIT line that tells the other client and the server's record which moves came off */
+  /** The WIT line that tells the other client and the server's record which moves come off. Sent before taking them
+   *  back, in the Tygem client's own form: the gibo number of that player's last move (first move = 2), and the number
+   *  of moves so far in the header. */
   private async sendWit(col: string) {
+    let i = this.moves.length - 1;
+    while (i >= 0 && (i % 2 === 0 ? "black" : "white") !== col) i--;
+    if (i < 0) return;
     await this.s.send(P.MOVE, cat(be([this.room, 2], [this.owner, 1], [1, 1], [this.s.unique.get(this.room) ?? 0, 4], [this.moves.length, 2], [0, 2]),
-                                  utf8(`WIT 0 ${this.moves.length} ${this.colourNo(col)}\n`), new Uint8Array(1)));
+                                  utf8(`WIT 0 ${i + 2} ${this.colourNo(col)} \n`), new Uint8Array(1)));
   }
 
   async requestUndo() {
@@ -383,8 +388,8 @@ export class HumanGame {
     this.undo = null;
     await this.s.ev(this, "undo", { undo: null });
     if (yes) {                       // the one who allows it takes the moves back and tells everyone (as the Tygem app does)
-      this.takeBack(this.opp_color);
       try { await this.sendWit(this.opp_color); } catch (e) { this.s.log(`Tygem game ${this.room}: WIT not sent: ${errText(e)}`); }
+      this.takeBack(this.opp_color);
       await this.sendTime().catch(() => {});
       await this.s.push(this);
     }
@@ -395,7 +400,7 @@ export class HumanGame {
     if (!this.undo || this.undo.role !== this.me) return;
     if (!yes) { this.undo = null; await this.s.ev(this, "undo", { undo: null }); await this.s.notice(`${this.opp.nick} declined the undo`); return; }
     this.later(2500, async () => {
-      if (this.undo?.role === this.me && !this.undoApplied) { await this.applyWit(this.me); await this.sendWit(this.me).catch(() => {}); }
+      if (this.undo?.role === this.me && !this.undoApplied) { await this.sendWit(this.me).catch(() => {}); await this.applyWit(this.me); }
     });
   }
 
