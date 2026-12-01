@@ -111,3 +111,10 @@ IGS: undo via `toggle newundo on` + `undoplease` / `undo` / `noundo` (a decline 
 start counting, the `20` score line ends a counted game. Not available: adjourn ("That command is currently disabled"),
 handicap/komi in these games ("Handicap and komi are disable"), choosing colour when ranks differ (the weaker player
 gets Black).
+
+DGS: invitations via `message list` (type INVITATION) + `accept_inv` / `decline_inv` (`send_inv` is "NOT IMPLEMENTED" in
+the quick suite, and waiting-room offers can't be created, so games start from the website or an invitation);
+free handicap via `set_handicap` (a normal move is refused with miss_handicap; standard handicap is placed by DGS);
+game messages ride on `msg=` with a move and come back as SGF comments only with `owned_comments=1` (which also appends
+the reader's private notes — stripped); `delete` in the first 10 moves; marking stones in scoring is itself a
+submission. Handicap games tested on KGS, OGS, IGS (IGS gives handicap by rank on 19x19) and DGS.

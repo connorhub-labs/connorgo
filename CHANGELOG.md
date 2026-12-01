@@ -28,6 +28,10 @@ install sees it within a day.
   **Give 1 min**, and **Rematch** with the same board and clock. A game that ends by counting now shows its result (it
   stayed in scoring), an accepted challenge no longer stays in the list, and the board says IGS starts counting after
   three passes in a row.
+- DGS: game **invitations** show as cards you can accept or decline; in a free-handicap game Black **places the
+  handicap stones** by tapping (or uses the standard points) — before, the game couldn't start; **messages** to your
+  opponent go with your next move, and theirs show under the board (your private notes stay out); **Cancel game**
+  deletes a game in its first moves; DGS errors read in plain words.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
