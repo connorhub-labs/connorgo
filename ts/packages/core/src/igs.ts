@@ -495,7 +495,7 @@ export class IGS implements Adapter {
       this.offered.delete(m[2]);
       return;
     }
-    m = /^9 Creating match \[(\d+)\] with (\S+)/.exec(line);
+    m = /^9 Creating match \[(\d+)\] with ([^\s.]+)/.exec(line);   // "with bob." : the name without the full stop
     if (m) {
       const gid = parseInt(m[1], 10);
       const p = this.offered.get(m[2]) ?? (this.requests.get(m[2]) ? matchParams(this.requests.get(m[2])!.cmd) : null);

@@ -187,6 +187,10 @@ test("IGS: undo (ask, allow, decline), say and add time from the telnet lines", 
   assert.equal(sent.at(-1), "say have fun");
   await g.onLine("51 Say in game 16"); await g.onLine("19 *xeno*: you too");
   assert.deepEqual(g.norm(16).chat.map((l: any) => [l.user, l.text, l.mine]), [["chris", "have fun", true], ["xeno", "you too", false]]);
+  // accepting a challenge clears it from the list and keeps its settings for a rematch
+  await g.onLine("9 Use <match bob W 13 5 10> or <decline bob> to respond.");
+  await g.onLine("9 Creating match [17] with bob.");
+  assert.equal(g.requests.has("bob"), false); assert.deepEqual(g.params.get(17), ["W", 13, 5, 10]);
   // add time
   await g.act("add_time", { game_id: 16, seconds: 60 });
   assert.equal(sent.at(-1), "addtime 1");

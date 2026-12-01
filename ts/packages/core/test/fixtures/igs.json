@@ -475,23 +475,7 @@
    {
     "ev": "seeks",
     "server": "igs",
-    "seeks": [
-     {
-      "id": "bob",
-      "user": "bob",
-      "rank": "",
-      "size": "19\u00d719, 10 min, you play Black",
-      "width": null,
-      "ranked": true,
-      "handicap": 0,
-      "rules": "",
-      "speed": "live",
-      "time": "match bob B 19 10 10",
-      "mine": false,
-      "request": true,
-      "name": "wants to play you"
-     }
-    ]
+    "seeks": []
    }
   ],
   [],
@@ -701,21 +685,6 @@
   "ev": "seeks",
   "server": "igs",
   "seeks": [
-   {
-    "id": "bob",
-    "user": "bob",
-    "rank": "",
-    "size": "19\u00d719, 10 min, you play Black",
-    "width": null,
-    "ranked": true,
-    "handicap": 0,
-    "rules": "",
-    "speed": "live",
-    "time": "match bob B 19 10 10",
-    "mine": false,
-    "request": true,
-    "name": "wants to play you"
-   },
    {
     "id": "player:alice",
     "user": "alice",
