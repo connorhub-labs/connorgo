@@ -78,19 +78,37 @@ export function pyInt(v: unknown, dflt?: number): number {
 }
 
 export function challengeBody(m: Json) {
-  const size = pyInt(m.size, 19);
+  const size = Math.max(5, Math.min(25, pyInt(m.size, 19)));
   const [speed, base] = TIME_PRESETS[m.time ?? "live"] || TIME_PRESETS.live;
-  const tcp: Json = { ...base, speed, pause_on_weekends: speed === "correspondence" };
-  const ranked = Boolean(m.ranked ?? false) && [9, 13, 19].includes(size);
+  let tcp: Json = { ...base, speed, pause_on_weekends: speed === "correspondence" };
+  if (isObj(m.time_control) && m.time_control.system) {
+    tcp = { ...m.time_control };                                    // a rematch keeps the game's clock
+  } else if (m.main_time !== undefined || m.byo_time !== undefined) {
+    const main = Math.max(0, Math.min(86400 * 7, pyInt(m.main_time, 600)));
+    const byo = Math.max(0, Math.min(86400, pyInt(m.byo_time, 30)));
+    const periods = Math.max(1, Math.min(25, pyInt(m.byo_periods, 5)));
+    const spd = byo >= 3600 || main >= 86400 ? "correspondence" : main + byo * periods < 300 ? "blitz" : main < 1200 ? "rapid" : "live";
+    tcp = byo > 0 ? { system: "byoyomi", time_control: "byoyomi", main_time: main, period_time: byo, periods, speed: spd }
+                  : { system: "absolute", time_control: "absolute", total_time: Math.max(60, main), speed: spd };
+    tcp.pause_on_weekends = spd === "correspondence";
+  }
+  const handicap = Math.max(0, Math.min(9, pyInt(m.handicap, 0)));
+  const priv = Boolean(m.private);
+  // OGS rates 9x9, 13x13 and 19x19 only, and never private games
+  const ranked = Boolean(m.ranked ?? false) && [9, 13, 19].includes(size) && !priv;
+  const komi = m.komi === undefined || m.komi === null || m.komi === "" ? null : Number(m.komi);
+  const customKomi = komi !== null && Number.isFinite(komi);
+  const rules = ["japanese", "chinese", "aga", "korean", "nz", "ing"].includes(m.rules) ? m.rules : "japanese";
   return {
     initialized: false, min_ranking: -1000, max_ranking: 1000,
     challenger_color: m.color ?? "automatic",
     game: {
-      name: m.name || "Friendly game", rules: m.rules ?? "japanese", ranked,
-      width: size, height: size, handicap: !ranked ? pyInt(m.handicap, 0) : -1,
-      komi_auto: "automatic", komi: null, disable_analysis: false, initial_state: null,
-      private: false, time_control: tcp.system, time_control_parameters: tcp,
-      pause_on_weekends: tcp.pause_on_weekends,
+      name: String(m.name || "Friendly game").slice(0, 60), rules, ranked,
+      width: size, height: size, handicap: m.handicap === undefined && ranked ? -1 : handicap,
+      komi_auto: customKomi ? "custom" : "automatic", komi: customKomi ? Math.max(-36.5, Math.min(36.5, Math.round(komi! * 2) / 2)) : null,
+      disable_analysis: false, initial_state: null,
+      private: priv, time_control: tcp.system, time_control_parameters: tcp,
+      pause_on_weekends: Boolean(tcp.pause_on_weekends),
     },
   };
 }

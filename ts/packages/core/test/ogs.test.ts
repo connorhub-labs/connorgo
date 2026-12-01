@@ -38,7 +38,9 @@ test("OGS signs in with the saved login, authenticates the socket and lists game
     const ws = f.sockets[0];
     assert.deepEqual(ws.sent[0], ["authenticate", { jwt: "JWT", client: "connorgo", client_version: "9.9.9-test", device_id: "connorgo" }]);
     assert.equal(ws.headers.Cookie?.includes("sessionid=abc"), true);
-    assert.deepEqual(ogs.status(), { label: "OGS", connected: true, user: { id: 7, username: "chris", ranking: 25 }, error: null, signed_in: true });
+    const { play_caps, automatch, ...st } = ogs.status();
+    assert.deepEqual(st, { label: "OGS", connected: true, user: { id: 7, username: "chris", ranking: 25 }, error: null, signed_in: true });
+    assert.equal(play_caps.invite, true); assert.equal(automatch, false);
     await until(() => page.got.some((m) => m.ev === "games" && m.games.length === 1));
     const games = page.got.filter((m) => m.ev === "games").pop();
     assert.deepEqual(games.games[0], fx.summary);
@@ -49,7 +51,10 @@ test("OGS signs in with the saved login, authenticates the socket and lists game
     ws.push(["game/99/gamedata", fx.gamedata]);
     await until(() => page.got.some((m) => m.ev === "game"));
     const g = page.got.find((m) => m.ev === "game");
-    assert.deepEqual(g.game, fx.norm);
+    const { caps, chat, undo, can_cancel, ...rest } = g.game;      // TS-only additions
+    const { pauses_left, ...clk } = rest.clock || {};
+    assert.deepEqual({ ...rest, clock: rest.clock ? clk : rest.clock }, fx.norm);
+    assert.deepEqual(caps, { undo: true, undo_cancel: true, chat: true, pause: true, cancel: true, rematch: true });
 
     ws.push(["game/99/move", { move_number: 4, move: [16, 3, 500] }]);
     await until(() => page.got.some((m) => m.ev === "move"));
@@ -137,4 +142,64 @@ test("the hub answers unknown servers with an error and keeps a game open while 
   } finally {
     await ogs.stop();
   }
+});
+
+test("OGS: undo, chat, pause and challenges in a game", async () => {
+  const f = fakePlatform([
+    (r) => r.url.includes("/api/v1/players/?username=") ? { text: JSON.stringify({ results: [{ id: 42, username: "Xeno" }] }) } : undefined,
+    (r) => r.url.endsWith("/api/v1/players/42/challenge") ? { text: JSON.stringify({ challenge: 5, game: 6 }) } : undefined,
+    (r) => r.url.endsWith("/api/v1/me/challenges/77/accept") ? { text: JSON.stringify({ game: 88 }) } : undefined,
+  ]);
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  ogs.user = { id: 7, username: "chris", ranking: 25 };
+  (ogs as any).session = new (require("../src/session").HttpSession)(f.platform.http);
+  const sent: any[] = [];
+  (ogs as any).send = async (cmd: string, data: any) => { sent.push([cmd, data]); return null; };
+  const page = fakeClient();
+  hub.clients.add(page);
+  const gd = { game_id: 9, phase: "play", width: 9, height: 9, players: { black: { id: 7, username: "chris" }, white: { id: 42, username: "Xeno" } },
+               moves: [[2, 2, 100], [6, 6, 100]], time_control: {} };
+  await ogs.onMessage(["game/9/gamedata", gd]);
+  // chat comes in on "main"; a replay after reconnecting isn't shown twice; the opponent's malkovich notes aren't shown to us
+  const line = (id: string, who: number, name: string, body: string, ch = "main") => ["game/9/chat", { channel: ch, line: { chat_id: id, player_id: who, username: name, body, date: 1 } }];
+  await ogs.onMessage(line("a", 42, "Xeno", "hi"));
+  await ogs.onMessage(line("a", 42, "Xeno", "hi"));
+  await ogs.onMessage(line("b", 42, "Xeno", "secret plan", "malkovich"));
+  await ogs.onMessage(line("c", 7, "chris", "hello"));
+  assert.deepEqual(ogs.norm(9).chat.map((l: any) => [l.user, l.text, l.mine]), [["Xeno", "hi", false], ["chris", "hello", true]]);
+  await ogs.act("chat", { game_id: 9, text: " gg " });
+  assert.deepEqual(sent.at(-1), ["game/chat", { game_id: 9, body: "gg", type: "main", move_number: 2 }]);
+  // the opponent asks to undo; we allow it and their move comes off
+  await ogs.onMessage(["game/9/undo_requested", { move_number: 2, requested_by: 42, undo_move_count: 1 }]);
+  assert.deepEqual(ogs.norm(9).undo, { by: "Xeno", role: "white", state: "asked", move_number: 2 });
+  await ogs.act("undo_accept", { game_id: 9 });
+  assert.deepEqual(sent.at(-1), ["game/undo/accept", { game_id: 9, move_number: 2 }]);
+  await ogs.onMessage(["game/9/undo_accepted", { move_number: 2, undo_move_count: 1 }]);
+  assert.equal(ogs.norm(9).moves.length, 1); assert.equal(ogs.norm(9).undo, null);
+  // we ask; a move by the opponent closes it; declining posts a chat line
+  await ogs.act("undo_request", { game_id: 9 });
+  assert.deepEqual(sent.at(-1), ["game/undo/request", { game_id: 9, move_number: 1 }]);
+  await ogs.onMessage(["game/9/undo_requested", { move_number: 1, requested_by: 7, undo_move_count: 1 }]);
+  await ogs.onMessage(["game/9/move", { move_number: 2, move: [5, 5, 10] }]);
+  assert.equal(ogs.norm(9).undo, null);
+  await ogs.onMessage(["game/9/undo_requested", { move_number: 2, requested_by: 42, undo_move_count: 1 }]);
+  await ogs.act("undo_decline", { game_id: 9 });
+  assert.equal(sent.at(-1)[1].body, "(declined the undo request)"); assert.equal(ogs.norm(9).undo, null);
+  // pause: OGS keeps paused_since after a resume, so pause.paused decides
+  await ogs.onMessage(["game/9/clock", { current_player: 7, black_player_id: 7, white_player_id: 42, paused_since: 5,
+    pause: { paused: true, paused_since: 5, pause_control: { paused: { pausing_player_id: 7, pauses_left: 4 } } } }]);
+  assert.equal(ogs.norm(9).clock.paused, true); assert.equal(ogs.norm(9).clock.pauses_left, 4);
+  await ogs.onMessage(["game/9/clock", { current_player: 7, black_player_id: 7, white_player_id: 42, paused_since: 5, pause: { paused: false, pause_control: {} } }]);
+  assert.equal(ogs.norm(9).clock.paused, false);
+  // challenge a player by name
+  const r = await ogs.act("create_seek", { size: 13, opponent: "xeno", handicap: 2, komi: 0.5, rules: "aga", private: true, ranked: true });
+  assert.deepEqual(r, { challenge_id: 5, game_id: 6 });
+  const body = JSON.parse(f.requests.find((q) => q.url.endsWith("/players/42/challenge"))!.body!);
+  assert.deepEqual([body.game.handicap, body.game.komi_auto, body.game.komi, body.game.rules, body.game.private, body.game.ranked], [2, "custom", 0.5, "aga", true, false]);
+  // a direct challenge to us arrives and is accepted
+  await ogs.onMessage(["notification", { type: "challenge", challenge_id: 77, user: { username: "ann" }, game: { width: 9, height: 9, ranked: false } }]);
+  const inv = page.got.filter((e: any) => e.ev === "invite").at(-1);
+  assert.deepEqual([inv.from, inv.challenge_id, inv.direct, inv.text], ["ann", 77, true, "9x9 game, free"]);
+  assert.deepEqual(await ogs.act("accept_seek", { challenge_id: 77 }), { game_id: 88 });
 });

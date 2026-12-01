@@ -1054,6 +1054,8 @@ export class KGS implements Adapter {
         return null;
       case "seek_answers":
         return this.answersMsg();
+      case "decline_invite":
+        return null;         // KGS invitations are private messages: ignoring is declining
       case "answer_accept": {
         const a = this.answers.get(String(m.name ?? ""));
         if (!this.myChallenge || !a) throw new Error("That player isn't waiting any more");

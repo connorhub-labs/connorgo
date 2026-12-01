@@ -798,6 +798,7 @@ function formHTML(prefix,k){
     ${c.private?`<label class="sub"><input type="checkbox" id="${prefix}private"> Private (not listed; private games can't be ranked)</label>`:""}
     ${c.choose?`<label class="sub"><input type="checkbox" id="${prefix}choose"> Let me choose who plays (otherwise the first to answer starts)</label>`:""}
     ${c.ranked_19_only?`<div class="sub">Ranked needs 19×19 and at most 6 handicap stones; otherwise the game is posted as free.</div>`:""}
+    ${c.ranked_sizes?`<div class="sub">Ranked needs ${c.ranked_sizes.map(n=>n+"×"+n).join(", ")} and isn't possible for private games; otherwise the game is free.</div>`:""}
     </details>`:"";
   return `<div class="grid2">
     <label class="f">Board<select id="${prefix}size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
@@ -909,13 +910,21 @@ function renderInvites(){
     <div class="actions"><button class="b pri" data-inv="${n}">Accept</button><button class="b" data-ign="${n}">Ignore</button></div></div>`).join("");
   const drop=i=>{ S.invites=S.invites.filter(x=>x!==i); renderInvites(); };
   box.querySelectorAll("[data-inv]").forEach(b=>b.onclick=async()=>{ const i=list[+b.dataset.inv]; b.disabled=true;
-    try{ const d=await submit("Accepting the invitation","accept_seek",{challenge_id:i.challenge_id,room_id:i.room_id},"Game accepted ✓"); drop(i); if(d&&d.game_id) openGame(k,d.game_id); }
+    try{ const d=await submit("Accepting the invitation","accept_seek",{challenge_id:i.challenge_id,room_id:i.room_id,direct:!!i.direct},"Game accepted ✓"); drop(i); if(d&&d.game_id) openGame(k,d.game_id); }
     catch(e){ b.disabled=false; if(/isn't open/.test(e.message)) drop(i); } });
-  box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=()=>drop(list[+b.dataset.ign]));
+  box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=()=>{ const i=list[+b.dataset.ign]; b.disabled=true;
+    submit("Declining","decline_invite",{challenge_id:i.challenge_id},"Declined ✓").catch(()=>{}).finally(()=>drop(i)); });
 }
 function automatchHTML(k){
   const on=!!S.status?.servers?.[k]?.automatch;
   let saved={}; try{ saved=JSON.parse(localStorage.getItem("cg_am_"+k)||"{}"); }catch(e){}
+  if(k==="ogs") return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
+    <div class="sub" style="margin-bottom:8px">OGS pairs you with someone near your rank. The game opens here when it starts; keep this page open.</div>
+    <div class="row" style="gap:10px;flex-wrap:wrap">${["9x9","13x13","19x19"].map(v=>`<label class="sub"><input type="checkbox" class="am_sz" value="${v}" ${(saved.sizes||["19x19"]).includes(v)?"checked":""}> ${v.replace("x","×")}</label>`).join("")}</div>
+    <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">${[["blitz","Blitz"],["rapid","Rapid"],["live","Live"],["correspondence","Correspondence"]].map(([v,l])=>`<label class="sub"><input type="checkbox" class="am_sp" value="${v}" ${(saved.speeds||["rapid"]).includes(v)?"checked":""}> ${l}</label>`).join("")}</div>
+    <div class="grid2" style="margin-top:6px"><label class="f">Opponent within<select id="am_rr">${[1,2,3,5,9].map(n=>`<option value="${n}"${n===(saved.rank_range??3)?" selected":""}>±${n} ranks</option>`).join("")}</select></label>
+    <label class="f">Handicap<select id="am_hc"><option value="1">Allowed</option><option value="0"${saved.handicap===false?" selected":""}>Even games only</option></select></label></div>
+    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`;
   const rk=saved.rank||"20k";
   return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
     <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near the rank you give. The game opens here when it starts; keep this page open.</div>
@@ -933,8 +942,9 @@ function wireAutomatch(k){
   b.onclick=()=>{
     const on=!!S.status?.servers?.[k]?.automatch;
     if(on) return submit("Stopping automatch","automatch_stop",{},"Automatch stopped ✓").catch(()=>{});
-    const o={rank:$("#am_rank").value,max_handicap:+$("#am_hc").value,speeds:[...document.querySelectorAll(".am_sp:checked")].map(x=>x.value),
-             ranked:$("#am_rk").checked,free:$("#am_fr").checked,robots:$("#am_bot").checked};
+    const sp=[...document.querySelectorAll(".am_sp:checked")].map(x=>x.value);
+    const o = k==="ogs" ? {sizes:[...document.querySelectorAll(".am_sz:checked")].map(x=>x.value),speeds:sp,rank_range:+$("#am_rr").value,handicap:$("#am_hc").value==="1"}
+      : {rank:$("#am_rank").value,max_handicap:+$("#am_hc").value,speeds:sp,ranked:$("#am_rk").checked,free:$("#am_fr").checked,robots:$("#am_bot").checked};
     try{ localStorage.setItem("cg_am_"+k,JSON.stringify(o)); }catch(e){}
     submit("Starting automatch","automatch_start",o,"Searching ✓ — the game opens here when "+LABEL[k]+" finds someone").catch(()=>{});
   };
@@ -1267,12 +1277,15 @@ function renderActions(){
   let h="";
   if(g.phase==="play"){
     if(g.me){
-      stt.innerHTML = myTurn(g) ? `<span class="turn">Your move</span> — tap a point, then tap again (or Confirm) to play`+(S.sel?` · <b>${coord(g,S.sel[0],S.sel[1])}</b>`:"") : "Waiting for opponent…";
+      stt.innerHTML = (g.clock&&g.clock.paused) ? `<b>Clock paused.</b> Either player can resume it.` : myTurn(g) ? `<span class="turn">Your move</span> — tap a point, then tap again (or Confirm) to play`+(S.sel?` · <b>${coord(g,S.sel[0],S.sel[1])}</b>`:"") : "Waiting for opponent…";
       h+=`<button class="b pri" id="a-conf" ${S.sel&&myTurn(g)?"":"disabled"}>Confirm${S.sel?" "+coord(g,S.sel[0],S.sel[1]):""}</button>`;
       h+=`<button class="b" id="a-pass" ${myTurn(g)?"":"disabled"}>Pass</button>`;
       const caps=g.caps||{};
       if(caps.undo && !myTurn(g) && g.moves.length && !(g.undo&&g.undo.state==="asked")) h+=`<button class="b" id="a-undo">Ask for undo</button>`;
       if(caps.add_time) h+=`<button class="b" id="a-time">Give 1 min</button>`;
+      if(caps.pause){ const cl=g.clock||{}; h+= cl.paused ? `<button class="b" id="a-resume">Resume clock</button>`
+          : `<button class="b" id="a-pause" ${cl.pauses_left===0?"disabled":""}>Pause${cl.pauses_left!=null?` (${cl.pauses_left} left)`:""}</button>`; }
+      if(caps.cancel && g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
       h+=`<button class="b quiet" id="a-res" style="grid-column:1/-1">Resign…</button>`;
     } else stt.innerHTML=`Watching live · move ${g.moves.length}`+(g.clock&&g.clock.to_move?` · ${g.clock.to_move==="black"?esc(g.black.name):esc(g.white.name)} to play`:"");
   } else if(g.phase==="stone removal"){
@@ -1292,6 +1305,9 @@ function renderActions(){
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
   on("a-undo",()=>gsubmit("Asking for an undo","undo_request",{},"Undo requested ✓ — waiting for your opponent").catch(()=>{}));
   on("a-rematch",()=>gsubmit("Inviting to a rematch","rematch",{},"Rematch invitation sent ✓ — the game starts when they accept").catch(()=>{}));
+  on("a-pause",()=>gsubmit("Pausing the clock","pause",{},"Clock paused ✓").catch(()=>{}));
+  on("a-resume",()=>gsubmit("Resuming the clock","resume",{},"Clock running again ✓").catch(()=>{}));
+  on("a-cancel",()=>{ if(confirm("Cancel this game? It ends with no result (only possible at the very start).")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
   on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
   renderUndo(); renderChat();
 }
@@ -1300,7 +1316,9 @@ function renderUndo(){
   const g=S.game, el=$("#gundo"); if(!el) return;
   const u=g&&!g.loading&&g.phase==="play"?g.undo:null;
   if(!u||u.state!=="asked"){ el.innerHTML=""; return; }
-  if(u.role===g.me){ el.innerHTML=`<div class="undo-ask sub">You asked to undo your last move — waiting for your opponent.</div>`; return; }
+  if(u.role===g.me){ el.innerHTML=`<div class="undo-ask sub">You asked to undo your last move — waiting for your opponent.${(g.caps||{}).undo_cancel?` <button class="b" id="u-cancel">Withdraw</button>`:""}</div>`;
+    if($("#u-cancel")) $("#u-cancel").onclick=()=>{ $("#u-cancel").disabled=true; gsubmit("Withdrawing the undo request","undo_cancel",{},"Undo request withdrawn ✓").catch(()=>renderUndo()); };
+    return; }
   el.innerHTML=`<div class="undo-ask"><b>${esc(u.by||"Your opponent")} asks to undo their last move.</b>
     <div class="actions" style="margin-top:8px"><button class="b pri" id="u-yes">Allow undo</button><button class="b" id="u-no">Decline</button></div></div>`;
   $("#u-yes").onclick=()=>{ $("#u-yes").disabled=$("#u-no").disabled=true; gsubmit("Allowing the undo","undo_accept",{},"Undo allowed ✓").catch(()=>{ renderUndo(); }); };

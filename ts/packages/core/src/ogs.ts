@@ -37,6 +37,9 @@ export async function ogsToken(hub: Hub, session?: HttpSession): Promise<string 
 
 type Pending = { resolve: (v: Json) => void; reject: (e: Error) => void };
 
+export const OGS_CAPS = { undo: true, undo_cancel: true, chat: true, pause: true, cancel: true, rematch: true };
+const OGS_RULES = ["japanese", "chinese", "aga", "korean", "nz", "ing"];
+
 export class OGS implements Adapter {
   readonly name = "ogs";
   readonly label = "OGS";
@@ -55,6 +58,12 @@ export class OGS implements Adapter {
   seeks = new Map<Json, Json>();      // challenge id -> seek
   bots: Json = {};
   overview: Json[] = [];
+  /** per game: chat lines and the open undo request (kept outside gamedata, which OGS replaces wholesale) */
+  extra = new Map<number, { chat: Json[]; undo: Json | null }>();
+  /** direct challenges sent to us, waiting for an answer */
+  invites = new Map<number, Json>();
+  /** automatch search: its uuid and settings, while searching */
+  automatch: Json | null = null;
   private reqId = 0;
   private pending = new Map<number, Pending>();
   keepalive = new Map<number, [Json, number]>();   // challenge id -> [game id, until (ms)]
@@ -68,7 +77,13 @@ export class OGS implements Adapter {
   constructor(private hub: Hub) {}
 
   status(): Json {
-    return { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
+    const st: Json = { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
+    if (this.user) {
+      st.play_caps = { handicap: true, komi: true, rules: OGS_RULES, private: true, invite: true, choose: false,
+                       custom_time: true, automatch: true, rematch: true, ranked_sizes: [9, 13, 19] };
+      st.automatch = Boolean(this.automatch);
+    }
+    return st;
   }
 
   // ---------- connection ----------
@@ -168,7 +183,7 @@ export class OGS implements Adapter {
           this.connected = true;
           backoff = 2;
           await this.send("seek_graph/connect", { channel: "global" });
-          for (const gid of this.watching) await this.send("game/connect", { game_id: gid, chat: false });
+          for (const gid of this.watching) await this.send("game/connect", { game_id: gid, chat: true });
           await this.hub.broadcast(this.hub.status());
           if (this.user) void this.refreshOverview();
           const pinger = setInterval(() => {
@@ -311,6 +326,29 @@ export class OGS implements Adapter {
         }
       }
       if (changed) await this.hub.broadcast(this.seeksMsg());
+    } else if (ev === "notification" && isObj(data) && data.type === "challenge") {
+      // someone challenged us directly
+      const cid = pyInt(data.challenge_id ?? data.id?.split?.(":")?.[1], 0);
+      if (cid && !this.invites.has(cid)) {
+        this.invites.set(cid, data);
+        const u = data.user || {}, gm = data.game || data;
+        const size = gm.width ? `${gm.width}x${gm.height}` : "";
+        await this.hub.broadcast({ ev: "invite", server: this.name, from: u.username ?? data.username ?? "someone",
+                                   challenge_id: cid, direct: true,
+                                   text: [size && `${size} game`, gm.ranked ? "ranked" : "free", gm.handicap > 0 ? `${gm.handicap} stones` : ""]
+                                     .filter(Boolean).join(", ") });
+      }
+    } else if (ev === "notification" && isObj(data) && data.type === "challengeAccepted") {
+      void this.refreshOverview(500);
+    } else if (ev === "automatch/start") {
+      this.automatch = null;
+      await this.hub.broadcast({ ev: "automatch", server: this.name, on: false, game_id: (data || {}).game_id ?? null });
+      void this.refreshOverview(500);
+    } else if (ev === "automatch/cancel") {
+      if (this.automatch && (!data || !data.uuid || data.uuid === this.automatch.uuid)) {
+        this.automatch = null;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: false });
+      }
     } else if (ev === "active-bots") {
       this.bots = data || {};
       await this.hub.broadcast(this.botsMsg());
@@ -324,13 +362,50 @@ export class OGS implements Adapter {
       const gid = Number(parts[1]), kind = parts.slice(2).join("/");
       const g = this.games.get(gid);
       if (kind === "gamedata") {
+        const old = this.games.get(gid);
+        if (old?.clock && !data.clock) data.clock = old.clock;
         this.games.set(gid, data);
         await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+      } else if (kind === "reset-chats") {
+        this.ex(gid).chat = [];
+      } else if (kind === "chat") {
+        // "main" is the game chat; "malkovich" lines are a player's notes for watchers, so only watchers see them
+        const line = (data || {}).line || {}, ch = (data || {}).channel ?? "main";
+        const mine = Boolean(this.user && line.player_id === this.user.id);
+        if (ch === "main" || (ch === "malkovich" && !this.meIn(gid)) || (ch === "malkovich" && mine)) {
+          const x = this.ex(gid);
+          if (line.chat_id && x.chat.some((l) => l.id === line.chat_id)) return;   // replayed on reconnect
+          const out = { id: line.chat_id ?? null, user: line.username ?? "", text: String(line.body ?? ""), mine,
+                        t: (line.date ?? Date.now() / 1000) * 1000, channel: ch };
+          x.chat.push(out);
+          if (x.chat.length > 200) x.chat.splice(0, x.chat.length - 200);
+          await this.hub.broadcast({ ev: "chat", server: this.name, game_id: gid, line: out });
+        }
       } else if (g === undefined) {
         return;
+      } else if (kind === "undo_requested") {
+        const by = (data || {}).requested_by;
+        const pl = g.players || {};
+        const role = (pl.black || {}).id === by ? "black" : (pl.white || {}).id === by ? "white" : null;
+        this.ex(gid).undo = { by: role ? (pl[role] || {}).username ?? null : null, role, state: "asked",
+                              move_number: (data || {}).move_number ?? null };
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: this.ex(gid).undo });
+      } else if (kind === "undo_accepted") {
+        const n = Math.max(1, pyInt((data || {}).undo_move_count, 1));
+        if (Array.isArray(g.moves)) g.moves.splice(Math.max(0, g.moves.length - n));
+        this.ex(gid).undo = null;
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
+        await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+      } else if (kind === "undo_canceled") {
+        this.ex(gid).undo = null;
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
       } else if (kind === "move") {
         const mv = data.move || [];
         (g.moves ??= []).push(mv);
+        if (this.ex(gid).undo) {       // playing on answers an open undo request
+          this.ex(gid).undo = null;
+          await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
+        }
         await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, move_number: data.move_number ?? null,
                                    x: mv.length ? mv[0] : -1, y: mv.length > 1 ? mv[1] : -1 });
       } else if (kind === "clock") {
@@ -364,7 +439,10 @@ export class OGS implements Adapter {
     const toMove = cur === c.black_player_id ? "black" : cur === c.white_player_id ? "white" : null;
     const now = Date.now();
     return { to_move: toMove, black: side(c.black_time), white: side(c.white_time),
-             last_move: c.last_move ?? null, paused: Boolean(c.paused_since),
+             last_move: c.last_move ?? null,
+             // OGS keeps paused_since after a resume; pause.paused says whether it's paused now
+             paused: isObj(c.pause) ? Boolean(c.pause.paused) : Boolean(c.paused_since),
+             pauses_left: this.pausesLeft(c),
              // seconds the player to move has used since their clock was last set
              elapsed: Math.max(0, ((c.now || now) - (c.last_move || now)) / 1000) };
   }
@@ -395,7 +473,42 @@ export class OGS implements Adapter {
       speed: tcp.speed ?? null, time: tcStr(tcp),
       me: this.user && bid === this.user.id ? "black" : this.user && wid === this.user.id ? "white" : null,
       url: `${this.base}/game/${gid}`, can_mark: true,
+      caps: OGS_CAPS, chat: this.ex(gid).chat.slice(-100), undo: this.ex(gid).undo,
+      can_cancel: this.canCancel(g),
     };
+  }
+
+  ex(gid: number) {
+    let x = this.extra.get(gid);
+    if (!x) { x = { chat: [], undo: null }; this.extra.set(gid, x); }
+    return x;
+  }
+
+  meIn(gid: number): "black" | "white" | null {
+    const g = this.games.get(gid) || {}, p = g.players || {};
+    if (!this.user) return null;
+    return (p.black || {}).id === this.user.id ? "black" : (p.white || {}).id === this.user.id ? "white" : null;
+  }
+
+  pausesLeft(c: Json): number | null {
+    const pc = isObj(c?.pause) ? c.pause.pause_control : null;
+    const left = isObj(pc) && isObj(pc.paused) ? pc.paused.pauses_left : null;
+    return typeof left === "number" ? left : null;
+  }
+
+  /** OGS lets a game be cancelled (no result) only at the very start: before each side has played. */
+  canCancel(g: Json): boolean {
+    if (g.phase !== "play") return false;
+    const extra = g.free_handicap_placement ? Math.max(0, (g.handicap || 0) - 1) : 0;
+    return (g.moves || []).length < 2 + extra;
+  }
+
+  /** A player's id from their name. */
+  async playerId(name: string): Promise<number> {
+    const r = await this.rest("GET", `/api/v1/players/?username=${encodeURIComponent(name)}`);
+    const hit = (r.results || []).find((p: Json) => String(p.username).toLowerCase() === name.toLowerCase());
+    if (!hit) throw new Error(`There's no OGS player called ${name}`);
+    return hit.id;
   }
 
   seeksMsg(): Json {
@@ -489,7 +602,7 @@ export class OGS implements Adapter {
       case "open": {
         const gid = pyInt(gidRaw);
         this.watching.add(gid);
-        await this.send("game/connect", { game_id: gid, chat: false });
+        await this.send("game/connect", { game_id: gid, chat: true });
         return this.games.has(gid) ? this.norm(gid) : null;
       }
       case "close":
@@ -508,6 +621,94 @@ export class OGS implements Adapter {
       case "cancel_game":
         await this.send("game/cancel", { game_id: pyInt(gidRaw) });
         return null;
+      case "undo_request": {
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        const me = this.meIn(gid);
+        if (!g || g.phase !== "play" || !me) throw new Error("You can only ask for an undo in a game you're playing");
+        const n = (g.moves || []).length;
+        if (!n) throw new Error("There's no move to take back yet");
+        await this.send("game/undo/request", { game_id: gid, move_number: n });
+        return null;
+      }
+      case "undo_accept": {
+        const gid = pyInt(gidRaw), u = this.ex(gid).undo;
+        if (!u || u.role === this.meIn(gid)) throw new Error("No undo request to answer");
+        await this.send("game/undo/accept", { game_id: gid, move_number: u.move_number ?? (this.games.get(gid)?.moves || []).length });
+        return null;
+      }
+      case "undo_decline": {
+        // OGS has no "no": the request lapses when play goes on. Tell the opponent so they aren't left waiting.
+        const gid = pyInt(gidRaw), u = this.ex(gid).undo;
+        if (!u) return null;
+        this.ex(gid).undo = null;
+        await this.send("game/chat", { game_id: gid, body: "(declined the undo request)", type: "main",
+                                       move_number: (this.games.get(gid)?.moves || []).length });
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
+        return null;
+      }
+      case "undo_cancel": {
+        const gid = pyInt(gidRaw), u = this.ex(gid).undo;
+        if (!u) return null;
+        await this.send("game/undo/cancel", { game_id: gid, move_number: u.move_number });
+        return null;
+      }
+      case "chat": {
+        const gid = pyInt(gidRaw);
+        const text = String(m.text ?? "").trim().slice(0, 500);
+        if (!text) throw new Error("Nothing to send");
+        if (!this.games.has(gid)) throw new Error("Open the game first");
+        await this.send("game/chat", { game_id: gid, body: text, type: "main", move_number: (this.games.get(gid)?.moves || []).length });
+        return null;
+      }
+      case "pause":
+        await this.send("game/pause", { game_id: pyInt(gidRaw) });
+        return null;
+      case "resume":
+        await this.send("game/resume", { game_id: pyInt(gidRaw) });
+        return null;
+      case "decline_invite": {
+        const cid = need("challenge_id");
+        this.invites.delete(cid);
+        await this.rest("DELETE", `/api/v1/me/challenges/${cid}`).catch(() => null);
+        return null;
+      }
+      case "automatch_start": {
+        if (!this.user) throw new Error("Sign in to OGS first");
+        const sizes = (Array.isArray(m.sizes) && m.sizes.length ? m.sizes : ["19x19"]).filter((x: Json) => ["9x9", "13x13", "19x19"].includes(x));
+        const speeds = (Array.isArray(m.speeds) && m.speeds.length ? m.speeds : ["rapid"]).filter((x: Json) => ["blitz", "rapid", "live", "correspondence"].includes(x));
+        if (!sizes.length || !speeds.length) throw new Error("Pick at least one board size and speed");
+        if (this.automatch) await this.send("automatch/cancel", { uuid: this.automatch.uuid }).catch(() => {});
+        const uuid = `cg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        const diff = Math.max(0, Math.min(9, pyInt(m.rank_range, 3)));
+        const req = {
+          uuid, size_speed_options: sizes.flatMap((size: string) => speeds.map((speed: string) => ({ size, speed, system: "byoyomi" }))),
+          lower_rank_diff: diff, upper_rank_diff: diff,
+          rules: { condition: "no-preference", value: "japanese" },
+          time_control: { condition: "no-preference", value: { system: "byoyomi" } },
+          handicap: { condition: m.handicap === false ? "required" : "no-preference", value: m.handicap === false ? "disabled" : "enabled" },
+        };
+        await this.send("automatch/find_match", req);
+        this.automatch = { uuid, sizes, speeds };
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: true, prefs: this.automatch });
+        return null;
+      }
+      case "automatch_stop":
+        if (this.automatch) await this.send("automatch/cancel", { uuid: this.automatch.uuid });
+        this.automatch = null;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: false });
+        return null;
+      case "rematch": {
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        const me = this.meIn(gid);
+        if (!g || g.phase !== "finished" || !me) throw new Error("Rematch is for a finished game you played");
+        const opp = (g.players || {})[me === "black" ? "white" : "black"] || {};
+        const tc = g.time_control || {};
+        return this.act("create_seek", {
+          size: g.width ?? 19, handicap: g.handicap ?? 0, komi: g.komi ?? undefined, rules: g.rules,
+          ranked: Boolean(g.ranked), color: (g.handicap ?? 0) > 0 ? me : (me === "black" ? "white" : "black"),
+          opponent: opp.username, opponent_id: opp.id, time_control: tc, name: `Rematch`,
+        });
+      }
       case "accept_score": {
         const g = this.games.get(pyInt(gidRaw)) || {};
         await this.send("game/removed_stones/accept", { game_id: pyInt(gidRaw), stones: g.removed || "", strict_seki_mode: false });
@@ -536,7 +737,10 @@ export class OGS implements Adapter {
         return this.botsMsg().bots;
       case "accept_seek": {
         if (!this.user) throw new Error("Sign in to OGS first");
-        const r = await this.rest("POST", `/api/v1/challenges/${need("challenge_id")}/accept`, {});
+        const cid = need("challenge_id");
+        const direct = Boolean(m.direct) || this.invites.has(cid);
+        const r = await this.rest("POST", direct ? `/api/v1/me/challenges/${cid}/accept` : `/api/v1/challenges/${cid}/accept`, {});
+        this.invites.delete(cid);
         void this.refreshOverview(1000);
         return { game_id: (r || {}).game || (r || {}).game_id || null };
       }
@@ -544,7 +748,13 @@ export class OGS implements Adapter {
       case "challenge_bot": {
         if (!this.user) throw new Error("Sign in to OGS first");
         const body = challengeBody(m);
-        const path = op === "create_seek" ? "/api/v1/challenges" : `/api/v1/players/${need("bot_id")}/challenge`;
+        const opp = String(m.opponent ?? "").trim();
+        let path = op === "create_seek" ? "/api/v1/challenges" : `/api/v1/players/${need("bot_id")}/challenge`;
+        if (op === "create_seek" && opp) {
+          const pid = m.opponent_id ? pyInt(m.opponent_id) : await this.playerId(opp);
+          if (this.user && pid === this.user.id) throw new Error("That's you");
+          path = `/api/v1/players/${pid}/challenge`;
+        }
         const r = await this.rest("POST", path, body);
         const cid = r.challenge, g = r.game;
         if (cid && body.game.time_control_parameters.speed !== "correspondence")
