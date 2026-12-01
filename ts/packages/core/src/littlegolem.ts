@@ -234,6 +234,11 @@ export class LittleGolem implements Adapter {
   private async send(gid: number, jmove: string): Promise<void> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const g = this.games.get(gid) || await this.call("GET", `/games/gamedetail/${gid}`);
+      if (g.status !== 0) throw new Error("This game is over");
+      if (jmove !== "resign" && g.onmove !== this.user?.id) {
+        if (attempt === 0) { this.games.set(gid, await this.call("GET", `/games/gamedetail/${gid}`)); continue; }   // maybe they just moved
+        throw new Error("It's your opponent's turn");
+      }
       try {
         const res = await this.call("POST", "/games/sendmove", { gameid: gid, jmove, nmove: (g.moves || []).length });
         if (isObj(res) && res.gid) this.games.set(gid, res);

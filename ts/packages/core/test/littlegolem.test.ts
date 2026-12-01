@@ -72,9 +72,12 @@ test("Little Golem: sign in, my games, moves (with a stale count retried), invit
   assert.deepEqual(sent.at(-1), { gameid: 2574512, jmove: "cc", nmove: 1 });
   // the opponent moved meanwhile: the stale count gets a 409, ConnorGo reloads and sends again with the new count
   game = GAME(["cc", "gg"]);
+  a.games.set(2574512, { ...GAME(["cc"]), onmove: 178302 });      // what ConnorGo last saw claims it's our turn
   await a.act("move", { game_id: "2574512", x: 4, y: 4 });
   assert.deepEqual(sent.slice(-2).map((s) => s.nmove), [2, 3]);
   assert.deepEqual(a.norm(2574512).moves, [[2, 6], [6, 2], [4, 4]]);
+  await assert.rejects(a.act("move", { game_id: "2574512", x: 1, y: 1 }), /your opponent's turn/);
+  game = GAME(["cc", "gg", "ee", "dd"]);
   await a.act("pass", { game_id: "2574512" });
   assert.equal(sent.at(-1).jmove, "pass");
   await a.act("chat", { game_id: "2574512", text: " hello " });
@@ -89,7 +92,7 @@ test("Little Golem: sign in, my games, moves (with a stale count retried), invit
   await assert.rejects(a.act("cancel_seek", { challenge_id: "189826" }), /no way to withdraw/);
 
   // the game ends by resignation
-  game = GAME(["cc", "gg", "ee", "resign"], { status: 2, results: [2, 0] });
+  game = GAME(["cc", "gg", "ee", "dd", "pass", "resign"], { status: 2, results: [2, 0] });
   await a.refresh();
   g = a.norm(2574512);
   assert.deepEqual([g.phase, g.winner, g.outcome, g.clock.to_move], ["finished", "black", "resignation", null]);
