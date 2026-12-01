@@ -14,6 +14,9 @@ const CLIENT_VERSION = "6.9.9";
 const CLIENT_TYPE = 64;            // Android
 const FGW_MSG = 26200;
 const SVR_FGW = 20001, SVR_BCAST_MGR = 30016, SVR_GAME_MGR = 30006, SVR_AI = 30058;
+const SVR_ONLINE = 30048, SVR_CHAT_MGR = 30021, SVR_CHAT = 30022;
+/** What a live game against a person supports (AI games: none of these). */
+export const FOX_CAPS = { undo: true, chat: true, draw: true };
 const GAME_OPS = new Set([107, 108, 203, 206, 213, 402, 403, 405]);
 // automatch "fields" (Chinese rules): (size, ConnorGo time preset) -> field id
 const FIELDS: Record<string, number> = {
@@ -90,6 +93,12 @@ export class Fox implements Adapter {
   /** Stepped aside: the account signed in on another device. */
   elsewhere = false;
   dev = "";
+  /** per game: chat lines, the open undo request and the open draw offer */
+  extra = new Map<string, { chat: Json[]; undo: Json | null; draw: Json | null; drawBy?: number }>();
+  /** invitations to us: session id -> details */
+  invites = new Map<string, Json>();
+  /** my game id -> its chat server (type, id) */
+  chatSvr = new Map<string, [number, number]>();
   private kick = new Signal();
   private stopped = false;
 
@@ -166,7 +175,8 @@ export class Fox implements Adapter {
     this.conn.write(this.fgwPacket(msgId, serverType, payload, serverId));
   }
 
-  async request(msgId: number, serverType: number, payload: Uint8Array = new Uint8Array(), serverId?: number, timeoutMs = 12000): Promise<Uint8Array> {
+  async request(msgId: number, serverType: number, payload: Uint8Array = new Uint8Array(), serverId?: number, timeoutMs = 12000,
+                reconnect = true): Promise<Uint8Array> {
     const key = `${msgId},${serverType}`;
     const fut = new Deferred<Uint8Array>();
     if (!this.pending.has(key)) this.pending.set(key, []);
@@ -183,6 +193,7 @@ export class Fox implements Adapter {
     } catch (e) {
       if (errText(e) !== "timeout") throw e;
       drop();
+      if (!reconnect) throw new Error("Fox didn't answer");
       // its reply may still come and would be taken as the answer to the next request of this kind: reconnect
       this.hub.platform.log.warn(`Fox didn't answer message ${msgId}: reconnecting`);
       this.conn?.close();
@@ -237,7 +248,11 @@ export class Fox implements Adapter {
         this.hub.platform.log.info(`Fox connected as ${(this.user || {}).username || this.guest} (uid ${this.uid})`);
         await this.hub.broadcast(this.hub.status());
         for (const gid of [...this.watching]) if (!this.mine.has(gid)) void this.enter(gid).catch(() => {});
-        if (this.user) void this.gameMgrLogin();
+        if (this.user) {
+          // the online-state server: without this sign-in Fox treats the account as offline and invitations never arrive
+          void this.send(1, SVR_ONLINE, fBytes(1, fBytes(1, ""))).catch(() => {});
+          void this.gameMgrLogin();
+        }
         let n = 0;
         beat = setInterval(() => void this.heartbeat(++n).catch(() => {}), 20000);
         for (;;) {
@@ -288,6 +303,8 @@ export class Fox implements Adapter {
       await this.send(107, st, cat(fInt(1, n), ...gids.map((g) => fBytes(2, idKey(g)))), sid);
     }
     if (this.user) await this.send(100010, SVR_GAME_MGR, fInt(1, BigInt(Date.now()) * 1000n));
+    if (this.user && n % 3 === 0) await this.send(2, SVR_ONLINE, fBytes(1, fBytes(1, "")));   // "still online", once a minute
+    for (const [gid, [st, sid]] of this.chatSvr) await this.send(103, st, fBytes(2, idKey(gid)), sid);
     for (const [gid, [st, sid]] of this.mine)
       if (this.games.get(gid)?.phase === "play")
         await this.send(200, st, cat(fInt(1, BigInt(Date.now()) * 1000n), fInt(2, 1), fBytes(3, idKey(gid))), sid);
@@ -317,6 +334,16 @@ export class Fox implements Adapter {
       this.conn?.close();
       return;
     }
+    if (svr === SVR_CHAT && msgId === 105) { await this.onChat(payload); return; }
+    if (msgId === 100143 && svr === SVR_GAME_MGR) { await this.onInvite(payload); return; }
+    if (msgId !== null && [207, 209, 212, 313, 315, 318].includes(msgId) && ![SVR_FGW, SVR_GAME_MGR, SVR_BCAST_MGR, SVR_AI].includes(svr!)) {
+      const gid = this.mineBySvr(svr);
+      if (gid && this.games.has(gid)) {
+        this.hub.gamelog.raw(this.name, gid, "in", { msg: msgId, svr, fields: readable(payload) });
+        await this.onRequestMsg(gid, msgId, pd(payload));
+      }
+      return;
+    }
     if (msgId !== null && GAME_OPS.has(msgId)) {   // pushes from the game server of one of my games
       const gid = this.mineBySvr(svr);
       if (gid) this.hub.gamelog.raw(this.name, gid, "in", { msg: msgId, svr, fields: readable(payload) });
@@ -325,7 +352,12 @@ export class Fox implements Adapter {
         if (msgId === 203 && d.has(5)) this.syn.set(gid, pn(pd(d.get(5)), 1, this.syn.get(gid) ?? 0));
         if (msgId === 206 && d.has(2)) this.syn.set(gid, pn(pd(d.get(2)), 1, this.syn.get(gid) ?? 0));
         await this.applyOp(gid, new Map<number, PbVal>([[2, msgId], [3, payload]]), true);
-        if (msgId === 402 || msgId === 403 || msgId === 405) this.mine.delete(gid);
+        if (msgId === 402 || msgId === 403 || msgId === 405) {
+          this.mine.delete(gid);
+          this.chatSvr.delete(gid);
+          const x = this.extra.get(gid);
+          if (x) { x.undo = null; x.draw = null; }
+        }
         await this.pushOverview();
       }
       return;
@@ -351,7 +383,7 @@ export class Fox implements Adapter {
         this.seeking = null;
         await this.hub.broadcast(this.seeksMsg());
         await this.startMyGame(gid, pn(d, 2), pn(d, 3), { users: pbList(payload, 5) });
-        await this.hub.broadcast({ ev: "notice", server: this.name, text: "Fox found you a game — it's in My games" });
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: "Your Fox game has started — it's in My games" });
       }
       return;
     }
@@ -485,6 +517,8 @@ export class Fox implements Adapter {
       moves: [...g.moves], phase: g.phase, removed: [], outcome: g.outcome,
       winner: g.winner, clock: this.clock(gid), speed: "live", time: tc,
       me: this.mine.has(gid) || g.mine ? (g.uids.get(this.uid) ?? null) : null,
+      caps: (this.mine.has(gid) || g.mine) && !g.ai ? FOX_CAPS : {},
+      chat: this.extra.get(gid)?.chat ?? [], undo: this.extra.get(gid)?.undo ?? null, draw: this.extra.get(gid)?.draw ?? null,
       url: "https://www.foxwq.com/", can_mark: false,
     };
   }
@@ -512,6 +546,7 @@ export class Fox implements Adapter {
     const g = this.games.get(gid) || this.newState(gid);
     g.mine = true;
     if (o.size) g.size = o.size;
+    if (o.ai !== undefined) g.ai = true;
     for (const ub of o.users || []) {
       const u = pd(ub);
       const col = COLOR[pn(u, 6, -1)];
@@ -532,6 +567,147 @@ export class Fox implements Adapter {
     await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
     // an automatch room: the match message has no board size or colours, so read the game-start record (107)
     if (o.ai === undefined && !g.moves.length && !g.uids.size) void this.fetchSetup(gid);
+    if (o.ai === undefined) void this.joinChat(gid);
+  }
+
+  // ---------- requests inside a game: undo, draw ----------
+  ex(gid: string) {
+    let x = this.extra.get(gid);
+    if (!x) { x = { chat: [], undo: null, draw: null }; this.extra.set(gid, x); }
+    return x;
+  }
+
+  private who(gid: string, uid: number): { role: string | null; by: string | null } {
+    const g = this.games.get(gid);
+    const role = g?.uids.get(uid) ?? null;
+    return { role, by: role ? (g.players[role] || {}).name ?? null : null };
+  }
+
+  async onRequestMsg(gid: string, msgId: number, d: Map<number, PbVal>) {
+    const x = this.ex(gid);
+    const undo = (u: Json, extra: Json = {}) => { x.undo = u; return this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: u, ...extra }); };
+    const draw = (v: Json, extra: Json = {}) => { x.draw = v; return this.hub.broadcast({ ev: "draw", server: this.name, game_id: gid, draw: v, ...extra }); };
+    if (msgId === 207) {                       // the answer to our undo request: refused outright?
+      if (pn(d, 1) !== 0) {
+        await undo(null);
+        await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: `Fox wouldn't send the undo request (code ${pn(d, 1)})` });
+      }
+    } else if (msgId === 209) {                // the opponent asks for an undo
+      if (opt(d, 1) !== this.uid) await undo({ ...this.who(gid, pn(d, 1)), state: "asked", timeout: opt(d, 2) });
+    } else if (msgId === 212) {                // the undo request was answered (213 does the takeback)
+      const mine = x.undo && x.undo.role === this.games.get(gid).uids.get(this.uid);
+      await undo(null);
+      if (mine && !pn(d, 1)) await this.hub.broadcast({ ev: "notice", server: this.name, text: "Your opponent declined the undo" });
+    } else if (msgId === 313) {                // the answer to our draw offer
+      if (pn(d, 1) !== 0) {
+        await draw(null);
+        await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: `Fox wouldn't send the draw offer (code ${pn(d, 1)})` });
+      }
+    } else if (msgId === 315) {                // the opponent offers a draw
+      if (opt(d, 1) !== this.uid) { x.drawBy = pn(d, 1); await draw({ ...this.who(gid, pn(d, 1)), state: "asked", timeout: opt(d, 2) }); }
+    } else if (msgId === 318) {                // the draw offer was answered (a yes ends the game with 402/403)
+      await draw(null, { declined: !pn(d, 1) });
+    }
+  }
+
+  // ---------- game chat (its own chat server per game room) ----------
+  async joinChat(gid: string) {
+    if (this.chatSvr.has(gid)) return;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const key = idKey(gid);
+        const at = pd(pd(await this.request(100, SVR_CHAT_MGR, fBytes(1, key), undefined, 10000, false)).get(3));
+        const st = pn(at, 1, SVR_CHAT), sid = pn(at, 2);
+        const r = pd(await this.request(100, st, fBytes(1, key), sid, 10000, false));
+        if (pn(r, 1) !== 0) throw new Error(`code ${pn(r, 1)}`);
+        if (!this.mine.has(gid)) return;
+        this.chatSvr.set(gid, [st, sid]);
+        return;
+      } catch (e) {
+        this.hub.gamelog.raw(this.name, gid, "in", { msg: "chat join", error: errText(e).slice(0, 200) });
+        await sleep(2000);
+      }
+    }
+  }
+
+  async onChat(payload: Uint8Array) {
+    const d = pd(payload);
+    const gid = keyId(d.get(1));
+    if (!this.games.has(gid)) return;
+    const c = pd(d.get(2));
+    const uid = opt(c, 1);
+    const line = { user: txt(c.get(5)) || txt(c.get(4)), text: txt(c.get(8)), mine: uid === this.uid, t: Date.now() };
+    if (!line.text) return;
+    const x = this.ex(gid);
+    x.chat.push(line);
+    if (x.chat.length > 200) x.chat.splice(0, x.chat.length - 200);
+    await this.hub.broadcast({ ev: "chat", server: this.name, game_id: gid, line });
+  }
+
+  // ---------- invitations ----------
+  ruleText(rule: Map<number, PbVal>): string {
+    const size = pn(rule, 1, 19), main = pn(rule, 6), byo = pn(rule, 7), per = pn(rule, 8), hc = pn(rule, 3);
+    return [`${size}×${size}`, `${Math.floor(main / 60)} min` + (byo ? ` + ${per}×${byo}s` : ""),
+            hc > 1 ? `${hc} stones` : "", "friendly"].filter(Boolean).join(", ");
+  }
+
+  async onInvite(payload: Uint8Array) {
+    const d = pd(payload);
+    const sid = String(d.get(4) ?? "");
+    if (!sid || this.invites.has(sid)) return;
+    const neg = pd(d.get(5)), rule = pd(d.get(2));
+    let from = txt(neg.get(1));
+    for (const ub of pbList(payload, 6)) {
+      const u = pd(pd(ub).get(2));
+      if (opt(u, 1) === opt(d, 1)) from = txt(u.get(3)) || txt(u.get(2)) || from;
+    }
+    const timeout = pn(d, 3, 30);
+    const inv = { from: from || "someone", uid: opt(d, 1), challenge_id: sid, direct: true,
+                  text: this.ruleText(rule) + ` — answer within ${timeout}s`, until: now() + timeout };
+    this.invites.set(sid, inv);
+    const t: any = setTimeout(() => this.invites.delete(sid), timeout * 1000 + 5000);
+    t?.unref?.();
+    await this.hub.broadcast({ ev: "invite", server: this.name, from: inv.from, challenge_id: sid, direct: true, text: inv.text });
+  }
+
+  async answerInvite(sid: string, accept: boolean) {
+    const inv = this.invites.get(sid);
+    this.invites.delete(sid);
+    if (!inv || inv.until < now()) throw new Error("That invitation isn't open any more");
+    const d = pd(await this.request(100144, SVR_GAME_MGR, cat(fInt(1, accept ? 1 : 0), fInt(2, BigInt(sid)))));
+    if (accept && pn(d, 1) !== 0) throw new Error(`Fox wouldn't start that game (code ${pn(d, 1)}) — the invitation may have expired`);
+  }
+
+  async userByName(name: string): Promise<Json> {
+    const s = new HttpSession(this.hub.platform.http, { "User-Agent": "UnityPlayer" });
+    const r = await s.request("GET", `${FOX_HTTP}/cgi/QueryUserInfoPanel?srcuid=0&dstuid=0&username=${encodeURIComponent(name)}`, { timeoutMs: 15000 });
+    const d = parseJson(r.text) as Json;
+    if (!isObj(d) || d.result !== 0 || !pyInt(d.uid, 0)) throw new Error(`No Fox player called ${name}`);
+    return d;
+  }
+
+  async invite(m: Json): Promise<Json> {
+    const name = String(m.opponent).trim();
+    const u = await this.userByName(name);
+    const uid = pyInt(u.uid);
+    if (uid === this.uid) throw new Error("That's you");
+    const size = [9, 13, 19].includes(pyInt(m.size, 19)) ? pyInt(m.size, 19) : 19;
+    const main = Math.max(0, Math.min(7200, pyInt(m.main_time, 300)));
+    const byo = Math.max(10, Math.min(120, pyInt(m.byo_time, 30)));
+    const per = Math.max(1, Math.min(10, pyInt(m.byo_periods, 3)));
+    const hc = Math.max(0, Math.min(9, pyInt(m.handicap, 0)));
+    const black: number | bigint = hc > 1 ? (m.color === "black" ? uid : this.uid ?? 0)    // handicap: the weaker side (by default the invitee) is Black
+      : m.color === "black" ? (this.uid ?? 0) : m.color === "white" ? uid : (1n << 64n) - 1n;   // -1: Fox picks
+    const rule = cat(fInt(1, size), fInt(2, 2), fInt(3, hc > 1 ? hc : 0), fInt(4, hc > 1 ? 0 : 375), fInt(5, black),
+                     fInt(6, main), fInt(7, byo), fInt(8, per), fInt(9, 1), fInt(17, 0));
+    const me = this.user || {};
+    const neg = cat(fBytes(1, String(me.username ?? me.englishname ?? "")), fInt(2, this.uid ?? 0), fBytes(5, String(u.username || name)),
+                    fInt(6, uid), fInt(9, 1), fInt(11, pyInt(this.loginInfo.dan, 0)), fInt(12, pyInt(u.dan, 0)));
+    const raw = await this.request(100133, SVR_GAME_MGR, cat(fInt(1, uid), fBytes(2, rule), fBytes(3, neg), fBytes(4, "")));
+    const d = pd(raw);
+    this.hub.gamelog.writeActions({ server: this.name, op: "fox_invite", to: name, fields: readable(raw) });
+    if (pn(d, 1) !== 0) throw new Error(`Fox wouldn't send the invitation (code ${pn(d, 1)}) — ${name} may be offline`);
+    return { session_id: String(d.get(2) ?? "") };
   }
 
   async fetchSetup(gid: string) {
@@ -669,9 +845,66 @@ export class Fox implements Adapter {
         await this.send(201, st, cat(fInt(1, x), fInt(2, y), fInt(3, col), fBytes(4, fInt(1, this.syn.get(gid) ?? 0)), fBytes(6, key)), sid);
       } else if (op === "pass") {
         await this.send(204, st, cat(fBytes(1, fInt(1, this.syn.get(gid) ?? 0)), fBytes(2, key)), sid);
-      } else {
+      } else if (g.ai) {
         await this.send(323, st, cat(fBytes(1, key), fInt(2, g.moves.length)), sid);
+      } else {
+        await this.send(311, st, cat(fInt(1, 0), fBytes(2, key)), sid);   // GiveUpRequest
       }
+      return null;
+    }
+    if (["undo_request", "undo_accept", "undo_decline", "draw_offer", "draw_accept", "draw_decline", "chat"].includes(op)) {
+      this.needLogin();
+      const svr = this.mine.get(gid);
+      const g = this.games.get(gid);
+      if (!svr || !g || g.phase !== "play") throw new Error("That isn't one of your Fox games in progress");
+      if (g.ai && op !== "chat") throw new Error("Fox's AI games don't take undo or draw requests");
+      const [st, sid] = svr;
+      const key = idKey(gid), x = this.ex(gid), mine = g.uids.get(this.uid) ?? null;
+      const me = { role: mine, by: (g.players[mine ?? ""] || {}).name ?? null };
+      this.hub.gamelog.raw(this.name, gid, "out", { op, moves: g.moves.length, syn: this.syn.get(gid) ?? 0 });
+      if (op === "undo_request") {
+        if (!g.moves.length) throw new Error("There's no move to take back yet");
+        if (x.undo) throw new Error("There's already an undo request open");
+        await this.send(207, st, cat(fBytes(1, fInt(1, this.syn.get(gid) ?? 0)), fBytes(2, key)), sid);
+        x.undo = { ...me, state: "asked" };
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: x.undo });
+      } else if (op === "undo_accept" || op === "undo_decline") {
+        if (!x.undo || x.undo.role === mine) throw new Error("No undo request to answer");
+        await this.send(210, st, cat(fInt(1, op === "undo_accept" ? 1 : 0), fBytes(2, key)), sid);
+        x.undo = null;
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
+      } else if (op === "draw_offer") {
+        if (x.draw) throw new Error("There's already a draw offer open");
+        await this.send(313, st, cat(fInt(1, 0), fBytes(2, key)), sid);
+        x.draw = { ...me, state: "asked" };
+        await this.hub.broadcast({ ev: "draw", server: this.name, game_id: gid, draw: x.draw });
+      } else if (op === "draw_accept" || op === "draw_decline") {
+        if (!x.draw || x.draw.role === mine) throw new Error("No draw offer to answer");
+        await this.send(316, st, cat(fInt(1, op === "draw_accept" ? 1 : 0), fBytes(2, key), fInt(3, x.drawBy ?? 0)), sid);
+        x.draw = null;
+        await this.hub.broadcast({ ev: "draw", server: this.name, game_id: gid, draw: null });
+      } else {
+        const text = String(m.text ?? "").trim().slice(0, 200);
+        if (!text) throw new Error("Nothing to send");
+        if (!this.chatSvr.has(gid)) await this.joinChat(gid);
+        const cs = this.chatSvr.get(gid);
+        if (!cs) throw new Error("Fox's game chat isn't reachable right now");
+        const u = this.user || {}, nm = String(u.username ?? u.englishname ?? "");
+        const info = cat(fInt(1, this.uid ?? 0), fInt(2, 1), fInt(3, 1), fBytes(4, nm), fBytes(5, nm), fInt(6, pyInt(this.loginInfo.dan, 0)),
+                         fInt(7, 1), fBytes(8, text), fInt(9, 0));
+        const r = pd(await this.request(104, cs[0], cat(fBytes(1, key), fBytes(2, info)), cs[1], 10000, false));
+        if (pn(r, 1) !== 0) throw new Error(`Fox didn't take that message (code ${pn(r, 1)})`);
+      }
+      return null;
+    }
+    if (op === "accept_seek" && m.challenge_id && this.invites.has(String(m.challenge_id))) {
+      this.needLogin();
+      await this.answerInvite(String(m.challenge_id), true);
+      return null;                       // the game arrives as a room notice (100140) and opens in My games
+    }
+    if (op === "decline_invite") {
+      const cid = String(m.challenge_id ?? "");
+      if (this.invites.has(cid)) await this.answerInvite(cid, false).catch(() => {});
       return null;
     }
     if (op === "close") {
@@ -700,6 +933,10 @@ export class Fox implements Adapter {
       const k = pd(d.get(2));
       await this.startMyGame(ng, pn(k, 1), pn(k, 2), { ai: grade, color, size });
       return { game_id: ng };
+    }
+    if (op === "create_seek" && String(m.opponent ?? "").trim()) {
+      this.needLogin();
+      return this.invite(m);
     }
     if (op === "create_seek") {
       this.needLogin();

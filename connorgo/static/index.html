@@ -157,6 +157,7 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
     <div id="gstatus" class="sub"></div>
     <div class="actions" id="gactions"></div>
     <div id="gundo"></div>
+    <div id="gdraw"></div>
     <div id="gchat" hidden><div id="gchatlog" aria-live="polite"></div>
       <form id="gchatform" autocomplete="off"><input id="gchatin" maxlength="1000" placeholder="Message your opponent" aria-label="Chat message"><button class="b" id="gchatsend">Send</button></form></div>
   </section>
@@ -452,6 +453,11 @@ function onEvent(m){
         if(m.undo&&m.undo.state==="asked"&&m.undo.role!==S.game.me) toast(`${m.undo.by||"Your opponent"} asks to undo their last move`,"wait",8000);
         else if(!m.undo&&was&&was.role===S.game.me&&was.state==="asked") toast("Undo request closed","wait",4000); }
       else if(m.undo&&m.undo.state==="asked") toast(`${LABEL[m.server]}: ${m.undo.by||"your opponent"} asks for an undo — open the game to answer`,"wait",8000);
+      break;
+    case "draw": if(isCur(m,m.game_id)){ const was=S.game.draw; S.game.draw=m.draw; renderDraw();
+        if(m.draw&&m.draw.state==="asked"&&m.draw.role!==S.game.me) toast(`${m.draw.by||"Your opponent"} offers a draw`,"wait",8000);
+        else if(!m.draw&&was&&was.role===S.game.me&&was.state==="asked") toast(m.declined?"Draw offer declined":"Draw offer closed","wait",4000); }
+      else if(m.draw&&m.draw.state==="asked") toast(`${LABEL[m.server]}: ${m.draw.by||"your opponent"} offers a draw — open the game to answer`,"wait",8000);
       break;
     case "gameerror": if(isCur(m,m.game_id)){ toast("Server: "+m.error,"bad",6000); if(S.pending){clearTimeout(S.pending.t);S.pending=null;} } break;
   }
@@ -853,7 +859,15 @@ function renderPlay(){
   else if(k==="fox") top=`<div class="card"><b>Automatch on Fox</b><div class="sub" style="margin-bottom:8px">Fox pairs you with someone near your rank (Chinese rules). The match is accepted automatically. Keep this page open while it searches — and don't have the Fox app open at the same time, or Fox will sign one of them out.</div>
       <div class="grid2"><label class="f">Board<select id="s_size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
       <label class="f">Time<select id="s_time"><option value="live">19×19: 5 min + 3×30s · 13×13: 15 min</option><option value="correspondence">19×19: 20 min + 3×60s</option><option value="blitz">1 min + 3×20s</option></select></label></div>
-      <div class="actions"><button class="b pri" id="post">Find opponent</button></div></div>`;
+      <div class="actions"><button class="b pri" id="post">Find opponent</button></div></div>
+      <div id="invites"></div><div class="card"><b>Invite a player</b><div class="sub" style="margin-bottom:8px">A friendly (unranked) game, Chinese rules. They get the invitation in Fox and have about 30 seconds to accept.</div>
+      <div class="grid2"><label class="f">Their Fox name<input id="fi_opp" autocomplete="off" autocapitalize="off"></label>
+      <label class="f">Board<select id="fi_size">${[19,13,9].map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
+      <label class="f">Main time (min)<input id="fi_main" type="number" min="0" max="120" value="5"></label>
+      <label class="f">Byo-yomi (s × periods)<span class="row" style="gap:4px"><input id="fi_byo" type="number" min="10" max="120" value="30" style="width:50%"><input id="fi_per" type="number" min="1" max="10" value="3" style="width:50%"></span></label>
+      <label class="f">Your colour<select id="fi_color"><option value="automatic">Random</option><option value="black">Black</option><option value="white">White</option></select></label>
+      <label class="f">Handicap<select id="fi_hc">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?n+" stones":"None"}</option>`).join("")}</select></label></div>
+      <div class="actions"><button class="b pri" id="finv">Send invitation</button></div></div>`;
   else if(k==="playgo") top=`<div class="card"><b>Automatch on PlayGo</b><div class="sub" style="margin-bottom:8px">PlayGo pairs you with someone near your rank. Keep this page open while it searches.</div>
       <div class="grid2"><label class="f">Board<select id="s_size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
       <label class="f">Time<select id="s_time"><option value="live">5 min +20s</option><option value="blitz">1 min +10s</option></select></label></div>
@@ -874,6 +888,10 @@ function renderPlay(){
           return submit(k==="igs"?"Marking you as looking":v.opponent?"Sending invitation":"Posting game","create_seek",v,
             k==="igs"?"You're up ✓ — challenges will show at the top":v.opponent?`Invitation sent ✓ — the game starts when ${v.opponent} accepts`:"Game posted ✓ — waiting for an opponent"); })()
           .then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{});
+  if($("#finv")) $("#finv").onclick=()=>{ const opp=$("#fi_opp").value.trim(); if(!opp){ toast("Enter their Fox name","bad",4000); return; }
+      submit("Sending invitation","create_seek",{opponent:opp,size:+$("#fi_size").value,main_time:Math.round(+($("#fi_main").value||5)*60),
+        byo_time:+($("#fi_byo").value||30),byo_periods:+($("#fi_per").value||3),color:$("#fi_color").value,handicap:+$("#fi_hc").value},
+        `Invitation sent ✓ — the game opens in My games if ${opp} accepts`).catch(()=>{}); };
   $("#fs").onchange=e=>{playFilter.size=e.target.value; renderSeeks()};
   if($("#fsp")){ $("#fsp").value=playFilter.speed; $("#fsp").onchange=e=>{playFilter.speed=e.target.value; renderSeeks()}; }
   if($("#sref")) $("#sref").onclick=()=>pullSeeks(true);
@@ -1298,6 +1316,7 @@ function renderActions(){
       const caps=g.caps||{};
       if(caps.undo && !myTurn(g) && g.moves.length && !(g.undo&&g.undo.state==="asked")) h+=`<button class="b" id="a-undo">Ask for undo</button>`;
       if(caps.add_time) h+=`<button class="b" id="a-time">Give 1 min</button>`;
+      if(caps.draw && !(g.draw&&g.draw.state==="asked")) h+=`<button class="b" id="a-draw">Offer draw</button>`;
       if(caps.pause){ const cl=g.clock||{}; h+= cl.paused ? `<button class="b" id="a-resume">Resume clock</button>`
           : `<button class="b" id="a-pause" ${cl.pauses_left===0?"disabled":""}>Pause${cl.pauses_left!=null?` (${cl.pauses_left} left)`:""}</button>`; }
       if(caps.cancel && g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
@@ -1319,6 +1338,7 @@ function renderActions(){
   on("a-acc",()=>gsubmit("Accepting score","accept_score",g.done_id!=null?{done_id:g.done_id}:{},"Score accepted ✓ — waiting for opponent").catch(()=>{}));
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
   on("a-undo",()=>gsubmit("Asking for an undo","undo_request",{},"Undo requested ✓ — waiting for your opponent").catch(()=>{}));
+  on("a-draw",()=>{ if(confirm("Offer your opponent a draw?")) gsubmit("Offering a draw","draw_offer",{},"Draw offered ✓ — waiting for your opponent").catch(()=>{}); });
   on("a-rematch",()=>gsubmit("Inviting to a rematch","rematch",{},"Rematch invitation sent ✓ — the game starts when they accept").catch(()=>{}));
   on("a-hplace",()=>gsubmit("Placing the handicap stones","set_handicap",{points:[...S.hsel]},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
   on("a-hstd",()=>gsubmit("Placing the handicap stones","set_handicap",{std:true},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
@@ -1326,7 +1346,18 @@ function renderActions(){
   on("a-resume",()=>gsubmit("Resuming the clock","resume",{},"Clock running again ✓").catch(()=>{}));
   on("a-cancel",()=>{ if(confirm("Cancel this game? It ends with no result (only possible near the start).")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
   on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
-  renderUndo(); renderChat();
+  renderUndo(); renderDraw(); renderChat();
+}
+/* draw offer card, same shape as the undo card */
+function renderDraw(){
+  const g=S.game, el=$("#gdraw"); if(!el) return;
+  const d=g&&!g.loading&&g.phase==="play"?g.draw:null;
+  if(!d||d.state!=="asked"){ el.innerHTML=""; return; }
+  if(d.role===g.me){ el.innerHTML=`<div class="undo-ask sub">You offered a draw — waiting for your opponent.</div>`; return; }
+  el.innerHTML=`<div class="undo-ask"><b>${esc(d.by||"Your opponent")} offers a draw.</b>
+    <div class="actions" style="margin-top:8px"><button class="b pri" id="d-yes">Accept draw</button><button class="b" id="d-no">Decline</button></div></div>`;
+  $("#d-yes").onclick=()=>{ $("#d-yes").disabled=$("#d-no").disabled=true; gsubmit("Accepting the draw","draw_accept",{},"Draw accepted ✓").catch(()=>{ renderDraw(); }); };
+  $("#d-no").onclick=()=>{ $("#d-yes").disabled=$("#d-no").disabled=true; gsubmit("Declining the draw","draw_decline",{},"Draw declined ✓").catch(()=>{ renderDraw(); }); };
 }
 /* undo request card: our own request waiting, or the opponent's request to answer */
 function renderUndo(){

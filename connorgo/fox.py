@@ -450,7 +450,7 @@ class Fox:
                 self.seeking = None
                 await self.hub.broadcast(self.seeks_msg())
                 await self.start_my_game(gid, d[2], d.get(3, 0), users=pl(payload, 5))
-                await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "Fox found you a game — it's in My games"})
+                await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "Your Fox game has started — it's in My games"})
             return
         if msg_id in (100132, 100141):          # automatch timed out / cancelled
             self.seeking = None
