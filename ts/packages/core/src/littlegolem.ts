@@ -185,10 +185,10 @@ export class LittleGolem implements Adapter {
     let lines: Json[];
     try { lines = lgChat(await this.webGet(`/web/game-chat?id=${gid}`), this.user?.username); }
     catch (e) { this.hub.platform.log.info(`Little Golem chat ${gid}: ${errText(e)}`); return; }
-    const old = this.chats.get(gid) || [];
+    const seen = this.chats.has(gid), old = this.chats.get(gid) || [];
     const known = new Set(old.map((l) => l.id));
     this.chats.set(gid, lines);
-    if (announce && old.length) for (const l of lines) if (!known.has(l.id))
+    if (announce && seen) for (const l of lines) if (!known.has(l.id))
       await this.hub.broadcast({ ev: "chat", server: this.name, game_id: String(gid), line: l });
   }
 
