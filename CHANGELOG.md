@@ -35,7 +35,11 @@ install sees it within a day.
 - Fox (experimental): **invite a player** by their Fox name (board, time, colour, handicap) from Play, and
   invitations to you show as cards to accept or ignore — before, Fox didn't treat ConnorGo as online, so they never
   arrived. In games against people: **Ask for undo** on your turn (Fox takes back your move and the reply, as the
-  Fox app does), **Offer draw**, and **chat** with your opponent. A very short game shows as void, as Fox scores it.
+  Fox app does), **Offer draw**, **Ask to count** (if your opponent agrees, Fox counts the board and you both accept its count or keep
+  playing; two passes in a row also end the game with Fox's count), **chat** with your opponent, and **Rematch** at the
+  end (a rematch request to you shows as an invitation). You're told when your invitation is declined and when your
+  opponent loses their connection. Komi and winning margins now show in points (Fox counts Chinese-rules games in
+  stones, so they showed half). A very short game shows as void, as Fox scores it.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and

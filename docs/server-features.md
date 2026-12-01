@@ -64,7 +64,12 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    online-state server (30048, msg 1, then msg 2 each minute) or invitations never arrive. In-game: undo 207/209/
    210/212/213 (only on your own turn; 213 step = moves taken back), draw 313/315/316/318, resign vs people 311.
    Chat: chat manager 30021 msg 100 gives the room's chat server (30022), enter with 100, keep alive with 103, send
-   104, lines arrive as 105.
+   104, lines arrive as 105. Counting: 301 asks; 303 type 1 = asked, type 2 = Fox's count (8 winner colour, 9 margin as
+   a float in stones under Chinese rules); answer each with 304 {accept, type}; 306 = an answer; 109 = clock resumes
+   (reason says which request ended). Two passes end the game with Fox's count. Rematch: 505 asks, 506 to the
+   opponent, 507 answers, then 105 "ready" and the new game starts in the same room (same room key) with 107. Our
+   invitation's end: 100138 (108081 = declined). Not done: Fox's score estimate (319) and AI judge (308) cost Fox coins
+   after a few free uses, and Japanese-rules invitations.
 5. **Conditional moves** (OGS only) — bigger; worth it for correspondence players later.
 
 ## Sources

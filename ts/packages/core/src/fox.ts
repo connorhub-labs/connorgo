@@ -116,6 +116,8 @@ export class Fox implements Adapter {
   invites = new Map<string, Json>();
   /** my game id -> its chat server (type, id) */
   chatSvr = new Map<string, [number, number]>();
+  /** who our open invitation went to */
+  invitee: string | null = null;
   private kick = new Signal();
   private stopped = false;
 
@@ -353,6 +355,13 @@ export class Fox implements Adapter {
     }
     if (svr === SVR_CHAT && msgId === 105) { await this.onChat(payload); return; }
     if (msgId === 100143 && svr === SVR_GAME_MGR) { await this.onInvite(payload); return; }
+    if (msgId === 100138 && svr === SVR_GAME_MGR) {   // how our invitation ended (a yes arrives as the room notice 100140)
+      const code = pn(pd(payload), 1), who = this.invitee || "Your opponent";
+      this.invitee = null;
+      if (code !== 0)
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: code === 108081 ? `${who} declined your invitation` : `Your invitation to ${who} ended (Fox code ${code})` });
+      return;
+    }
     if (msgId !== null && REQUEST_MSGS.has(msgId) && ![SVR_FGW, SVR_GAME_MGR, SVR_BCAST_MGR, SVR_AI].includes(svr!)) {
       // room key in the message where it has one (a finished game is no longer "mine"), else the game on that server
       const rk = ROOM_KEY_FIELD[msgId];
@@ -376,7 +385,7 @@ export class Fox implements Adapter {
           this.extra.delete(gid);
           this.syn.delete(gid);
           this.hub.gamelog.writeActions({ server: this.name, op: "fox_rematch_start", game_id: gid });
-          await this.startMyGame(gid, pn(d, 11), pn(d, 12), { users });
+          await this.startMyGame(gid, pn(d, 11), pn(d, 12), { users, size: pn(pd(d.get(1)), 1, 19) });
           await this.hub.broadcast({ ev: "notice", server: this.name, text: "The rematch has started — it's in My games" });
         }
       }
@@ -838,7 +847,8 @@ export class Fox implements Adapter {
     const raw = await this.request(100133, SVR_GAME_MGR, cat(fInt(1, uid), fBytes(2, rule), fBytes(3, neg), fBytes(4, "")));
     const d = pd(raw);
     this.hub.gamelog.writeActions({ server: this.name, op: "fox_invite", to: name, fields: readable(raw) });
-    if (pn(d, 1) !== 0) throw new Error(`Fox wouldn't send the invitation (code ${pn(d, 1)}) — ${name} may be offline`);
+    if (pn(d, 1) !== 0) throw new Error(`Fox wouldn't send the invitation (code ${pn(d, 1)}) — ${name} may be offline or in a game`);
+    this.invitee = String(u.username || name);
     return { session_id: String(d.get(2) ?? "") };
   }
 

@@ -156,3 +156,59 @@ test("Fox: invitations, undo, draw and game chat (TS-only)", async () => {
   assert.deepEqual(sent.at(-1), [311, 31000, hex(cat(fInt(1, 0), fBytes(2, idKey(gid)))), 61]);
   void key;
 });
+
+test("Fox: counting, rematch and how an invitation ended (TS-only)", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const f = new Fox(hub);
+  f.uid = 4242; f.connected = true; f.user = { username: "me" };
+  const sent: any[] = [];
+  (f as any).send = async (id: number, st: number, p: Uint8Array = new Uint8Array(), sid?: number) => sent.push([id, st, hex(p), sid ?? null]);
+  (f as any).request = async () => { throw new Error("not in this test"); };
+  (f as any).joinChat = async () => {};
+  const page = fakeClient();
+  hub.clients.add(page);
+  const gid = "31000-61-562-1796101195", key = idKey(gid);
+  await f.startMyGame(gid, 31000, 61, { users: [cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 1)), cat(fInt(1, 77), fBytes(3, "xeno"), fInt(6, 2))] });
+  f.games.get(gid).chinese = true;
+  // we ask to count; the opponent agrees; Fox's count comes back as a float in stones
+  await f.act("count_request", { game_id: gid });
+  assert.deepEqual(sent.at(-1), [301, 31000, hex(cat(fInt(1, 0), fBytes(2, key))), 61]);
+  await f.onMessage(303, 31000, cat(fInt(1, 0), fInt(2, 1), fInt(7, 20), fBytes(10, key)));   // our own request echoed
+  assert.equal(f.ex(gid).count.state, "asked");
+  const f32 = new Uint8Array(4); new DataView(f32.buffer).setFloat32(0, 3.25, true);
+  const res = cat(fInt(1, 0), fInt(2, 2), fInt(7, 20), fInt(8, 2), cat(Uint8Array.of((9 << 3) | 5), f32), fBytes(10, key));
+  await f.onMessage(303, 31000, res);
+  assert.equal(f.ex(gid).count.text, "Fox's count: White wins by 6.5");
+  await f.act("count_accept", { game_id: gid });
+  assert.deepEqual(sent.at(-1), [304, 31000, hex(cat(fInt(1, 1), fInt(2, 2), fBytes(3, key))), 61]);
+  // the opponent turns down a later request: one notice, card gone
+  f.ex(gid).count = { state: "asked", role: "black" };
+  page.got.length = 0;
+  await f.onMessage(306, 31000, cat(fInt(1, 0), fInt(2, 1), fBytes(3, key)));
+  await f.onMessage(109, 31000, cat(fInt(1, 3), fBytes(3, key)));
+  assert.equal(page.got.filter((m: any) => m.ev === "notice").length, 1);
+  assert.equal(f.ex(gid).count, null);
+  // game over by counting (points in stones, Chinese rules), then a rematch both ways
+  await f.onMessage(402, 31000, cat(fInt(1, 0), fInt(2, 2), fInt(3, 325), fInt(4, 1)));
+  assert.equal(f.norm(gid).outcome, "6.5 points");
+  await f.act("rematch", { game_id: gid });
+  assert.deepEqual(sent.at(-1), [505, 31000, hex(fBytes(1, key)), 61]);
+  page.got.length = 0;
+  await f.onMessage(506, 31000, fBytes(1, key));
+  const inv = page.got.find((m: any) => m.ev === "invite");
+  assert.equal(inv.challenge_id, "rematch:" + gid);
+  await f.act("accept_seek", { challenge_id: inv.challenge_id });
+  assert.deepEqual(sent.at(-1), [507, 31000, hex(cat(fInt(1, 1), fBytes(2, key))), 61]);
+  await f.onMessage(507, 31000, cat(fInt(1, 0), fBytes(2, key)));
+  assert.deepEqual(sent.at(-1), [105, 31000, "", 61]);       // ready in the same room
+  // the new game starts in the room: same id, fresh board
+  const rule = cat(fInt(1, 9), fInt(4, 375), fInt(9, 1));
+  await f.onMessage(107, 31000, cat(fBytes(1, rule), fInt(6, 562), fInt(7, 1796101195), fBytes(9, cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 2))),
+                                    fBytes(9, cat(fInt(1, 77), fBytes(3, "xeno"), fInt(6, 1))), fInt(11, 31000), fInt(12, 61)));
+  const n = f.norm(gid);
+  assert.equal(n.phase, "play"); assert.equal(n.me, "white"); assert.equal(n.width, 9); assert.equal(n.komi, 7.5); assert.equal(n.moves.length, 0);
+  // our invitation turned down
+  f.invitee = "xeno"; page.got.length = 0;
+  await f.onMessage(100138, 30006, fInt(1, 108081));
+  assert.equal(page.got.at(-1).text, "xeno declined your invitation");
+});
