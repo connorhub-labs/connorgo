@@ -422,6 +422,8 @@ class Fox:
                     self.syn[gid] = pd(d[5]).get(1, self.syn.get(gid, 0))
                 if msg_id == 206 and 2 in d:
                     self.syn[gid] = pd(d[2]).get(1, self.syn.get(gid, 0))
+                if msg_id == 213 and 4 in d:      # the undo counts as a step too
+                    self.syn[gid] = pd(d[4]).get(1, self.syn.get(gid, 0))
                 await self.apply_op(gid, {2: msg_id, 3: payload}, live=True)
                 if msg_id in (402, 403, 405):
                     self.mine.pop(gid, None)

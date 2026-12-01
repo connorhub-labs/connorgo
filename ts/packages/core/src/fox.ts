@@ -21,7 +21,8 @@ const CHAT_ERRORS: Record<number, string> = {
   120105: "Too many messages — wait a moment", 120106: "Fox won't send the same message twice in a row",
   120107: "That message is too long for Fox" };
 // Fox takes undo requests only on your own turn: it takes back your last move and the reply to it
-export const FOX_CAPS = { undo: true, undo_my_turn: true, chat: true, draw: true };
+// and draw offers only on your turn too
+export const FOX_CAPS = { undo: true, undo_my_turn: true, chat: true, draw: true, draw_my_turn: true };
 const GAME_OPS = new Set([107, 108, 203, 206, 213, 402, 403, 405]);
 // automatch "fields" (Chinese rules): (size, ConnorGo time preset) -> field id
 const FIELDS: Record<string, number> = {
@@ -356,6 +357,7 @@ export class Fox implements Adapter {
         const d = pd(payload);
         if (msgId === 203 && d.has(5)) this.syn.set(gid, pn(pd(d.get(5)), 1, this.syn.get(gid) ?? 0));
         if (msgId === 206 && d.has(2)) this.syn.set(gid, pn(pd(d.get(2)), 1, this.syn.get(gid) ?? 0));
+        if (msgId === 213 && d.has(4)) this.syn.set(gid, pn(pd(d.get(4)), 1, this.syn.get(gid) ?? 0));   // the undo counts as a step too
         await this.applyOp(gid, new Map<number, PbVal>([[2, msgId], [3, payload]]), true);
         if (msgId === 402 || msgId === 403 || msgId === 405) {
           this.mine.delete(gid);
@@ -609,7 +611,8 @@ export class Fox implements Adapter {
     } else if (msgId === 313) {                // the answer to our draw offer
       if (pn(d, 1) !== 0) {
         await draw(null);
-        await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: `Fox wouldn't send the draw offer (code ${pn(d, 1)})` });
+        await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: pn(d, 1) === 109006
+          ? "Fox takes draw offers only on your own turn" : `Fox wouldn't send the draw offer (code ${pn(d, 1)})` });
       }
     } else if (msgId === 315) {                // the opponent offers a draw
       if (opt(d, 1) !== this.uid) { x.drawBy = pn(d, 1); await draw({ ...this.who(gid, pn(d, 1)), state: "asked", timeout: opt(d, 2) }); }

@@ -1316,7 +1316,7 @@ function renderActions(){
       const caps=g.caps||{};
       if(caps.undo && (caps.undo_my_turn ? myTurn(g) && g.moves.length>1 : !myTurn(g) && g.moves.length) && !(g.undo&&g.undo.state==="asked")) h+=`<button class="b" id="a-undo">Ask for undo</button>`;
       if(caps.add_time) h+=`<button class="b" id="a-time">Give 1 min</button>`;
-      if(caps.draw && !(g.draw&&g.draw.state==="asked")) h+=`<button class="b" id="a-draw">Offer draw</button>`;
+      if(caps.draw && (!caps.draw_my_turn||myTurn(g)) && !(g.draw&&g.draw.state==="asked")) h+=`<button class="b" id="a-draw">Offer draw</button>`;
       if(caps.pause){ const cl=g.clock||{}; h+= cl.paused ? `<button class="b" id="a-resume">Resume clock</button>`
           : `<button class="b" id="a-pause" ${cl.pauses_left===0?"disabled":""}>Pause${cl.pauses_left!=null?` (${cl.pauses_left} left)`:""}</button>`; }
       if(caps.cancel && g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;

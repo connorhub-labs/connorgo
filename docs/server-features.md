@@ -59,6 +59,12 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
 3. **Pause / adjourn** — OGS pause, IGS adjourn/continue, KGS rejoin (done). Show "paused" and offer Resume.
 4. **Add time** (KGS), **draw** (Fox, Tygem, PlayOK), **cancel early** (OGS, DGS), **score estimate** (Fox,
    Tygem, PlayGo) — smaller, per server.
+   Fox (Dec 2026): invitations, undo, draw and game chat are in, from a capture of the Fox PC client. Invite =
+   GameSvrMgr 100133 (InvitePlayerRequest); to us: 100143, answer 100144; the account must sign in to the
+   online-state server (30048, msg 1, then msg 2 each minute) or invitations never arrive. In-game: undo 207/209/
+   210/212/213 (only on your own turn; 213 step = moves taken back), draw 313/315/316/318, resign vs people 311.
+   Chat: chat manager 30021 msg 100 gives the room's chat server (30022), enter with 100, keep alive with 103, send
+   104, lines arrive as 105.
 5. **Conditional moves** (OGS only) — bigger; worth it for correspondence players later.
 
 ## Sources
