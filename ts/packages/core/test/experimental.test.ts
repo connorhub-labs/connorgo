@@ -31,7 +31,7 @@ test("each server is play, watch or hidden; hidden ones don't run, and the choic
   const f = fakePlatform([]);
   const hub: Hub = await startCore(f.platform);
   const cat = (hub.status() as any).catalog;
-  assert.deepEqual(cat.map((c: any) => c.key), ["ogs", "kgs", "igs", "dgs", "playgo", "fox", "tygem", "playok", "yike"]);
+  assert.deepEqual(cat.map((c: any) => c.key), ["ogs", "kgs", "igs", "dgs", "playgo", "fox", "tygem", "playok", "littlegolem", "yike"]);
   assert.deepEqual(cat.find((c: any) => c.key === "playok"),
     { key: "playok", label: "PlayOK", kinds: ["live"], play: true, watch: true, guest: true, experimental: true, mode: "hidden", on: false });
   assert.deepEqual(cat.find((c: any) => c.key === "dgs"),
@@ -55,7 +55,7 @@ test("each server is play, watch or hidden; hidden ones don't run, and the choic
   assert.deepEqual([...again.adapters.keys()].sort(), ["dgs", "kgs", "ogs", "tygem"]);
   assert.deepEqual((await api.settings(again, "GET")).body.server_modes,
     { ogs: "watch", kgs: "play", igs: "hidden", dgs: "play", playgo: "hidden", fox: "hidden", tygem: "watch",
-      playok: "hidden", yike: "hidden" });
+      playok: "hidden", littlegolem: "hidden", yike: "hidden" });
   // a watch-only server can't be set to play: it watches
   await api.settings(again, "POST", { server_modes: { yike: "play" } });
   assert.equal(again.modes.yike, "watch");

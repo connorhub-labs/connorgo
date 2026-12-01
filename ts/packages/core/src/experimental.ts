@@ -12,6 +12,7 @@ import { Fox } from "./fox";
 import { Tygem } from "./tygem";
 import { PlayOK } from "./playok";
 import { Yike } from "./yike";
+import { LittleGolem } from "./littlegolem";
 import { CATALOG, SERVER_ORDER, allModes, modeOf } from "./servers";
 
 const MAKERS: Record<string, (hub: Hub) => Adapter> = {
@@ -24,6 +25,7 @@ const MAKERS: Record<string, (hub: Hub) => Adapter> = {
   tygem: (hub) => new Tygem(hub),
   playok: (hub) => new PlayOK(hub),
   yike: (hub) => new Yike(hub),
+  littlegolem: (hub) => new LittleGolem(hub),
 };
 
 /** Start one adapter if it isn't running. Returns true if it was started now. */

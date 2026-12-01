@@ -33,6 +33,7 @@ export const CATALOG: Record<string, ServerInfo> = {
   fox:    { label: "Fox",    kinds: ["live"],                   play: true, watch: true, guest: true, experimental: true },
   tygem:  { label: "Tygem",  kinds: ["live"],                   play: true, watch: true, guest: true, experimental: true },
   playok: { label: "PlayOK", kinds: ["live"],                   play: true,  watch: true, guest: true, experimental: true },
+  littlegolem: { label: "Little Golem", kinds: ["correspondence"], play: true, watch: false, guest: false, experimental: true },
   yike:   { label: "Yike",   kinds: ["live"],                   play: false, watch: true, guest: true, experimental: true },
 };
 
