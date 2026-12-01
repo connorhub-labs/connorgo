@@ -19,6 +19,28 @@ const TIMES: Record<string, [number, number]> = { blitz: [60, 10], live_fast: [6
 
 /** What a game against a person offers on the page (PlayGo allows undo and pausing only in games from a challenge). */
 export const PLAYGO_CAPS = { undo: true, pause: true, cancel: true, force_count: true };
+
+/** PlayGo's emotes (its web app's list). Everyone has the four free ones; the others are unlocked on PlayGo's
+ *  Reward Track, some only with the paid pass, so ConnorGo offers only what's on the player's own emote wheel. */
+export const PLAYGO_EMOTES = ["wave_sheep", "confused_bunny", "sad_bear", "cheer_shiba", "wave_kimono_girl", "wave_mermaid",
+  "wave_reaper", "confused_jester", "confused_shadow", "confused_detective", "sad_dragon", "sad_robot", "sad_chick", "sad_hella",
+  "sad_omega", "cheer_medusa", "cheer_empress", "cheer_cat"];
+export const PLAYGO_FREE_EMOTES = ["wave_sheep", "confused_jester", "cheer_medusa", "sad_dragon"];
+const EMOTE_KIND: Json = { wave: ["👋", "Wave"], confused: ["😕", "Confused"], sad: ["😢", "Sad"], cheer: ["🎉", "Cheer"] };
+const EMOTE_COOLDOWN = 10;      // seconds between emotes (PlayGo's app)
+const EMOTE_AFTER_END = 15;     // emotes still allowed this long after the game ends
+
+/** "cheer_medusa" -> {id, icon: "🎉", label: "Cheer"} */
+export function playgoEmote(id: string): Json {
+  const [icon, label] = EMOTE_KIND[String(id).split("_")[0]] || ["💬", "Emote"];
+  return { id, icon, label };
+}
+
+/** The emotes a player can send: their own wheel, or the four free ones when they haven't set one. */
+export function playgoWheel(wheel: Json): string[] {
+  const own = Array.isArray(wheel) ? wheel.filter((e: Json) => typeof e === "string" && PLAYGO_EMOTES.includes(e)) : [];
+  return own.length ? [...new Set(own as string[])] : [...PLAYGO_FREE_EMOTES];
+}
 const ERRORS: Record<string, string> = {
   too_many_moves_to_abort: "it's too late to cancel this game — only before the first moves",
   game_not_found: "that game is gone", challenge_not_pending: "that challenge isn't open any more",
@@ -67,6 +89,7 @@ export class PlayGo implements Adapter {
   seeking: string | null = null;
   /** challenges to us (gameId -> PlayGo's challenge), and ours waiting for an answer (gameId -> {to, text}) */
   received = new Map<string, Json>();
+  emoteWheel: string[] = [...PLAYGO_FREE_EMOTES];
   sentCh = new Map<string, Json>();
   private seekAttempt = 0;
   private ownerId: Json = null;
@@ -136,7 +159,8 @@ export class PlayGo implements Adapter {
     this.ownerId = this.user.id;
     try {
       const me = await this.rest("GET", "/me");
-      const u = (me || {}).user || me || {};
+      const u = (me || {}).me || (me || {}).user || me || {};
+      this.emoteWheel = playgoWheel(u.emoteWheel);
       const nm = u.username || u.displayName;
       if (nm) this.user.username = nm;
       if (u.rank) this.user.rank = u.rank;
@@ -300,7 +324,8 @@ export class PlayGo implements Adapter {
     if (ty === "joined" && gid) {
       d._recv = now();
       const old = this.games.get(gid);
-      if (old?._undoDeclined) d._undoDeclined = old._undoDeclined;      // our own note, not in PlayGo's state
+      if (old?._undoDeclined) d._undoDeclined = old._undoDeclined;      // our own notes, not in PlayGo's state
+      for (const k of ["_endedAt", "_emoteAt", "_emoteOff"]) if (old && old[k] != null) d[k] = old[k];
       this.games.set(gid, d);
       const ws = this.waiters.get(gid) || [];
       this.waiters.delete(gid);
@@ -321,7 +346,7 @@ export class PlayGo implements Adapter {
       g.turn = d.color === 1 ? 1 : 0;
       await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, x: mv.x >= 0 ? mv.x : -1, y: mv.y >= 0 ? mv.y : -1 });
       await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.clock(gid) });
-      if (d.gameEnded) { g.gameEnded = true; void this.reload(gid); }
+      if (d.gameEnded) { g.gameEnded = true; g._endedAt ??= now(); void this.reload(gid); }
       this.refreshOverviewSoon();
     } else if (ty === "turn" && this.games.has(gid)) {
       this.games.get(gid).turn = d.turn ?? null;
@@ -331,6 +356,7 @@ export class PlayGo implements Adapter {
       const g = this.games.get(gid);
       for (const k of ["winner", "winnerColor", "winReason", "score", "autoscored_removed", "blackTime", "whiteTime"])
         if (k in d) g[k] = d[k];
+      if (!g.gameEnded) g._endedAt = now();
       g.gameEnded = true;
       await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
       this.refreshOverviewSoon();
@@ -345,6 +371,14 @@ export class PlayGo implements Adapter {
       if (ty === "gameResumed" && was && d.undoOutcome === "declined") g._undoDeclined = { by: was.by, until: now() + 30 };
       if (ty === "gameResumed" && was && d.undoOutcome === "declined" && was.by === (this.user || {}).id)
         await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo: your opponent declined the undo" });
+      await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+    } else if (ty === "emote" && gid) {
+      const col = d.color === "black" || d.color === "white" ? d.color : null;
+      if (col && typeof d.emoteId === "string" && d.emoteId)
+        await this.hub.broadcast({ ev: "emote", server: this.name, game_id: gid, color: col, emote: playgoEmote(d.emoteId) });
+    } else if (ty === "emoteMuteState" && this.games.has(gid)) {
+      // a player who hides emotes stops both sides sending them (PlayGo's app does the same)
+      this.games.get(gid)._emoteOff = Array.isArray(d.off) && d.off.length > 0;
       await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
     } else if (ty === "gameReverted" && gid) {
       const g = this.games.get(gid);
@@ -484,8 +518,15 @@ export class PlayGo implements Adapter {
       const mine = pu.by === (this.user || {}).id;
       undo = { role: mine ? me : (me === "black" ? "white" : "black"), by: mine ? (this.user || {}).username : (pl[me === "black" ? "white" : "black"] || {}).username, state: "asked" };
     }
-    return { caps, undo, can_cancel: !g.gameEnded && (g.moves || []).length < 2,
+    return { caps, undo, can_cancel: !g.gameEnded && (g.moves || []).length < 2, ...this.emoteInfo(g),
              force_count: !g.gameEnded && Boolean(g.forceCountAvailable) && (!g.forceCountColor || colorName(g.forceCountColor) === me) };
+  }
+
+  /** Emotes for a game against a person: what can be sent, and whether sending is open now. */
+  emoteInfo(g: Json): Json {
+    const open = !g._emoteOff && (!g.gameEnded || (g._endedAt != null && now() < g._endedAt + EMOTE_AFTER_END));
+    const wait = Math.max(0, Math.ceil((g._emoteAt ?? 0) + EMOTE_COOLDOWN - now()));
+    return { emotes: open ? this.emoteWheel.map(playgoEmote) : [], emote_wait: wait, emotes_off: Boolean(g._emoteOff) };
   }
 
   refreshOverviewSoon() {
@@ -551,7 +592,7 @@ export class PlayGo implements Adapter {
   async act(op: string, m: Json): Promise<Json> {
     if (!this.connected && op !== "watchlist") throw new Error(this.error || "PlayGo is not connected");
     if (["move", "pass", "resign", "challenge_bot", "create_seek", "cancel_seek", "accept_score", "accept_seek", "decline_invite",
-         "undo_request", "undo_accept", "undo_decline", "pause", "resume", "cancel_game", "force_count"].includes(op) && !this.user)
+         "undo_request", "undo_accept", "undo_decline", "pause", "resume", "cancel_game", "force_count", "emote"].includes(op) && !this.user)
       throw new Error("Save a PlayGo login first (My games → Manage logins)");
     switch (op) {
       case "open": {
@@ -652,6 +693,18 @@ export class PlayGo implements Adapter {
       case "cancel_game":
         await this.send({ action: "abort", gameId: String(m.game_id) });
         return null;
+      case "emote": {
+        const gid = String(m.game_id), g = this.games.get(gid);
+        if (!g || !this.myColor(g)) throw new Error("You can only send emotes in your own games");
+        const info = this.emoteInfo(g);
+        if (info.emotes_off) throw new Error("Emotes are turned off in this game");
+        if (!info.emotes.length) throw new Error("The game is over");
+        if (!this.emoteWheel.includes(String(m.emote))) throw new Error("That emote isn't on your PlayGo emote wheel");
+        if (info.emote_wait > 0) throw new Error(`PlayGo allows one emote every ${EMOTE_COOLDOWN} s — wait ${info.emote_wait} s`);
+        g._emoteAt = now();
+        await this.send({ action: "emote", gameId: gid, emoteId: String(m.emote) });
+        return null;
+      }
       case "force_count":
         await this.send({ action: "forceCount", gameId: String(m.game_id) });
         return null;

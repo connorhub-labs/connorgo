@@ -132,6 +132,32 @@
    "gameId": "nope",
    "x": 1,
    "y": 1
+  },
+  {
+   "type": "emote",
+   "gameId": "g2",
+   "color": "white",
+   "emoteId": "cheer_medusa",
+   "ts": 1
+  },
+  {
+   "type": "emote",
+   "gameId": "g2",
+   "color": "red",
+   "emoteId": "wave_sheep"
+  },
+  {
+   "type": "emote",
+   "gameId": "g2",
+   "color": "black",
+   "emoteId": "sad_robot"
+  },
+  {
+   "type": "emoteMuteState",
+   "gameId": "g2",
+   "off": [
+    "black"
+   ]
   }
  ],
  "out": [
@@ -569,7 +595,91 @@
     "text": "PlayGo: oops"
    }
   ],
-  []
+  [],
+  [
+   {
+    "ev": "emote",
+    "server": "playgo",
+    "game_id": "g2",
+    "color": "white",
+    "emote": {
+     "id": "cheer_medusa",
+     "icon": "\ud83c\udf89",
+     "label": "Cheer"
+    }
+   }
+  ],
+  [],
+  [
+   {
+    "ev": "emote",
+    "server": "playgo",
+    "game_id": "g2",
+    "color": "black",
+    "emote": {
+     "id": "sad_robot",
+     "icon": "\ud83d\ude22",
+     "label": "Sad"
+    }
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "playgo",
+    "game": {
+     "server": "playgo",
+     "id": "g2",
+     "name": null,
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": "a",
+      "name": "a",
+      "rank": "3d"
+     },
+     "white": {
+      "id": "b",
+      "name": "b",
+      "rank": ""
+     },
+     "initial": {
+      "black": [],
+      "white": []
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": null,
+     "rules": "",
+     "moves": [],
+     "phase": "play",
+     "removed": [],
+     "outcome": "",
+     "winner": null,
+     "clock": {
+      "to_move": "black",
+      "black": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0
+      },
+      "white": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0
+      },
+      "last_move": 1,
+      "paused": false
+     },
+     "speed": "live",
+     "time": "45s +Nones",
+     "me": null,
+     "url": "https://www.playgo.gg/play/game/g2",
+     "can_mark": false
+    }
+   }
+  ]
  ],
  "sent": [],
  "spectate": {

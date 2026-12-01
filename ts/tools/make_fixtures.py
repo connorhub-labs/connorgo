@@ -330,6 +330,10 @@ PG_IN = [
     {"type": "error", "gameId": "g2", "message": "Not your turn"},
     {"type": "error", "error": "oops"},
     {"type": "move", "gameId": "nope", "x": 1, "y": 1},
+    {"type": "emote", "gameId": "g2", "color": "white", "emoteId": "cheer_medusa", "ts": 1},
+    {"type": "emote", "gameId": "g2", "color": "red", "emoteId": "wave_sheep"},
+    {"type": "emote", "gameId": "g2", "color": "black", "emoteId": "sad_robot"},
+    {"type": "emoteMuteState", "gameId": "g2", "off": ["black"]},
 ]
 SPECTATE = {1: {"games": [{"gameId": "s1", "size": 19, "playerBlackName": "x", "playerBlackElo": 2500, "playerWhiteName": "y",
                            "initialTime": 300, "increment": 5, "moves": [1, 2, 3]},

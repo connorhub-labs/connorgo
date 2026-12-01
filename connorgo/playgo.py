@@ -6,7 +6,7 @@ Login: AWS Cognito (us-east-1) USER_SRP_AUTH via pycognito; tokens refreshed bef
 Games are scored automatically by PlayGo, so there is no dead-stone marking.
 See research/NOTES.md for how the protocol was worked out.
 """
-import asyncio, json, logging, time, uuid
+import asyncio, json, logging, math, time, uuid
 
 import aiohttp
 from urllib.parse import quote
@@ -23,6 +23,27 @@ PAGE = 21   # spectate page size
 
 # what a game against a person offers on the page (PlayGo allows undo and pausing only in games from a challenge)
 PLAYGO_CAPS = {"undo": True, "pause": True, "cancel": True, "force_count": True}
+# PlayGo's emotes (its web app's list). Everyone has the four free ones; the others are unlocked on PlayGo's Reward Track,
+# some only with the paid pass, so ConnorGo offers only what's on the player's own emote wheel.
+PLAYGO_EMOTES = ["wave_sheep", "confused_bunny", "sad_bear", "cheer_shiba", "wave_kimono_girl", "wave_mermaid",
+                 "wave_reaper", "confused_jester", "confused_shadow", "confused_detective", "sad_dragon", "sad_robot", "sad_chick",
+                 "sad_hella", "sad_omega", "cheer_medusa", "cheer_empress", "cheer_cat"]
+PLAYGO_FREE_EMOTES = ["wave_sheep", "confused_jester", "cheer_medusa", "sad_dragon"]
+EMOTE_KIND = {"wave": ("👋", "Wave"), "confused": ("😕", "Confused"), "sad": ("😢", "Sad"), "cheer": ("🎉", "Cheer")}
+EMOTE_COOLDOWN = 10     # seconds between emotes (PlayGo's app)
+EMOTE_AFTER_END = 15    # emotes still allowed this long after the game ends
+
+
+def playgo_emote(eid):
+    """"cheer_medusa" -> {id, icon: "🎉", label: "Cheer"}"""
+    icon, label = EMOTE_KIND.get(str(eid).split("_")[0], ("💬", "Emote"))
+    return {"id": eid, "icon": icon, "label": label}
+
+
+def playgo_wheel(wheel):
+    """The emotes a player can send: their own wheel, or the four free ones when they haven't set one."""
+    own = [e for e in wheel if isinstance(e, str) and e in PLAYGO_EMOTES] if isinstance(wheel, list) else []
+    return list(dict.fromkeys(own)) if own else list(PLAYGO_FREE_EMOTES)
 ERRORS = {"too_many_moves_to_abort": "it's too late to cancel this game — only before the first moves",
           "game_not_found": "that game is gone", "challenge_not_pending": "that challenge isn't open any more"}
 
@@ -58,6 +79,7 @@ class PlayGo:
         self.seeking = None
         self.seek_attempt = None    # the search request in flight (a "matched" event retires it)
         self.received = {}          # challenges to us: gameId -> invitation
+        self.emote_wheel = list(PLAYGO_FREE_EMOTES)
         self.sent_ch = {}           # our challenges waiting for an answer: gameId -> {to, text}
         self.kick = asyncio.Event()
 
@@ -142,7 +164,8 @@ class PlayGo:
         self.owner_id = self.user["id"]
         try:
             me = await self.rest("GET", "/me")
-            u = (me or {}).get("user") or me or {}
+            u = (me or {}).get("me") or (me or {}).get("user") or me or {}
+            self.emote_wheel = playgo_wheel(u.get("emoteWheel"))
             nm = u.get("username") or u.get("displayName")
             if nm:
                 self.user["username"] = nm
@@ -315,8 +338,10 @@ class PlayGo:
             self.hub.gamelog.raw(self.name, gid, "in", msg=d)
         if ty == "joined" and gid:
             d["_recv"] = time.time()
-            if (self.games.get(gid) or {}).get("_undoDeclined"):
-                d["_undoDeclined"] = self.games[gid]["_undoDeclined"]     # our own note, not in PlayGo's state
+            old = self.games.get(gid) or {}
+            for k in ("_undoDeclined", "_endedAt", "_emoteAt", "_emoteOff"):    # our own notes, not in PlayGo's state
+                if old.get(k) is not None:
+                    d[k] = old[k]
             self.games[gid] = d
             for fut in self.waiters.pop(gid, []):
                 if not fut.done():
@@ -343,6 +368,7 @@ class PlayGo:
             await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": gid, "clock": self.clock(gid)})
             if d.get("gameEnded"):
                 g["gameEnded"] = True
+                g.setdefault("_endedAt", time.time())
                 asyncio.create_task(self.reload(gid))
             self.refresh_overview_soon()
         elif ty == "turn" and gid in self.games:
@@ -355,6 +381,8 @@ class PlayGo:
             g = self.games[gid]
             g.update({k: d.get(k) for k in ("winner", "winnerColor", "winReason", "score", "autoscored_removed",
                                               "blackTime", "whiteTime") if k in d})
+            if not g.get("gameEnded"):
+                g["_endedAt"] = time.time()
             g["gameEnded"] = True
             await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
             self.refresh_overview_soon()
@@ -369,6 +397,15 @@ class PlayGo:
                 g["_undoDeclined"] = {"by": was.get("by"), "until": time.time() + 30}   # PlayGo ignores another ask for 30 s
             if ty == "gameResumed" and was and d.get("undoOutcome") == "declined" and was.get("by") == (self.user or {}).get("id"):
                 await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo: your opponent declined the undo"})
+            await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
+        elif ty == "emote" and gid:
+            col = d.get("color") if d.get("color") in ("black", "white") else None
+            if col and isinstance(d.get("emoteId"), str) and d["emoteId"]:
+                await self.hub.broadcast({"ev": "emote", "server": self.name, "game_id": gid, "color": col,
+                                          "emote": playgo_emote(d["emoteId"])})
+        elif ty == "emoteMuteState" and gid in self.games:
+            # a player who hides emotes stops both sides sending them (PlayGo's app does the same)
+            self.games[gid]["_emoteOff"] = isinstance(d.get("off"), list) and len(d["off"]) > 0
             await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
         elif ty == "gameReverted" and gid:
             g = self.games.get(gid)
@@ -511,7 +548,16 @@ class PlayGo:
                     "state": "asked"}
         fcc = g.get("forceCountColor")
         return {"caps": caps, "undo": undo, "can_cancel": not g.get("gameEnded") and len(g.get("moves") or []) < 2,
+                **self.emote_info(g),
                 "force_count": not g.get("gameEnded") and bool(g.get("forceCountAvailable")) and (not fcc or color_name(fcc) == me)}
+
+    def emote_info(self, g):
+        """Emotes for a game against a person: what can be sent, and whether sending is open now."""
+        ended = g.get("_endedAt")
+        is_open = not g.get("_emoteOff") and (not g.get("gameEnded") or (ended is not None and time.time() < ended + EMOTE_AFTER_END))
+        wait = max(0, math.ceil((g.get("_emoteAt") or 0) + EMOTE_COOLDOWN - time.time()))
+        return {"emotes": [playgo_emote(e) for e in self.emote_wheel] if is_open else [], "emote_wait": wait,
+                "emotes_off": bool(g.get("_emoteOff"))}
 
     def refresh_overview_soon(self):
         if self.user:
@@ -610,7 +656,7 @@ class PlayGo:
         if not self.connected and op not in ("watchlist",):
             raise RuntimeError(self.error or "PlayGo is not connected")
         if op in ("move", "pass", "resign", "challenge_bot", "create_seek", "cancel_seek", "accept_score", "accept_seek", "decline_invite",
-                  "undo_request", "undo_accept", "undo_decline", "pause", "resume", "cancel_game", "force_count") and not self.user:
+                  "undo_request", "undo_accept", "undo_decline", "pause", "resume", "cancel_game", "force_count", "emote") and not self.user:
             raise RuntimeError("Save a PlayGo login first (My games → Manage logins)")
         gid = m.get("game_id")
         if op == "open":
@@ -718,6 +764,22 @@ class PlayGo:
             return None
         if op == "force_count":
             await self.send({"action": "forceCount", "gameId": str(gid)})
+            return None
+        if op == "emote":
+            g = self.games.get(str(gid))
+            if not g or not self.my_color(g):
+                raise RuntimeError("You can only send emotes in your own games")
+            info = self.emote_info(g)
+            if info["emotes_off"]:
+                raise RuntimeError("Emotes are turned off in this game")
+            if not info["emotes"]:
+                raise RuntimeError("The game is over")
+            if str(m.get("emote")) not in self.emote_wheel:
+                raise RuntimeError("That emote isn't on your PlayGo emote wheel")
+            if info["emote_wait"] > 0:
+                raise RuntimeError(f"PlayGo allows one emote every {EMOTE_COOLDOWN} s — wait {info['emote_wait']} s")
+            g["_emoteAt"] = time.time()
+            await self.send({"action": "emote", "gameId": str(gid), "emoteId": str(m.get("emote"))})
             return None
         if op == "decline_invite":
             cid = str(m.get("challenge_id"))
