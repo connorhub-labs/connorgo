@@ -22,8 +22,17 @@ const CHAT_ERRORS: Record<number, string> = {
   120107: "That message is too long for Fox" };
 // Fox takes undo requests only on your own turn: it takes back your last move and the reply to it
 // and draw offers only on your turn too
-export const FOX_CAPS = { undo: true, undo_my_turn: true, chat: true, draw: true, draw_my_turn: true };
+export const FOX_CAPS = { undo: true, undo_my_turn: true, chat: true, draw: true, draw_my_turn: true, count: true, rematch: true };
 const GAME_OPS = new Set([107, 108, 203, 206, 213, 402, 403, 405]);
+// requests between the players (undo, draw, counting, rematch) and notices about the opponent
+const REQUEST_MSGS = new Set([109, 207, 209, 212, 301, 303, 304, 306, 313, 315, 318, 503, 504, 505, 506, 507, 508, 512]);
+const ROOM_KEY_FIELD: Record<number, number> = { 109: 3, 303: 10, 306: 3, 503: 4, 504: 2, 505: 2, 506: 1, 507: 2, 508: 2, 512: 1 };
+const FOX_ERRORS: Record<number, string> = {
+  109006: "it isn't your turn", 109009: "it's too early in the game", 109010: "you've used up your undos",
+  109011: "two undos in a row aren't allowed", 109013: "you've used up your draw offers", 109020: "you asked to count too recently",
+  109023: "you offered a draw too recently", 109025: "you've asked to count too many times", 109029: "you've used up your draw offers",
+  109035: "that move can't be taken back", 109050: "the game is over", 109022: "your opponent is offline" };
+const foxErr = (what: string, code: number) => `Fox wouldn't ${what}: ${FOX_ERRORS[code] ?? `code ${code}`}`;
 // automatch "fields" (Chinese rules): (size, ConnorGo time preset) -> field id
 const FIELDS: Record<string, number> = {
   "19,blitz": 108, "19,live_fast": 108, "19,live": 100, "19,correspondence": 101,
@@ -100,7 +109,9 @@ export class Fox implements Adapter {
   elsewhere = false;
   dev = "";
   /** per game: chat lines, the open undo request and the open draw offer */
-  extra = new Map<string, { chat: Json[]; undo: Json | null; draw: Json | null; drawBy?: number }>();
+  extra = new Map<string, { chat: Json[]; undo: Json | null; draw: Json | null; drawBy?: number; count: Json | null; rematch?: Json | null }>();
+  /** finished games of mine: game id -> game server, for a rematch */
+  ended = new Map<string, [number, number]>();
   /** invitations to us: session id -> details */
   invites = new Map<string, Json>();
   /** my game id -> its chat server (type, id) */
@@ -322,7 +333,7 @@ export class Fox implements Adapter {
   }
 
   async onMessage(msgId: number | null, svr: number | null, payload: Uint8Array) {
-    if (msgId !== null && [201, 204, 323, 301, 304].includes(msgId) && ![SVR_FGW, SVR_GAME_MGR, SVR_BCAST_MGR, SVR_AI].includes(svr!)) {
+    if (msgId !== null && [201, 204, 323].includes(msgId) && ![SVR_FGW, SVR_GAME_MGR, SVR_BCAST_MGR, SVR_AI].includes(svr!)) {
       const gid = this.mineBySvr(svr);
       if (gid) {
         this.hub.gamelog.raw(this.name, gid, "in", { msg: msgId, svr, fields: readable(payload) });
@@ -342,8 +353,11 @@ export class Fox implements Adapter {
     }
     if (svr === SVR_CHAT && msgId === 105) { await this.onChat(payload); return; }
     if (msgId === 100143 && svr === SVR_GAME_MGR) { await this.onInvite(payload); return; }
-    if (msgId !== null && [207, 209, 212, 313, 315, 318].includes(msgId) && ![SVR_FGW, SVR_GAME_MGR, SVR_BCAST_MGR, SVR_AI].includes(svr!)) {
-      const gid = this.mineBySvr(svr);
+    if (msgId !== null && REQUEST_MSGS.has(msgId) && ![SVR_FGW, SVR_GAME_MGR, SVR_BCAST_MGR, SVR_AI].includes(svr!)) {
+      // room key in the message where it has one (a finished game is no longer "mine"), else the game on that server
+      const rk = ROOM_KEY_FIELD[msgId];
+      let gid = rk ? (pd(payload).has(rk) ? keyId(pd(payload).get(rk)) : undefined) : undefined;
+      if (!gid || !this.games.has(gid)) gid = this.mineBySvr(svr);
       if (gid && this.games.has(gid)) {
         this.hub.gamelog.raw(this.name, gid, "in", { msg: msgId, svr, fields: readable(payload) });
         await this.onRequestMsg(gid, msgId, pd(payload));
@@ -360,10 +374,12 @@ export class Fox implements Adapter {
         if (msgId === 213 && d.has(4)) this.syn.set(gid, pn(pd(d.get(4)), 1, this.syn.get(gid) ?? 0));   // the undo counts as a step too
         await this.applyOp(gid, new Map<number, PbVal>([[2, msgId], [3, payload]]), true);
         if (msgId === 402 || msgId === 403 || msgId === 405) {
+          const was = this.mine.get(gid);
+          if (was) this.ended.set(gid, was);
           this.mine.delete(gid);
           this.chatSvr.delete(gid);
           const x = this.extra.get(gid);
-          if (x) { x.undo = null; x.draw = null; }
+          if (x) { x.undo = null; x.draw = null; x.count = null; }
         }
         await this.pushOverview();
       }
@@ -526,8 +542,9 @@ export class Fox implements Adapter {
       moves: [...g.moves], phase: g.phase, removed: [], outcome: g.outcome,
       winner: g.winner, clock: this.clock(gid), speed: "live", time: tc,
       me: this.mine.has(gid) || g.mine ? (g.uids.get(this.uid) ?? null) : null,
-      caps: (this.mine.has(gid) || g.mine) && !g.ai ? FOX_CAPS : {},
+      caps: (this.mine.has(gid) || g.mine || this.ended.has(gid)) && !g.ai ? FOX_CAPS : {},
       chat: this.extra.get(gid)?.chat ?? [], undo: this.extra.get(gid)?.undo ?? null, draw: this.extra.get(gid)?.draw ?? null,
+      count: this.extra.get(gid)?.count ?? null,
       url: "https://www.foxwq.com/", can_mark: false,
     };
   }
@@ -582,7 +599,7 @@ export class Fox implements Adapter {
   // ---------- requests inside a game: undo, draw ----------
   ex(gid: string) {
     let x = this.extra.get(gid);
-    if (!x) { x = { chat: [], undo: null, draw: null }; this.extra.set(gid, x); }
+    if (!x) { x = { chat: [], undo: null, draw: null, count: null }; this.extra.set(gid, x); }
     return x;
   }
 
@@ -592,16 +609,31 @@ export class Fox implements Adapter {
     return { role, by: role ? (g.players[role] || {}).name ?? null : null };
   }
 
+  /** the opponent in one of my games */
+  private whoElse(gid: string): { role: string | null; by: string | null } {
+    const g = this.games.get(gid);
+    const role = g?.uids.get(this.uid) === "black" ? "white" : g?.uids.get(this.uid) === "white" ? "black" : null;
+    return { role, by: role ? (g.players[role] || {}).name ?? null : null };
+  }
+
+  countText(winner: string | null, n: number | null): string {
+    if (!winner) return n === 0 ? "Fox's count: a draw" : "Fox's count is ready";
+    const pts = n === null ? "" : ` by ${Number((n / 100).toPrecision(6))}`;
+    return `Fox's count: ${winner === "black" ? "Black" : "White"} wins${pts}`;
+  }
+
   async onRequestMsg(gid: string, msgId: number, d: Map<number, PbVal>) {
     const x = this.ex(gid);
     const undo = (u: Json, extra: Json = {}) => { x.undo = u; return this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: u, ...extra }); };
     const draw = (v: Json, extra: Json = {}) => { x.draw = v; return this.hub.broadcast({ ev: "draw", server: this.name, game_id: gid, draw: v, ...extra }); };
+    const count = (v: Json, extra: Json = {}) => { x.count = v; return this.hub.broadcast({ ev: "count", server: this.name, game_id: gid, count: v, ...extra }); };
+    const mine = this.games.get(gid)?.uids.get(this.uid) ?? null;
     if (msgId === 207) {                       // the answer to our undo request: refused outright?
       if (pn(d, 1) !== 0) {
         await undo(null);
         await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: pn(d, 1) === 109006
           ? "Fox takes undo requests only on your own turn (it takes back your last move and your opponent's reply)"
-          : `Fox wouldn't send the undo request (code ${pn(d, 1)})` });
+          : foxErr("send the undo request", pn(d, 1)) });
       }
     } else if (msgId === 209) {                // the opponent asks for an undo
       if (opt(d, 1) !== this.uid) await undo({ ...this.who(gid, pn(d, 1)), state: "asked", timeout: opt(d, 2) });
@@ -613,12 +645,63 @@ export class Fox implements Adapter {
       if (pn(d, 1) !== 0) {
         await draw(null);
         await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: pn(d, 1) === 109006
-          ? "Fox takes draw offers only on your own turn" : `Fox wouldn't send the draw offer (code ${pn(d, 1)})` });
+          ? "Fox takes draw offers only on your own turn" : foxErr("send the draw offer", pn(d, 1)) });
       }
     } else if (msgId === 315) {                // the opponent offers a draw
       if (opt(d, 1) !== this.uid) { x.drawBy = pn(d, 1); await draw({ ...this.who(gid, pn(d, 1)), state: "asked", timeout: opt(d, 2) }); }
     } else if (msgId === 318) {                // the draw offer was answered (a yes ends the game with 402/403)
       await draw(null, { declined: !pn(d, 1) });
+    } else if (msgId === 301) {                // the answer to our counting request
+      if (pn(d, 1) !== 0) {
+        await count(null);
+        await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: foxErr("start counting", pn(d, 1)) });
+      }
+    } else if (msgId === 304) {                // the answer to our yes/no
+      if (pn(d, 1) !== 0) await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: foxErr("take that answer", pn(d, 1)) });
+    } else if (msgId === 303) {                // counting: type 1 = someone asks to count, type 2 = Fox's count to accept
+      const type = pn(d, 2, 1);
+      if (type === 1) {
+        if (x.count?.role === mine && x.count?.state === "asked") return;      // our own request coming back
+        await count({ ...this.whoElse(gid), state: "asked", timeout: opt(d, 7) });
+      } else {
+        const wc = opt(d, 8), n = opt(d, 9);
+        const winner = COLOR[wc ?? -1] ?? null;
+        await count({ state: "result", winner, margin: n === null ? null : n / 100, text: this.countText(winner, n),
+                      timeout: opt(d, 7), accepted: false, raw_result: opt(d, 4) });
+      }
+    } else if (msgId === 306) {                // someone answered a counting step
+      if (!pn(d, 1)) {
+        await count(null, { declined: true });
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: pn(d, 2, 1) === 2 ? "Fox's count wasn't accepted — play goes on" : "The request to count was declined — play goes on" });
+      } else if (pn(d, 2, 1) === 1 && x.count?.state === "asked") {
+        await count({ state: "counting" });
+      }
+    } else if (msgId === 109) {                // the clock runs again: a request ended without agreement
+      const why = pn(d, 1);
+      const what: Json = { 2: "The request to count timed out", 3: "The request to count was declined", 6: "Nobody accepted Fox's count in time",
+                           7: "Fox's count wasn't accepted", 21: "The draw offer timed out", 25: "The undo request timed out" };
+      if ([2, 3, 5, 6, 7, 4].includes(why) && x.count) await count(null);
+      if ([20, 21, 22].includes(why) && x.draw) await draw(null);
+      if ([23, 24, 25, 26].includes(why) && x.undo) await undo(null);
+      if (what[why]) await this.hub.broadcast({ ev: "notice", server: this.name, text: `${what[why]} — play goes on` });
+    } else if (msgId === 503) {
+      if (opt(d, 1) !== this.uid)
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: `Your Fox opponent lost their connection — they have ${pn(d, 2)}s to come back` });
+    } else if (msgId === 504) {
+      if (opt(d, 1) !== this.uid) await this.hub.broadcast({ ev: "notice", server: this.name, text: "Your Fox opponent is back" });
+    } else if (msgId === 505) {
+      if (pn(d, 1) !== 0) await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: foxErr("ask for a rematch", pn(d, 1)) });
+    } else if (msgId === 506) {                // the opponent asks for a rematch: show it like an invitation
+      const g = this.games.get(gid), opp = this.whoElse(gid);
+      const cid = "rematch:" + gid;
+      this.invites.set(cid, { rematch: gid, until: now() + 60 });
+      await this.hub.broadcast({ ev: "invite", server: this.name, from: opp.by || "Your opponent", challenge_id: cid, direct: true,
+                                 text: `Rematch: ${g.size}×${g.size}, same settings` });
+    } else if (msgId === 508) {
+      if (!pn(d, 1)) await this.hub.broadcast({ ev: "notice", server: this.name, text: "Your opponent declined the rematch" });
+    } else if (msgId === 512) {
+      this.invites.delete("rematch:" + gid);
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: "The rematch request was withdrawn" });
     }
   }
 
@@ -686,6 +769,12 @@ export class Fox implements Adapter {
     const inv = this.invites.get(sid);
     this.invites.delete(sid);
     if (!inv || inv.until < now()) throw new Error("That invitation isn't open any more");
+    if (inv.rematch) {
+      const svr = this.ended.get(inv.rematch);
+      if (!svr) throw new Error("That invitation isn't open any more");
+      await this.send(507, svr[0], cat(fInt(1, accept ? 1 : 0), fBytes(2, idKey(inv.rematch))), svr[1]);
+      return;
+    }
     const d = pd(await this.request(100144, SVR_GAME_MGR, cat(fInt(1, accept ? 1 : 0), fInt(2, BigInt(sid)))));
     if (accept && pn(d, 1) !== 0) throw new Error(`Fox wouldn't start that game (code ${pn(d, 1)}) — the invitation may have expired`);
   }
@@ -866,6 +955,35 @@ export class Fox implements Adapter {
       }
       return null;
     }
+    if (op === "rematch") {
+      this.needLogin();
+      const svr = this.ended.get(gid);
+      if (!svr) throw new Error("A rematch is only possible right after a Fox game you played");
+      await this.send(505, svr[0], fBytes(1, idKey(gid)), svr[1]);
+      return null;
+    }
+    if (["count_request", "count_accept", "count_decline"].includes(op)) {
+      this.needLogin();
+      const svr = this.mine.get(gid);
+      const g = this.games.get(gid);
+      if (!svr || !g || g.phase !== "play" || g.ai) throw new Error("That isn't one of your Fox games in progress");
+      const x = this.ex(gid), key = idKey(gid);
+      this.hub.gamelog.raw(this.name, gid, "out", { op, moves: g.moves.length, count: x.count });
+      if (op === "count_request") {
+        if (x.count) throw new Error("Counting is already under way");
+        await this.send(301, svr[0], cat(fInt(1, 0), fBytes(2, key)), svr[1]);
+        x.count = { role: g.uids.get(this.uid) ?? null, by: (g.players[g.uids.get(this.uid) ?? ""] || {}).name ?? null, state: "asked" };
+        await this.hub.broadcast({ ev: "count", server: this.name, game_id: gid, count: x.count });
+      } else {
+        const c = x.count;
+        if (!c || c.state === "counting" || (c.state === "asked" && c.role === g.uids.get(this.uid))) throw new Error("Nothing to answer");
+        const type = c.state === "result" ? 2 : 1, yes = op === "count_accept";
+        await this.send(304, svr[0], cat(fInt(1, yes ? 1 : 0), fInt(2, type), fBytes(3, key)), svr[1]);
+        x.count = yes ? (type === 2 ? { ...c, accepted: true } : { state: "counting" }) : null;
+        await this.hub.broadcast({ ev: "count", server: this.name, game_id: gid, count: x.count });
+      }
+      return null;
+    }
     if (["undo_request", "undo_accept", "undo_decline", "draw_offer", "draw_accept", "draw_decline", "chat"].includes(op)) {
       this.needLogin();
       const svr = this.mine.get(gid);
@@ -969,7 +1087,7 @@ export class Fox implements Adapter {
       return null;
     }
     if (op === "mark_dead" || op === "accept_score" || op === "reject_score")
-      throw new Error("Scoring requests on Fox aren't supported yet — finish by resignation or let Fox count");
+      throw new Error("On Fox, use Ask to count: Fox counts the board itself and both players accept its count");
     throw new Error(`${op} isn't available on Fox`);
   }
 

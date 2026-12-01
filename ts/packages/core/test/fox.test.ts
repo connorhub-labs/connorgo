@@ -10,7 +10,7 @@ import { sleep } from "../src/util";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "fox.json"), "utf8"));
 // "elapsed" depends on the clock; caps/chat/undo/draw in a game are TS-only additions (Python has no undo, draw or chat)
-const TS_ONLY = new Set(["caps", "chat", "undo", "draw"]);
+const TS_ONLY = new Set(["caps", "chat", "undo", "draw", "count"]);
 const noElapsed = (x: any): any => Array.isArray(x) ? x.map(noElapsed)
   : x && typeof x === "object" ? Object.fromEntries(Object.entries(x)
       .filter(([k]) => k !== "elapsed" && !("can_mark" in x && TS_ONLY.has(k))).map(([k, v]) => [k, noElapsed(v)])) : x;

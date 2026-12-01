@@ -158,6 +158,7 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
     <div class="actions" id="gactions"></div>
     <div id="gundo"></div>
     <div id="gdraw"></div>
+    <div id="gcount"></div>
     <div id="gchat" hidden><div id="gchatlog" aria-live="polite"></div>
       <form id="gchatform" autocomplete="off"><input id="gchatin" maxlength="1000" placeholder="Message your opponent" aria-label="Chat message"><button class="b" id="gchatsend">Send</button></form></div>
   </section>
@@ -458,6 +459,11 @@ function onEvent(m){
         if(m.draw&&m.draw.state==="asked"&&m.draw.role!==S.game.me) toast(`${m.draw.by||"Your opponent"} offers a draw`,"wait",8000);
         else if(!m.draw&&was&&was.role===S.game.me&&was.state==="asked") toast(m.declined?"Draw offer declined":"Draw offer closed","wait",4000); }
       else if(m.draw&&m.draw.state==="asked") toast(`${LABEL[m.server]}: ${m.draw.by||"your opponent"} offers a draw — open the game to answer`,"wait",8000);
+      break;
+    case "count": if(isCur(m,m.game_id)){ S.game.count=m.count; renderCount();
+        if(m.count&&m.count.state==="asked"&&m.count.role!==S.game.me) toast(`${m.count.by||"Your opponent"} asks to count the game`,"wait",8000);
+        else if(m.count&&m.count.state==="result") toast(m.count.text||"Fox's count is ready","wait",8000); }
+      else if(m.count&&(m.count.state==="asked"||m.count.state==="result")) toast(`${LABEL[m.server]}: counting in one of your games — open it to answer`,"wait",8000);
       break;
     case "gameerror": if(isCur(m,m.game_id)){ toast("Server: "+m.error,"bad",6000); if(S.pending){clearTimeout(S.pending.t);S.pending=null;} } break;
   }
@@ -1317,6 +1323,7 @@ function renderActions(){
       if(caps.undo && (caps.undo_my_turn ? myTurn(g) && g.moves.length>1 : !myTurn(g) && g.moves.length) && !(g.undo&&g.undo.state==="asked")) h+=`<button class="b" id="a-undo">Ask for undo</button>`;
       if(caps.add_time) h+=`<button class="b" id="a-time">Give 1 min</button>`;
       if(caps.draw && (!caps.draw_my_turn||myTurn(g)) && !(g.draw&&g.draw.state==="asked")) h+=`<button class="b" id="a-draw">Offer draw</button>`;
+      if(caps.count && !g.count) h+=`<button class="b" id="a-count">Ask to count</button>`;
       if(caps.pause){ const cl=g.clock||{}; h+= cl.paused ? `<button class="b" id="a-resume">Resume clock</button>`
           : `<button class="b" id="a-pause" ${cl.pauses_left===0?"disabled":""}>Pause${cl.pauses_left!=null?` (${cl.pauses_left} left)`:""}</button>`; }
       if(caps.cancel && g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
@@ -1339,6 +1346,7 @@ function renderActions(){
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
   on("a-undo",()=>gsubmit("Asking for an undo","undo_request",{},"Undo requested ✓ — waiting for your opponent").catch(()=>{}));
   on("a-draw",()=>{ if(confirm("Offer your opponent a draw?")) gsubmit("Offering a draw","draw_offer",{},"Draw offered ✓ — waiting for your opponent").catch(()=>{}); });
+  on("a-count",()=>{ if(confirm("Ask your opponent to count the game? If they agree, Fox counts the board and you both accept its count.")) gsubmit("Asking to count","count_request",{},"Asked ✓ — waiting for your opponent").catch(()=>{}); });
   on("a-rematch",()=>gsubmit("Inviting to a rematch","rematch",{},"Rematch invitation sent ✓ — the game starts when they accept").catch(()=>{}));
   on("a-hplace",()=>gsubmit("Placing the handicap stones","set_handicap",{points:[...S.hsel]},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
   on("a-hstd",()=>gsubmit("Placing the handicap stones","set_handicap",{std:true},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
@@ -1346,7 +1354,21 @@ function renderActions(){
   on("a-resume",()=>gsubmit("Resuming the clock","resume",{},"Clock running again ✓").catch(()=>{}));
   on("a-cancel",()=>{ if(confirm("Cancel this game? It ends with no result (only possible near the start).")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
   on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
-  renderUndo(); renderDraw(); renderChat();
+  renderUndo(); renderDraw(); renderCount(); renderChat();
+}
+/* counting where the server counts (Fox): someone asks, then both accept the server's count */
+function renderCount(){
+  const g=S.game, el=$("#gcount"); if(!el) return;
+  const c=g&&!g.loading&&g.phase==="play"&&g.me?g.count:null;
+  if(!c){ el.innerHTML=""; return; }
+  const yesno=(yes,no)=>`<div class="actions" style="margin-top:8px"><button class="b pri" id="c-yes">${yes}</button><button class="b" id="c-no">${no}</button></div>`;
+  if(c.state==="asked" && c.role===g.me) el.innerHTML=`<div class="undo-ask sub">You asked to count — waiting for your opponent.</div>`;
+  else if(c.state==="asked") el.innerHTML=`<div class="undo-ask"><b>${esc(c.by||"Your opponent")} asks to count the game.</b> If you agree, ${esc(LABEL[g.server])} counts the board.${yesno("Count now","Keep playing")}</div>`;
+  else if(c.state==="counting") el.innerHTML=`<div class="undo-ask sub">Counting…</div>`;
+  else if(c.state==="result" && c.accepted) el.innerHTML=`<div class="undo-ask sub"><b>${esc(c.text||"")}</b> — you accepted; waiting for your opponent.</div>`;
+  else el.innerHTML=`<div class="undo-ask"><b>${esc(c.text||"The count is ready")}.</b> Accept it to end the game, or keep playing.${yesno("Accept count","Keep playing")}</div>`;
+  if($("#c-yes")){ $("#c-yes").onclick=()=>{ $("#c-yes").disabled=$("#c-no").disabled=true; gsubmit("Answering","count_accept",{},"Answered ✓").catch(()=>renderCount()); };
+    $("#c-no").onclick=()=>{ $("#c-yes").disabled=$("#c-no").disabled=true; gsubmit("Answering","count_decline",{},"Answered ✓ — play goes on").catch(()=>renderCount()); }; }
 }
 /* draw offer card, same shape as the undo card */
 function renderDraw(){
