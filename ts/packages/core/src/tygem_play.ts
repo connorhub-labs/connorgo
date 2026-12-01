@@ -215,6 +215,8 @@ export class HumanGame {
   draw: Json | null = null;
   count: Json | null = null;
   private undoApplied = false;
+  /** the last gibo line number seen or sent (the first move is 2, so it starts at 1) */
+  seq = 1;
   private watchTimer: ReturnType<typeof setInterval> | null;
 
   constructor(private s: PlaySession, public room: number, public m: Json, public me: string, public opp: Person, public host: boolean) {
@@ -283,16 +285,17 @@ export class HumanGame {
     const c = this.me === "black" ? 1 : 2;
     if (x >= 0) { const err = this.board.copy().play(x, y, c); if (err) throw new Error(err); }
     if (!this.clocks[this.me].stop()) { this.expired = true; throw new Error("Your time ran out"); }
-    const num = this.moves.length + 1;
+    const seq = this.seq + 1;
     try {
       if (x >= 0) {
         const data = ((c === 1 ? 0 : 1) << 15) | 1024 | ((x & 31) << 5) | (y & 31);
-        // the Tygem client sends the number of moves before this one and the gibo number (first move = 2)
-        await this.s.send(P.MOVE_EX, be([this.room, 2], [data, 2], [this.s.unique.get(this.room) ?? 0, 4], [num - 1, 2], [num + 1, 2]));
+        // as the Tygem client does: the number of moves so far, and the next gibo line number
+        await this.s.send(P.MOVE_EX, be([this.room, 2], [data, 2], [this.s.unique.get(this.room) ?? 0, 4], [this.moves.length, 2], [seq, 2]));
       } else {
-        await this.s.send(P.MOVE, cat(be([this.room, 2], [this.owner, 1], [1, 1], [this.s.unique.get(this.room) ?? 0, 4], [num, 2], [0, 2]),
-                                      utf8(`SKI 0 ${num + 1}\n`), new Uint8Array(1)));
+        await this.s.send(P.MOVE, cat(be([this.room, 2], [this.owner, 1], [1, 1], [this.s.unique.get(this.room) ?? 0, 4], [this.moves.length, 2], [0, 2]),
+                                      utf8(`SKI 0 ${seq}\n`), new Uint8Array(1)));
       }
+      this.seq = seq;
     } catch (e) {
       this.clocks[this.me].run();     // nothing went out: it's still your turn
       throw e;
@@ -362,15 +365,13 @@ export class HumanGame {
     this.clocks[this.toMove()].run();
   }
 
-  /** The WIT line that tells the other client and the server's record which moves come off. Sent before taking them
-   *  back, in the Tygem client's own form: the gibo number of that player's last move (first move = 2), and the number
-   *  of moves so far in the header. */
+  /** The WIT line that tells the other client and the server's record which moves come off; sent before taking them
+   *  back. Like every gibo line it takes the next line number (so numbers keep counting up after an undo). */
   private async sendWit(col: string) {
-    let i = this.moves.length - 1;
-    while (i >= 0 && (i % 2 === 0 ? "black" : "white") !== col) i--;
-    if (i < 0) return;
+    const seq = this.seq + 1;
     await this.s.send(P.MOVE, cat(be([this.room, 2], [this.owner, 1], [1, 1], [this.s.unique.get(this.room) ?? 0, 4], [this.moves.length, 2], [0, 2]),
-                                  utf8(`WIT 0 ${i + 2} ${this.colourNo(col)} \n`), new Uint8Array(1)));
+                                  utf8(`WIT 0 ${seq} ${this.colourNo(col)} \n`), new Uint8Array(1)));
+    this.seq = seq;
   }
 
   async requestUndo() {
@@ -569,13 +570,13 @@ export class HumanGame {
   }
 
   // ---------- receiving ----------
-  /** col 1 = black, 2 = white; num = move number (1-based); x < 0 = pass */
-  async onMove(num: number, col: number, x: number, y: number) {
+  /** col 1 = black, 2 = white; seq = the gibo line number (first move = 2; an undo also takes a number); x < 0 = pass */
+  async onMove(seq: number, col: number, x: number, y: number) {
     if (this.phase !== "play" && this.phase !== "stone removal") return;
-    if (num <= this.moves.length) return;          // our own move echoed, or a repeat
-    if (num !== this.moves.length + 1) this.s.log(`Tygem game ${this.room}: move ${num} arrived, expected ${this.moves.length + 1}`);
     const colour = col === 1 ? "black" : "white";
-    if (colour === this.me) return;
+    if (colour === this.me) return;                // our own move echoed
+    if (seq && seq <= this.seq) return;            // a repeat
+    if (seq) this.seq = seq;
     if (this.phase === "stone removal") await this.backToPlay("Your opponent played on — counting cancelled");
     if (this.undo && this.undo.role === this.me) { this.undo = null; await this.s.ev(this, "undo", { undo: null }); }
     this.clocks[colour].stop();
@@ -892,15 +893,19 @@ export class PlaySession {
       if (cmd === P.MOVE_EX) {
         // the gibo number is what the Tygem client itself goes by (first move = 2)
         const data = u16(d, 6), cnt = u16(d, 12), seq = u16(d, 14);
-        await g.onMove(seq ? seq - 1 : cnt + 1, data >> 15 ? 2 : 1, (data >> 5) & 31, data & 31);
+        await g.onMove(seq || (cnt + 2), data >> 15 ? 2 : 1, (data >> 5) & 31, data & 31);
       } else if (cmd === P.MOVE) {
         const nul = d.indexOf(0, 16);
         const text = String.fromCharCode(...d.slice(16, nul < 0 ? d.length : nul));
         for (const line of text.split(/\r\n|\r|\n/)) {
           const parts = line.split(/\s+/).filter(Boolean);
-          if (parts.length >= 6 && parts[0] === "STO") await g.onMove(parseInt(parts[2], 10) - 1, parseInt(parts[3], 10), parseInt(parts[4], 10), parseInt(parts[5], 10));
-          else if (parts.length >= 3 && parts[0] === "SKI") { const n = parseInt(parts[2], 10) - 1; await g.onMove(n, n % 2 === 1 ? 1 : 2, -1, -1); }
-          else if (parts.length >= 4 && parts[0] === "WIT" && d[6] !== g.owner) await g.applyWit(parts[3] === "1" ? "black" : "white");
+          if (parts.length >= 6 && parts[0] === "STO") await g.onMove(parseInt(parts[2], 10), parseInt(parts[3], 10), parseInt(parts[4], 10), parseInt(parts[5], 10));
+          else if (parts.length >= 3 && parts[0] === "SKI" && d[6] !== g.owner) await g.onMove(parseInt(parts[2], 10), g.opp_color === "black" ? 1 : 2, -1, -1);
+          else if (parts.length >= 4 && parts[0] === "WIT" && d[6] !== g.owner) {
+            const n = parseInt(parts[2], 10);
+            if (n) g.seq = n;
+            await g.applyWit(parts[3] === "1" ? "black" : "white");
+          }
         }
       } else if (cmd === P.TIME) {
         if (d[6] !== g.owner) { g.onTime(u32(d, 8), u32(d, 12)); await this.push(g, true); }

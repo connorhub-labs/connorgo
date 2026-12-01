@@ -200,7 +200,7 @@ class HumanGame:
                 await self.s.send(P["MOVE_EX"], struct.pack(">HHIHH", self.room, data, self.s.unique.get(self.room, 0), num - 1, num + 1))
             else:
                 txt = f"SKI 0 {num + 1}\n".encode()
-                await self.s.send(P["MOVE"], struct.pack(">HBBIHH", self.room, self.owner, 1, self.s.unique.get(self.room, 0), num, 0) + txt + b"\0")
+                await self.s.send(P["MOVE"], struct.pack(">HBBIHH", self.room, self.owner, 1, self.s.unique.get(self.room, 0), num - 1, 0) + txt + b"\0")
         except Exception:
             self.clocks[self.me].run()  # nothing went out: it's still your turn
             raise

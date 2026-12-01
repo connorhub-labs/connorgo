@@ -29,7 +29,7 @@ test("Tygem clock words, clocks and player blocks match Python", () => {
   assert.equal(hex(person("alice", 20).block()), u.person);
 });
 
-test("a whole game between two Tygem sessions (challenge, room, settings, moves, passes, counting) sends what Python sends", async () => {
+async function twoSessions() {
   const log: Json[] = [];
   const sides: Record<string, PlaySession> = {};
   const queue: [string, number, Uint8Array][] = [];
@@ -79,6 +79,11 @@ test("a whole game between two Tygem sessions (challenge, room, settings, moves,
       await new Promise((r) => setTimeout(r, 20));
     }
   };
+  return { log, A, B, held, settle };
+}
+
+test("a whole game between two Tygem sessions (challenge, room, settings, moves, passes, counting) sends what Python sends", async () => {
+  const { log, A, B, held, settle } = await twoSessions();
   const step = (w: string) => log.push(["step", w]);
 
   step("challenge");
@@ -121,4 +126,29 @@ test("a whole game between two Tygem sessions (challenge, room, settings, moves,
 
   const want = fx.game;
   for (let i = 0; i < Math.max(log.length, want.length); i++) assert.deepEqual(log[i], want[i], `entry ${i}`);
+});
+
+test("Tygem undo: the WIT line and later moves take the next gibo numbers, and both sides keep the same board", async () => {
+  const { log, A, B, settle } = await twoSessions();
+  await A.challenge("bob", { size: 9, time: "blitz", color: "black", ranked: true });
+  await settle();
+  await B.answer("alice", true); await settle(1500);
+  await B.answerOffer("alice", true); await settle();
+  const ga = A.games.get(77) as HumanGame, gb = B.games.get(77) as HumanGame;
+  for (const [g, x, y] of [[ga, 2, 2], [gb, 6, 6], [ga, 2, 6], [gb, 6, 2]] as [HumanGame, number, number][]) { await g.play(x, y); await settle(100); }
+  assert.equal(ga.seq, 5); assert.equal(gb.seq, 5);
+  // bob takes back his move 4 on alice's turn; alice allows it
+  await gb.requestUndo(); await settle(100);
+  await ga.answerUndo(true); await settle(300);
+  assert.deepEqual(ga.moves.length, 3); assert.deepEqual(gb.moves.length, 3);
+  const wit = log.filter((e) => e[0] === "alice" && e[1] === 104).map((e) => Buffer.from(String(e[2]).slice(24), "hex").toString().replace(/\0+$/, ""));
+  assert.deepEqual(wit, ["WIT 0 6 2 \n"]);
+  assert.equal(ga.seq, 6); assert.equal(gb.seq, 6);
+  // bob plays again: gibo line 7, which alice takes as move 4
+  await gb.play(5, 5); await settle(200);
+  const last = log.filter((e) => e[0] === "bob" && e[1] === 124).pop()!;
+  assert.equal(String(last[2]).slice(-8), "00030007");
+  assert.deepEqual(ga.moves.map((m) => [...m]), [[2, 2], [6, 6], [2, 6], [5, 5]]);
+  assert.deepEqual(gb.moves.map((m) => [...m]), ga.moves.map((m) => [...m]));
+  ga.stopWatch(); gb.stopWatch();
 });
