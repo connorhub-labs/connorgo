@@ -680,10 +680,12 @@ export class Fox implements Adapter {
       const why = pn(d, 1);
       const what: Json = { 2: "The request to count timed out", 3: "The request to count was declined", 6: "Nobody accepted Fox's count in time",
                            7: "Fox's count wasn't accepted", 21: "The draw offer timed out", 25: "The undo request timed out" };
-      if ([2, 3, 5, 6, 7, 4].includes(why) && x.count) await count(null);
-      if ([20, 21, 22].includes(why) && x.draw) await draw(null);
-      if ([23, 24, 25, 26].includes(why) && x.undo) await undo(null);
-      if (what[why]) await this.hub.broadcast({ ev: "notice", server: this.name, text: `${what[why]} — play goes on` });
+      // only say so if the request was still open here (a "no" already said it)
+      let open = false;
+      if ([2, 3, 4, 5, 6, 7].includes(why) && x.count) { open = true; await count(null); }
+      if ([20, 21, 22].includes(why) && x.draw) { open = true; await draw(null); }
+      if ([23, 24, 25, 26].includes(why) && x.undo) { open = true; await undo(null); }
+      if (open && what[why]) await this.hub.broadcast({ ev: "notice", server: this.name, text: `${what[why]} — play goes on` });
     } else if (msgId === 503) {
       if (opt(d, 1) !== this.uid)
         await this.hub.broadcast({ ev: "notice", server: this.name, text: `Your Fox opponent lost their connection — they have ${pn(d, 2)}s to come back` });
