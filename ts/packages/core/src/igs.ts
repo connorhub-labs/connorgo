@@ -76,6 +76,17 @@ interface IgsGame {
   white?: string; black?: string;
   wtime?: [number, number]; btime?: [number, number];
   clock_ts?: number; loaded?: boolean; result?: string;
+  chat?: Json[];
+  undo?: Json | null;
+  /** an undo was declined: IGS then refuses any more undos in this game */
+  noundo?: boolean;
+}
+
+/** "match bob W 19 10 10" -> [color, size, minutes, byo] */
+function matchParams(cmd: string): [string, number, number, number] | null {
+  const p = cmd.trim().split(/\s+/);
+  if (p[0] !== "match" || p.length < 6) return null;
+  return [p[2], parseInt(p[3], 10) || 19, parseInt(p[4], 10) || 10, parseInt(p[5], 10) || 10];
 }
 
 const newGame = (): IgsGame => ({ moves: new Map(), removed: new Map(), phase: "play" });
@@ -99,6 +110,12 @@ export class IGS implements Adapter {
   current: number | null = null;
   private rawGid: number | null = null;
   private lastDesc = "";
+  /** the game the next "19 *name*: text" line belongs to (IGS sends "51 Say in game N" first) */
+  private sayGame: number | null = null;
+  /** match settings we offered, per opponent, until the game is created */
+  private offered = new Map<string, [string, number, number, number]>();
+  /** match settings per game, for a rematch: [color, size, minutes, byo-yomi minutes] */
+  params = new Map<number, [string, number, number, number]>();
   private lock = new Mutex();
   private collect: string[] | null = null;
   private prompt: Deferred<boolean> | null = null;
@@ -232,6 +249,7 @@ export class IGS implements Adapter {
         await this.cmd("toggle client true");
         await this.cmd("toggle quiet true");
         if (!this.guest) {
+          await this.cmd("toggle newundo on");      // without it the opponent can't ask us for an undo
           await this.cmd("toggle open true");
           if (this.looking) await this.cmd("toggle looking true");
         }
@@ -344,6 +362,7 @@ export class IGS implements Adapter {
       const n = parseInt(m[1], 10), color = m[2], rest = m[3].trim();
       const isNew = !g.moves.has(n);
       g.moves.set(n, [color, rest]);
+      if (isNew && g.undo) { g.undo = null; await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null }); }
       if (isNew && g.loaded && this.watching.has(gid)) {
         const size = this.size(gid);
         const parts = rest.split(/\s+/).filter(Boolean);
@@ -404,6 +423,57 @@ export class IGS implements Adapter {
       }
       return;
     }
+    m = /^51 Say in game (\d+)/.exec(line);
+    if (m) { this.sayGame = parseInt(m[1], 10); return; }
+    m = /^19 \*(\S+)\*: ?(.*)$/.exec(line);
+    if (m) {
+      const gid = this.sayGame ?? this.gameOf(m[1]);
+      this.sayGame = null;
+      if (gid !== null && this.games.has(gid)) await this.addChat(gid, m[1], m[2]);
+      return;
+    }
+    m = /^24 \*SYSTEM\*: (\S+) requests undo\./.exec(line);
+    if (m) {
+      const gid = this.gameOf(m[1]);
+      if (gid !== null) {
+        const g = this.games.get(gid)!;
+        g.undo = { by: m[1], role: m[1] === g.black ? "black" : "white", state: "asked" };
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: g.undo });
+      }
+      return;
+    }
+    m = /^28 (\S+) undid the last move/.exec(line);
+    if (m) {
+      const gid = this.gameOf(m[1]);
+      if (gid !== null) {
+        const g = this.games.get(gid)!;
+        if (g.moves.size) g.moves.delete(Math.max(...g.moves.keys()));
+        g.undo = null;
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
+        await this.pushGame(gid);
+        this.refreshOverview();
+      }
+      return;
+    }
+    m = /^9 (\S+) declines undo\./.exec(line);
+    if (m) {
+      const gid = this.gameOf(m[1]);
+      if (gid !== null) {
+        const g = this.games.get(gid)!;
+        g.undo = null; g.noundo = true;
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
+        await this.pushGame(gid);
+        if (m[1] !== this.user?.username)
+          await this.hub.broadcast({ ev: "notice", server: this.name, text: `${m[1]} declined the undo — IGS allows no more undos in this game` });
+      }
+      return;
+    }
+    m = /^9 Increase (\S+)'s time by (\d+) minute/.exec(line);
+    if (m) {
+      const gid = this.gameOf(m[1]);
+      if (gid !== null) await this.addChat(gid, "", `${m[2]} min added to ${m[1]}'s clock`);
+      return;
+    }
     m = MATCHDESC.exec(line);
     if (m) {
       this.lastDesc = `${m[1]}×${m[1]}, ${m[2]} min, you play ${m[4] === "White" ? "Black" : "White"}`;
@@ -417,9 +487,20 @@ export class IGS implements Adapter {
       await this.hub.broadcast({ ev: "notice", server: this.name, text: `${opp} wants to play you on IGS` });
       return;
     }
+    m = /^9 Match \[(\d+)\] with (\S+) in \d+ accepted/.exec(line);
+    if (m) {
+      // our challenge was accepted (the game itself arrives with its first header line): keep the settings for a rematch
+      const gid = parseInt(m[1], 10), p = this.offered.get(m[2]);
+      if (p) this.params.set(gid, p);
+      this.offered.delete(m[2]);
+      return;
+    }
     m = /^9 Creating match \[(\d+)\] with (\S+)/.exec(line);
     if (m) {
       const gid = parseInt(m[1], 10);
+      const p = this.offered.get(m[2]) ?? (this.requests.get(m[2]) ? matchParams(this.requests.get(m[2])!.cmd) : null);
+      if (p) this.params.set(gid, p);
+      this.offered.delete(m[2]);
       this.requests.delete(m[2]);
       this.mine.add(gid);
       this.watching.add(gid);
@@ -430,6 +511,25 @@ export class IGS implements Adapter {
     }
     if (line.startsWith("5 ") && this.collect === null)
       await this.hub.broadcast({ ev: "notice", server: this.name, text: "IGS: " + line.slice(2).trim() });
+  }
+
+  /** Our unfinished game with this player in it (or the current one if there are several). */
+  gameOf(player: string): number | null {
+    const cands = [...this.mine].filter((gid) => {
+      const g = this.games.get(gid);
+      return g && g.phase !== "finished" && (g.black === player || g.white === player);
+    });
+    if (cands.length === 1) return cands[0];
+    if (this.current !== null && cands.includes(this.current)) return this.current;
+    return cands.length ? cands[cands.length - 1] : null;
+  }
+
+  async addChat(gid: number, user: string, text: string) {
+    const g = this.games.get(gid)!;
+    const line = { user, text, t: Date.now(), mine: Boolean(user) && user === this.user?.username };
+    (g.chat ||= []).push(line);
+    if (g.chat.length > 200) g.chat.splice(0, g.chat.length - 200);
+    await this.hub.broadcast({ ev: "chat", server: this.name, game_id: gid, line });
   }
 
   // ---------- game state ----------
@@ -534,6 +634,7 @@ export class IGS implements Adapter {
       moves, phase: g.phase, removed: [...g.removed.values()].map((p) => [...p]),
       outcome: res, winner, clock: this.clock(gid), speed: "live",
       time: e ? `${pyStr(e.byo)} min byo-yomi` : "", me, url: "", can_mark: true,
+      caps: { undo: !g.noundo, chat: true, add_time: true, rematch: true }, chat: (g.chat || []).slice(-100), undo: g.undo ?? null,
     };
   }
 
@@ -657,6 +758,57 @@ export class IGS implements Adapter {
       }
       case "reject_score":
         throw new Error("On IGS, tap stones to toggle them dead or alive, then Accept");
+      case "undo_request": {
+        const gid = pyInt(m.game_id), g = this.games.get(gid);
+        if (!g || g.phase !== "play" || !this.mine.has(gid)) throw new Error("You can only ask for an undo in a game you're playing");
+        if (g.noundo) throw new Error("An undo was declined earlier, so IGS allows no more undos in this game");
+        fail(await this.cmd("undoplease", 12000, gid));
+        g.undo = { by: this.user?.username ?? null, role: this.user?.username === g.black ? "black" : "white", state: "asked" };
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: g.undo });
+        return null;
+      }
+      case "undo_accept": {
+        const gid = pyInt(m.game_id), g = this.games.get(gid);
+        if (!g?.undo || g.undo.by === this.user?.username) throw new Error("No undo request to answer");
+        fail(await this.cmd("undo", 12000, gid));
+        return null;
+      }
+      case "undo_decline": {
+        const gid = pyInt(m.game_id), g = this.games.get(gid);
+        if (!g?.undo) return null;
+        fail(await this.cmd("noundo", 12000, gid));
+        return null;
+      }
+      case "chat": {
+        const gid = pyInt(m.game_id), g = this.games.get(gid);
+        const text = String(m.text ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 300);
+        if (!text) throw new Error("Nothing to send");
+        if (!g || !this.mine.has(gid)) throw new Error("On IGS you can only talk to your opponent in your own game");
+        if (g.phase === "finished") throw new Error("The game is over, so IGS won't pass on the message");
+        // 'say' goes to the opponent of our current game; with more than one game, say which
+        fail(await this.cmd(this.mine.size > 1 ? `say ${gid} ${text}` : `say ${text}`, 12000, gid));
+        await this.addChat(gid, this.user?.username ?? "me", text);   // IGS doesn't echo our own line
+        return null;
+      }
+      case "add_time": {
+        const gid = pyInt(m.game_id), g = this.games.get(gid);
+        if (!g || g.phase !== "play" || !this.mine.has(gid)) throw new Error("Time can only be added while you're playing");
+        const mins = Math.max(1, Math.min(60, Math.round(pyInt(m.seconds, 60) / 60)));
+        fail(await this.cmd(`addtime ${mins}`, 12000, gid));
+        return null;
+      }
+      case "rematch": {
+        const gid = pyInt(m.game_id), g = this.games.get(gid);
+        if (!g || g.phase !== "finished" || !this.mine.has(gid)) throw new Error("Rematch is for a finished game you played");
+        const me = this.user?.username;
+        const opp = g.black === me ? g.white : g.black;
+        if (!opp) throw new Error("Couldn't tell who your opponent was");
+        const [, size, mins, byo] = this.params.get(gid) ?? ["B", this.size(gid), 10, 10];
+        const color = g.black === me ? "W" : "B";                  // ask for the other colour (IGS may still decide by rank)
+        this.offered.set(opp, [color, size, mins, byo]);
+        fail(await this.cmd(`match ${opp} ${color} ${size} ${mins} ${byo}`));
+        return { sent: true };
+      }
       case "games":
         this.refreshOverview();
         return this.overview;
@@ -674,6 +826,7 @@ export class IGS implements Adapter {
           const size = pyInt(m.size, 19);
           const mins = ({ blitz: 1, live_fast: 5, live: 10, correspondence: 30 } as Json)[m.time ?? "live"] ?? 10;
           const color = ({ black: "B", white: "W" } as Json)[m.color] ?? "B";
+          this.offered.set(opp, [color, size, mins, 10]);
           fail(await this.cmd(`match ${opp} ${color} ${size} ${mins} 10`));
           return { sent: true };
         }

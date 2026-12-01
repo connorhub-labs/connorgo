@@ -11,7 +11,7 @@ import { fakePlatform, fakeClient, until } from "./fake";
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "igs.json"), "utf8"));
 const ticks = async (n = 5) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
 const noElapsed = (x: any): any => Array.isArray(x) ? x.map(noElapsed)
-  : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== "elapsed").map(([k, v]) => [k, noElapsed(v)])) : x;
+  : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => !["elapsed", "caps", "chat", "undo"].includes(k)).map(([k, v]) => [k, noElapsed(v)])) : x;
 
 test("IGS: the same telnet lines give the page exactly what the Python version gives", async () => {
   const hub = new Hub(fakePlatform([]).platform);
@@ -109,7 +109,7 @@ test("IGS: signs in with a saved login, and says so when the password is wrong",
     await g.relogin();
     await until(() => g.connected, 3000);
     assert.equal(g.status().signed_in, true);
-    assert.deepEqual(f.conns.at(-1)!.got.slice(0, 5), ["chris", "right", "toggle client true", "toggle quiet true", "toggle open true"]);
+    assert.deepEqual(f.conns.at(-1)!.got.slice(0, 5), ["chris", "right", "toggle client true", "toggle quiet true", "toggle newundo on"]);
   } finally {
     await g.stop();
   }
@@ -152,4 +152,46 @@ test("IGS: dropped twice right after signing in, it steps aside for the other de
   } finally {
     await g.stop();
   }
+});
+
+test("IGS: undo (ask, allow, decline), say and add time from the telnet lines", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const g = new IGS(hub);
+  g.user = { id: "chris", username: "chris" }; g.guest = false; g.connected = true;
+  const sent: string[] = [];
+  (g as any).cmd = async (text: string) => { sent.push(text); return []; };
+  const page = fakeClient();
+  hub.clients.add(page);
+  g.mine.add(16);
+  (g as any).offered.set("xeno", ["B", 9, 1, 10]);
+  for (const l of ["9 Match [16] with xeno in 1 accepted.", "15 Game 16 I: xeno (0 60 -1) vs chris (0 60 -1)", "15   0(B): C3",
+                   "15 Game 16 I: xeno (0 59 -1) vs chris (0 60 -1)", "15   1(W): G7"]) await g.onLine(l);
+  g.games.get(16)!.loaded = true; g.watching.add(16);
+  assert.equal(g.norm(16).moves.length, 2);
+  // the opponent asks; we allow it; their move comes off
+  await g.onLine("24 *SYSTEM*: xeno requests undo.");
+  assert.deepEqual(g.norm(16).undo, { by: "xeno", role: "white", state: "asked" });
+  await g.act("undo_accept", { game_id: 16 });
+  assert.equal(sent.at(-1), "undo");
+  await g.onLine("28 chris undid the last move (G7) .");
+  assert.equal(g.norm(16).moves.length, 1); assert.equal(g.norm(16).undo, null);
+  // they ask again; we decline: no more undos in this game
+  await g.onLine("24 *SYSTEM*: xeno requests undo.");
+  await g.act("undo_decline", { game_id: 16 });
+  assert.equal(sent.at(-1), "noundo");
+  await g.onLine("9 chris declines undo.");
+  assert.equal(g.norm(16).caps.undo, false);
+  await assert.rejects(g.act("undo_request", { game_id: 16 }), /no more undos/);
+  // say: ours is shown at once (IGS doesn't echo it); theirs arrives as 51 + 19
+  await g.act("chat", { game_id: 16, text: "have fun" });
+  assert.equal(sent.at(-1), "say have fun");
+  await g.onLine("51 Say in game 16"); await g.onLine("19 *xeno*: you too");
+  assert.deepEqual(g.norm(16).chat.map((l: any) => [l.user, l.text, l.mine]), [["chris", "have fun", true], ["xeno", "you too", false]]);
+  // add time
+  await g.act("add_time", { game_id: 16, seconds: 60 });
+  assert.equal(sent.at(-1), "addtime 1");
+  // rematch asks for the other colour with the same settings
+  g.games.get(16)!.phase = "finished";
+  await g.act("rematch", { game_id: 16 });
+  assert.equal(sent.at(-1), "match xeno W 9 1 10");
 });
