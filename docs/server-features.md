@@ -107,7 +107,8 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    "continue"; the other answers 1 (agree) or 0 (back to play). [93, t, 1, 2] asks for an undo, [93, t, 2|3, 2]
    allows / refuses (no limit on asking again; a move cancels the request), [93, t, 4] resigns. There's no draw in
    PlayOK's Go. [90] is the table state (seat to move, result, colours swapped, counting phase, dead stones, seconds
-   left); [95] + ["go", sgf] the record at the end. New accounts can't chat ("as a new user you cannot use chat
+   left; in byo-yomi block 7 gives each seat's stones left and the seconds are the period's); a loss on time is
+   "exceeded time for game" and RE[W+Time]; [95] + ["go", sgf] the record at the end. New accounts can't chat ("as a new user you cannot use chat
    yet").
 5. **Conditional moves** (OGS only) — bigger; worth it for correspondence players later.
 

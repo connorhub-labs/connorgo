@@ -62,7 +62,8 @@ install sees it within a day.
   rated or not), optionally inviting a player by name (the table is then private), or **Sit down** at a table where
   someone is waiting. Invitations to you show with Accept / Ignore. In the game: moves, pass, resign, **Ask for undo**
   (and answer your opponent's), counting the PlayOK way (the player to move marks the dead groups, then the other
-  agrees or goes back to play), **Rematch**, and leaving the table afterwards. New PlayOK accounts can't chat at
+  agrees or goes back to play), **Rematch**, and leaving the table afterwards. In byo-yomi the clock shows the
+  stones left in the period. New PlayOK accounts can't chat at
   first; PlayOK says so when you try.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
   iPhone/iPad apps** that run everything on the phone itself, so you don't need a computer that stays on.
