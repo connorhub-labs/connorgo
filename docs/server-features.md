@@ -70,6 +70,15 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    opponent, 507 answers, then 105 "ready" and the new game starts in the same room (same room key) with 107. Our
    invitation's end: 100138 (108081 = declined). Not done: Fox's score estimate (319) and AI judge (308) cost Fox coins
    after a few free uses, and Japanese-rules invitations.
+   Tygem (Dec 2026): undo, draw, game chat and asking to count are in, checked against the Tygem web client (Tygem
+   Lite's WebTygem) run headless on the Pi as the opponent. Undo = USER_IND 123 subcmd 193 ask / 194 answer; the one
+   who allows it sends the WIT line ("WIT 0 n colour"). Gibo line numbers (MOVE_EX seq, STO/SKI/WIT n) count every
+   line, an undo included, so after an undo a move's number is no longer its place in the game; the client goes by
+   the last number it saw plus one, and ignores MOVE_EX's move count. Draw = 195/196 (the asker sends DONE code 2);
+   count = DEAD_REQ 106 / DEAD_RSP 107; chat = TALK_GAME 97. DONE code 9 = cancelled (a resignation in the first few
+   moves), not a draw. The Tygem app offers handicap stones when ranks differ; ConnorGo answers with an even game
+   (MATCH_RSP response 2 = changed conditions, which the host's app shows to accept). Rooms ≥5000 are on working
+   servers. Not done: handicap games, Tygem's AI judge.
 5. **Conditional moves** (OGS only) — bigger; worth it for correspondence players later.
 
 ## Sources
