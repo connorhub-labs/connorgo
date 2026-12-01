@@ -97,6 +97,17 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    wave_sheep, confused_jester, cheer_medusa and sad_dragon; others are unlocked on the Reward Track (some need the paid
    pass), and `/me` `emoteWheel` (4 slots, null = empty) lists what the player picked. Hiding emotes is
    `{action:"emoteMute", gameId, muted}`; `{type:"emoteMuteState", gameId, off:[colours]}` then stops both sides sending.
+   Little Golem (Dec 2026), from its app (app/main.dart.js, the board on its redesigned website) and tested between
+   two ConnorGo copies: JSON at https://api.littlegolem.net with a bearer token from POST /admin/loginPassword
+   {email (or login), password} (it answers 500 now and then: try again). /games/mygames, /games/gamedetail/<gid>
+   (players: Black first; status 0/2; results 2 won, 0 lost; onmove is a plid; moves[0] is "<komi>|…"),
+   POST /games/sendmove {gameid, jmove, nmove = entries in moves} (409 when stale), jmove = column + row from the
+   BOTTOM ("cc" is C3; the SGF has it as cg), "pass", "resign". After two passes Little Golem counts (area, all stones
+   alive) within a few minutes. Invitations: GET/POST /invitations {player plid, gtype go19, variant GO9/GO13/DEFAULT,
+   first_player 1 inviter / 2 invited, rated, random_setup, message}; POST /invitations/<id>/response {accept} (only
+   the invited player; no withdrawing). POST /players/search {name}; POST /games/message {gameid, message} (reading
+   game chat isn't in the API); /gameexport/<gid> gives the SGF after the end. The website's own pages
+   (/web/invitations etc.) are forms behind a cookie, and its sign-in checks Origin.
    PlayOK (Dec 2026), from its game page's script (go.js) and tested between two ConnorGo copies: sign in with
    POST /en/login.phtml?js=1 (username, pw), which answers {"ksession"}; the room hello carries it instead of the
    guest "+|ap|ge". Games happen at tables: [71] opens one (we're its operator, [73] puts us there), [82, t, value]
