@@ -483,7 +483,7 @@ export class Fox implements Adapter {
       if (pts && pts > 0) g.outcome = pts > 50 ? `${Number((pts / 100).toPrecision(6))} points` : `${pts} points`;
       else if (reason !== null) g.outcome = ({ 1: "resignation", 2: "time", 3: "resignation", 7: "time" } as Json)[reason] ?? "";
       if (reason === 4) { g.winner = null; g.outcome = "draw (agreed)"; }
-      if (reason === 8) { g.winner = null; g.outcome = "no result (Fox voids games of 5 moves or fewer)"; }
+      if (reason === 8) { g.winner = null; g.outcome = "no result (Fox voids very short games)"; }
       if (live) await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
     }
   }

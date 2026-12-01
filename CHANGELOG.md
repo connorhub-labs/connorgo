@@ -35,8 +35,7 @@ install sees it within a day.
 - Fox (experimental): **invite a player** by their Fox name (board, time, colour, handicap) from Play, and
   invitations to you show as cards to accept or ignore — before, Fox didn't treat ConnorGo as online, so they never
   arrived. In games against people: **Ask for undo** on your turn (Fox takes back your move and the reply, as the
-  Fox app does), **Offer draw**, and **chat** with your opponent. A game of 5 moves or fewer shows as void, as Fox
-  scores it.
+  Fox app does), **Offer draw**, and **chat** with your opponent. A very short game shows as void, as Fox scores it.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
