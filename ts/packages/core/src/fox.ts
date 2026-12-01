@@ -16,7 +16,8 @@ const FGW_MSG = 26200;
 const SVR_FGW = 20001, SVR_BCAST_MGR = 30016, SVR_GAME_MGR = 30006, SVR_AI = 30058;
 const SVR_ONLINE = 30048, SVR_CHAT_MGR = 30021, SVR_CHAT = 30022;
 /** What a live game against a person supports (AI games: none of these). */
-export const FOX_CAPS = { undo: true, chat: true, draw: true };
+// Fox takes undo requests only on your own turn: it takes back your last move and the reply to it
+export const FOX_CAPS = { undo: true, undo_my_turn: true, chat: true, draw: true };
 const GAME_OPS = new Set([107, 108, 203, 206, 213, 402, 403, 405]);
 // automatch "fields" (Chinese rules): (size, ConnorGo time preset) -> field id
 const FIELDS: Record<string, number> = {
@@ -475,6 +476,7 @@ export class Fox implements Adapter {
       const reason = opt(d, 4);
       if (pts && pts > 0) g.outcome = pts > 50 ? `${Number((pts / 100).toPrecision(6))} points` : `${pts} points`;
       else if (reason !== null) g.outcome = ({ 1: "resignation", 2: "time", 3: "resignation", 7: "time" } as Json)[reason] ?? "";
+      if (reason === 8) { g.winner = null; g.outcome = "no result (Fox voids games of 5 moves or fewer)"; }
       if (live) await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
     }
   }
@@ -590,7 +592,9 @@ export class Fox implements Adapter {
     if (msgId === 207) {                       // the answer to our undo request: refused outright?
       if (pn(d, 1) !== 0) {
         await undo(null);
-        await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: `Fox wouldn't send the undo request (code ${pn(d, 1)})` });
+        await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: pn(d, 1) === 109006
+          ? "Fox takes undo requests only on your own turn (it takes back your last move and your opponent's reply)"
+          : `Fox wouldn't send the undo request (code ${pn(d, 1)})` });
       }
     } else if (msgId === 209) {                // the opponent asks for an undo
       if (opt(d, 1) !== this.uid) await undo({ ...this.who(gid, pn(d, 1)), state: "asked", timeout: opt(d, 2) });

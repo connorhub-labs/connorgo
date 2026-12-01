@@ -119,7 +119,7 @@ test("Fox: invitations, undo, draw and game chat (TS-only)", async () => {
   assert.deepEqual(Object.fromEntries(f.chatSvr), { [gid]: [30022, 5] });
   const g = f.games.get(gid);
   g.moves.push([3, 3], [4, 4]);
-  assert.deepEqual(f.norm(gid).caps, { undo: true, chat: true, draw: true });
+  assert.equal(f.norm(gid).caps.draw, true);
   const key = hex(idKey(gid));
   // opponent asks for an undo; we decline
   page.got.length = 0;

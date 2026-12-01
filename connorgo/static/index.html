@@ -1314,7 +1314,7 @@ function renderActions(){
       h+=`<button class="b pri" id="a-conf" ${S.sel&&myTurn(g)?"":"disabled"}>Confirm${S.sel?" "+coord(g,S.sel[0],S.sel[1]):""}</button>`;
       h+=`<button class="b" id="a-pass" ${myTurn(g)?"":"disabled"}>Pass</button>`;
       const caps=g.caps||{};
-      if(caps.undo && !myTurn(g) && g.moves.length && !(g.undo&&g.undo.state==="asked")) h+=`<button class="b" id="a-undo">Ask for undo</button>`;
+      if(caps.undo && (caps.undo_my_turn ? myTurn(g) && g.moves.length>1 : !myTurn(g) && g.moves.length) && !(g.undo&&g.undo.state==="asked")) h+=`<button class="b" id="a-undo">Ask for undo</button>`;
       if(caps.add_time) h+=`<button class="b" id="a-time">Give 1 min</button>`;
       if(caps.draw && !(g.draw&&g.draw.state==="asked")) h+=`<button class="b" id="a-draw">Offer draw</button>`;
       if(caps.pause){ const cl=g.clock||{}; h+= cl.paused ? `<button class="b" id="a-resume">Resume clock</button>`
