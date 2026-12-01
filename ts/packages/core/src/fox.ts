@@ -482,6 +482,7 @@ export class Fox implements Adapter {
       const reason = opt(d, 4);
       if (pts && pts > 0) g.outcome = pts > 50 ? `${Number((pts / 100).toPrecision(6))} points` : `${pts} points`;
       else if (reason !== null) g.outcome = ({ 1: "resignation", 2: "time", 3: "resignation", 7: "time" } as Json)[reason] ?? "";
+      if (reason === 4) { g.winner = null; g.outcome = "draw (agreed)"; }
       if (reason === 8) { g.winner = null; g.outcome = "no result (Fox voids games of 5 moves or fewer)"; }
       if (live) await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
     }
@@ -707,8 +708,10 @@ export class Fox implements Adapter {
     const byo = Math.max(10, Math.min(120, pyInt(m.byo_time, 30)));
     const per = Math.max(1, Math.min(10, pyInt(m.byo_periods, 3)));
     const hc = Math.max(0, Math.min(9, pyInt(m.handicap, 0)));
-    const black: number | bigint = hc > 1 ? (m.color === "black" ? uid : this.uid ?? 0)    // handicap: the weaker side (by default the invitee) is Black
-      : m.color === "black" ? (this.uid ?? 0) : m.color === "white" ? uid : (1n << 64n) - 1n;   // -1: Fox picks
+    // Black: as chosen; otherwise in a handicap game the weaker player (higher Fox grade = stronger), else Fox picks (-1)
+    const meWeaker = pyInt(this.loginInfo.dan, 0) <= pyInt(u.dan, 0);
+    const black: number | bigint = m.color === "black" ? (this.uid ?? 0) : m.color === "white" ? uid
+      : hc > 1 ? (meWeaker ? this.uid ?? 0 : uid) : (1n << 64n) - 1n;
     const rule = cat(fInt(1, size), fInt(2, 2), fInt(3, hc > 1 ? hc : 0), fInt(4, hc > 1 ? 0 : 375), fInt(5, black),
                      fInt(6, main), fInt(7, byo), fInt(8, per), fInt(9, 1), fInt(17, 0));
     const me = this.user || {};
