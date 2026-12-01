@@ -23,6 +23,8 @@ const MODE_GAMEROOMNO = 5000;
 const WORKINGINFO = 11;
 /** packets whose body starts with the room number */
 const ROOM_CMDS = new Set([56, 57, 61, 69, 70, 97, 101, 102, 103, 104, 105, 106, 107, 112, 113, 114, 123, 124, 125, 131]);
+/** where the room number sits in the body: first, except the settings packets (after both players' ids) */
+const roomAt = (cmd: number) => (cmd === 69 || cmd === 70 ? 32 : 0);
 
 /** A second connection to one working server, for rooms on it. Signs in with the room server's login key. */
 class WorkerLink {
@@ -74,9 +76,10 @@ class WorkerLink {
       return;
     }
     if (cmd === P.PING) { this.sendRaw(P.PONG, be([pongValue(u32(d, 4)), 4])); return; }
-    if (ROOM_CMDS.has(cmd) && d.length >= 6) {       // working-server room number -> the room server's
+    const at = 4 + roomAt(cmd);
+    if (ROOM_CMDS.has(cmd) && d.length >= at + 2) {  // working-server room number -> the room server's
       const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
-      v.setUint16(4, this.idx * MODE_GAMEROOMNO + (v.getUint16(4) % MODE_GAMEROOMNO));
+      v.setUint16(at, this.idx * MODE_GAMEROOMNO + (v.getUint16(at) % MODE_GAMEROOMNO));
     }
     await this.s.onPacket(cmd, d);
   }
@@ -678,15 +681,16 @@ export class PlaySession {
   linkClosed(l: WorkerLink) { if (this.links.get(l.idx) === l) this.links.delete(l.idx); }
 
   async send(cmd: number, body: Uint8Array = new Uint8Array()) {
-    if (ROOM_CMDS.has(cmd) && body.length >= 2 && ((body[0] << 8) | body[1]) >= MODE_GAMEROOMNO) {
+    const at = roomAt(cmd);
+    if (ROOM_CMDS.has(cmd) && body.length >= at + 2 && ((body[at] << 8) | body[at + 1]) >= MODE_GAMEROOMNO) {
       // a room on a working server: its own connection, its own room number
-      const room = (body[0] << 8) | body[1], idx = Math.floor(room / MODE_GAMEROOMNO);
+      const room = (body[at] << 8) | body[at + 1], idx = Math.floor(room / MODE_GAMEROOMNO);
       const url = this.workers.get(idx);
       if (!url) throw new Error(`That Tygem room is on a server ConnorGo doesn't know (${idx})`);
       let l = this.links.get(idx);
       if (!l) { l = new WorkerLink(this, idx, url); this.links.set(idx, l); }
       const b = body.slice();
-      b[0] = ((room % MODE_GAMEROOMNO) >> 8) & 255; b[1] = (room % MODE_GAMEROOMNO) & 255;
+      b[at] = ((room % MODE_GAMEROOMNO) >> 8) & 255; b[at + 1] = (room % MODE_GAMEROOMNO) & 255;
       this.o.hub.gamelog.writeActions({ server: this.o.name, op: "tygem_out", worker: idx, cmd, hex: hex(b.slice(0, 240)) });
       await l.send(cmd, b);
       return;
