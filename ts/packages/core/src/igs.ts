@@ -785,8 +785,8 @@ export class IGS implements Adapter {
         if (!text) throw new Error("Nothing to send");
         if (!g || !this.mine.has(gid)) throw new Error("On IGS you can only talk to your opponent in your own game");
         if (g.phase === "finished") throw new Error("The game is over, so IGS won't pass on the message");
-        // 'say' goes to the opponent of our current game; with more than one game, say which
-        fail(await this.cmd(this.mine.size > 1 ? `say ${gid} ${text}` : `say ${text}`, 12000, gid));
+        // 'say' has no game number: it goes to the opponent of the game we're playing
+        fail(await this.cmd(`say ${text}`, 12000, gid));
         await this.addChat(gid, this.user?.username ?? "me", text);   // IGS doesn't echo our own line
         return null;
       }
