@@ -39,7 +39,7 @@ select,input{background:#262c35;color:var(--text);border:1px solid #3a4452;borde
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--dim)}
 h2{font-size:15px;margin:14px 2px 8px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .empty{color:var(--dim);text-align:center;padding:18px}
-#toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#2c3440;border:1px solid #3a4452;padding:10px 16px;border-radius:10px;max-width:92vw;z-index:50;display:none;box-shadow:0 6px 24px #0008}
+#toast{position:fixed;left:50%;top:calc(6px + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(44,52,64,.94);border:1px solid #3a4452;padding:5px 12px;border-radius:99px;font-size:13px;line-height:1.35;max-width:86vw;z-index:60;display:none;box-shadow:0 4px 14px #0006;pointer-events:none;text-align:center}
 #toast.ok{border-color:var(--accent)}#toast.bad{border-color:var(--bad);color:#ffc9c9}#toast.wait{border-color:var(--warn)}
 /* game view */
 #game{display:none}
@@ -101,7 +101,7 @@ nav#tabs button{display:flex;flex-direction:column;align-items:center;justify-co
 nav#tabs button.on{color:#7fd0bd;font-weight:600;border:0}
 nav#tabs svg{width:22px;height:22px;pointer-events:none}
 main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
-#toast{bottom:calc(84px + env(safe-area-inset-bottom))}
+
 .card{border-radius:16px}
 button.b{border-radius:12px;min-height:44px}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
@@ -1277,9 +1277,10 @@ function stars(n){ if(n===19)return[3,9,15]; if(n===13)return[3,6,9]; if(n===9)r
 
 function renderGame(){
   const g=S.game; if(!g||g.loading) return;
-  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""} · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""} · <a href="#" id="gai" style="color:var(--accent)">Analyze with AI</a>`;
-  $("#gai").onclick=e=>{ e.preventDefault(); if(S.game&&!S.game.loading) aiAnalyze(gameAiSrc(S.game)); };
-  $("#gsgf").onclick=e=>{ e.preventDefault(); saveSgf(S.game,"save"); };
+  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""}${myActive(g)?"":` · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""} · <a href="#" id="gai" style="color:var(--accent)">Analyze with AI</a>`}`;
+  $("#grev").hidden=myActive(g);
+  if($("#gai")) $("#gai").onclick=e=>{ e.preventDefault(); if(S.game&&!S.game.loading&&!myActive(S.game)) aiAnalyze(gameAiSrc(S.game)); };
+  if($("#gsgf")) $("#gsgf").onclick=e=>{ e.preventDefault(); saveSgf(S.game,"save"); };
   if($("#gshare")) $("#gshare").onclick=e=>{ e.preventDefault(); saveSgf(S.game,"share"); };
   const n=g.moves.length; if(S.view!=null && S.view>=n) S.view=null;
   const live=S.view==null, st=boardState(g, live?null:S.view); g._st=st;
@@ -1483,7 +1484,9 @@ async function saveText(name, text, how){
 }
 const canShare=()=>!!window.ConnorGoShareFile||!!(navigator.canShare&&matchMedia("(pointer:coarse)").matches);
 const sgfName=(server,id,b,w)=>{ const safe=x=>String(x||"").replace(/[^A-Za-z0-9_-]+/g,"").slice(0,20)||"player"; return `${server||"review"}-${id||Date.now().toString(36)}-${safe(b)}-vs-${safe(w)}.sgf`; };
-function saveSgf(g,how){ if(!g||g.loading) return; saveText(sgfName(g.server,g.id,g.black?.name,g.white?.name), gameSgf(g), how||"save"); }
+/* fair play: no review, game record or AI for your own game while it's still going */
+const myActive=g=>!!(g&&g.me&&!g.archived&&g.phase!=="finished");
+function saveSgf(g,how){ if(!g||g.loading||myActive(g)) return; saveText(sgfName(g.server,g.id,g.black?.name,g.white?.name), gameSgf(g), how||"save"); }
 
 /* ---------- score estimate without AI: influence (Bouzy 5/21) and a dead-group check ---------- */
 function influence(b,W,H){
@@ -1620,11 +1623,12 @@ function rvSync(rv,g){
   while(true){ const i=n.ch.findIndex(c=>c.main); if(i<0) break; n=n.ch[i]; k++; }
   let c=k? (n.c===2?1:2) : (g.initial_player==="white"?2:1);
   for(const m of (g.moves||[]).slice(k)){ const node={m:[m[0],m[1]],c,ch:[],mk:{},cm:"",main:true}; n.ch.push(node); n=node; c=3-c; }
-  rv.src=Object.assign(rv.src||{}, {n:(g.moves||[]).length, phase:g.phase, outcome:g.outcome||"", winner:g.winner||null,
+  rv.src=Object.assign(rv.src||{}, {n:(g.moves||[]).length, phase:g.phase, outcome:g.outcome||"", winner:g.winner||null, mine:!!g.me,
     live:!rv.src?.archived && g.phase!=="finished"});
 }
 function openReviewFromGame(g){
   if(!g||g.loading) return;
+  if(myActive(g)){ toast("Your game is still going: review it when it's over","wait",4000); return; }
   let rv=RV.list.find(r=>r.src&&r.src.server===g.server&&String(r.src.id)===String(g.id));
   if(!rv){
     rv=newReview({W:g.width,H:g.height,komi:g.komi??null,rules:g.rules||"",black:{name:g.black?.name||"Black",rank:g.black?.rank||""},
@@ -1756,6 +1760,13 @@ function renderReview(){
     return rvBind(null);
   }
   rvLiveSub(rv);
+  if(rv.src&&rv.src.mine&&rv.src.live){
+    el.innerHTML=chips+`<div class="card"><b>${esc(rv.black.name)} – ${esc(rv.white.name)}</b><div class="sub" style="margin:6px 0 10px">This is your own game and it's still going (move ${esc(rv.src.n??"")}). Its review, game record and AI analysis open when the game is over.</div>
+      <div class="actions"><button class="b pri" id="rvback">Return to game</button></div></div>`;
+    rvBind(null);
+    $("#rvback").onclick=()=>{ rvUnsub(); const {server,id}=rv.src; openGame(server,id); };
+    return;
+  }
   const pos=rvPos(rv), node=pos.node||rv.root, toPlay=node===rv.root?rv.firstColor:(node.c===2?1:2);
   const est=RV.est?estimateScore(pos.b,rv.W,rv.H,pos.caps,rv.komi,rv.rules):null;
   const src=rv.src||{}, mainLen=(()=>{ let n=rv.root,k=0; while(true){ const i=n.ch.findIndex(c=>c.main); if(i<0) return k; n=n.ch[i]; k++; } })();
@@ -1796,7 +1807,15 @@ function rvBind(rv,pos){
   $("#rvp").onclick=()=>rv.path.length&&rvGo(rv,rv.path.slice(0,-1));
   $("#rvn").onclick=()=>node.ch.length&&rvGo(rv,rv.path.concat(rvNext(node)));
   $("#rvl").onclick=()=>{ const p=rv.path.slice(); let n=node; while(n.ch.length){ const i=rvNext(n); p.push(i); n=n.ch[i]; } rvGo(rv,p); };
-  const sib=d=>{ if(!rv.path.length) return; const par=rvNode(rv,rv.path.slice(0,-1)), i=rv.path[rv.path.length-1]+d; if(i<0||i>=par.ch.length){ toast("No other variation here","wait"); return; } rvGo(rv,rv.path.slice(0,-1).concat(i)); };
+  // ▲/▼ cycle the variations at the nearest fork (wrapping last ↔ first), staying at the same move number where the line allows;
+  // at a fork with nothing chosen yet, they step into its variations
+  const sib=d=>{
+    for(let k=rv.path.length-1;k>=0;k--){ const par=rvNode(rv,rv.path.slice(0,k)); if(par.ch.length<2) continue;
+      const i=(rv.path[k]+d+par.ch.length)%par.ch.length, p=rv.path.slice(0,k).concat(i); let n=par.ch[i];
+      while(p.length<rv.path.length&&n.ch.length){ const j=rvNext(n); p.push(j); n=n.ch[j]; }
+      return rvGo(rv,p); }
+    if(node.ch.length>1) return rvGo(rv,rv.path.concat(d>0?0:node.ch.length-1));
+    toast("No variations here","wait",1500); };
   $("#rvup").onclick=()=>sib(-1); $("#rvdn").onclick=()=>sib(1);
   const mb=$("#rvmain"); if(mb) mb.onclick=()=>{ const p=[]; let n=rv.root; for(const i of rv.path){ const c=n.ch[i]; if(!c||!c.main) break; p.push(i); n=c; } rvGo(rv,p); };
   document.querySelectorAll("[data-rvk]").forEach(b=>b.onclick=()=>rvGo(rv,rv.path.concat(+b.dataset.rvk)));
