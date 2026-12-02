@@ -241,7 +241,7 @@ public class ConnorNetPlugin extends Plugin {
     public void saveFile(PluginCall call) {
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("application/octet-stream");
+        i.setType(call.getString("mime", "application/octet-stream"));
         i.putExtra(Intent.EXTRA_TITLE, call.getString("name", "game.sgf").replaceAll("[^A-Za-z0-9._ -]", "_"));
         startActivityForResult(call, i, "saveFileResult");
     }
@@ -256,13 +256,39 @@ public class ConnorNetPlugin extends Plugin {
         android.net.Uri uri = result.getData().getData();
         try (OutputStream o = getContext().getContentResolver().openOutputStream(uri, "wt")) {
             if (o == null) throw new IOException("the folder didn't open");
-            o.write(call.getString("text", "").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            o.write(fileBytes(call));
             JSObject ret = new JSObject();
             ret.put("uri", uri.toString());
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("couldn't save the file: " + e.getMessage());
         }
+    }
+
+    /** The file's bytes: base64 "b64" (a picture) when given, else the UTF-8 "text" (a game record). */
+    private static byte[] fileBytes(PluginCall call) {
+        String b = call.getString("b64", null);
+        if (b != null && !b.isEmpty()) return android.util.Base64.decode(b, android.util.Base64.DEFAULT);
+        return call.getString("text", "").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private android.speech.tts.TextToSpeech tts;
+    private boolean ttsReady;
+
+    /** Say a short phrase (the byo-yomi countdown) with the phone's own text-to-speech. */
+    @PluginMethod
+    public void speak(PluginCall call) {
+        String text = call.getString("text", "");
+        if (text.isEmpty() || text.length() > 200) { call.resolve(); return; }
+        if (tts == null) {
+            tts = new android.speech.tts.TextToSpeech(getContext(), status -> {
+                ttsReady = status == android.speech.tts.TextToSpeech.SUCCESS;
+                if (ttsReady) tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "cg");
+            });
+        } else if (ttsReady) {
+            tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "cg");
+        }
+        call.resolve();
     }
 
     /** Hand a small text file (a game record) to Android's share sheet: Drive, Files, email, a Go app... */
@@ -275,7 +301,7 @@ public class ConnorNetPlugin extends Plugin {
             java.io.File dir = new java.io.File(getContext().getCacheDir(), "share");
             dir.mkdirs();
             java.io.File f = new java.io.File(dir, name);
-            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(fileBytes(call)); }
             android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
             Intent send = new Intent(Intent.ACTION_SEND);
             send.setType(mime);

@@ -4,6 +4,7 @@
  *   core -> page:  {"ev": "status"|"games"|"game"|"move"|"clock"|"phase"|"removed"|"seeks"|"bots"|"gameerror"|"notice", ...}
  * On desktop these travel over the /ws WebSocket; in the phone app they are plain function calls.
  */
+import { ogsPublic } from "./public";
 import type { Platform } from "./platform";
 import { Store } from "./store";
 import { errText, rankStr, withTimeout, type Json } from "./util";
@@ -185,6 +186,8 @@ export class Hub {
         this.gamelog.client(req.server, req.game_id, String(req.text ?? "").slice(0, 500), req.extra);
       } else if (op === "status") {
         res = this.status();
+      } else if (op === "ogs_public") {
+        res = await ogsPublic(this, req.path);
       } else if (op === "take_back") {
         // the page is on screen: this device is the one in use, so it takes back accounts another device had
         this.foregroundAt = Date.now();

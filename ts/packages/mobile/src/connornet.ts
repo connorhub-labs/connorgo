@@ -17,9 +17,11 @@ export interface ConnorNetPlugin {
   /** Keep the connections up for a while after the app goes to the background (Android foreground service). */
   keepAlive(o: { on: boolean; text?: string }): Promise<void>;
   /** Android: a text file (a game record) to the share sheet. */
-  shareFile(o: { name: string; text: string; mime?: string }): Promise<void>;
+  shareFile(o: { name: string; text: string; mime?: string; b64?: string }): Promise<void>;
   /** Android: save a text file where the person picks (file picker). Rejects with code CANCELLED if they back out. */
-  saveFile(o: { name: string; text: string }): Promise<{ uri: string }>;
+  saveFile(o: { name: string; text: string; b64?: string; mime?: string }): Promise<{ uri: string }>;
+  /** Android: say a short phrase with the phone's text-to-speech. */
+  speak(o: { text: string }): Promise<void>;
   addListener(ev: "ws" | "tcp", fn: (e: NetEvent) => void): Promise<PluginListenerHandle>;
 }
 

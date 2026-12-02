@@ -40,6 +40,9 @@ label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--di
 h2{font-size:15px;margin:14px 2px 8px;color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .empty{color:var(--dim);text-align:center;padding:18px}
 #toast{position:fixed;left:50%;top:calc(6px + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(44,52,64,.94);border:1px solid #3a4452;padding:5px 12px;border-radius:99px;font-size:13px;line-height:1.35;max-width:86vw;z-index:60;display:none;box-shadow:0 4px 14px #0006;pointer-events:none;text-align:center}
+body.nocoords text[fill="#5a4320"]{display:none}
+body.flatstones circle[fill="url(#gk)"],body.flatstones circle[fill="url(#rgk)"]{fill:#151515}
+body.flatstones circle[fill="url(#gw)"],body.flatstones circle[fill="url(#rgw)"]{fill:#f4f4f0;stroke:#777;stroke-width:.8}
 #toast.ok{border-color:var(--accent)}#toast.bad{border-color:var(--bad);color:#ffc9c9}#toast.wait{border-color:var(--warn)}
 /* game view */
 #game{display:none}
@@ -148,7 +151,7 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
   <button data-t="games" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
   <button data-t="play"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="12" r="5"/><circle cx="16" cy="12" r="5"/></svg>Play</button>
   <button data-t="watch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Watch</button>
-  <button data-t="review"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h12v12H4z"/><path d="M4 10h12M10 4v12"/><circle cx="17" cy="17" r="3.5"/><path d="M19.5 19.5L22 22"/></svg>Review</button>
+  <button data-t="review"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h12v12H4z"/><path d="M4 10h12M10 4v12"/><circle cx="17" cy="17" r="3.5"/><path d="M19.5 19.5L22 22"/></svg>Study</button>
   <button data-t="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>Me</button>
 </nav>
 <div id="playseg" hidden><div class="seg" role="tablist" aria-label="Opponent"><button data-pm="people" role="tab">People</button><button data-pm="bots" role="tab">Bots</button></div></div>
@@ -647,7 +650,7 @@ function meExtras(){
   return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
       <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div>
       <div class="row" style="margin-top:12px"><div class="grow"><b>AI analysis</b><div class="sub">Where "Analyze with AI" sends a game: ${esc(aiLabel(aiPref()))}</div></div>
-      <button class="b" id="maich">Change</button></div></div>
+      <button class="b" id="maich">Change</button></div>${lookCard()}</div>
     <div class="sect">Another device</div>${copyCard()}
     `+reportCard();
 }
@@ -751,6 +754,7 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   document.querySelectorAll("#v-profile [data-save]").forEach(b=>b.onclick=()=>saveLogin(b.dataset.save,false,b));
   document.querySelectorAll("#v-profile [data-del]").forEach(b=>b.onclick=()=>{ if(confirm("Remove the saved "+LABEL[b.dataset.del]+" login?")) saveLogin(b.dataset.del,true,b); });
   bindAltLogins();
+  bindLook();
   const s=$("#msnd"); if(s) s.onclick=()=>{ SND.on=!SND.on; try{localStorage.setItem("cg_snd",SND.on?"1":"0")}catch(e){} sndButton(); s.classList.toggle("on",SND.on); s.setAttribute("aria-checked",SND.on); if(SND.on){ sndCtx(); play("stone"); } };
 }
 async function loadProfiles(loud){
@@ -934,7 +938,7 @@ function renderPlay(){
       <div class="actions"><button class="b pri" id="post">Put me up for a game</button></div></div>`;
   else if(k==="tygem") top=`<div class="card"><b>Play people on Tygem</b><div class="sub" style="margin-bottom:8px">Pick the settings, then tap <b>Challenge</b> next to a player. Challenges from others show at the top for only a few seconds — Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.</div>${formHTML("s_")}</div>`;
   else top=`<div class="card"><b>DGS waiting room</b><div class="sub">Turn-based game offers. Tap Join to start one. (New offers can only be posted on dragongoserver.net.)</div></div>`;
-  el.innerHTML=srvNote(k,true)+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
+  el.innerHTML=srvNote(k,true)+localPlayCard()+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
       ${k==="igs"||k==="tygem"?igsFilterHTML():""}<div class="row" style="gap:8px;margin-bottom:8px${k==="igs"||k==="tygem"?";display:none":""}"><select id="fs"><option value="all">All sizes</option>${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select>
       ${k==="ogs"||k==="kgs"?`<select id="fsp"><option value="all">All speeds</option><option>live</option><option>blitz</option><option>rapid</option><option>correspondence</option></select>`:""}
       ${PULL.has(k)&&k!=="igs"?`<button class="b" id="sref">Refresh</button>`:""}</div>
@@ -1277,9 +1281,10 @@ function stars(n){ if(n===19)return[3,9,15]; if(n===13)return[3,6,9]; if(n===9)r
 
 function renderGame(){
   const g=S.game; if(!g||g.loading) return;
-  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""}${myActive(g)?"":` · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""} · <a href="#" id="gai" style="color:var(--accent)">Analyze with AI</a>`}`;
+  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""}${myActive(g)?"":` · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""} · <a href="#" id="gai" style="color:var(--accent)">Analyze with AI</a> · <a href="#" id="gpic" style="color:var(--accent)">Picture</a>`}`;
   $("#grev").hidden=myActive(g);
   if($("#gai")) $("#gai").onclick=e=>{ e.preventDefault(); if(S.game&&!S.game.loading&&!myActive(S.game)) aiAnalyze(gameAiSrc(S.game)); };
+  if($("#gpic")) $("#gpic").onclick=e=>{ e.preventDefault(); const sv=document.querySelector("#boardwrap svg"); saveBoardPicture(sv,`${(LABEL[g.server]||g.server).replace(/[^A-Za-z0-9]+/g,"")}-${g.id}-move${(g.moves||[]).length}.png`,"save"); };
   if($("#gsgf")) $("#gsgf").onclick=e=>{ e.preventDefault(); saveSgf(S.game,"save"); };
   if($("#gshare")) $("#gshare").onclick=e=>{ e.preventDefault(); saveSgf(S.game,"share"); };
   const n=g.moves.length; if(S.view!=null && S.view>=n) S.view=null;
@@ -1749,11 +1754,360 @@ function rvTreeSvg(rv){
   return s+"</svg>";
 }
 const RV_TOOLS=[["play","Play"],["TR","△"],["SQ","□"],["CR","○"],["MA","✕"],["LB:A","A"],["LB:1","1"],["erase","Erase"]];
-function renderReview(){
+/* ---------- board look: wood, stones, coordinates (kept on this device) ---------- */
+const LOOK={board:"wood",stones:"shell",coords:true,voice:true};
+try{ Object.assign(LOOK,JSON.parse(localStorage.getItem("cg_look")||"{}")); }catch(e){}
+const BOARDS={wood:["Wood","#dcb36b","#c99a4e"],light:["Light kaya","#ebcd92","#d8b26f"],dark:["Dark wood","#b98a4a","#9b7038"],green:["Green","#86a982","#6f9369"],gray:["Gray","#b9bcc2","#a2a6ad"]};
+function applyLook(){
+  const b=BOARDS[LOOK.board]||BOARDS.wood, r=document.documentElement.style;
+  r.setProperty("--wood",b[1]); r.setProperty("--wood2",b[2]);
+  document.body.classList.toggle("nocoords",!LOOK.coords); document.body.classList.toggle("flatstones",LOOK.stones==="flat");
+}
+function setLook(k,v){ LOOK[k]=v; try{ localStorage.setItem("cg_look",JSON.stringify(LOOK)); }catch(e){} applyLook(); }
+applyLook();
+function lookCard(){
+  return `<div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><div class="grow"><b>Board</b><div class="sub">How boards look everywhere</div></div>
+    <select id="lkboard" aria-label="Board colour">${Object.entries(BOARDS).map(([k,[l]])=>`<option value="${k}"${LOOK.board===k?" selected":""}>${l}</option>`).join("")}</select>
+    <select id="lkstones" aria-label="Stones"><option value="shell"${LOOK.stones!=="flat"?" selected":""}>Shell and slate</option><option value="flat"${LOOK.stones==="flat"?" selected":""}>Flat stones</option></select></div>
+    <div class="row" style="margin-top:12px"><div class="grow"><b>Coordinates</b><div class="sub">Letters and numbers round the board</div></div>
+    <button class="sw${LOOK.coords?" on":""}" id="lkcoords" role="switch" aria-checked="${LOOK.coords}" aria-label="Coordinates"></button></div>
+    <div class="row" style="margin-top:12px"><div class="grow"><b>Voice countdown</b><div class="sub">Says the last 10 seconds of your byo-yomi out loud</div></div>
+    <button class="sw${LOOK.voice?" on":""}" id="lkvoice" role="switch" aria-checked="${LOOK.voice}" aria-label="Voice countdown"></button></div>`;
+}
+function bindLook(){
+  const b=$("#lkboard"); if(!b) return;
+  b.onchange=e=>{ setLook("board",e.target.value); toast("Board look saved ✓","ok"); };
+  $("#lkstones").onchange=e=>{ setLook("stones",e.target.value); toast("Stones saved ✓","ok"); };
+  $("#lkcoords").onclick=()=>{ setLook("coords",!LOOK.coords); renderProfile(); };
+  $("#lkvoice").onclick=()=>{ setLook("voice",!LOOK.voice); renderProfile(); if(LOOK.voice) speak("Voice on"); };
+}
+
+/* ---------- voice countdown for byo-yomi (your own clock only) ---------- */
+function speak(t){
+  try{ if(window.ConnorGoSpeak){ window.ConnorGoSpeak(String(t)); return; }
+    if("speechSynthesis" in window){ const u=new SpeechSynthesisUtterance(String(t)); u.rate=1.15; speechSynthesis.cancel(); speechSynthesis.speak(u); } }catch(e){}
+}
+function secsLeft(cl,color){
+  const t=cl&&cl[color]; if(!t||t.text!=null) return null;
+  let main=t.main, periods=t.periods, pt=t.period_time;
+  if(main==null&&!periods) return null;
+  if(cl.to_move===color&&!cl.paused&&cl.last_move){ const el=(cl.elapsed||0)+(Date.now()-(cl._recv||Date.now()))/1000; main-=el;
+    while(main<0&&periods>0&&pt){ main+=pt; periods--; if(main<0&&periods===0){ main=0; break; } } }
+  return {main,inByo:!!(t.periods&&(t.main<=0||main<=pt+0.5))};
+}
+let lastSpoken="";
+setInterval(()=>{
+  const g=S.game; if(!LOOK.voice||!g||g.loading||g.phase!=="play"||!g.me||!g.clock||g.clock.to_move!==g.me) return;
+  const s=secsLeft(g.clock,g.me); if(!s||!(s.inByo||s.main<=10)) return;
+  const n=Math.ceil(s.main); if(n<1||n>10) return;
+  const key=`${g.server}/${g.id}/${(g.moves||[]).length}/${n}`; if(key===lastSpoken) return; lastSpoken=key; speak(n);
+},250);
+
+/* ---------- a picture of the board (PNG): for chats and forums ---------- */
+async function boardPng(svg){
+  const cs=getComputedStyle(document.documentElement), v=k=>cs.getPropertyValue(k).trim();
+  let src=new XMLSerializer().serializeToString(svg).replace(/var\(--(wood2?|accent|warn|bad|text|panel|line)\)/g,(m,k)=>v("--"+k)||"#dcb36b");
+  if(!/xmlns=/.test(src)) src=src.replace("<svg","<svg xmlns=\"http://www.w3.org/2000/svg\"");
+  if(LOOK.stones==="flat") src=src.replace(/url\(#r?gk\)/g,"#151515").replace(/url\(#r?gw\)/g,"#f4f4f0");
+  const vb=svg.viewBox.baseVal, scale=Math.min(3,1600/Math.max(vb.width,1)), w=Math.round(vb.width*scale), h=Math.round(vb.height*scale);
+  src=src.replace("<svg",`<svg width="${w}" height="${h}"`);
+  const img=new Image(), url=URL.createObjectURL(new Blob([src],{type:"image/svg+xml"}));
+  await new Promise((ok,bad)=>{ img.onload=ok; img.onerror=()=>bad(new Error("couldn't draw the board")); img.src=url; });
+  const cv=document.createElement("canvas"); cv.width=w; cv.height=h; cv.getContext("2d").drawImage(img,0,0,w,h); URL.revokeObjectURL(url);
+  return cv.toDataURL("image/png").split(",")[1];
+}
+async function saveBoardPicture(svg,name,how){
+  if(!svg) return;
+  toast("Drawing the picture…","wait",0);
+  try{ const b64=await boardPng(svg); await saveBinary(name,b64,"image/png",how||"save"); }
+  catch(e){ toast("Couldn't make the picture: "+(e.message||e),"bad",6000); }
+}
+async function saveBinary(name,b64,mime,how){
+  try{
+    if(how==="share"&&window.ConnorGoShareFile){ await window.ConnorGoShareFile(name,"",mime,b64); toast("Pick where to send it ✓","ok"); return; }
+    if(window.ConnorGoSaveFile){ await window.ConnorGoSaveFile(name,"",b64,mime); toast("Saved "+name+" ✓","ok",5000); return; }
+    const bin=atob(b64), arr=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+    const file=new File([arr],name,{type:mime});
+    if(how==="share"&&navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file],title:name}); toast("Shared ✓","ok"); return; }
+    const a=document.createElement("a"); a.href=URL.createObjectURL(file); a.download=name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000); toast("Saved "+name+" ✓","ok",5000);
+  }catch(e){ if(e&&(e.name==="AbortError"||e.code==="CANCELLED"||/not saved|cancel/i.test(e.message||""))) toast("Not saved","wait",3000); else toast("Couldn't save it: "+(e.message||e),"bad",6000); }
+}
+
+/* ---------- play on this device: two people on one phone, or the practice bot (no AI, offline) ---------- */
+function localPlayCard(){
+  return `<div class="card"><b>Play on this device</b><div class="sub" style="margin:4px 0 8px">No server, no account: the game stays on this phone or computer.</div>
+    <div class="grid2"><label class="f">Board<select id="lp_size"><option value="9">9×9</option><option value="13">13×13</option><option value="19">19×19</option></select></label>
+    <label class="f">You play<select id="lp_color"><option value="1">Black</option><option value="2">White</option></select></label></div>
+    <div class="actions"><button class="b pri" data-lp="two">Two players, one device</button><button class="b" data-lp="bot">Practice bot</button>${window.ConnorGoNet?`<button class="b" data-lp="wifi">Two phones on Wi-Fi</button>`:""}</div>
+    <div class="sub">The practice bot is a simple rule-based player (not an AI): good for trying ideas, easy to beat.</div></div>`;
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-lp]"); if(!b) return;
+  const n=+($("#lp_size")?.value||9), me=+($("#lp_color")?.value||1), kind=b.dataset.lp;
+  if(kind==="wifi") return wifiStart(n,me);
+  startLocal(n,kind,me);
+});
+function startLocal(n,kind,me,extra){
+  const komi=n===19?6.5:n===13?6.5:5.5;
+  const rv=newReview({W:n,H:n,komi,rules:"japanese",title:kind==="bot"?`Bot ${n}×${n}`:kind==="net"?`Wi-Fi ${n}×${n}`:`Local ${n}×${n}`,
+    black:{name:kind==="bot"?(me===1?"You":"Practice bot"):kind==="net"?(me===1?"You":"Friend"):"Black",rank:""},
+    white:{name:kind==="bot"?(me===2?"You":"Practice bot"):kind==="net"?(me===2?"You":"Friend"):"White",rank:""},
+    local:Object.assign({kind,me,over:false,result:"",passes:0,dead:[]},extra||{})});
+  rvAdd(rv); RV.mode="reviews"; showTab("review");
+  if(kind==="bot"&&me===2) setTimeout(()=>botTurn(rv),400);
+  return rv;
+}
+const rvToPlay=(rv,node)=>node===rv.root?rv.firstColor:(node.c===2?1:2);
+function koBlocked(rv,path,m){
+  // simple ko: the move may not bring back the position before the opponent's last move
+  if(path.length<2) return false;
+  const after=rvPos(rv,path.concat(-1)), before=rvPos(rv,path.slice(0,-1));
+  return JSON.stringify(after.b)===JSON.stringify(before.b);
+}
+function localMove(rv,m){
+  const node=rvNode(rv), c=rvToPlay(rv,node), pos=rvPos(rv), L=rv.local;
+  if(L.over) return false;
+  if(m[0]>=0){
+    if(pos.b[m[1]][m[0]]){ toast("That point is taken","wait",1500); return false; }
+    const child={m,c,ch:[],mk:{},cm:"",main:true}; node.ch.push(child);
+    const p=rv.path.concat(node.ch.length-1), after=rvPos(rv,p);
+    if(!after.b[m[1]][m[0]]){ node.ch.pop(); toast("That move would capture itself","wait",1500); return false; }
+    if(p.length>=2&&JSON.stringify(after.b)===JSON.stringify(rvPos(rv,p.slice(0,-2)).b)){ node.ch.pop(); toast("Ko: play somewhere else first","wait",2000); return false; }
+    rv.path=p; L.passes=0;
+  } else {
+    node.ch.push({m:[-1,-1],c,ch:[],mk:{},cm:"",main:true}); rv.path=rv.path.concat(node.ch.length-1); L.passes++;
+    if(L.passes>=2) localEnd(rv);
+  }
+  rvSave(); return true;
+}
+function localEnd(rv,resigned){
+  const L=rv.local; L.over=true;
+  if(resigned){ L.result=`${resigned===1?"White":"Black"} wins by resignation`; }
+  else { const e=localScore(rv); L.result=`${e.lead>0?"Black":"White"} wins by ${Math.abs(e.lead).toFixed(1)} (counted here; tap stones to mark them dead or alive)`; }
+  rv.src=Object.assign(rv.src||{},{sgfRE:resigned?(resigned===1?"W+R":"B+R"):""});
+  if(L.kind==="net"&&L.conn) netSend(rv,{t:"end",result:L.result,resigned:resigned||0});
+}
+function localScore(rv){
+  const pos=rvPos(rv), b=pos.b.map(r=>r.slice()), caps={...pos.caps}, L=rv.local;
+  for(const k of L.dead||[]){ const [x,y]=k.split(",").map(Number); if(!b[y]?.[x]) continue; const col=b[y][x], g=group(b,x,y,rv.W,rv.H); g.st.forEach(([a,d])=>b[d][a]=0); caps[3-col]+=g.st.length; }
+  return estimateScore(b,rv.W,rv.H,caps,rv.komi,rv.rules);
+}
+function botTurn(rv){
+  const L=rv.local; if(!L||L.over||L.kind!=="bot") return;
+  const node=rvNode(rv), c=rvToPlay(rv,node); if(c===L.me) return;
+  const m=botMove(rv,c); localMove(rv,m);
+  if(m[0]<0&&!L.over) toast("The bot passes","wait",2500);
+  if(S.tab==="review") renderReview();
+}
+/* the practice bot: plain rules of thumb, no search and no neural net */
+function botMove(rv,c){
+  const W=rv.W,H=rv.H,pos=rvPos(rv),b=pos.b,opp=3-c,n=pos.n,stones=b.flat().filter(Boolean).length,last=pos.last;
+  const node=rvNode(rv), oppPassed=node!==rv.root&&node.m&&node.m[0]<0;
+  let best=null,bestS=-1e9;
+  const corners=W>=13?[[3,3],[W-4,3],[3,H-4],[W-4,H-4],[2,3],[3,2],[W-3,3],[W-4,2],[2,H-4],[3,H-3],[W-3,H-4],[W-4,H-3]]:[[2,2],[W-3,2],[2,H-3],[W-3,H-3],[Math.floor(W/2),Math.floor(H/2)]];
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    if(b[y][x]) continue;
+    const ns=nb(x,y,W,H);
+    // never fill our own eye
+    if(ns.every(([a,d])=>b[d][a]===c)){ const diag=[[x-1,y-1],[x+1,y-1],[x-1,y+1],[x+1,y+1]].filter(([a,d])=>a>=0&&d>=0&&a<W&&d<H); const bad=diag.filter(([a,d])=>b[d][a]===opp).length; if(bad<=(diag.length<4?0:1)) continue; }
+    const t=b.map(r=>r.slice()); t[y][x]=c; let cap=0, savedAtari=0, ataris=0;
+    for(const [a,d] of ns) if(b[d][a]===c){ const g0=group(b,a,d,W,H); if(g0.libs===1) savedAtari+=g0.st.length; }
+    for(const [a,d] of ns) if(t[d][a]===opp){ const g=group(t,a,d,W,H); if(!g.libs){ cap+=g.st.length; g.st.forEach(([u,w])=>t[w][u]=0); } else if(g.libs===1) ataris+=g.st.length; }
+    const me=group(t,x,y,W,H); if(!me.libs) continue;                      // suicide
+    if(cap===1&&me.st.length===1&&n>=1){ const prev=rvPos(rv,rv.path.slice(0,-1)); if(JSON.stringify(t)===JSON.stringify(prev.b)) continue; }   // ko
+    let s=cap*100+ataris*22+me.libs*2+Math.random()*6;
+    if(savedAtari&&me.libs>=2) s+=60*savedAtari+me.libs*5;
+    if(me.libs===1&&!cap) s-=90*me.st.length;
+    if(me.libs===2&&!cap&&me.st.length>3) s-=10;
+    const edge=Math.min(x,y,W-1-x,H-1-y);
+    if(stones<W*1.5){ if(edge===0) s-=30; else if(edge===1) s-=12; if(corners.some(([a,d])=>a===x&&d===y)&&ns.every(([a,d])=>!b[d][a])) s+=35; }
+    else if(edge===0&&!cap&&!ataris) s-=8;
+    if(last&&Math.abs(last[0]-x)+Math.abs(last[1]-y)<=2) s+=9;
+    let near=0; for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++){ const a=x+dx,d=y+dy; if(a>=0&&d>=0&&a<W&&d<H&&b[d][a]) near++; }
+    s+=Math.min(near,4)*2; if(near===0&&stones>W*1.5) s-=6;
+    if(s>bestS){ bestS=s; best=[x,y]; }
+  }
+  if(!best||bestS<-40) return [-1,-1];
+  if(oppPassed){ const e=estimateScore(b,W,H,pos.caps,rv.komi,rv.rules); if((c===1?e.lead:-e.lead)>0&&bestS<25) return [-1,-1]; }
+  return best;
+}
+function renderLocalGame(el,chips,rv){
+  const L=rv.local, pos=rvPos(rv), node=pos.node||rv.root, c=rvToPlay(rv,node);
+  const est=L.over&&!L.resigned?localScore(rv):null;
+  const turn=L.over?esc(L.result):L.kind==="two"?`${c===1?"Black":"White"} to play`:c===L.me?`Your move (${c===1?"Black":"White"})`:L.kind==="bot"?"The bot is thinking…":"Your friend's move";
+  el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><b>${esc(rv.black.name)} (B) – ${esc(rv.white.name)} (W)</b>
+      <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":"Two phones on Wi-Fi"+(L.conn?" · connected":" · not connected")} · komi ${esc(rv.komi)} · move ${pos.n} · captures B ${pos.caps[1]} W ${pos.caps[2]}</div>
+      <div style="margin-top:6px;font-weight:600">${turn}</div></div>
+    <div id="rvboard">${rvBoardSvg(rv,pos,est)}</div>
+    <div class="actions">${L.over?`<button class="b pri" id="lpagain">Play again</button><button class="b" id="lpreview">Review this game</button>`:
+      `<button class="b" id="lppass">Pass</button>${L.kind!=="net"?`<button class="b" id="lpundo">Undo</button>`:""}<button class="b danger" id="lpres">Resign</button>`}
+      <button class="b" id="rvpic">Picture</button></div>`;
+  const mine=()=>!L.over&&(L.kind==="two"||c===L.me);
+  $("#rhit").onclick=ev=>{ const svg=$("#rsvg"), pt=svg.createSVGPoint(); pt.x=ev.clientX; pt.y=ev.clientY; const q=pt.matrixTransform(svg.getScreenCTM().inverse());
+    const x=Math.round((q.x-30)/30), y=Math.round((q.y-30)/30); if(x<0||y<0||x>=rv.W||y>=rv.H) return;
+    if(L.over&&!L.resigned){ if(!pos.b[y][x]) return; const k=x+","+y, g=group(pos.b,x,y,rv.W,rv.H), keys=g.st.map(([a,d])=>a+","+d);
+      L.dead=(L.dead||[]).some(d=>keys.includes(d))?L.dead.filter(d=>!keys.includes(d)):(L.dead||[]).concat(k);
+      const e=localScore(rv); L.result=`${e.lead>0?"Black":"White"} wins by ${Math.abs(e.lead).toFixed(1)} (counted here; tap stones to mark them dead or alive)`; rvSave(); return renderReview(); }
+    if(!mine()) return toast(L.kind==="bot"?"Wait for the bot":"Wait for your friend's move","wait",1500);
+    if(localMove(rv,[x,y])){ if(L.kind==="net") netSend(rv,{t:"move",m:[x,y],n:pos.n+1}); renderReview(); if(L.kind==="bot") setTimeout(()=>botTurn(rv),350); } };
+  const by=id=>$("#"+id);
+  if(by("lppass")) by("lppass").onclick=()=>{ if(!mine()) return; if(localMove(rv,[-1,-1])){ if(L.kind==="net") netSend(rv,{t:"move",m:[-1,-1],n:pos.n+1}); renderReview(); if(L.kind==="bot") setTimeout(()=>botTurn(rv),350); } };
+  if(by("lpundo")) by("lpundo").onclick=()=>{ if(!rv.path.length) return; const steps=L.kind==="bot"&&rv.path.length>=2&&c===L.me?2:1;
+    for(let i=0;i<steps;i++){ const par=rvNode(rv,rv.path.slice(0,-1)); par.ch.splice(rv.path[rv.path.length-1],1); rv.path=rv.path.slice(0,-1); } L.passes=0; rvSave(); renderReview(); };
+  if(by("lpres")) by("lpres").onclick=()=>{ if(!confirm("Resign this game?")) return; const loser=L.kind==="two"?c:L.me; L.resigned=loser; localEnd(rv,loser); rvSave(); renderReview(); };
+  if(by("lpagain")) by("lpagain").onclick=()=>{ if(L.kind==="net") return toast("Start a new Wi-Fi game from Play","wait",3000); startLocal(rv.W,L.kind,L.me); };
+  if(by("lpreview")) by("lpreview").onclick=()=>{ rv.local=null; rv.title=(rv.title||"")+" (review)"; rvSave(); renderReview(); };
+  by("rvpic").onclick=()=>saveBoardPicture($("#rsvg"),`connorgo-${rv.W}x${rv.H}-move${pos.n}.png`,"save");
+  if(L.kind==="bot"&&!L.over&&c!==L.me) setTimeout(()=>botTurn(rv),400);
+}
+
+/* ---------- problems (tsumego) from OGS's public puzzle collections ---------- */
+const PZ={level:"all",list:null,coll:null,puz:null,rv:null,tree:null,node:null,state:"",msg:"",summary:null};
+const pzStore=()=>{ try{ return JSON.parse(localStorage.getItem("cg_pz")||"{}"); }catch(e){ return {}; } };
+const pzSave=v=>{ try{ localStorage.setItem("cg_pz",JSON.stringify(v)); }catch(e){} };
+const pzRank=r=>r==null?"":r>=30?`${r-29}d`:`${30-r}k`;
+function pzStreak(){ const s=pzStore(); return s.streak||0; }
+function pzSolved(id){
+  const s=pzStore(); s.solved=s.solved||{}; const first=!s.solved[id]; s.solved[id]=Date.now();
+  const today=new Date().toISOString().slice(0,10), yest=new Date(Date.now()-864e5).toISOString().slice(0,10);
+  if(s.lastDay!==today){ s.streak=s.lastDay===yest?(s.streak||0)+1:1; s.lastDay=today; }
+  pzSave(s); return first;
+}
+async function ogsGet(path){ return await call("ogs_public",{path}); }
+async function renderProblems(el,head){
+  if(!PZ.list){ el.innerHTML=head+`<div class="empty">Loading problem collections from OGS…</div>`;
+    try{ const d=await ogsGet("/api/v1/puzzles/collections/?page_size=100&ordering=-rating"); PZ.list=(d.results||[]).filter(c=>c.puzzle_count>0); }
+    catch(e){ el.innerHTML=head+`<div class="empty">Couldn't load the problems: ${esc(e.message||e)}.<div style="margin-top:8px"><button class="b" id="pzretry">Try again</button></div></div>`; $("#pzretry").onclick=()=>renderStudy(); return; } }
+  if(PZ.puz) return renderPuzzle(el,head);
+  const lv={all:[0,99],beginner:[0,14],intermediate:[10,24],advanced:[22,99]}[PZ.level], s=pzStore(), solvedN=Object.keys(s.solved||{}).length;
+  const list=PZ.list.filter(c=>(c.max_rank??0)>=lv[0]&&(c.min_rank??0)<=lv[1]);
+  el.innerHTML=head+`<div class="card" style="padding:10px 12px"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b>Problems</b><div class="sub">${solvedN} solved · ${pzStreak()} day streak${s.lastDay===new Date().toISOString().slice(0,10)?" · done today ✓":""}</div></div>
+      <button class="b pri" id="pzdaily">Today's problem</button></div>
+      <div class="seg" role="radiogroup" aria-label="Level" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px">${[["all","All"],["beginner","Beginner"],["intermediate","Middle"],["advanced","Strong"]].map(([k,l])=>`<button data-pzl="${k}" role="radio" aria-checked="${PZ.level===k}" class="${PZ.level===k?"on":""}">${l}</button>`).join("")}</div>
+      <div class="sub" style="margin-top:6px">Collections made by OGS players, best rated first. Problems are played on ConnorGo; nothing is sent to OGS.</div></div>
+    ${list.slice(0,60).map(c=>`<div class="card game" data-pzc="${c.id}" style="cursor:pointer"><b>${esc(c.name)}</b><div class="sub">${esc(c.puzzle_count)} problems · ${esc(pzRank(c.min_rank))}${c.max_rank!==c.min_rank?"–"+esc(pzRank(c.max_rank)):""} · ★ ${Number(c.rating||0).toFixed(1)} · by ${esc(c.owner?.username||"")}</div></div>`).join("")||`<div class="empty">No collections at this level.</div>`}`;
+  el.querySelectorAll("[data-pzl]").forEach(b=>b.onclick=()=>{ PZ.level=b.dataset.pzl; renderStudy(); });
+  el.querySelectorAll("[data-pzc]").forEach(b=>b.onclick=()=>pzOpenCollection(+b.dataset.pzc));
+  $("#pzdaily").onclick=()=>{ const pool=list.length?list:PZ.list, day=Math.floor(Date.now()/864e5), c=pool[day%pool.length]; pzOpenCollection(c.id,day); };
+}
+async function pzOpenCollection(cid,seed){
+  toast("Opening the collection…","wait",0);
+  try{ const d=await ogsGet(`/api/v1/puzzles/?collection=${cid}&page_size=100`); const ids=(d.results||[]).map(p=>p.id); if(!ids.length) throw new Error("it's empty");
+    PZ.coll={id:cid,ids,name:(PZ.list||[]).find(c=>c.id===cid)?.name||"Problems"};
+    const s=pzStore(), next=seed!=null?ids[seed%ids.length]:(ids.find(i=>!(s.solved||{})[i])??ids[0]); await pzOpen(next); toast("","ok",1); }
+  catch(e){ toast("Couldn't open it: "+(e.message||e),"bad",6000); }
+}
+async function pzOpen(id){
+  const d=await ogsGet(`/api/v1/puzzles/${id}`), p=d.puzzle||{};
+  const W=+p.width||19, H=+p.height||19, pts=s=>{ const o=[]; for(let i=0;i+1<String(s||"").length;i+=2) o.push([s.charCodeAt(i)-97,s.charCodeAt(i+1)-97]); return o.filter(([x,y])=>x>=0&&y>=0&&x<W&&y<H); };
+  PZ.puz={id,name:d.name||p.name||"Problem",desc:p.puzzle_description||"",rank:d.rank,type:p.puzzle_type||"",first:p.initial_player==="white"?2:1};
+  PZ.rv=newReview({W,H,initial:{black:pts(p.initial_state?.black),white:pts(p.initial_state?.white)},firstColor:PZ.puz.first});
+  PZ.tree=p.move_tree||{}; PZ.node=PZ.tree; PZ.state=""; PZ.msg="";
+  pzApplyMarks();
+  // show only the part of the board the problem is about
+  let x0=W,y0=H,x1=-1,y1=-1; const take=(x,y)=>{ if(x<0||y<0) return; x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); };
+  for(const [x,y] of PZ.rv.initial.black.concat(PZ.rv.initial.white)) take(x,y);
+  const walk=(n,d)=>{ if(!n||d>40) return; take(n.x,n.y); for(const c of n.branches||[]) walk(c,d+1); }; walk(PZ.tree,0);
+  if(x1<0){ x0=0;y0=0;x1=W-1;y1=H-1; }
+  x0=Math.max(0,x0-2); y0=Math.max(0,y0-2); x1=Math.min(W-1,x1+2); y1=Math.min(H-1,y1+2);
+  if(x0<=3) x0=0; if(y0<=3) y0=0; if(x1>=W-4) x1=W-1; if(y1>=H-4) y1=H-1;
+  PZ.crop={x0,y0,x1,y1};
+  renderStudy();
+}
+function pzApplyMarks(){
+  const node=rvNode(PZ.rv)||PZ.rv.root; node.mk={};
+  for(const m of PZ.node.marks||[]){ const k=m.x+","+m.y, mk=m.marks||{};
+    if(mk.letter) node.mk[k]="LB:"+String(mk.letter).slice(0,2); else if(mk.triangle) node.mk[k]="TR"; else if(mk.square) node.mk[k]="SQ"; else if(mk.circle) node.mk[k]="CR"; else if(mk.cross) node.mk[k]="MA"; }
+}
+function pzPlay(x,y){
+  const br=(PZ.node.branches||[]).find(b=>b.x===x&&b.y===y), node=rvNode(PZ.rv), c=rvToPlay(PZ.rv,node);
+  const add=(m,col)=>{ const n=rvNode(PZ.rv); n.ch.push({m,c:col,ch:[],mk:{},cm:""}); PZ.rv.path=PZ.rv.path.concat(n.ch.length-1); };
+  if(rvPos(PZ.rv).b[y][x]) return;
+  add([x,y],c);
+  if(!br||br.wrong_answer){ PZ.state="wrong"; PZ.msg=(br&&br.text)||"Not this one."; return renderStudy(); }
+  PZ.node=br; pzApplyMarks();
+  if(br.correct_answer){ return pzWin(br.text); }
+  const reply=(br.branches||[])[0];
+  if(!reply){ PZ.state="wrong"; PZ.msg=br.text||"That line ends here without solving it."; return renderStudy(); }
+  setTimeout(()=>{ add([reply.x,reply.y],3-c); PZ.node=reply; pzApplyMarks(); PZ.msg=reply.text||"";
+    if(reply.correct_answer) return pzWin(reply.text); if(reply.wrong_answer){ PZ.state="wrong"; PZ.msg=reply.text||"Not this one."; }
+    renderStudy(); },350);
+  PZ.msg=br.text||""; renderStudy();
+}
+function pzWin(text){ PZ.state="right"; PZ.msg=text||"Correct!"; const first=pzSolved(PZ.puz.id); renderStudy(); toast(first?`Solved ✓ · ${pzStreak()} day streak`:"Solved again ✓","ok",3000); }
+function renderPuzzle(el,head){
+  const rv=PZ.rv, pos=rvPos(rv), cr=PZ.crop, ids=PZ.coll?.ids||[], i=ids.indexOf(PZ.puz.id), toPlay=rvToPlay(rv,pos.node||rv.root);
+  let svg=rvBoardSvg(rv,pos,null).replace(/viewBox="[^"]*"/,`viewBox="${cr.x0*30} ${cr.y0*30} ${(cr.x1-cr.x0)*30+60} ${(cr.y1-cr.y0)*30+60}"`);
+  el.innerHTML=head+`<div class="card" style="padding:10px 12px"><div class="row" style="justify-content:space-between;gap:8px"><div class="grow"><b>${esc(PZ.puz.name)}</b>
+      <div class="sub">${esc(PZ.coll?.name||"")}${i>=0?` · ${i+1} of ${ids.length}`:""}${PZ.puz.rank!=null?" · "+esc(pzRank(PZ.puz.rank)):""}${pzStore().solved?.[PZ.puz.id]?" · solved before ✓":""}</div></div>
+      <button class="b" id="pzlist">All collections</button></div>
+      ${PZ.puz.desc&&!rv.path.length?`<div class="sub" style="margin-top:6px;white-space:pre-line;max-height:7.5em;overflow:auto">${esc(PZ.puz.desc.slice(0,800))}</div>`:""}</div>
+    <div id="rvboard">${svg}</div>
+    <div class="card" style="padding:10px 12px;border-color:${PZ.state==="right"?"var(--accent)":PZ.state==="wrong"?"var(--bad)":"var(--line)"}"><b>${PZ.state==="right"?"Correct ✓":PZ.state==="wrong"?"Not quite":`${toPlay===1?"Black":"White"} to play`}</b>${PZ.msg?`<div class="sub" style="white-space:pre-line">${esc(PZ.msg.slice(0,600))}</div>`:""}</div>
+    <div class="actions"><button class="b" id="pzprev"${i<=0?" disabled":""}>◀ Previous</button><button class="b" id="pzretryp">Try again</button><button class="b pri" id="pznext"${i<0||i>=ids.length-1?" disabled":""}>Next ▶</button><button class="b" id="rvpic">Picture</button></div>
+    <div class="sub">From OGS (online-go.com), puzzle ${esc(PZ.puz.id)}.</div>`;
+  $("#pzlist").onclick=()=>{ PZ.puz=null; renderStudy(); };
+  $("#pzretryp").onclick=()=>pzOpen(PZ.puz.id);
+  $("#pzprev").onclick=()=>{ if(i>0) pzOpen(ids[i-1]).catch(e=>toast(e.message,"bad")); };
+  $("#pznext").onclick=()=>{ if(i>=0&&i<ids.length-1) pzOpen(ids[i+1]).catch(e=>toast(e.message,"bad")); };
+  $("#rvpic").onclick=()=>saveBoardPicture($("#rsvg"),`problem-${PZ.puz.id}.png`,"save");
+  $("#rhit").onclick=ev=>{ if(PZ.state) return toast(PZ.state==="right"?"Solved: tap Next for another":"Tap Try again","wait",1800);
+    const svg=$("#rsvg"), pt=svg.createSVGPoint(); pt.x=ev.clientX; pt.y=ev.clientY; const q=pt.matrixTransform(svg.getScreenCTM().inverse());
+    const x=Math.round((q.x-30)/30), y=Math.round((q.y-30)/30); if(x<0||y<0||x>=rv.W||y>=rv.H) return; pzPlay(x,y); };
+}
+
+/* ---------- joseki explorer: OGS's public joseki dictionary ---------- */
+const JS={path:[],nodes:{},loading:false};
+const J_LET="ABCDEFGHJKLMNOPQRST";
+const jPt=p=>{ const m=/^([A-HJ-T])(\d{1,2})$/.exec(p||""); if(!m) return null; return [J_LET.indexOf(m[1]),19-+m[2]]; };
+const J_COL={IDEAL:"#4fc38a",GOOD:"#9fd36b",MISTAKE:"#e06c6c",TRICK:"#b48ae8",QUESTION:"#e0c14f"};
+async function jNode(id){ if(JS.nodes[id]) return JS.nodes[id]; const d=await ogsGet(`/oje/positions?id=${id}&mode=0`); const n=Array.isArray(d)?d[0]:d; JS.nodes[id]=n; return n; }
+async function renderJoseki(el,head){
+  const id=JS.path.length?JS.path[JS.path.length-1].id:"root";
+  let n; try{ n=await jNode(id); }catch(e){ el.innerHTML=head+`<div class="empty">Couldn't load the joseki dictionary: ${esc(e.message||e)}.<div style="margin-top:8px"><button class="b" id="jretry">Try again</button></div></div>`; $("#jretry").onclick=()=>renderStudy(); return; }
+  const rv=newReview({W:19,H:19}); let c=1, node=rv.root;
+  for(const st of JS.path){ const p=jPt(st.placement); const ch={m:p||[-1,-1],c,ch:[],mk:{},cm:""}; node.ch.push(ch); node=ch; rv.path.push(0); c=3-c; }
+  const pos=rvPos(rv), nexts=(n.next_moves||[]).map(m=>({...m,p:jPt(m.placement)}));
+  let svg=rvBoardSvg(rv,pos,null);
+  const dots=nexts.filter(m=>m.p&&!pos.b[m.p[1]][m.p[0]]).map(m=>`<circle cx="${30+m.p[0]*30}" cy="${30+m.p[1]*30}" r="10" fill="${J_COL[m.category]||"#999"}" opacity=".85"/>`).join("");
+  svg=svg.replace('<rect id="rhit"',dots+'<rect id="rhit"').replace(/viewBox="[^"]*"/,`viewBox="270 0 330 330"`);
+  const desc=String(n.description||"").replace(/^#+\s*/gm,"").replace(/\*\*/g,"").replace(/<[^>]*>/g,"").trim();
+  const passes=nexts.filter(m=>m.placement==="pass");
+  el.innerHTML=head+`<div class="card" style="padding:10px 12px"><b>Joseki explorer</b><div class="sub">Standard corner sequences from OGS's joseki dictionary. Tap a coloured spot to play it.</div>
+      <div class="sub" style="margin-top:6px">${Object.entries(J_COL).map(([k,v])=>`<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><span style="width:10px;height:10px;border-radius:50%;background:${v};display:inline-block"></span>${k[0]+k.slice(1).toLowerCase()}</span>`).join("")}</div></div>
+    <div id="rvboard">${svg}</div>
+    <div class="card" style="padding:10px 12px"><b>${JS.path.length?`Move ${JS.path.length} · ${esc((n.category||"").toLowerCase())}`:"Empty corner"}</b>${desc?`<div class="sub" style="white-space:pre-line;max-height:10em;overflow:auto">${esc(desc.slice(0,1500))}</div>`:""}
+      ${n.joseki_source?.description?`<div class="sub">Source: ${esc(n.joseki_source.description)}</div>`:""}</div>
+    <div class="actions"><button class="b" id="jback"${JS.path.length?"":" disabled"}>◀ Back</button><button class="b" id="jreset">Start over</button>${passes.length?`<button class="b" data-jn="${esc(passes[0].node_id)}" data-jp="pass">Tenuki (play elsewhere)</button>`:""}<button class="b" id="jstudy">Open in Review</button></div>`;
+  $("#jback").onclick=()=>{ JS.path.pop(); renderStudy(); };
+  $("#jreset").onclick=()=>{ JS.path=[]; renderStudy(); };
+  el.querySelectorAll("[data-jn]").forEach(b=>b.onclick=()=>{ JS.path.push({id:b.dataset.jn,placement:b.dataset.jp}); renderStudy(); });
+  $("#jstudy").onclick=()=>{ const r=newReview({W:19,H:19,title:"Joseki"}); let nd=r.root, cc=1; for(const st of JS.path){ const p=jPt(st.placement); const ch={m:p||[-1,-1],c:cc,ch:[],mk:{},cm:"",main:true}; nd.ch.push(ch); nd=ch; r.path.push(0); cc=3-cc; } rvAdd(r); RV.mode="reviews"; renderStudy(); };
+  $("#rhit").onclick=ev=>{ const s=$("#rsvg"), pt=s.createSVGPoint(); pt.x=ev.clientX; pt.y=ev.clientY; const q=pt.matrixTransform(s.getScreenCTM().inverse());
+    const x=Math.round((q.x-30)/30), y=Math.round((q.y-30)/30), hit=nexts.find(m=>m.p&&m.p[0]===x&&m.p[1]===y);
+    if(!hit) return toast("That move isn't in the dictionary here: try a coloured spot","wait",2200);
+    JS.path.push({id:hit.node_id,placement:hit.placement}); renderStudy(); };
+}
+
+/* ---------- the Study tab: reviews, problems, joseki ---------- */
+function renderStudy(){
+  const el=$("#v-review"); if(!el) return;
+  RV.mode=RV.mode||"reviews";
+  const head=`<div class="seg" role="tablist" aria-label="Study" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:10px">${[["reviews","Reviews & games"],["problems","Problems"],["joseki","Joseki"]].map(([k,l])=>`<button data-sm="${k}" role="tab" aria-selected="${RV.mode===k}" class="${RV.mode===k?"on":""}">${l}</button>`).join("")}</div>`;
+  const bindHead=()=>el.querySelectorAll("[data-sm]").forEach(b=>b.onclick=()=>{ RV.mode=b.dataset.sm; if(RV.mode!=="reviews") rvUnsub(); renderStudy(); });
+  if(RV.mode==="problems"){ rvUnsub(); renderProblems(el,head).then(bindHead); bindHead(); return; }
+  if(RV.mode==="joseki"){ rvUnsub(); renderJoseki(el,head).then(bindHead); bindHead(); return; }
+  renderReviewInner(head); bindHead();
+}
+
+function renderReview(){ renderStudy(); }
+function renderReviewInner(head){
   const el=$("#v-review"); if(!el) return;
   const rv=RV.cur==="__new"?null:(rvNow()||RV.list[RV.list.length-1]||null); if(rv) RV.cur=rv.id;
-  const chips=`<div class="rvtabs">${RV.list.map(r=>`<span class="rvtab${r===rv?" on":""}"><button data-rv="${r.id}">${esc(rvTitle(r))}${r.src&&r.src.live?' <span class="sd ok"></span>':""}</button><button data-rvx="${r.id}" aria-label="Close ${esc(rvTitle(r))}">×</button></span>`).join("")}
+  const chips=(head||"")+`<div class="rvtabs">${RV.list.map(r=>`<span class="rvtab${r===rv?" on":""}"><button data-rv="${r.id}">${esc(rvTitle(r))}${r.src&&r.src.live?' <span class="sd ok"></span>':""}</button><button data-rvx="${r.id}" aria-label="Close ${esc(rvTitle(r))}">×</button></span>`).join("")}
     <button class="b" id="rvnew">+ New</button></div>`;
+  if(rv&&rv.local){ rvLiveSub(null); renderLocalGame(el,chips,rv); return; }
   if(!rv){ rvLiveSub(null);
     el.innerHTML=chips+`<div class="card"><b>Review</b><div class="sub" style="margin:6px 0 10px">Study a game: try other moves (each becomes a variation), mark points, write notes and get a score estimate. Open any game and tap <b>Review</b>, or start here.</div>
       <div class="actions"><button class="b pri" id="rvopen">Open an SGF file</button>${[19,13,9].map(n=>`<button class="b" data-rvb="${n}">Empty ${n}×${n}</button>`).join("")}</div></div><input type="file" id="rvfile" accept=".sgf,application/x-go-sgf,text/plain" hidden>`;
@@ -1785,8 +2139,9 @@ function renderReview(){
     <div class="actions"><button class="b" id="rvpass">Pass</button><button class="b${RV.est?" pri":""}" id="rvest">${RV.est?"Hide estimate":"Estimate score"}</button><button class="b danger" id="rvdel">Delete this move</button></div>
     <label class="f" style="margin-top:8px">Note on this move<textarea id="rvcm" rows="2" style="width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit">${esc(node.cm||"")}</textarea></label>
     <div class="sub" style="margin-top:10px">Moves and variations (tap to jump)</div><div id="rvtree" style="overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px">${rvTreeSvg(rv)}</div>
-    <div class="actions"><button class="b pri" id="rvai">Analyze with AI</button><button class="b" id="rvsave">Save SGF</button>${canShare()?`<button class="b" id="rvshare">Share</button>`:""}<button class="b" id="rvopen">Open SGF</button></div><input type="file" id="rvfile" accept=".sgf,application/x-go-sgf,text/plain" hidden>`;
+    <div class="actions"><button class="b pri" id="rvai">Analyze with AI</button><button class="b" id="rvsave">Save SGF</button>${canShare()?`<button class="b" id="rvshare">Share</button>`:""}<button class="b" id="rvopen">Open SGF</button><button class="b" id="rvpic">Picture</button></div><input type="file" id="rvfile" accept=".sgf,application/x-go-sgf,text/plain" hidden>`;
   rvBind(rv,pos);
+  $("#rvpic").onclick=()=>saveBoardPicture($("#rsvg"),`${rvTitle(rv).replace(/[^A-Za-z0-9]+/g,"-")}-move${pos.n}.png`,"save");
   const cur=$("#rtree [stroke-width='3']"), box=$("#rvtree"); if(cur&&box){ const cx=+cur.getAttribute("cx"); if(cx<box.scrollLeft+20||cx>box.scrollLeft+box.clientWidth-20) box.scrollLeft=Math.max(0,cx-box.clientWidth/2); }
 }
 function rvGo(rv,path){ rv.path=path; rvSave(); renderReview(); }

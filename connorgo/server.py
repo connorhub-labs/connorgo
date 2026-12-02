@@ -946,6 +946,8 @@ async def handle_req(hub, ws, req):
                     log.info("history_game %s %s: %r", req.get("server"), req.get("game_id"), e)
             if res is None:
                 res = hub.gamelog.snapshot(req.get("server"), req.get("game_id"))
+        elif req.get("op") == "ogs_public":
+            res = await ogs_public(req.get("path"))
         elif req.get("op") == "watchlist" and (req.get("server") == "all" or (req.get("phase") or "all") != "all"):
             res = await watch_filtered(hub, req)
         else:
@@ -983,6 +985,45 @@ async def handle_req(hub, ws, req):
         await ws.send_str(json.dumps(out))
     except Exception:
         pass
+
+
+# Read-only public OGS pages any user may browse without an account (problems, joseki, ladders, tournaments,
+# rating history). Same list as ts/packages/core/src/public.ts. GET only, small cache.
+import re as _re
+_PUBLIC_OK = [_re.compile(r) for r in (
+    r"^/api/v1/puzzles/collections/(\d+/)?(\?[\w=&%.+-]*)?$",
+    r"^/api/v1/puzzles/\d+(/collection_summary)?/?$",
+    r"^/api/v1/puzzles/\?[\w=&%.+-]*$",
+    r"^/oje/positions\?id=(root|\d+)&mode=0$",
+    r"^/api/v1/ladders/(\d+/)?(\?[\w=&%.+-]*)?$",
+    r"^/api/v1/ladders/\d+/players/?(\?[\w=&%.+-]*)?$",
+    r"^/api/v1/tournaments/(\d+/)?(\?[\w=&%.+-]*)?$",
+    r"^/api/v1/players/?\?username=[\w%.+-]{1,40}$",
+    r"^/termination-api/player/\d+/v5-rating-history\?speed=(overall|blitz|live|correspondence)&size=(0|9|13|19)$",
+)]
+_public_cache = {}
+
+
+def public_path_ok(path):
+    return isinstance(path, str) and len(path) <= 300 and any(r.match(path) for r in _PUBLIC_OK)
+
+
+async def ogs_public(path):
+    if not public_path_ok(path):
+        raise RuntimeError("that isn't one of the public OGS pages ConnorGo reads")
+    hit = _public_cache.get(path)
+    if hit and time.time() - hit[0] < 120:
+        return hit[1]
+    timeout = aiohttp.ClientTimeout(total=20)
+    async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": "ConnorGo"}) as s:
+        async with s.get("https://online-go.com" + path) as r:
+            if r.status != 200:
+                raise RuntimeError(f"OGS answered {r.status}")
+            v = await r.json(content_type=None)
+    if len(_public_cache) > 300:
+        _public_cache.clear()
+    _public_cache[path] = (time.time(), v)
+    return v
 
 
 LOGIN_SERVERS = ("ogs", "kgs", "igs", "dgs", "playgo", "fox", "tygem")
