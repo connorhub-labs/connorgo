@@ -81,6 +81,12 @@ install sees it within a day.
 - **Board look** (Me → Settings): board colour, flat stones, coordinates on or off. **Voice countdown** says the last
   ten seconds of your own byo-yomi out loud.
 - **Picture** on every game, review and problem saves a PNG of the board to send or post.
+- **Plan moves** (OGS): while it's your opponent's turn, tap their likely move and your answer, a few moves deep; OGS
+  plays your answers for you if they follow the plan.
+- **Friends** (Me): players you follow on any server; when they're playing, their games come first in Watch with a ★.
+- **Rating history** chart on your OGS card in Me.
+- **Tournaments & ladders on OGS** in Play → OGS: upcoming site tournaments and the ladders, one tap to open them on
+  OGS to join.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - New experimental server: **Little Golem**, turn-based Go (9×9, 13×13, 19×19) with your Little Golem email address and password (Little Golem no longer accepts the login name).

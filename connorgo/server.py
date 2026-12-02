@@ -608,6 +608,27 @@ class OGS:
         if op == "pass":
             await self.send("game/move", {"game_id": int(gid), "move": ".."})
             return None
+        if op == "conditional_moves":
+            gid = int(gid)
+            g = self.games.get(gid)
+            if not g or g.get("phase") != "play" or not self.norm(gid).get("me"):
+                raise RuntimeError("Plan moves only in a game you're playing")
+            line = m.get("line") if isinstance(m.get("line"), list) else []
+            if len(line) % 2 or len(line) > 40:
+                raise RuntimeError("Each move of theirs needs your reply")
+            w, h = int(g.get("width") or 19), int(g.get("height") or 19)
+            pts = []
+            for p in line:
+                x, y = int(p[0]), int(p[1])
+                if not (0 <= x < w and 0 <= y < h):
+                    raise RuntimeError("A planned move is off the board")
+                pts.append(enc(x, y))
+            tree = {}
+            for i in range(len(pts) - 2, -1, -2):
+                tree = {pts[i]: [pts[i + 1], tree]}
+            await self.send("game/conditional_moves/set", {"game_id": gid, "move_number": len(g.get("moves") or []),
+                                                          "conditional_moves": [None, tree]})
+            return None
         if op == "resign":
             await self.send("game/resign", {"game_id": int(gid)})
             return None
@@ -1008,6 +1029,23 @@ def public_path_ok(path):
     return isinstance(path, str) and len(path) <= 300 and any(r.match(path) for r in _PUBLIC_OK)
 
 
+def rating_rows(text):
+    """OGS sends rating history as tab-separated text, newest first: keep the columns the page draws."""
+    lines = [ln for ln in str(text or "").split("\n") if ln.strip()]
+    head = (lines.pop(0) if lines else "").split("\t")
+    idx = {n: (head.index(n) if n in head else -1) for n in ("ended", "rating", "deviation", "outcome", "annulled", "game_id")}
+    rows = []
+    for ln in lines[:2000]:
+        c = ln.split("\t")
+        g = lambda n: c[idx[n]] if 0 <= idx[n] < len(c) else ""
+        try:
+            rows.append({"t": float(g("ended")), "rating": float(g("rating")), "deviation": float(g("deviation") or 0),
+                         "won": g("outcome") == "1", "annulled": g("annulled") == "1", "game_id": int(float(g("game_id") or 0))})
+        except ValueError:
+            continue
+    return {"rows": rows}
+
+
 async def ogs_public(path):
     if not public_path_ok(path):
         raise RuntimeError("that isn't one of the public OGS pages ConnorGo reads")
@@ -1019,7 +1057,7 @@ async def ogs_public(path):
         async with s.get("https://online-go.com" + path) as r:
             if r.status != 200:
                 raise RuntimeError(f"OGS answered {r.status}")
-            v = await r.json(content_type=None)
+            v = rating_rows(await r.text()) if path.startswith("/termination-api/") else await r.json(content_type=None)
     if len(_public_cache) > 300:
         _public_cache.clear()
     _public_cache[path] = (time.time(), v)

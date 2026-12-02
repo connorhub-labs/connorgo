@@ -618,6 +618,24 @@ export class OGS implements Adapter {
       case "resign":
         await this.send("game/resign", { game_id: pyInt(gidRaw) });
         return null;
+      case "conditional_moves": {
+        // "if they play A, I play B; then if they play C, I play D": OGS plays the replies for you, a line at a time
+        const gid = pyInt(gidRaw), g = this.games.get(gid), me = this.meIn(gid);
+        if (!g || g.phase !== "play" || !me) throw new Error("Plan moves only in a game you're playing");
+        const line = Array.isArray(m.line) ? (m.line as unknown[]) : [];
+        if (line.length % 2 || line.length > 40) throw new Error("Each move of theirs needs your reply");
+        const W = pyInt(g.width ?? 19), H = pyInt(g.height ?? 19);
+        const pts = line.map((p) => {
+          const a = Array.isArray(p) ? p : [];
+          const x = pyInt(a[0]), y = pyInt(a[1]);
+          if (!(x >= 0 && y >= 0 && x < W && y < H)) throw new Error("A planned move is off the board");
+          return enc(x, y);
+        });
+        let tree: Json = {};
+        for (let i = pts.length - 2; i >= 0; i -= 2) tree = { [pts[i]]: [pts[i + 1], tree] };
+        await this.send("game/conditional_moves/set", { game_id: gid, move_number: (g.moves || []).length, conditional_moves: [null, tree] });
+        return null;
+      }
       case "cancel_game":
         await this.send("game/cancel", { game_id: pyInt(gidRaw) });
         return null;

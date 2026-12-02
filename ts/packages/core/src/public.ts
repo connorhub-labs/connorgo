@@ -27,9 +27,22 @@ export async function ogsPublic(hub: Hub, path: unknown): Promise<Json> {
   if (hit && Date.now() - hit.t < 120000) return hit.v;
   const r = await new HttpSession(hub.platform.http, { "User-Agent": "ConnorGo" }).request("GET", OGS + p);
   if (r.status !== 200) throw new Error(`OGS answered ${r.status}`);
-  const v = parseJson(r.text) as Json;
+  const v = p.startsWith("/termination-api/") ? ratingRows(r.text) : (parseJson(r.text) as Json);
   if (v === null || v === undefined) throw new Error("OGS sent something ConnorGo couldn't read");
   cache.set(p, { t: Date.now(), v });
   if (cache.size > 300) cache.delete(cache.keys().next().value as string);
   return v;
+}
+
+/** OGS sends rating history as tab-separated text, newest first: keep the columns the page draws. */
+export function ratingRows(text: string): Json {
+  const lines = String(text || "").split("\n").filter((l) => l.trim());
+  const head = (lines.shift() || "").split("\t");
+  const col = (n: string) => head.indexOf(n);
+  const [ti, ri, di, oi, ai, gi] = ["ended", "rating", "deviation", "outcome", "annulled", "game_id"].map(col);
+  const rows = lines.slice(0, 2000).map((l) => {
+    const c = l.split("\t");
+    return { t: Number(c[ti]), rating: Number(c[ri]), deviation: Number(c[di]), won: c[oi] === "1", annulled: c[ai] === "1", game_id: Number(c[gi]) };
+  }).filter((x) => Number.isFinite(x.t) && Number.isFinite(x.rating));
+  return { rows } as unknown as Json;
 }

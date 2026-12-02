@@ -577,7 +577,7 @@ function serverCard(c){
       else if(p.recent) rows.push([p.recent.source==="log"?"Played through ConnorGo":"Recent games",`${p.recent.won}–${p.recent.lost} (${p.recent.games} game${p.recent.games===1?"":"s"})`]);
       (p.extra||[]).forEach(x=>rows.push(x)); }
     const stats=rows.length?`<div class="mstats">${rows.map(([a,b])=>`<div><div class="sub">${esc(a)}</div><b>${esc(b)}</b></div>`).join("")}</div>`+
-      (p.error?`<div class="sub" style="color:var(--bad)">Couldn't read everything: ${esc(p.error)}</div>`:"")+(p.url?`<div class="sub"><a href="${esc(p.url)}" target="_blank" style="color:var(--dim)">open on ${esc(c.label)}</a></div>`:""):"";
+      (p.error?`<div class="sub" style="color:var(--bad)">Couldn't read everything: ${esc(p.error)}</div>`:"")+(p.url?`<div class="sub"><a href="${esc(p.url)}" target="_blank" style="color:var(--dim)">open on ${esc(c.label)}</a></div>`:"")+ratingBox(k,p):"";
     const awayBox=away?`<div class="sub">${esc(c.label)} allows one sign-in at a time, so this device stepped aside. <button class="b" data-useit="${k}" style="min-height:36px;padding:3px 12px;margin-left:4px">Use it here</button></div>`:"";
     const modes=`<div><div class="sub" style="margin-bottom:4px">Show this server for</div><div class="seg" role="radiogroup" aria-label="${esc(c.label)}" style="grid-template-columns:repeat(3,minmax(0,1fr))">${["play","watch","hidden"].map(md=>
         `<button data-smode="${esc(k)}" data-m="${md}" role="radio" aria-checked="${c.mode===md}" class="${c.mode===md?"on":""}"${can[md]?"":` disabled title="${md==="watch"?esc(c.label)+" needs an account even to watch":"ConnorGo only watches on "+esc(c.label)}"`}>${MODE_LABEL[md]}</button>`).join("")}</div>
@@ -651,7 +651,7 @@ function meExtras(){
       <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div>
       <div class="row" style="margin-top:12px"><div class="grow"><b>AI analysis</b><div class="sub">Where "Analyze with AI" sends a game: ${esc(aiLabel(aiPref()))}</div></div>
       <button class="b" id="maich">Change</button></div>${lookCard()}${notifyRow()}</div>
-    <div class="sect">Another device</div>${copyCard()}
+    ${friendsCard()}<div class="sect">Another device</div>${copyCard()}
     `+reportCard();
 }
 function reportCard(){
@@ -754,7 +754,7 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   document.querySelectorAll("#v-profile [data-save]").forEach(b=>b.onclick=()=>saveLogin(b.dataset.save,false,b));
   document.querySelectorAll("#v-profile [data-del]").forEach(b=>b.onclick=()=>{ if(confirm("Remove the saved "+LABEL[b.dataset.del]+" login?")) saveLogin(b.dataset.del,true,b); });
   bindAltLogins();
-  bindLook(); bindNotify();
+  bindLook(); bindNotify(); bindFriends();
   const s=$("#msnd"); if(s) s.onclick=()=>{ SND.on=!SND.on; try{localStorage.setItem("cg_snd",SND.on?"1":"0")}catch(e){} sndButton(); s.classList.toggle("on",SND.on); s.setAttribute("aria-checked",SND.on); if(SND.on){ sndCtx(); play("stone"); } };
 }
 async function loadProfiles(loud){
@@ -938,7 +938,7 @@ function renderPlay(){
       <div class="actions"><button class="b pri" id="post">Put me up for a game</button></div></div>`;
   else if(k==="tygem") top=`<div class="card"><b>Play people on Tygem</b><div class="sub" style="margin-bottom:8px">Pick the settings, then tap <b>Challenge</b> next to a player. Challenges from others show at the top for only a few seconds — Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.</div>${formHTML("s_")}</div>`;
   else top=`<div class="card"><b>DGS waiting room</b><div class="sub">Turn-based game offers. Tap Join to start one. (New offers can only be posted on dragongoserver.net.)</div></div>`;
-  el.innerHTML=srvNote(k,true)+localPlayCard()+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
+  el.innerHTML=srvNote(k,true)+localPlayCard()+(k==="ogs"?eventsCard():"")+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
       ${k==="igs"||k==="tygem"?igsFilterHTML():""}<div class="row" style="gap:8px;margin-bottom:8px${k==="igs"||k==="tygem"?";display:none":""}"><select id="fs"><option value="all">All sizes</option>${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select>
       ${k==="ogs"||k==="kgs"?`<select id="fsp"><option value="all">All speeds</option><option>live</option><option>blitz</option><option>rapid</option><option>correspondence</option></select>`:""}
       ${PULL.has(k)&&k!=="igs"?`<button class="b" id="sref">Refresh</button>`:""}</div>
@@ -1198,9 +1198,9 @@ function drawWatch(){
       if(ph) t+= (W.phase!=="finished"&&!c.moves_known)?" (no move counts)":` · ${c.match}${c.fetched<c.total?` of the first ${c.fetched}`:""} match`;
       return t;}).join(" &nbsp;·&nbsp; "):"";
   if(!d.games.length){ $("#wl").innerHTML=`<div class="empty">No games match.</div>`; $("#wmore").innerHTML=""; return; }
-  $("#wl").innerHTML=d.games.map(g=>`<div class="card" data-w="${esc(g.id)}" data-ws="${esc(g.server||k)}">
-      <div class="row"><div class="grow"><span class="dot k"></span><b>${esc(g.black.name)}</b> <span class="sub">${esc(g.black.rank)}</span></div><div class="sub">${all?`<span class="pill">${esc(LABEL[g.server]||g.server)}</span> `:""}${esc(g.size)}</div></div>
-      <div class="row"><div class="grow"><span class="dot w"></span><b>${esc(g.white.name)}</b> <span class="sub">${esc(g.white.rank)}</span></div><div class="sub">${g.finished?"finished":g.moves!=null?"move "+esc(g.moves):""}</div></div>
+  $("#wl").innerHTML=friendsFirst(d.games,k).map(g=>`<div class="card" data-w="${esc(g.id)}" data-ws="${esc(g.server||k)}">
+      <div class="row"><div class="grow"><span class="dot k"></span>${fstar(g.server||k,g.black.name)}<b>${esc(g.black.name)}</b> <span class="sub">${esc(g.black.rank)}</span></div><div class="sub">${all?`<span class="pill">${esc(LABEL[g.server]||g.server)}</span> `:""}${esc(g.size)}</div></div>
+      <div class="row"><div class="grow"><span class="dot w"></span>${fstar(g.server||k,g.white.name)}<b>${esc(g.white.name)}</b> <span class="sub">${esc(g.white.rank)}</span></div><div class="sub">${g.finished?"finished":g.moves!=null?"move "+esc(g.moves):""}</div></div>
       <div class="sub">${[...new Set([g.stage,g.ranked?"ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean))].join(" · ")}</div></div>`).join("");
   $("#wl").querySelectorAll("[data-w]").forEach(c=>c.onclick=()=>openGame(c.dataset.ws,c.dataset.w));
   $("#wmore").innerHTML = d.games.length<d.total ? `<div class="actions"><button class="b" id="wm">Show more</button></div>` : "";
@@ -1392,6 +1392,7 @@ function renderActions(){
       h+=`<button class="b" id="a-pass" ${myTurn(g)?"":"disabled"}>Pass</button>`;
       const caps=g.caps||{};
       if(caps.undo && (caps.undo_my_turn ? myTurn(g) && g.moves.length>1 : !myTurn(g) && g.moves.length) && !(g.undo&&g.undo.state==="asked")) h+=`<button class="b" id="a-undo">Ask for undo</button>`;
+      if(g.server==="ogs" && !myTurn(g) && !(g.clock&&g.clock.paused)) h+=`<button class="b" id="a-plan">Plan moves</button>`;
       if(caps.add_time) h+=`<button class="b" id="a-time">Give 1 min</button>`;
       if(caps.draw && (!caps.draw_my_turn||myTurn(g)) && !(g.draw&&g.draw.state==="asked")) h+=`<button class="b" id="a-draw">Offer draw</button>`;
       if(caps.count && !g.count) h+=`<button class="b" id="a-count">Ask to count</button>`;
@@ -1419,6 +1420,7 @@ function renderActions(){
   const on=(id,f)=>{const e=$("#"+id); if(e) e.onclick=f};
   on("a-conf",()=>S.sel&&playMove(S.sel[0],S.sel[1]));
   on("a-pass",()=>{ if(confirm("Pass?")) passMove(); });
+  on("a-plan",()=>planMoves(S.game));
   on("a-res",()=>{ if(confirm("Resign this game?")) gsubmit("Resigning","resign",{},"Resigned ✓").catch(()=>{}); });
   on("a-acc",()=>gsubmit("Accepting score","accept_score",g.done_id!=null?{done_id:g.done_id}:{},"Score accepted ✓ — waiting for opponent").catch(()=>{}));
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
@@ -2221,6 +2223,117 @@ function netEvent(e){
   if(m.t==="sync") toast("The two phones got out of step: start a new game","wait",6000);
 }
 function netName(){ try{ return (localStorage.getItem("cg_netname")||"").slice(0,30); }catch(e){ return ""; } }
+
+/* ---------- plan moves (OGS conditional moves): "if they play here, I answer there", sent while it's their turn ---------- */
+function planMoves(g){
+  if(!g||g.loading||g.server!=="ogs"||!g.me||g.phase!=="play") return;
+  const rv=newReview({W:g.width,H:g.height,initial:{black:(g.initial?.black||[]).map(p=>[p[0],p[1]]),white:(g.initial?.white||[]).map(p=>[p[0],p[1]])},firstColor:g.initial_player==="white"?2:1});
+  let n=rv.root, c=rv.firstColor;
+  for(const m of g.moves||[]){ const ch={m:[m[0],m[1]],c,ch:[],mk:{},cm:"",main:true}; n.ch.push(ch); n=ch; rv.path.push(0); c=3-c; }
+  const base=rv.path.length, plan=[];
+  const old=$("#plandlg"); if(old) old.remove();
+  const el=document.createElement("div"); el.id="plandlg"; el.setAttribute("role","dialog"); el.setAttribute("aria-label","Plan moves");
+  el.style.cssText="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;overflow:auto";
+  document.body.appendChild(el);
+  const draw=()=>{
+    const pos=rvPos(rv), theirs=plan.length%2===0, crd=(x,y)=>coord(g,x,y);
+    const lines=[]; for(let i=0;i<plan.length;i+=2) lines.push(`If they play <b>${crd(...plan[i])}</b>, you play <b>${plan[i+1]?crd(...plan[i+1]):"…"}</b>`);
+    el.innerHTML=`<div class="card" style="width:100%;max-width:560px;margin:0 0 calc(env(safe-area-inset-bottom) + 8px);border-radius:14px 14px 0 0">
+      <b>Plan moves</b><div class="sub" style="margin:4px 0 8px">Tap where you think they'll play, then your answer. OGS plays your answers for you if they do; anything else ends the plan.</div>
+      <div style="max-width:420px;margin:0 auto">${rvBoardSvg(rv,pos,null)}</div>
+      <div class="sub" style="margin:6px 0">${lines.length?lines.join("<br>"):"No plan yet."}<br><b style="color:var(--text)">${theirs?"Tap their move":"Tap your answer"}</b></div>
+      <div class="actions"><button class="b pri" id="plsend"${plan.length&&plan.length%2===0?"":" disabled"}>Send plan</button><button class="b" id="plundo"${plan.length?"":" disabled"}>Undo</button><button class="b" id="plclear">Clear my plan on OGS</button><button class="b" id="plx">Close</button></div></div>`;
+    el.querySelector("#rhit").onclick=ev=>{ const svg=el.querySelector("#rsvg"), pt=svg.createSVGPoint(); pt.x=ev.clientX; pt.y=ev.clientY; const q=pt.matrixTransform(svg.getScreenCTM().inverse());
+      const x=Math.round((q.x-30)/30), y=Math.round((q.y-30)/30); if(x<0||y<0||x>=rv.W||y>=rv.H||pos.b[y][x]) return;
+      if(plan.length>=40) return toast("That's a long enough plan","wait",2000);
+      const nd=rvNode(rv), col=nd===rv.root?rv.firstColor:(nd.c===2?1:2); nd.ch.push({m:[x,y],c:col,ch:[],mk:{},cm:""}); rv.path.push(nd.ch.length-1);
+      if(!rvPos(rv).b[y][x]){ rv.path.pop(); nd.ch.pop(); return toast("That move would capture itself","wait",1500); }
+      plan.push([x,y]); draw(); };
+    el.querySelector("#plundo").onclick=()=>{ if(!plan.length) return; plan.pop(); const par=rvNode(rv,rv.path.slice(0,-1)); par.ch.pop(); rv.path.pop(); draw(); };
+    el.querySelector("#plx").onclick=()=>el.remove();
+    el.querySelector("#plsend").onclick=()=>gsubmit("Sending your plan","conditional_moves",{line:plan},"Plan sent ✓ OGS answers for you if they play it").then(()=>el.remove()).catch(()=>{});
+    el.querySelector("#plclear").onclick=()=>gsubmit("Clearing your plan","conditional_moves",{line:[]},"Plan cleared ✓").catch(()=>{});
+  };
+  draw();
+}
+
+/* ---------- friends: names on any server; their games come first in Watch, marked ★ ---------- */
+const friends=()=>{ try{ const v=JSON.parse(localStorage.getItem("cg_friends")||"[]"); return Array.isArray(v)?v:[]; }catch(e){ return []; } };
+const saveFriends=v=>{ try{ localStorage.setItem("cg_friends",JSON.stringify(v.slice(0,200))); }catch(e){} };
+const isFriend=(srv,name)=>!!name&&friends().some(f=>(f.server==="any"||f.server===srv)&&f.name.toLowerCase()===String(name).toLowerCase());
+const fstar=(srv,name)=>isFriend(srv,name)?'<span title="friend" style="color:var(--warn)">★</span> ':"";
+function friendsFirst(gs,k){ return gs.map((g,i)=>[g,i]).sort((a,b)=>{ const fa=isFriend(a[0].server||k,a[0].black.name)||isFriend(a[0].server||k,a[0].white.name), fb=isFriend(b[0].server||k,b[0].black.name)||isFriend(b[0].server||k,b[0].white.name); return (fb-fa)||(a[1]-b[1]); }).map(x=>x[0]); }
+function friendsCard(){
+  const fs=friends(), srvs=CATALOG_LIST();
+  return `<div class="sect">Friends</div><div class="card"><div class="sub" style="margin-bottom:8px">Players you follow on any server. When they're playing, their games are listed first in Watch with a ★. Kept on this device.</div>
+    ${fs.length?fs.map((f,i)=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="grow"><b>${esc(f.name)}</b> <span class="sub">${esc(f.server==="any"?"any server":LABEL[f.server]||f.server)}</span></div><button class="b" data-fdel="${i}" style="min-height:34px;padding:2px 10px" aria-label="Remove ${esc(f.name)}">Remove</button></div>`).join(""):`<div class="sub">No friends added yet.</div>`}
+    <div class="grid2" style="margin-top:8px"><label class="f">Name<input id="fname" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40"></label>
+      <label class="f">Server<select id="fsrv"><option value="any">Any server</option>${srvs.map(([k,l])=>`<option value="${esc(k)}">${esc(l)}</option>`).join("")}</select></label></div>
+    <div class="actions"><button class="b pri" id="fadd">Add friend</button></div></div>`;
+}
+function CATALOG_LIST(){ return Object.entries(LABEL).filter(([k])=>k&&k!=="all"); }
+function bindFriends(){
+  const add=$("#fadd"); if(!add) return;
+  add.onclick=()=>{ const name=($("#fname").value||"").trim(), server=$("#fsrv").value; if(!name) return toast("Type their name","wait",2000);
+    const fs=friends(); if(fs.some(f=>f.server===server&&f.name.toLowerCase()===name.toLowerCase())) return toast("Already in your friends","wait",2000);
+    fs.push({name,server}); saveFriends(fs); toast(`Added ${name} ✓`,"ok"); renderProfile(); };
+  document.querySelectorAll("[data-fdel]").forEach(b=>b.onclick=()=>{ const fs=friends(), f=fs[+b.dataset.fdel]; if(!f) return; fs.splice(+b.dataset.fdel,1); saveFriends(fs); toast(`Removed ${f.name}`,"ok"); renderProfile(); });
+}
+
+/* ---------- OGS rating history (public), drawn as a line ---------- */
+const RH={};
+function ratingBox(k,p){
+  if(k!=="ogs"||!p||!p.signed_in) return "";
+  const id=(/\/player\/(\d+)/.exec(p.url||"")||[])[1]; if(!id) return "";
+  setTimeout(()=>loadRating(id),0);
+  return `<div id="rhist" data-id="${esc(id)}" style="margin-top:8px">${RH[id]?ratingSvg(RH[id]):`<div class="sub">Loading your rating history…</div>`}</div>`;
+}
+async function loadRating(id){
+  if(RH[id]){ const b=$("#rhist"); if(b) b.innerHTML=ratingSvg(RH[id]); return; }
+  try{ const d=await ogsGet(`/termination-api/player/${id}/v5-rating-history?speed=overall&size=0`); RH[id]=(d.rows||[]).filter(r=>!r.annulled).reverse(); }
+  catch(e){ RH[id]=null; const b=$("#rhist"); if(b) b.innerHTML=`<div class="sub">Couldn't load the rating history: ${esc(e.message||e)}</div>`; return; }
+  const b=$("#rhist"); if(b) b.innerHTML=ratingSvg(RH[id]);
+}
+const ogsRankOf=r=>{ const v=Math.log(r/525)*23.15; return v<30?`${Math.ceil(30-v)}k`:`${Math.floor(v-29)}d`; };
+function ratingSvg(rows){
+  if(!rows||rows.length<2) return `<div class="sub">Not enough rated games for a chart yet.</div>`;
+  const W=320,H=120,p=26, ts=rows.map(r=>r.t), rs=rows.map(r=>r.rating), t0=Math.min(...ts), t1=Math.max(...ts), lo=Math.min(...rs)-20, hi=Math.max(...rs)+20;
+  const X=t=>p+(W-p-6)*(t1===t0?1:(t-t0)/(t1-t0)), Y=r=>6+(H-24)*(1-(r-lo)/(hi-lo));
+  const pts=rows.map(r=>`${X(r.t).toFixed(1)},${Y(r.rating).toFixed(1)}`).join(" "), last=rows[rows.length-1], first=rows[0];
+  const d=s=>new Date(s*1000).toLocaleDateString(undefined,{month:"short",year:"2-digit"});
+  return `<div class="sub">Rating · ${rows.length} rated games · now ${Math.round(last.rating)} (${ogsRankOf(last.rating)}), ${last.rating>=first.rating?"up":"down"} ${Math.abs(Math.round(last.rating-first.rating))} since ${d(first.t)}</div>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:520px;display:block" role="img" aria-label="Rating over time">
+      <line x1="${p}" y1="${H-18}" x2="${W-6}" y2="${H-18}" stroke="var(--line)"/>
+      <text x="2" y="${Y(hi-20)+4}" font-size="9" fill="currentColor" opacity=".7">${Math.round(hi-20)}</text><text x="2" y="${Y(lo+20)+4}" font-size="9" fill="currentColor" opacity=".7">${Math.round(lo+20)}</text>
+      <polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round"/>
+      <circle cx="${X(last.t)}" cy="${Y(last.rating)}" r="3" fill="var(--accent)"/>
+      <text x="${p}" y="${H-5}" font-size="9" fill="currentColor" opacity=".7">${d(t0)}</text><text x="${W-6}" y="${H-5}" font-size="9" text-anchor="end" fill="currentColor" opacity=".7">${d(t1)}</text></svg>`;
+}
+
+/* ---------- OGS tournaments and ladders (browse here, join on OGS) ---------- */
+const EV={open:false,t:null,l:null,err:""};
+function eventsCard(){
+  return `<div class="card" id="evcard"><div class="row" style="justify-content:space-between;gap:8px"><div class="grow"><b>Tournaments & ladders on OGS</b><div class="sub">Upcoming site tournaments and the ladders. Joining happens on OGS.</div></div>
+    <button class="b" id="evtog">${EV.open?"Hide":"Show"}</button></div>${EV.open?eventsBody():""}</div>`;
+}
+function eventsBody(){
+  if(EV.err) return `<div class="sub" style="margin-top:8px">Couldn't load them: ${esc(EV.err)}</div>`;
+  if(!EV.t||!EV.l) return `<div class="sub" style="margin-top:8px">Loading…</div>`;
+  const when=s=>s?new Date(s).toLocaleString(undefined,{weekday:"short",hour:"numeric",minute:"2-digit",month:"short",day:"numeric"}):"";
+  const tl=EV.t.slice(0,15).map(t=>{ const tc=t.time_control_parameters||{}, sp=tc.speed||t.schedule?.time_control_parameters?.speed||"";
+    return `<a class="row" href="https://online-go.com/tournament/${esc(t.id)}" target="_blank" rel="noopener" style="padding:7px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none"><div class="grow"><b>${esc(t.name)}</b><div class="sub">${esc([when(t.time_start),t.board_size?t.board_size+"×"+t.board_size:"",sp,t.tournament_type].filter(Boolean).join(" · "))}${t.player_count!=null?` · ${esc(t.player_count)} signed up`:""}</div></div><span class="sub">›</span></a>`; }).join("")||`<div class="sub">No upcoming tournaments listed.</div>`;
+  const ll=EV.l.map(l=>`<a class="row" href="https://online-go.com/ladder/${esc(l.id)}" target="_blank" rel="noopener" style="padding:7px 0;border-bottom:1px solid var(--line);color:inherit;text-decoration:none"><div class="grow"><b>${esc(l.name)}</b><div class="sub">${esc(l.size)} players${l.player_rank>0?` · you're #${esc(l.player_rank)}`:""}</div></div><span class="sub">›</span></a>`).join("");
+  return `<div class="sub" style="margin:10px 0 2px">Starting soon</div>${tl}<div class="sub" style="margin:10px 0 2px">Ladders (challenge anyone a little above you)</div>${ll}`;
+}
+async function loadEvents(){
+  EV.err="";
+  try{ const [t,l]=await Promise.all([ogsGet("/api/v1/tournaments/?ordering=-id&page_size=60"),ogsGet("/api/v1/ladders/")]);
+    EV.t=(t.results||[]).filter(x=>!x.started&&!x.ended).sort((a,b)=>String(a.time_start).localeCompare(String(b.time_start))); EV.l=l.results||[]; }
+  catch(e){ EV.err=e.message||String(e); }
+  const c=$("#evcard"); if(c){ c.outerHTML=eventsCard(); bindEvents(); }
+}
+function bindEvents(){}
+document.addEventListener("click",e=>{ if(!e.target.closest("#evtog")) return; EV.open=!EV.open; const c=$("#evcard"); if(c) c.outerHTML=eventsCard(); if(EV.open&&(!EV.t||EV.err)) loadEvents(); });
 
 function renderReview(){ renderStudy(); }
 function renderReviewInner(head){
