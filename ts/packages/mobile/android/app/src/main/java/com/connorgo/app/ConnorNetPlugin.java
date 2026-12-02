@@ -236,6 +236,32 @@ public class ConnorNetPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Hand a small text file (a game record) to Android's share sheet: Drive, Files, email, a Go app... */
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        String name = call.getString("name", "game.sgf").replaceAll("[^A-Za-z0-9._ -]", "_");
+        String text = call.getString("text", "");
+        String mime = call.getString("mime", "application/x-go-sgf");
+        try {
+            java.io.File dir = new java.io.File(getContext().getCacheDir(), "share");
+            dir.mkdirs();
+            java.io.File f = new java.io.File(dir, name);
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", f);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.putExtra(Intent.EXTRA_SUBJECT, name);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, "Save or send " + name);
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("couldn't share the file: " + e.getMessage());
+        }
+    }
+
     @PluginMethod
     public void keepAlive(PluginCall call) {
         Intent i = new Intent(getContext(), KeepAliveService.class);

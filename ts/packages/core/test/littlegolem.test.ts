@@ -158,3 +158,30 @@ test("Little Golem: a login name instead of an email gets a clear message, with 
   await assert.rejects(a.call("GET", "/games/mygames"), /email address/);
   assert.equal(calls, 0);
 });
+
+test("Little Golem: watching needs no login (public game list and game detail)", async () => {
+  const seen: string[] = [];
+  const list = (v: string) => ({ games: [
+    { gid: v === "GO9" ? 9 : v === "GO13" ? 13 : 19, player1: "Alice", player2: "Bob", rating1: v === "GO9" ? 2100.4 : 1500, rating2: 1400, status: 0 },
+    { gid: 99, player1: "GolemBot Five", player2: "Carol", rating1: 1400, rating2: 1300, status: 0 } ], has_more: false });
+  const f = fakePlatform([(r) => {
+    seen.push(r.url);
+    if (r.headers?.Authorization) throw new Error("no sign-in expected");
+    const v = /\/games\/variant\/go19\/(\w+)\?state=ongoing/.exec(r.url);
+    if (v) return { text: JSON.stringify(list(v[1])) };
+    if (r.url.endsWith("/games/gamedetail/9")) return { text: JSON.stringify(GAME(["cc"])) };
+    return { status: 404, text: "" };
+  }]);
+  const hub = new Hub(f.platform);
+  const a = new LittleGolem(hub, "https://api.test");
+  const w = await a.act("watchlist", { size: "all" });
+  assert.equal(w.total, 3, "the bot game is hidden");
+  assert.deepEqual(w.games[0].black, { name: "Alice", rank: "2100" });
+  assert.equal(w.games[0].moves, null, "no move counts in these lists");
+  assert.equal((await a.act("watchlist", { size: "9x9", hide_bots: false })).total, 2);
+  const g = await a.act("open", { game_id: "9" });
+  assert.equal(g.moves.length, 1);
+  assert.equal(g.me, null);
+  assert.equal(a.status().connected, true, "no login saved still counts as connected (guest)");
+  assert.ok(seen.every((u) => !u.includes("loginPassword")));
+});

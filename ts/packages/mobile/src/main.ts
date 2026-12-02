@@ -17,6 +17,9 @@ declare const __CONNORGO_VERSION__: string;
   return r.ScanResult || "";
 };
 
+// game screen → SGF: the share sheet (save to Files or Drive, send, open in a Go app)
+(window as any).ConnorGoShareFile = (name: string, text: string, mime?: string): Promise<void> => ConnorNet.shareFile({ name, text, mime });
+
 const log = memoryLogger();
 const hubReady: Promise<Hub> = startCore(capacitorPlatform(__CONNORGO_VERSION__, log));
 installBridge(hubReady);

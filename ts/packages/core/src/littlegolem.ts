@@ -32,8 +32,8 @@
  * invitation (the website checks Origin).
  */
 import type { Adapter, Hub } from "./hub";
-import { HttpSession } from "./session";
-import { errText, isObj, sleep, stripTags, unescapeHtml, type Json } from "./util";
+import { HttpSession, parseJson } from "./session";
+import { errText, isObj, pyInt, sleep, stripTags, unescapeHtml, type Json } from "./util";
 
 export const LG_API = "https://api.littlegolem.net";
 export const LG_WEB = "https://www.littlegolem.net";
@@ -118,6 +118,7 @@ export class LittleGolem implements Adapter {
   private stopped = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private announced = new Set<number>();
+  private mine = new Set<number>();
 
   constructor(private hub: Hub, private api = LG_API) {
     this.http = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 ConnorGo", Origin: LG_WEB });
@@ -136,6 +137,7 @@ export class LittleGolem implements Adapter {
   private async loop() {
     while (!this.stopped) {
       try { await this.refresh(); } catch (e) { this.hub.platform.log.info(`Little Golem: ${errText(e)}`); }
+      try { await this.pollWatched(); } catch (e) { this.hub.platform.log.info(`Little Golem (watching): ${errText(e)}`); }
       await new Promise<void>((res) => { this.timer = setTimeout(res, POLL_MS); });
     }
   }
@@ -143,7 +145,7 @@ export class LittleGolem implements Adapter {
   /** Sign in with the saved login (Little Golem now and then answers 500: try again after a pause). */
   private async login(): Promise<boolean> {
     const cred = await this.hub.loginFor(this.name);
-    if (!cred) { this.user = null; this.token = ""; this.connected = false; this.error = null; return false; }
+    if (!cred) { this.user = null; this.token = ""; this.connected = true; this.error = null; return false; }   // watching needs no login
     if (!cred[0].includes("@")) {
       this.connected = false; this.user = null;
       this.error = "Little Golem signs in with your email address now, not the login name: edit the saved login (Me → Manage logins)";
@@ -220,12 +222,54 @@ export class LittleGolem implements Adapter {
       await this.hub.broadcast({ ev: "chat", server: this.name, game_id: String(gid), line: l });
   }
 
+  /** A public API call (no sign-in): the game lists and game details are open to everyone. */
+  private async pub(path: string): Promise<Json> {
+    const r = await this.http.request("GET", `${this.api}${path}`);
+    if (r.status !== 200) throw new Error(`Little Golem answered ${r.status}`);
+    return parseJson(r.text);
+  }
+
+  /** Ongoing public games of the chosen sizes, strongest pair first (no move counts in these lists). */
+  async watchlist(m: Json): Promise<Json> {
+    const size = String(m.size ?? "all");
+    const variants = Object.entries(LG_VARIANTS).filter(([, n]) => size === "all" || `${n}x${n}` === size);
+    const lists = await Promise.all(variants.map(async ([v, n]) => {
+      const d = await this.pub(`/games/variant/go19/${v}?state=ongoing&min_rating=0&offset=0&limit=100`);
+      return ((isObj(d) && Array.isArray(d.games)) ? d.games : []).map((g: Json) => ({ g, n }));
+    }));
+    const hideBots = m.hide_bots ?? true;
+    const out = lists.flat().map(({ g, n }) => {
+      const bot = /bot\b/i.test(`${g.player1} ${g.player2}`);
+      return { id: g.gid, name: null, size: `${n}x${n}`, moves: null, bot, ranked: true, handicap: 0, stage: null, finished: false,
+               black: { name: g.player1 ?? null, rank: g.rating1 ? String(Math.round(g.rating1)) : "" },
+               white: { name: g.player2 ?? null, rank: g.rating2 ? String(Math.round(g.rating2)) : "" },
+               _r: Math.max(Number(g.rating1) || 0, Number(g.rating2) || 0) };
+    }).filter((g) => !(hideBots && g.bot));
+    out.sort((a, b) => b._r - a._r);
+    const start = pyInt(m.from, 0), games = out.slice(start, start + pyInt(m.limit, 50)).map(({ _r, ...g }) => g);
+    return { total: out.length, games };
+  }
+
+  /** Games being watched that aren't ours: the public game detail, checked with the minute loop. */
+  async pollWatched() {
+    for (const gid of [...this.opened]) {
+      if (this.mine.has(gid)) continue;
+      const g = await this.pub(`/games/gamedetail/${gid}`);
+      if (!isObj(g)) continue;
+      const old = this.games.get(gid);
+      this.games.set(gid, g);
+      if (!old || (old.moves || []).length !== (g.moves || []).length || old.status !== g.status)
+        await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+    }
+  }
+
   /** Our games and invitations, checked every minute (games here move in days). */
   async refresh() {
     if (!this.token && !(await this.login())) return;
     const mine: Json = await this.call("GET", "/games/mygames");
     const ids = new Set<number>();
     for (const k of ["onmove", "waiting", "recent"]) for (const g of (mine || {})[k] || []) if (g && g.gtid === "go19" && LG_VARIANTS[g.variant]) ids.add(g.gid);
+    this.mine = ids;
     for (const gid of ids) {
       const old = this.games.get(gid);
       const g = await this.call("GET", `/games/gamedetail/${gid}`);
@@ -360,12 +404,14 @@ export class LittleGolem implements Adapter {
     switch (op) {
       case "games": await this.refresh().catch(() => {}); return this.overview;
       case "seeks": return this.seeksMsg().seeks;
-      case "bots": case "watchlist": return op === "bots" ? [] : { total: 0, games: [] };
+      case "bots": return [];
+      case "watchlist": return await this.watchlist(m);
       case "open": {
         const gid = Number(m.game_id);
         if (!Number.isInteger(gid)) throw new Error("no such game");
-        const g = await this.call("GET", `/games/gamedetail/${gid}`);
-        if (!isObj(g) || g.gtid !== "go19" || !LG_VARIANTS[g.variant]) throw new Error("ConnorGo plays Little Golem's 9×9, 13×13 and 19×19 Go");
+        const path = `/games/gamedetail/${gid}`;
+        const g = (this.token || await this.login()) ? await this.call("GET", path) : await this.pub(path);   // watching needs no login
+        if (!isObj(g) || g.gtid !== "go19" || !LG_VARIANTS[g.variant]) throw new Error("ConnorGo shows Little Golem's 9×9, 13×13 and 19×19 Go");
         this.games.set(gid, g);
         this.opened.add(gid);
         await this.loadChat(gid, false);

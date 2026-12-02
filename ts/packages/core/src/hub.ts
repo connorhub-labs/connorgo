@@ -77,6 +77,18 @@ function localTime(utc: string): string | null {
 const PHASES: Record<string, [number, number]> = { opening: [0, 20], early: [20, 70], late: [70, 120], end: [120, 1e9] };
 const WATCH_CAP = 400;
 
+/** A rank on one scale across servers: 1k = -1, 1d = 0, 9d = 8, pros above. Ratings (Elo-like numbers) map roughly
+ *  to the same scale with 2100 = 1d. null when there's nothing to go on ("?", empty). */
+export function strengthOf(rank: unknown): number | null {
+  const t = String(rank ?? "").trim().toLowerCase();
+  if (!t) return null;
+  if (t === "pro") return 10;
+  const m = /^(\d{1,2})\s*(k|d|p)/.exec(t);
+  if (m) { const n = Number(m[1]); return m[2] === "k" ? -n : m[2] === "d" ? n - 1 : 9 + n; }
+  if (/^\d{3,4}(\.\d+)?$/.test(t)) return (Number(t) - 2100) / 100;
+  return null;
+}
+
 export function phaseOf(g: Json): string | null {
   if (g.finished) return "finished";
   const n = g.moves;
@@ -321,10 +333,10 @@ export class Hub {
         counts[k] = { total, fetched: games.length, match: keep.length,
                       moves_known: games.some((g) => Number.isInteger(g.moves)) || !games.length };
       });
-      // mix the servers' lists (each strongest first) so every server shows near the top
-      const merged: Json[] = [];
-      const lists = Object.values(per);
-      for (let i = 0; lists.some((v) => i < v.length); i++) for (const v of lists) if (i < v.length) merged.push(v[i]);
+      // one list, strongest pair first across servers (ranks put on one scale); unknown ranks go last, in server order
+      const merged: Json[] = Object.values(per).flat()
+        .map((g, i) => ({ g, i, s: Math.max(strengthOf(g.black?.rank) ?? -99, strengthOf(g.white?.rank) ?? -99) }))
+        .sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.g);
       hit = [now, merged, counts, errors];
       this.watchCache.set(key, hit);
       for (const [k, v] of this.watchCache) if (now - v[0] > 600000) this.watchCache.delete(k);

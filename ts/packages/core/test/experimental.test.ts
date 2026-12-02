@@ -93,3 +93,15 @@ test("watch is as a guest: the saved login isn't used until the server is set to
 test("every server you can play on takes a saved login", () => {
   for (const [k, c] of Object.entries(CATALOG)) if (c.play) assert.ok((LOGIN_SERVERS as readonly string[]).includes(k), `${k} can't save a login`);
 });
+
+test("ranks on one scale across servers", async () => {
+  const { strengthOf } = await import("../src/hub.js");
+  assert.equal(strengthOf("7k"), -7);
+  assert.equal(strengthOf("1d"), 0);
+  assert.equal(strengthOf("5k*"), -5);
+  assert.equal(strengthOf("9D"), 8);
+  assert.equal(strengthOf("pro"), 10);
+  assert.equal(strengthOf("2100"), 0);
+  assert.equal(strengthOf("?"), null);
+  assert.ok((strengthOf("2k") as number) > (strengthOf("7k") as number));
+});

@@ -63,10 +63,10 @@ svg{display:block;width:100%;height:100%}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .actions button{flex:1}
 #gstatus{text-align:center;margin:8px 0;min-height:22px}
-.gnav{display:flex;align-items:center;gap:6px;margin-top:8px}
+.gnav{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 .gnav button{min-width:44px;padding:8px 0}
-.gnav input[type=range]{flex:1;accent-color:var(--accent);padding:0}
-.gnav .mv{min-width:74px;text-align:center;font-variant-numeric:tabular-nums;font-size:13px;color:var(--dim)}
+.gnav input[type=range]{flex:1;min-width:0;accent-color:var(--accent);padding:0}
+.gnav .mv{flex:1 0 100%;text-align:center;font-variant-numeric:tabular-nums;font-size:13px;color:var(--dim)}
 .gnav .live{color:var(--accent);font-weight:600}
 #srvbar{display:flex;gap:6px;padding:8px 12px;max-width:760px;margin:0 auto;overflow-x:auto}
 #srvbar button{background:#232931;border:1px solid #333c48;color:var(--dim);border-radius:99px;padding:6px 12px;font:inherit;font-size:14px;white-space:nowrap}
@@ -79,6 +79,7 @@ html,body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 [hidden]{display:none!important}
 .grid2>*{min-width:0}.grid2 input,.grid2 select{width:100%;min-width:0}
 #srvbar{flex-wrap:wrap;overflow:visible}
+#srvbar .seg{flex:1 0 100%;box-sizing:border-box}#srvbar .seg button{background:none;border:0;border-radius:9px;color:var(--dim);padding:8px 6px;font-size:15px}#srvbar .seg button.on{background:#2f3945;color:var(--text);font-weight:600}
 .myrank{display:flex;align-items:center;gap:10px}
 .myrank .rk{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
 header h1 svg{width:22px;height:22px;flex:none;display:inline-block}
@@ -227,7 +228,10 @@ let WATCHERS=SERVERS;
 let LOGINS=SERVERS, ONLINE=SERVERS;
 const LABEL=Object.fromEntries(ALL_SERVERS);
 const modeOf=k=>CAT.get(k)?.mode||"play";
-const tabServers=t=>(t||S.tab)==="watch"?WATCHERS:SERVERS;
+const kindsOf=k=>CAT.get(k)?.kinds||(k==="dgs"||k==="littlegolem"?["correspondence"]:["live"]);
+const WKIND_OK=k=>kindsOf(k).includes(W.kind==="corr"?"correspondence":"live");
+const tabServers=t=>(t||S.tab)==="watch"?WATCHERS.filter(([k])=>WKIND_OK(k)):SERVERS;
+const NO_MOVES=new Set(["tygem","playok","littlegolem"]);       // their game lists don't say how far along a game is
 const SOON=new Set();
 const SIGNUP={ogs:["https://online-go.com/register","Free, instant. Signed up with Google, GitHub or Facebook? Use “Connect with OGS” below instead of a password."],
   kgs:["https://www.gokgs.com/register","Free. Needed even just to watch on KGS."],
@@ -235,7 +239,7 @@ const SIGNUP={ogs:["https://online-go.com/register","Free, instant. Signed up wi
   dgs:["https://www.dragongoserver.net/register.php","Free. Turn-based games only."],
   playgo:["https://www.playgo.gg/","Free. Email + password works directly; signed up with Google? Paste your PlayGo session instead (steps below). Guests can watch."],
   fox:["https://www.foxwq.com/","Make the account in the Fox app with email or phone + a password. Signed up with WeChat, QQ or Apple? Set a password in the Fox app first. Watching works without one."],
-  littlegolem:["https://www.littlegolem.net/web/login","Free: sign up with your email (Little Golem emails you a PIN), then set a password under Account settings. ConnorGo signs in with your <b>email address</b> (Little Golem no longer takes the login name) and that password."],
+  littlegolem:["https://www.littlegolem.net/web/login","Free: sign up with your email (Little Golem emails you a PIN), then set a password under Account settings. ConnorGo signs in with your email address (Little Golem no longer takes the login name) and that password."],
   playok:["https://www.playok.com/en/register.phtml","Free. Watching works without one. New PlayOK accounts can't chat at first."],
   tygem:["http://www.tygemgo.com/emember/member.asp?pn=2","Free, on Tygem's international site (no Korean phone check). User ID and password: 10 characters or fewer each. The site is plain http, so use a password you don't use anywhere else."]};
 const signupLink=(k,txt)=>`<a href="${SIGNUP[k][0]}" target="_blank" rel="noopener" style="color:var(--accent)">${txt||"Create a free "+LABEL[k]+" account"}</a>`;
@@ -403,6 +407,7 @@ function onEvent(m){
       const list=tabServers();
       if(S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=list[0]?.[0]||SERVERS[0]?.[0]||"ogs";
     }
+      if(S.tab==="watch"&&!S.game&&W.srv&&W.srv!=="all"&&W.srv===S.srv&&srvState(W.srv)[0]!==W.st){ W.srv=null; renderWatch(); }
       renderStatus(); updDot(); if(S.tab==="profile"&&!S.game&&!$("#llist")&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
     case "games": {
         // a game of mine that wasn't there before (automatch found someone, a seek or challenge was accepted): open it
@@ -502,9 +507,12 @@ function updateTitle(){ const n=Object.values(S.games).flat().filter(g=>g.my_tur
 function renderSrvBar(){
   const bar=$("#srvbar");
   const watch=S.tab==="watch", cnt=k=>{const c=W.counts[k]; return watch&&c&&c.total!=null?` <span class="sub">${c.total.toLocaleString()}</span>`:""};
-  bar.innerHTML=(watch?`<button data-s="all" class="${S.srv==="all"?"on":""}">All live</button>`:"")+
+  bar.innerHTML=(watch?`<div class="seg" role="tablist" aria-label="Kind of game" id="wkind" style="grid-template-columns:repeat(2,minmax(0,1fr));width:100%;margin-bottom:4px">${[["live","Live"],["corr","Correspondence"]].map(([v,l])=>`<button data-k="${v}" role="tab" aria-selected="${W.kind===v}" class="${W.kind===v?"on":""}">${l}</button>`).join("")}</div>`:"")+
+    (watch&&W.kind==="live"?`<button data-s="all" class="${S.srv==="all"?"on":""}">All live</button>`:"")+
     tabServers().map(([k,l])=>{const [s]=srvState(k); return `<button data-s="${k}" class="${k===S.srv?"on":""}"><span class="sd ${s}"></span>${l}${S.status?.servers?.[k]?.experimental?'<span class="sub" title="Experimental"> β</span>':""}${cnt(k)}</button>`}).join("");
-  bar.querySelectorAll("button").forEach(b=>b.onclick=()=>{ S.srv=b.dataset.s; if(S.srv!=="all"){ W.lastReal=S.srv; try{localStorage.setItem("cg_srv",S.srv)}catch(e){} } renderSrvBar(); showTab(S.tab); });
+  bar.querySelectorAll("#wkind button").forEach(b=>b.onclick=()=>{ if(W.kind===b.dataset.k) return; W.kind=W.list=b.dataset.k; try{localStorage.setItem("cg_wkind",W.kind)}catch(e){}
+    W.srv=null; W.from=0; const list=tabServers(); if(S.srv==="all"&&W.kind==="corr"||S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=W.kind==="live"?"all":(list[0]?.[0]||"ogs"); renderSrvBar(); showTab("watch"); });
+  bar.querySelectorAll("button[data-s]").forEach(b=>b.onclick=()=>{ S.srv=b.dataset.s; if(S.srv!=="all"){ W.lastReal=S.srv; try{localStorage.setItem("cg_srv",S.srv)}catch(e){} } renderSrvBar(); showTab(S.tab); });
 }
 function srvNote(k, need){
   const [s,txt]=srvState(k), l=LABEL[k];
@@ -1118,25 +1126,25 @@ function renderBots(){
 }
 
 /* ---------- watch ---------- */
-const W={list:"live",size:"all",hide_bots:true,phase:"all",from:0,data:null,srv:null,counts:{},lastReal:null};
+const W={kind:"live",list:"live",size:"all",hide_bots:true,phase:"all",from:0,data:null,srv:null,st:null,counts:{},lastReal:null};
+try{ if(localStorage.getItem("cg_wkind")==="corr") W.kind=W.list="corr"; }catch(e){}
 const PHASE_SHORT={all:"All games",opening:"Opening",early:"Early middle",late:"Late middle",end:"Endgame",finished:"Finished"};
 const PHASE_LABEL={all:"All games",opening:"Opening (under 20 moves)",early:"Early middle game (20–69 moves)",late:"Late middle game (70–119 moves)",end:"Endgame (120+ moves)",finished:"Finished"};
 function renderWatch(){
   const el=$("#v-watch"), k=S.srv;
   if(W.srv!==k || !el.querySelector("#wl")){
-    W.srv=k; W.data=null; W.from=0;
-    const all=k==="all";
+    W.srv=k; W.data=null; W.from=0; W.st=k==="all"?null:srvState(k)[0];
+    const all=k==="all", phases=all||!NO_MOVES.has(k);
+    if(!phases) W.phase="all";
     el.innerHTML=(all?"":srvNote(k,false))+`<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap">
-        <div id="wphase" class="seg" role="tablist" aria-label="Game stage" style="grid-template-columns:repeat(3,minmax(0,1fr));width:100%">${Object.entries(PHASE_SHORT).map(([v,l])=>`<button data-ph="${v}" role="tab" title="${esc(PHASE_LABEL[v])}">${l}</button>`).join("")}</div>
-        ${k==="ogs"?`<select id="wlist"><option value="live">Live games</option><option value="corr">Correspondence</option></select>`:""}
+        <div id="wphase" class="seg" role="tablist" aria-label="Game stage" style="grid-template-columns:repeat(3,minmax(0,1fr));width:100%"${phases?"":" hidden"}>${Object.entries(PHASE_SHORT).map(([v,l])=>`<button data-ph="${v}" role="tab" title="${esc(PHASE_LABEL[v])}">${l}</button>`).join("")}</div>
         <select id="wsize"><option value="all">All sizes</option><option value="19x19">19×19</option><option value="13x13">13×13</option><option value="9x9">9×9</option><option value="other">Other</option></select>
-        ${k==="ogs"||k==="kgs"||all?`<select id="wbots"><option value="1">No bot games</option><option value="0">Include bots</option></select>`:""}
+        ${k==="ogs"||k==="kgs"||k==="littlegolem"||all?`<select id="wbots"><option value="1">No bot games</option><option value="0">Include bots</option></select>`:""}
         <button class="b" id="wref">Refresh</button></div>
       ${k==="fox"||all?"":`<div class="row" style="gap:8px;margin-top:8px"><input id="wid" class="grow" placeholder="${LABEL[k]} game ${k==="playgo"?"link or ID":"number"}${k==="ogs"?" or link":""}" inputmode="url"><button class="b" id="wgo">Open</button></div>`}</div>
       <div class="sub" id="wcount" style="margin:0 2px 6px"></div><div class="sub" id="wsrvs" style="margin:0 2px 8px"></div><div id="wl"></div><div id="wmore"></div>`;
     const phSel=()=>document.querySelectorAll("#wphase button").forEach(b=>{const on=b.dataset.ph===W.phase; b.classList.toggle("on",on); b.setAttribute("aria-selected",on);});
     phSel(); $("#wphase").onclick=e=>{const b=e.target.closest("button"); if(!b||b.dataset.ph===W.phase) return; W.phase=b.dataset.ph; phSel(); W.from=0; loadWatch(true)};
-    if($("#wlist")){ $("#wlist").value=W.list; $("#wlist").onchange=e=>{W.list=e.target.value; W.from=0; loadWatch(true)}; }
     $("#wsize").value=W.size; $("#wsize").onchange=e=>{W.size=e.target.value; W.from=0; loadWatch(true)};
     if($("#wbots")){ $("#wbots").value=W.hide_bots?"1":"0"; $("#wbots").onchange=e=>{W.hide_bots=e.target.value==="1"; W.from=0; loadWatch(true)}; }
     $("#wref").onclick=()=>{W.from=0; loadWatch(true)};
@@ -1159,13 +1167,13 @@ async function loadWatch(fresh){
     renderSrvBar();
     if(fresh||!W.data) W.data=d; else { W.data.games=W.data.games.concat(d.games); W.data.total=d.total; }
     drawWatch();
-  }catch(e){ if(W.gen===gen && $("#wl")) $("#wl").innerHTML=`<div class="empty">Couldn't load games.</div>`; }
+  }catch(e){ if(W.gen===gen && $("#wl")){ $("#wl").innerHTML=`<div class="empty">Couldn't load games: ${esc(e.message||"no answer")}.<div style="margin-top:8px"><button class="b" id="wretry">Try again</button></div></div>`; $("#wretry").onclick=()=>{W.from=0; loadWatch(true)}; } }
 }
 function drawWatch(){
   const d=W.data; if(!d) return; const k=W.srv, all=k==="all", ph=W.phase!=="all";
   const what=ph?` ${PHASE_LABEL[W.phase].replace(/ \(.*\)/,"").toLowerCase()} games`:" games";
-  $("#wcount").textContent=all?`${d.total.toLocaleString()}${what.replace(" games"," live games")} across all servers (DGS is correspondence, so it's left out) · strongest players first on each`
-    :`${d.total}${ph?what:` ${k==="ogs"?(W.list==="live"?"live":"correspondence"):""} games`} on ${LABEL[k]}${k==="dgs"?" with a move in the last day · newest move first":k==="fox"?" · featured broadcasts first":" · strongest players first"}`;
+  $("#wcount").textContent=all?`${d.total.toLocaleString()}${what.replace(" games"," live games")} across all live servers · strongest players first`
+    :`${d.total}${ph?what:` ${k==="ogs"?(W.list==="live"?"live":"correspondence"):""} games`} on ${LABEL[k]}${k==="dgs"?" with a move in the last day · newest move first":k==="littlegolem"?" · strongest players first · a move every few days":k==="fox"?" · featured broadcasts first":" · strongest players first"}`;
   const cs=d.counts||{};
   $("#wsrvs").innerHTML=Object.keys(cs).length||d.errors&&Object.keys(d.errors).length?
     "Going on now: "+WATCHERS.filter(([s])=>cs[s]||(d.errors||{})[s]).map(([s,l])=>{const c=cs[s];
@@ -1177,7 +1185,7 @@ function drawWatch(){
   $("#wl").innerHTML=d.games.map(g=>`<div class="card" data-w="${esc(g.id)}" data-ws="${esc(g.server||k)}">
       <div class="row"><div class="grow"><span class="dot k"></span><b>${esc(g.black.name)}</b> <span class="sub">${esc(g.black.rank)}</span></div><div class="sub">${all?`<span class="pill">${esc(LABEL[g.server]||g.server)}</span> `:""}${esc(g.size)}</div></div>
       <div class="row"><div class="grow"><span class="dot w"></span><b>${esc(g.white.name)}</b> <span class="sub">${esc(g.white.rank)}</span></div><div class="sub">${g.finished?"finished":g.moves!=null?"move "+esc(g.moves):""}</div></div>
-      <div class="sub">${[g.stage,g.ranked?"ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean).join(" · ")}</div></div>`).join("");
+      <div class="sub">${[...new Set([g.stage,g.ranked?"ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean))].join(" · ")}</div></div>`).join("");
   $("#wl").querySelectorAll("[data-w]").forEach(c=>c.onclick=()=>openGame(c.dataset.ws,c.dataset.w));
   $("#wmore").innerHTML = d.games.length<d.total ? `<div class="actions"><button class="b" id="wm">Show more</button></div>` : "";
   if($("#wm")) $("#wm").onclick=e=>{ if(W.loadingMore) return; W.loadingMore=true; e.target.disabled=true; e.target.textContent="Loading…";
@@ -1256,7 +1264,8 @@ function stars(n){ if(n===19)return[3,9,15]; if(n===13)return[3,6,9]; if(n===9)r
 
 function renderGame(){
   const g=S.game; if(!g||g.loading) return;
-  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""}`;
+  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""} · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>`;
+  $("#gsgf").onclick=e=>{ e.preventDefault(); saveSgf(S.game); };
   const n=g.moves.length; if(S.view!=null && S.view>=n) S.view=null;
   const live=S.view==null, st=boardState(g, live?null:S.view); g._st=st;
   const W=g.width,H=g.height,c=30,pad=c, vw=pad*2+c*(W-1), vh=pad*2+c*(H-1);
@@ -1420,6 +1429,39 @@ function renderEmotes(){
     cd[key]=Date.now()+10000; renderEmotes();
     gsubmit("Sending the emote","emote",{emote:b.dataset.emo},"Emote sent ✓").catch(()=>{ cd[key]=0; renderEmotes(); });
   });
+}
+/* ---------- the game record (SGF), for any server ---------- */
+function gameSgf(g){
+  const v=x=>String(x??"").replace(/[\\\]]/g,c=>"\\"+c), pt=([x,y])=>x<0||y<0?"":String.fromCharCode(97+x)+String.fromCharCode(97+y);
+  const p=[`GM[1]FF[4]CA[UTF-8]AP[ConnorGo]`, g.width===g.height?`SZ[${g.width}]`:`SZ[${g.width}:${g.height}]`];
+  const add=(k,val)=>{ if(val!=null&&val!=="") p.push(`${k}[${v(val)}]`); };
+  const rk=r=>r&&r!=="?"?r:""; add("PB",g.black?.name); add("BR",rk(g.black?.rank)); add("PW",g.white?.name); add("WR",rk(g.white?.rank));
+  add("KM",g.komi); add("RU",g.rules); if(g.handicap) add("HA",g.handicap); add("PC",g.url||LABEL[g.server]); add("GN",g.name);
+  add("DT",new Date().toISOString().slice(0,10));
+  if(g.phase==="finished"&&g.winner){ const w=g.winner==="black"?"B":"W", o=String(g.outcome||"").toLowerCase(), n=o.match(/[\d.]+/);
+    add("RE",w+"+"+(o.includes("resign")?"R":o.includes("time")?"T":n?n[0]:"")); }
+  const ab=(g.initial?.black||[]).map(pt).filter(Boolean), aw=(g.initial?.white||[]).map(pt).filter(Boolean);
+  if(ab.length) p.push("AB"+ab.map(c=>`[${c}]`).join("")); if(aw.length) p.push("AW"+aw.map(c=>`[${c}]`).join(""));
+  let c=(g.initial_player||"black")==="white"?"W":"B";
+  const moves=(g.moves||[]).map(m=>{ const s=`;${c}[${pt(m)}]`; c=c==="B"?"W":"B"; return s; });
+  return `(;${p.join("")}${moves.join("")})\n`;
+}
+async function saveSgf(g){
+  if(!g||g.loading) return;
+  const safe=x=>String(x||"").replace(/[^A-Za-z0-9_-]+/g,"").slice(0,20)||"player";
+  const name=`${g.server}-${g.id}-${safe(g.black?.name)}-vs-${safe(g.white?.name)}.sgf`, text=gameSgf(g);
+  toast("Getting the game record ready…","wait",0);
+  try{
+    if(window.ConnorGoShareFile){ await window.ConnorGoShareFile(name,text,"application/x-go-sgf"); toast("Pick where to save or send it ✓","ok"); return; }
+    const blob=new Blob([text],{type:"application/x-go-sgf"}), file=new File([blob],name,{type:"application/x-go-sgf"});
+    if(navigator.canShare&&navigator.canShare({files:[file]})&&matchMedia("(pointer:coarse)").matches){ await navigator.share({files:[file],title:name}); toast("Shared ✓","ok"); return; }
+    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000); toast("Saved "+name+" ✓","ok",5000);
+  }catch(e){
+    if(e&&e.name==="AbortError"){ toast("Not saved","wait",3000); return; }
+    try{ await navigator.clipboard.writeText(text); toast("Couldn't save a file, so the SGF is copied: paste it anywhere ✓","ok",7000); }
+    catch(x){ toast("Couldn't save the game record: "+(e.message||e),"bad",8000); }
+  }
 }
 function showEmote(m){
   const g=S.game; if(!g||g.loading) return;
