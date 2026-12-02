@@ -31,69 +31,66 @@ when you send a problem report after seeing it.
 
 ## Install
 
-### Download (Windows and Mac)
+Download ConnorGo for your device from the [latest release](https://github.com/connorhub-labs/connorgo/releases/latest).
+Everything it needs is in the download, so installing takes a moment. Your logins and game history stay on your device.
+The downloads aren't signed by Apple or Microsoft yet, so the first time your device asks whether to trust them; the
+steps below show what to tap.
 
-- **Windows:** [ConnorGo-Setup.exe](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe)
-- **Mac:** [ConnorGo.pkg](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg)
+### Windows
 
-Open it and follow the steps. It sets ConnorGo up for your account (no administrator password on Windows), starts it
-now and every time you log in, puts a Go stone icon in the tray / menu bar, and opens **http://localhost:8101**. It
-downloads about 60 MB the first time, so stay online; it takes a minute or two.
+1. Download [ConnorGo-Setup.exe](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe) and open it.
+2. If you see "Windows protected your PC", click **More info**, then **Run anyway**.
+3. Click through the setup. No administrator password is needed.
 
-The installers aren't signed yet, so the first time your computer asks whether to trust them:
+ConnorGo opens in its own window, starts by itself when you log in, and has a Go stone icon in the tray. Open it later
+from the Start menu. To remove it: Settings → Apps → ConnorGo → Uninstall.
 
-- **Windows** shows "Windows protected your PC": click **More info**, then **Run anyway**.
-- **Mac** says it can't verify the installer: open **System Settings → Privacy & Security**, scroll down to the
-  message about ConnorGo.pkg, click **Open Anyway**, and confirm. (On older macOS, right-click the file and choose
-  **Open**.)
+### Mac
 
-To remove it: **Windows** Settings → Apps → ConnorGo → Uninstall; **Mac** run `connorgo uninstall` in Terminal. Your
-logins and game logs stay in the `.connorgo` folder in your home folder until you delete it.
+1. Download [ConnorGo.pkg](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg) (Apple silicon and Intel) and open it.
+2. If the Mac says it can't verify the installer, open **System Settings → Privacy & Security**, scroll down to the
+   message about ConnorGo.pkg, click **Open Anyway**, and confirm. (On older macOS, right-click the file and choose
+   **Open**.)
+3. Click through the installer; it asks for your Mac password once.
 
-### Ask an AI assistant
+ConnorGo opens in its own window, starts by itself when you log in, and has a Go stone in the menu bar. It's also in
+your Applications folder. To remove it, run `connorgo uninstall` in Terminal.
 
-Any AI assistant can install it for you. Say:
+### Linux (x64 or ARM64, including a Raspberry Pi)
 
-> Install ConnorGo from https://github.com/connorhub-labs/connorgo on this computer by following its INSTALL_WITH_AI.md,
-> set it to start automatically, and help me use it on my phone.
+1. Download [connorgo-linux-x64.tar.gz](https://github.com/connorhub-labs/connorgo/releases/latest/download/connorgo-linux-x64.tar.gz)
+   (most PCs) or [connorgo-linux-arm64.tar.gz](https://github.com/connorhub-labs/connorgo/releases/latest/download/connorgo-linux-arm64.tar.gz)
+   (Raspberry Pi and other ARM computers).
+2. Unpack it, then run `connorgo/install.sh` from the unpacked folder. It installs for your account only (no `sudo`).
 
-- **Assistants that can use your computer** do it all themselves: [Claude Code](https://claude.com/claude-code) or the
-  Claude desktop app, OpenAI Codex, Gemini CLI, GitHub Copilot in agent mode, Cursor and similar.
-- **Chat assistants** (ChatGPT, Claude or Gemini in a browser or on your phone) can't run anything on your computer, so
-  they walk you through it instead: one command at a time to paste into Terminal or PowerShell. If one says it can't
-  open the link, give it the plain-text guide:
-  `https://raw.githubusercontent.com/connorhub-labs/connorgo/main/INSTALL_WITH_AI.md`
+ConnorGo starts now and when you log in, and appears in your app menu. On a Raspberry Pi with no one logged in, run
+`sudo loginctl enable-linger $USER` once so it also starts at boot. To remove it, run `connorgo uninstall`.
 
-Either way it follows [INSTALL_WITH_AI.md](INSTALL_WITH_AI.md): installs it (no admin rights needed), sets it to start
-when you log in, opens it, and sets up phone access with Tailscale if you want. You then add your server logins yourself
-in the page; the instructions tell the assistant never to handle your passwords. If something goes wrong, it offers to
-send a problem report for you, showing it to you first, with personal details removed.
+### Android
 
-### One command
+1. On the phone, open [ConnorGo.apk](https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.apk)
+   to download it.
+2. Open the download (tap the notification, or find it in **Files → Downloads**).
+3. If Android says your browser or Files app isn't allowed to install apps, tap **Settings**, turn on
+   **Allow from this source**, and go back.
+4. Tap **Install**. If Google Play Protect warns that it doesn't recognise the app, tap **More details**, then
+   **Install anyway**.
+5. Open ConnorGo and add your server logins under **Me → Manage logins**.
 
-With [uv](https://docs.astral.sh/uv/getting-started/installation/) (it fetches Python for you):
+Everything runs on the phone; no computer is needed. A game keeps its connection when you switch to another app.
+When **Me → Updates** shows a new version, download ConnorGo.apk again from the same link and install it: it updates in
+place and keeps your logins. To remove it, uninstall it like any app (this deletes the logins saved in it).
 
-```sh
-uv tool install --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"
-connorgo autostart on        # start now and every time you log in
-```
+### iPhone and iPad
 
-Then open **http://localhost:8101**. To just try it without installing: `uvx --from https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip connorgo --open`.
+Not in the App Store yet. Until it is, use ConnorGo on your iPhone or iPad through a computer running it (see
+[Using it on your phone or tablet](#using-it-on-your-phone-or-tablet)).
 
-Other commands: `connorgo status`, `connorgo doctor` (diagnostics), `connorgo tray` (the tray / menu-bar icon; add the
-`tray` extra, as in `connorgo[playgo,tray]`), `connorgo uninstall`, `connorgo report "what went wrong"` (send a problem report, shown to you first), `connorgo autostart off`, `uv tool install --force --refresh --python 3.12 "connorgo[playgo] @ https://github.com/connorhub-labs/connorgo/archive/refs/heads/main.zip"` (update), `uv tool uninstall connorgo`.
-(Plain `pip install` works too; drop `[playgo]` if you won't use PlayGo.)
+### After installing
 
-### Docker
-
-```sh
-docker build -t connorgo .
-docker run -d --name connorgo --restart unless-stopped -p 127.0.0.1:8101:8101 -v connorgo-data:/data connorgo
-```
-
-Publish the port to `127.0.0.1` as shown: ConnorGo has no password of its own (see [Security](#security)).
-To keep it running on a Linux box or Raspberry Pi without Docker, `connorgo autostart on` works there too
-(add `sudo loginctl enable-linger $USER` so it starts at boot), or see `deploy/connorgo.service`.
+Add your Go server logins under **Me → Manage logins**. If something goes wrong, **Me → Report a problem** sends the
+developers a report (shown to you first, with personal details removed). Coming from the older Python version? Install
+over it: your logins, settings and game history carry over.
 
 ### Settings
 
@@ -102,7 +99,7 @@ All optional, as environment variables:
 | Variable | Default | Meaning |
 |---|---|---|
 | `CONNORGO_PORT` | `8101` | Port to listen on |
-| `CONNORGO_HOST` | `127.0.0.1` | Address to listen on. Keep it local and use Tailscale for other devices. |
+| `CONNORGO_HOST` | `127.0.0.1` | Address to listen on. Keep it local; use the phone app for your phone. |
 | `CONNORGO_HOME` | `~/.connorgo` | Where logins, game logs and settings are kept |
 
 ## Signing in to each server
@@ -113,8 +110,8 @@ again in the page.
 - **OGS**: username and password, or, if you signed up with Google, GitHub or Facebook, **Connect with OGS**:
   1. On OGS go to *Settings → OAuth applications* (https://online-go.com/oauth2/applications/) and register an app:
      any name, client type **Public**, grant type **Authorization code**, redirect URI exactly as ConnorGo shows it
-     (for example `http://localhost:8101/oauth/ogs/callback`). If you also open ConnorGo through Tailscale, add that
-     address's `/oauth/ogs/callback` too.
+     (for example `http://localhost:8101/oauth/ogs/callback`; the phone app shows its own). If you use ConnorGo in
+     more than one place, add each one's redirect URI.
   2. Paste the Client ID into ConnorGo and tap **Connect with OGS**.
 - **KGS, IGS, DGS**: username and password (free accounts; KGS needs one even to watch).
 - **PlayGo** *(experimental)*: email/username and password. If you signed up with Google, paste your PlayGo session
@@ -125,17 +122,19 @@ again in the page.
 - **Tygem** *(experimental)*: user ID and password from Tygem's international site. Tygem allows one sign-in per
   account, so the Tygem app can't sign in while ConnorGo is online (ConnorGo signs out after 20 idle minutes).
 
-## Using it on your phone or tablet
+## Copying your logins to another device
 
-At home, open `http://<your-computer's-address>:8101` only if you've set `CONNORGO_HOST` to listen on your network.
-The recommended way, at home and away, is **Tailscale** (free for personal use):
+Your logins live only on the device where you saved them. To put them on your phone (or another computer) without
+typing them again:
 
-1. Install [Tailscale](https://tailscale.com/download) on the computer running ConnorGo and on your phone, and sign in
-   to both with the same account (Google works).
-2. In ConnorGo open **Me → Phone or tablet → Turn on phone access** (or run `tailscale serve --bg 8101` yourself).
-3. Open the `https://<computer>.<your-tailnet>.ts.net` link it shows on your phone.
+1. On the computer that has them, open **Me → Copy to another device → Show copy code**. It shows a QR code.
+2. In the ConnorGo app on your phone, open **Me → Receive from another device → Scan code**, and point it at the QR
+   code. (On another computer, use **Copy code as text** and paste it there instead.)
 
-Only your own Tailscale devices can reach it; nothing is opened to the internet. The computer has to stay on and awake.
+Both devices must be on the same home network. The copy is encrypted, works once, and expires after 5 minutes; the key
+is only in the code, so the network never sees your logins. It includes your saved logins and settings, not your game
+history (that stays on the Go servers). Windows may ask whether ConnorGo can use your network the first time: allow it
+on private networks.
 
 ## Experimental servers
 
@@ -154,8 +153,8 @@ apps and websites do. They are **off by default**; turn them on under **Me → E
 
 ConnorGo checks GitHub once a day for a new version (just two file downloads, no account or tracking; you can turn it
 off in Me → Updates). When one is out, the Me tab shows a dot and **Me → Updates** lists what changed with an
-**Update now** button. Updating restarts ConnorGo, which takes about 30 seconds. It works for installs made with `uv`
-(the normal way); with Docker, pull the new image instead.
+**Update now** button. Updating downloads the new version, checks it, and restarts ConnorGo, which takes a few seconds.
+The phone app updates like any app; with Docker, pull the new image instead.
 
 ## Reporting a problem
 
@@ -168,13 +167,14 @@ also open an issue here.
 ## Security
 
 - ConnorGo has **no password of its own**. Anyone who can open the page can use your accounts, so it only listens on
-  this computer by default and refuses requests that arrive through public tunnels and proxies (Tailscale Funnel,
-  Cloudflare Tunnel, ngrok, or an nginx/Caddy proxy passing a public client address). Use `tailscale serve`, not
-  `funnel`.
+  this computer by default and refuses requests that arrive through public tunnels and proxies (Cloudflare Tunnel,
+  ngrok, or an nginx/Caddy proxy passing a public client address). On your phone, use the app.
+- **Copy to another device** is the one way logins leave a device, and only when you start it: an encrypted, one-time
+  copy that expires in 5 minutes, served only to your home network.
 - It only accepts its own page: other websites open in your browser can't talk to it. It also only answers to names a
-  website can't take over (localhost, IP addresses, Tailscale `.ts.net` and `.local` names, this computer's name), which
+  website can't take over (localhost, IP addresses, `.local` names, this computer's name), which
   stops "DNS rebinding" tricks.
-- **Using your own domain** through a reverse proxy on your home network or Tailscale? Add the name to
+- **Using your own domain** through a reverse proxy on your home network? Add the name to
   `CONNORGO_HOSTS` (comma-separated, for example `CONNORGO_HOSTS=go.example.com`). Your proxy must pass the real client
   address in `X-Forwarded-For` (Caddy and nginx do by default).
 - If you really want a public address, put your own sign-in (for example a reverse proxy with authentication) in front
@@ -184,7 +184,8 @@ also open an issue here.
 
 ## How it works
 
-The browser talks only to the ConnorGo process over a WebSocket (`/ws`). Each server has an adapter that signs in,
+One TypeScript core (`ts/packages/core`) runs everywhere: on a computer inside a small local server, on a phone inside
+the app. The page talks only to that core, over a WebSocket (`/ws`) on a computer and directly in the app. Each server has an adapter that signs in,
 keeps that server's connection and turns its protocol into common events (`games`, `game`, `move`, `clock`, `phase`,
 ...), so the page doesn't care which server a game is on. Every game you play is logged to
 `~/.connorgo/gamelogs/` (one JSON-lines file per game) for history and debugging.

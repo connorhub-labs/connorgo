@@ -5,6 +5,84 @@ To release: on a branch, add a `## x.y.z` section at the top with short bullet p
 `version` in `pyproject.toml` to match, then open a pull request into `main` and merge it once its checks pass. Every
 install sees it within a day.
 
+## 1.0.0
+
+- Me → Servers: choose **Play**, **Watch** or **Hidden** for each server, and see whether it has live or
+  correspondence games. Play signs in with your login; Watch watches as a guest (your login isn't used) and shows the
+  server only under Watch; Hidden disconnects it. KGS and DGS need an account even to watch. Saving a login for a
+  server you only watch switches it to Play. The experimental servers start hidden.
+- KGS: an open game you post now starts when someone answers it (before, the game never began).
+- KGS: after ConnorGo restarts, your unfinished games are back in My games; the clock shows your byo-yomi periods
+  during main time (it showed none).
+- KGS games: **Ask for undo** (your opponent can allow or decline), **chat** with your opponent under the board,
+  **Give 1 min** to your opponent's clock, and **Rematch** at the end (same rules, colours swapped).
+- KGS new games: under More options choose handicap, komi, rules, your own main time and byo-yomi, private, and
+  **Invite a player** by name (they get the invitation in ConnorGo, or as a KGS message). Tick **Let me choose who
+  plays** to pick from the people who answer instead of starting with the first. **Automatch** has its own card.
+- OGS games: **Ask for undo** (allow, decline, or withdraw your own request), **chat** with your opponent (earlier
+  messages show when you open the game), **Pause** / **Resume clock**, **Cancel game** at the very start (no result),
+  and **Rematch**. OGS new games get the same More options as KGS (handicap, komi, rules, time, private, invite a
+  player by name), a challenge sent to you shows as an invitation you can accept or decline, and **Automatch** pairs you
+  by board size, speed and rank range.
+- IGS games: **Ask for undo** (declining makes it a no-undo game, as IGS does), **chat** with your opponent,
+  **Give 1 min**, and **Rematch** with the same board and clock. A game that ends by counting now shows its result (it
+  stayed in scoring), an accepted challenge no longer stays in the list, and the board says IGS starts counting after
+  three passes in a row.
+- DGS: game **invitations** show as cards you can accept or decline; in a free-handicap game Black **places the
+  handicap stones** by tapping (or uses the standard points) — before, the game couldn't start; **messages** to your
+  opponent go with your next move, and theirs show under the board (your private notes stay out); **Cancel game**
+  deletes a game in its first moves; DGS errors read in plain words.
+- Fox (experimental): **invite a player** by their Fox name (board, time, colour, handicap) from Play, and
+  invitations to you show as cards to accept or ignore — before, Fox didn't treat ConnorGo as online, so they never
+  arrived. In games against people: **Ask for undo** on your turn (Fox takes back your move and the reply, as the
+  Fox app does), **Offer draw**, **Ask to count** (if your opponent agrees, Fox counts the board and you both accept its count or keep
+  playing; two passes in a row also end the game with Fox's count), **chat** with your opponent, and **Rematch** at the
+  end (a rematch request to you shows as an invitation). You're told when your invitation is declined and when your
+  opponent loses their connection. Komi and winning margins now show in points (Fox counts Chinese-rules games in
+  stones, so they showed half). A game picked up again after ConnorGo restarts shows its moves so far (it started from
+  an empty board). A very short game shows as void, as Fox scores it.
+- Tygem (experimental) games against people: **Ask for undo**, **Offer draw**, **Ask to count** (your opponent
+  agrees or keeps playing; two passes also start counting), and **chat** with your opponent. Checked against Tygem's
+  own client: moves after an undo now arrive (ConnorGo dropped them), colours match what you agreed, and games in
+  Tygem's newer rooms work. **Handicap games** (2 to 9 stones, no komi, White moves first) — the Tygem app offers
+  handicap whenever your ranks differ, and before, ConnorGo couldn't accept. Watching a Tygem handicap game shows its
+  stones. A second game right after the first now starts (Tygem refused it), a declined challenge says why in plain
+  words, and a game resigned in its first few moves shows as cancelled, as Tygem records it.
+- PlayGo (experimental) games against people: **Challenge a player** by their PlayGo name (board, time, colour,
+  handicap) from Play, withdraw it while it waits, and challenges to you show as cards to accept or decline. In games
+  from a challenge: **Ask for undo** (if declined, PlayGo lets you ask again after 30 seconds), and **Pause** /
+  **Resume clock**. **Force count** when PlayGo judges the game decided, and **Cancel game** in an automatch game
+  before both players have moved. Handicap games start with White to move, and games counted by PlayGo show the
+  winning margin (it was blank). **Emotes**: send the ones on your PlayGo emote wheel (the four free ones if you
+  haven't set one), one every 10 seconds, until 15 seconds after the game ends; your opponent's show on their name
+  for a few seconds. PlayGo has no chat, so there's no chat box.
+- Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
+  Turn them on under Me → Servers.
+- New experimental server: **Little Golem**, turn-based Go (9×9, 13×13, 19×19) with your Little Golem email address and password (Little Golem no longer accepts the login name).
+  **Invite a player** by name (board, colour, rated or not, a message); invitations to you show with Accept /
+  Ignore, and yours can be withdrawn. Moves, pass, resign and game chat. Little Golem counts the game itself a few
+  minutes after two passes, with every stone on the board alive, so capture dead stones before passing; the result
+  shows with the margin. Ratings show once you have rated games.
+- PlayOK (experimental) now plays too, with a saved PlayOK login: **Open a table** (board, main time, byo-yomi,
+  rated or not), optionally inviting a player by name (the table is then private), or **Sit down** at a table where
+  someone is waiting. Invitations to you show with Accept / Ignore. In the game: moves, pass, resign, **Ask for undo**
+  (and answer your opponent's), counting the PlayOK way (the player to move marks the dead groups, then the other
+  agrees or goes back to play), **Rematch**, and leaving the table afterwards. In byo-yomi the clock shows the
+  stones left in the period. New PlayOK accounts can't chat at
+  first; PlayOK says so when you try.
+- ConnorGo is now one program for every device, rewritten in TypeScript: Windows, Mac, Linux, and new **Android and
+  iPhone/iPad apps** that run everything on the phone itself, so you don't need a computer that stays on.
+- The computer downloads carry everything they need: setup takes seconds and downloads nothing more. New: a Linux
+  installer (x64 and ARM64, e.g. a Raspberry Pi) and a Mac app in Applications.
+- Updating is faster: Update now downloads the new version, checks it and restarts in a few seconds.
+- Update now from an older version moves you to this one, keeping your logins, settings and game history. On a Mac it
+  opens the installer, which asks for your password once.
+- **Copy to another device:** a QR code on your computer puts your saved logins and settings on your phone (scan it in
+  the app) or another computer, encrypted and once, over your home network. Tailscale isn't part of ConnorGo any more:
+  phones use the app.
+- Everything else works as before: every server, the experimental ones (still opt-in), game logs, problem reports,
+  the tray icon and the commands.
+
 ## 0.9.9
 
 - Windows setup no longer says "could not be set up" when ConnorGo installed fine. Its last check timed out because
