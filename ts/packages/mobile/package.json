@@ -1,0 +1,23 @@
+{
+  "name": "@connorgo/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ConnorGo for Android and iPhone/iPad (Capacitor): the same page and the same core as the desktop, running in the app.",
+  "scripts": {
+    "build:www": "node tools/build-www.js",
+    "sync": "npm run build:www && npx cap sync"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/app": "^7.0.0",
+    "@capacitor/barcode-scanner": "^2.2.6",
+    "@capacitor/browser": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/filesystem": "^7.0.0",
+    "@capacitor/ios": "^7.0.0",
+    "@connorgo/core": "0.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}
