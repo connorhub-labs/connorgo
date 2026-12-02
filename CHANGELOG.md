@@ -61,7 +61,11 @@ install sees it within a day.
 - **Watch** has a Live / Correspondence switch, each with only its own servers (OGS in both). **All live** is one list,
   strongest players first across servers. Game-stage buttons only show where the server says how far along games are.
   **Little Golem** games can be watched without an account.
-- **Save SGF** on every game screen (the phone app opens the share sheet: save to Files or Drive, or send it).
+- **Save SGF** and **Share** on every game screen (the phone app saves with Android's file picker, so any folder works).
+- **Review**: a new tab for studying games. Tap Review in any game (live or over), open an SGF file, or start an empty
+  board. Try other moves (each becomes a variation), mark points (triangle, square, circle, X, letters, numbers), write
+  notes, jump around a move tree, and save it all as SGF. Several reviews stay open as tabs. Return to game goes back;
+  a live game's new moves join the review as they're played. **Estimate score** (no AI) shows who is ahead and by how much.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - New experimental server: **Little Golem**, turn-based Go (9×9, 13×13, 19×19) with your Little Golem email address and password (Little Golem no longer accepts the login name).
