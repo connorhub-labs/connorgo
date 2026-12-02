@@ -4,6 +4,8 @@ import { Hub } from "../src/hub";
 import * as api from "../src/api";
 import { startCore, stopCore } from "../src/index";
 import { fakePlatform } from "./fake";
+import { CATALOG } from "../src/servers";
+import { LOGIN_SERVERS } from "../src/store";
 
 test("experimental servers stay off until turned on; on starts now, off disconnects now", async () => {
   const f = fakePlatform([]);
@@ -86,4 +88,8 @@ test("watch is as a guest: the saved login isn't used until the server is set to
   assert.equal(s.body.mode, "play");
   assert.equal(hub.modes.ogs, "play");
   await stopCore(hub);
+});
+
+test("every server you can play on takes a saved login", () => {
+  for (const [k, c] of Object.entries(CATALOG)) if (c.play) assert.ok((LOGIN_SERVERS as readonly string[]).includes(k), `${k} can't save a login`);
 });

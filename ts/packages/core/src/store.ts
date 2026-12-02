@@ -5,7 +5,7 @@ import { isObj, type Json } from "./util";
 /** Settings, logins and OGS OAuth tokens, in the same formats and places as the Python version (so a desktop that
  * switches from Python to Node keeps everything): settings.json, logins/<server>.cred ("user\npassword\n"),
  * logins/ogs.oauth.json. Logins only ever go to their own Go server. */
-export const LOGIN_SERVERS = ["ogs", "kgs", "igs", "dgs", "playgo", "fox", "tygem"] as const;
+export const LOGIN_SERVERS = ["ogs", "kgs", "igs", "dgs", "playgo", "fox", "tygem", "playok", "littlegolem"] as const;
 
 export class Store {
   constructor(public storage: Storage, private log?: { warn(m: string): void }) {}
