@@ -319,7 +319,7 @@ async function waitSignIn(k,ms){
   return false;
 }
 let savedSrv="ogs"; try{ savedSrv=localStorage.getItem("cg_srv")||"ogs"; }catch(e){}
-const S = {view:null, status:null, games:{}, seeks:{}, bots:{}, game:null, tab:"games", pending:null, sel:null, srv:LABEL[savedSrv]?savedSrv:"ogs",
+const S = {view:null, status:null, games:new Map(), seeks:new Map(), bots:new Map(), game:null, tab:"games", pending:null, sel:null, srv:LABEL[savedSrv]?savedSrv:"ogs",
   playMode:(()=>{try{return localStorage.getItem("cg_pm")||"people"}catch(e){return "people"}})()};
 let ws, reqId = 0; const waiting = new Map();
 
@@ -387,7 +387,7 @@ function onEvent(m){
       ONLINE=run;
       SERVERS=run.filter(([k])=>modeOf(k)==="play");
       WATCHERS=run.filter(([k])=>modeOf(k)!=="hidden"&&CAT.get(k)?.watch!==false);
-      for(const k of Object.keys(S.games)) if(!m.servers?.[k]) delete S.games[k];     // a server just hidden: its games go
+      for(const k of [...S.games.keys()]) if(!m.servers?.[k]) S.games.delete(k);     // a server just hidden: its games go
       const list=tabServers();
       if(S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=list[0]?.[0]||SERVERS[0]?.[0]||"ogs";
     }
@@ -395,10 +395,10 @@ function onEvent(m){
       renderStatus(); updDot(); if(S.tab==="profile"&&!S.game&&!meTyping()&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
     case "games": {
         // a game of mine that wasn't there before (automatch found someone, a seek or challenge was accepted): open it
-        S.seenGames=S.seenGames||new Set(); const first=!S.gamesLoaded?.[m.server];
+        S.seenGames=S.seenGames||new Set(); const first=!S.gamesLoaded?.has(m.server);
         const fresh=(m.games||[]).filter(g=>!S.seenGames.has(m.server+":"+g.id) && g.phase!=="finished" && g.speed!=="correspondence");
-        (m.games||[]).forEach(g=>S.seenGames.add(m.server+":"+g.id)); S.gamesLoaded=Object.assign(S.gamesLoaded||{},{[m.server]:true});
-        S.games[m.server]=m.games; if(S.tab==="games"&&!S.game) renderGames(); updateTitle();
+        (m.games||[]).forEach(g=>S.seenGames.add(m.server+":"+g.id)); (S.gamesLoaded=S.gamesLoaded||new Set()).add(m.server);
+        S.games.set(m.server,m.games); if(S.tab==="games"&&!S.game) renderGames(); updateTitle();
         const g=fresh[0], already=g && S.game && S.game.server===m.server && S.game.id==g.id;
         if(!first && g && !already){
           const busy=S.game && S.game.phase==="play" && S.game.me && !S.game.archived;
@@ -406,8 +406,8 @@ function onEvent(m){
           else { toast(`Game found on ${LABEL[m.server]} — opening it`,"ok"); openGame(m.server,g.id); }
         }
       } break;
-    case "seeks": S.seeks[m.server]=m.seeks; if(S.tab==="play"&&!S.game&&S.srv===m.server) renderSeeks(); break;
-    case "bots": S.bots[m.server]=m.bots; if(S.tab==="bots"&&!S.game&&S.srv===m.server) renderBots(); break;
+    case "seeks": S.seeks.set(m.server,m.seeks); if(S.tab==="play"&&!S.game&&S.srv===m.server) renderSeeks(); break;
+    case "bots": S.bots.set(m.server,m.bots); if(S.tab==="bots"&&!S.game&&S.srv===m.server) renderBots(); break;
     case "notice": toast(m.text,"wait",6000); break;
     case "emote": if(isCur(m,m.game_id)) showEmote(m); break;
     case "seek_answers": (S.answers=S.answers||new Map()).set(m.server,m); renderAnswers();
@@ -485,7 +485,7 @@ function renderStatus(){
   renderSrvBar();
   if(S.tab==="games"&&!S.game) renderGames();
 }
-function updateTitle(){ const n=Object.values(S.games).flat().filter(g=>g.my_turn).length; document.title=(n?`(${n}) `:"")+"ConnorGo"; }
+function updateTitle(){ const n=[...S.games.values()].flat().filter(g=>g.my_turn).length; document.title=(n?`(${n}) `:"")+"ConnorGo"; }
 
 /* ---------- server picker ---------- */
 function renderSrvBar(){
@@ -511,6 +511,7 @@ $("#playseg").onclick=e=>{const b=e.target.closest("button"); if(!b) return; S.p
 function showTab(t){
   S.tab=t; closeGame(true);
   if(t!=="watch" && S.srv==="all") S.srv=W.lastReal||"ogs";     // "All servers" is only for watching
+  if(t==="watch" && S.srv==="all" && W.kind==="corr") S.srv=tabServers(t)[0]?.[0]||"ogs";   // "All live" is only in Live
   { const list=tabServers(t); if(S.srv!=="all" && list.length && !list.some(([k])=>k===S.srv)) S.srv=list[0][0]; }   // this tab doesn't show that server
   const nav=t==="bots"?"play":t;
   document.querySelectorAll("#tabs button").forEach(b=>{ b.classList.toggle("on",b.dataset.t===nav); if(b.dataset.t===nav) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
@@ -789,7 +790,7 @@ function markHistStale(){
 function renderGames(){
   const el=$("#v-games");
   if(S.gtab==="done") return renderHistory(el);
-  const gs=Object.values(S.games).flat().sort((a,b)=>(b.my_turn-a.my_turn)||(a.speed==="correspondence")-(b.speed==="correspondence"));
+  const gs=[...S.games.values()].flat().sort((a,b)=>(b.my_turn-a.my_turn)||(a.speed==="correspondence")-(b.speed==="correspondence"));
   let h=gamesTabs()+`<div class="row" style="margin-bottom:2px"><div class="grow sub">${gs.length} active game${gs.length===1?"":"s"}</div><button class="b" id="refresh">Refresh</button></div>`;
   const card=g=>`<div class="card gc${g.my_turn?" mine":""}" data-g="${esc(g.id)}" data-s="${g.server}"><span class="dot ${g.color==="white"?"w":"k"}" style="width:16px;height:16px"></span>
       <div class="grow"><div><b>vs ${esc(g.opponent)}</b> <span class="sub">${esc(g.opponent_rank)}</span></div>
@@ -807,7 +808,7 @@ function renderGames(){
   el.innerHTML=h; bindGamesTabs(el);
   el.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>{ const t=b.dataset.go; if(t!=="watch"){ S.playMode=t==="bots"?"bots":"people"; } if(t==="watch") S.srv="all"; showTab(t); });
   $("#refresh").onclick=async()=>{ toast("Refreshing games…","wait",0);
-    const r=await Promise.allSettled(LOGINS.filter(([k])=>srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games[k]?.length)).map(([k])=>call("games",{server:k})));
+    const r=await Promise.allSettled(LOGINS.filter(([k])=>srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games.get(k)?.length)).map(([k])=>call("games",{server:k})));
     const bad=r.filter(x=>x.status==="rejected"); bad.length?toast("Some servers didn't answer: "+bad.map(b=>b.reason.message).join("; "),"bad",6000):toast("Games refreshed ✓","ok"); };
   el.querySelectorAll("[data-g]").forEach(c=>c.onclick=()=>openGame(c.dataset.s, c.dataset.g));
 }
@@ -1022,8 +1023,8 @@ function wireAutomatch(k){
 }
 async function pullSeeks(loud){
   const k=S.srv; if(srvState(k)[0]==="off") { renderSeeks(); return; }
-  const box=$("#seeklist"); if(box && !S.seeks[k]) box.innerHTML=`<div class="empty">Loading…</div>`;
-  try{ const d = loud ? await submit("Refreshing","seeks",{},"List refreshed ✓") : await call("seeks"); S.seeks[k]=d; }
+  const box=$("#seeklist"); if(box && !S.seeks.get(k)) box.innerHTML=`<div class="empty">Loading…</div>`;
+  try{ const d = loud ? await submit("Refreshing","seeks",{},"List refreshed ✓") : await call("seeks"); S.seeks.set(k,d); }
   catch(e){ if(!loud) toast("Couldn't load the list: "+e.message,"bad",6000); }
   if(S.srv===k) renderSeeks();
 }
@@ -1043,11 +1044,11 @@ function myRank(){ const r=S.status?.servers?.ogs?.user?.ranking; return r==null
 function renderSeeks(){
   const box=$("#seeklist"); if(!box) return; const k=S.srv;
   const pl=k==="igs"||k==="tygem";
-  let ss=(S.seeks[k]||[]).filter(s=>pl?igsPass(s):(playFilter.size==="all"||!s.width||s.width==+playFilter.size)&&(playFilter.speed==="all"||!$("#fsp")||s.speed===playFilter.speed));
+  let ss=(S.seeks.get(k)||[]).filter(s=>pl?igsPass(s):(playFilter.size==="all"||!s.width||s.width==+playFilter.size)&&(playFilter.speed==="all"||!$("#fsp")||s.speed===playFilter.speed));
   const mr=k==="ogs"?myRank():null;
   ss.sort((a,b)=>(!!b.request-!!a.request)||(b.mine-a.mine));
-  const igsCount = pl ? `<div class="sub" style="margin-bottom:6px">Showing ${ss.filter(s=>s.player).length} of ${(S.seeks[k]||[]).filter(s=>s.player).length} open players</div>` : "";
-  if(!ss.length){box.innerHTML=`<div class="empty">${pl?((S.seeks[k]||[]).length?"No players match these filters.":"No open players right now."):(k==="playgo"||k==="fox")?"Not searching.":"No open games match."}</div>`;return}
+  const igsCount = pl ? `<div class="sub" style="margin-bottom:6px">Showing ${ss.filter(s=>s.player).length} of ${(S.seeks.get(k)||[]).filter(s=>s.player).length} open players</div>` : "";
+  if(!ss.length){box.innerHTML=`<div class="empty">${pl?((S.seeks.get(k)||[]).length?"No players match these filters.":"No open players right now."):(k==="playgo"||k==="fox")?"Not searching.":"No open games match."}</div>`;return}
   box.innerHTML=igsCount+ss.slice(0,pl?200:80).map(s=>{
     const can = s.can!==false && (s.mine || mr==null || s.min_rank==null || (mr>=s.min_rank-0.5 && mr<=s.max_rank+0.5));
     let btn;
@@ -1071,7 +1072,7 @@ function renderSeeks(){
   box.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=()=>{const id=b.dataset.cancel; submit("Cancelling","cancel_seek",{challenge_id:isNaN(+id)?id:+id},"Cancelled ✓").then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{});});
 }
 function renderBots(){
-  const el=$("#v-bots"), k=S.srv, bots=S.bots[k]||[];
+  const el=$("#v-bots"), k=S.srv, bots=S.bots.get(k)||[];
   if(k==="tygem"){
     const prev=$("#pbot")?.value||"10";
     el.innerHTML=srvNote(k,true)+`<div class="card"><b>Play Tygem's KataGo AI</b><div class="sub" style="margin-bottom:8px">Strengths 18k to 1k, on 9×9 or 19×19, Korean rules, komi 6.5. Only your clock runs — the AI has none. When the AI passes, the game goes to counting: tap dead stones, then Accept. Tygem limits free AI games; if your account has none left, Tygem says “item is none”.</div>
@@ -1237,15 +1238,15 @@ function boardState(g,upto){
   const clamp=v=>Math.min(52,Math.max(1,(v|0)||19)), W=clamp(g.width), H=clamp(g.height);
   const b=Array.from({length:H},()=>Array(W).fill(0)); let caps={1:0,2:0};
   const on=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<W&&y<H;
-  for(const [x,y] of g.initial.black) if(on(x,y)) b[y][x]=1;
-  for(const [x,y] of g.initial.white) if(on(x,y)) b[y][x]=2;
+  for(const [x,y] of g.initial.black) if(on(x,y)) b[+y|0][+x|0]=1;
+  for(const [x,y] of g.initial.white) if(on(x,y)) b[+y|0][+x|0]=2;
   let color = g.initial_player==="white"?2:1, last=null, n=0;
   const hcap = g.free_handicap ? (g.handicap||0) : 0;
   const mvs = upto==null ? g.moves : g.moves.slice(0,upto);
   for(const [x,y] of mvs){
     n++;
     if(on(x,y)&&b[y][x]===0){
-      b[y][x]=color; last=[x,y];
+      b[+y|0][+x|0]=color; last=[x,y];
       const opp=3-color;
       for(const [nx,ny] of nb(x,y,W,H)) if(b[ny][nx]===opp){const grp=group(b,nx,ny,W,H); if(!grp.libs){for(const [gx,gy] of grp.st) b[gy][gx]=0; caps[color]+=grp.st.length;}}
       const own=group(b,x,y,W,H); if(!own.libs){for(const [gx,gy] of own.st) b[gy][gx]=0;}
@@ -1567,7 +1568,7 @@ function renderPlayers(){
   }
 }
 setInterval(()=>{ if(S.game && !S.game.loading && S.game.phase==="play") renderPlayers(); },1000);
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.tab==="games" && !S.game) for(const [k] of LOGINS) if(srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games[k]?.length)) call("games",{server:k}).catch(()=>{}); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.tab==="games" && !S.game) for(const [k] of LOGINS) if(srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games.get(k)?.length)) call("games",{server:k}).catch(()=>{}); });
 connect(); showTab("games");
 { const o=location.hash.match(/^#ogs-oauth=(\w+)/); if(o){ history.replaceState(null,"",location.pathname);
     setTimeout(()=>{ toast({ok:"Connected to OGS ✓ — signing in…",denied:"OGS sign-in was cancelled",expired:"That OGS sign-in took too long — try again",failed:"OGS didn't accept the sign-in — check the Client ID and Redirect URI"}[o[1]]||"OGS: "+o[1], o[1]==="ok"?"ok":"bad", 8000); showTab("profile"); },400); } }
