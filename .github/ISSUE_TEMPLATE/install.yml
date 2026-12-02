@@ -11,14 +11,14 @@ body:
     id: what
     attributes:
       label: What happened
-      description: What you (or your AI assistant) ran, and what went wrong.
+      description: What you downloaded and ran, and what went wrong.
     validations:
       required: true
   - type: dropdown
     id: how
     attributes:
       label: How was it installed?
-      options: ["Asked an AI assistant (INSTALL_WITH_AI.md)", "uv tool install", "pip", "Docker", "Other"]
+      options: ["Windows (ConnorGo-Setup.exe)", "Mac (ConnorGo.pkg)", "Linux download", "Android (ConnorGo.apk)", "Other"]
   - type: textarea
     id: doctor
     attributes:

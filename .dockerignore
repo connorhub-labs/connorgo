@@ -1,0 +1,7 @@
+ts/node_modules
+ts/build
+ts/packages/*/dist
+ts/packages/*/node_modules
+ts/packages/mobile/android
+ts/packages/mobile/ios
+ts/packages/mobile/www
