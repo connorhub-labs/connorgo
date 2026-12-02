@@ -79,6 +79,9 @@ html,body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 [hidden]{display:none!important}
 .grid2>*{min-width:0}.grid2 input,.grid2 select{width:100%;min-width:0}
 #srvbar{flex-wrap:wrap;overflow:visible}
+.rvtabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;align-items:center}.rvtab{display:inline-flex;align-items:center;background:#232931;border:1px solid #333c48;border-radius:99px;overflow:hidden}
+.rvtab button{background:none;border:0;color:var(--dim);font:inherit;font-size:14px;padding:7px 4px 7px 12px;min-height:38px}.rvtab button+button{padding:7px 12px 7px 6px}
+.rvtab.on{background:#1f3a33;border-color:var(--accent)}.rvtab.on button{color:var(--text)}#rvboard svg{width:100%;height:auto;display:block}
 .mcard{padding:0}.mhead{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:12px 14px;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .mhead .mst{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
 .mbody{display:flex;flex-direction:column;gap:14px;padding:12px 14px 14px;border-top:1px solid var(--line)}
@@ -93,7 +96,7 @@ header{padding:12px 16px;background:var(--bg);border-bottom:0}
 header h1{font-size:19px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
 #srv{font-size:12px;padding:6px 11px;border:1px solid var(--line);background:var(--panel);color:#c3cad3}
 #srv.ok{background:var(--panel);color:#c3cad3}
-nav#tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(4,1fr);background:#1a1e24;border-top:1px solid #2a3039;border-bottom:0;padding:4px 6px calc(6px + env(safe-area-inset-bottom))}
+nav#tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(5,1fr);background:#1a1e24;border-top:1px solid #2a3039;border-bottom:0;padding:4px 6px calc(6px + env(safe-area-inset-bottom))}
 nav#tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:500;padding:6px 0;border:0;min-height:52px;color:var(--dim)}
 nav#tabs button.on{color:#7fd0bd;font-weight:600;border:0}
 nav#tabs svg{width:22px;height:22px;pointer-events:none}
@@ -145,6 +148,7 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
   <button data-t="games" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
   <button data-t="play"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="12" r="5"/><circle cx="16" cy="12" r="5"/></svg>Play</button>
   <button data-t="watch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Watch</button>
+  <button data-t="review"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h12v12H4z"/><path d="M4 10h12M10 4v12"/><circle cx="17" cy="17" r="3.5"/><path d="M19.5 19.5L22 22"/></svg>Review</button>
   <button data-t="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>Me</button>
 </nav>
 <div id="playseg" hidden><div class="seg" role="tablist" aria-label="Opponent"><button data-pm="people" role="tab">People</button><button data-pm="bots" role="tab">Bots</button></div></div>
@@ -154,11 +158,13 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
   <section id="v-play" hidden></section>
   <section id="v-bots" hidden></section>
   <section id="v-watch" hidden></section>
+  <section id="v-review" hidden></section>
   <section id="v-profile" hidden></section>
   <section id="game">
     <div class="row" style="margin-bottom:8px">
       <button class="b" id="back">← Back</button>
       <button class="b" id="snd" title="Game sounds on/off" style="margin-left:6px">🔊</button>
+      <button class="b" id="grev" style="margin-left:6px">Review</button>
       <div class="grow sub" id="ginfo" style="text-align:right"></div>
     </div>
     <div class="pl" id="ptop"><div class="n"></div><div class="c"></div></div>
@@ -418,6 +424,7 @@ function onEvent(m){
     case "automatch": { const sv=Object.entries(S.status?.servers||{}).find(([k])=>k===m.server)?.[1]; if(sv) sv.automatch=m.on;
       if(S.tab==="play"&&S.srv===m.server&&!S.game&&$("#amcard")){ $("#amcard").outerHTML=automatchHTML(m.server); wireAutomatch(m.server); } } break;
     case "game":
+      if(m.game) rvOnGame(m);
       if(m.game && m.game.phase==="finished" && m.game.me) markHistStale();
       if(S.game && S.game.server===m.server && S.game.id==m.game.id){
         if(S.game.phase && S.game.phase!=="finished" && m.game.phase==="finished") play("end");
@@ -517,11 +524,12 @@ function showTab(t){
   document.querySelectorAll("#tabs button").forEach(b=>{ b.classList.toggle("on",b.dataset.t===nav); if(b.dataset.t===nav) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
   $("#playseg").hidden = nav!=="play";
   document.querySelectorAll("#playseg button").forEach(b=>{ const on=b.dataset.pm===(t==="bots"?"bots":"people"); b.classList.toggle("on",on); b.setAttribute("aria-selected",on); });
-  for(const v of ["games","play","bots","watch","profile"]) $("#v-"+v).hidden = v!==t;
-  $("#srvbar").hidden = t==="games" || t==="profile";
+  if(t!=="review") rvUnsub();
+  for(const v of ["games","play","bots","watch","review","profile"]) $("#v-"+v).hidden = v!==t;
+  $("#srvbar").hidden = t==="games" || t==="profile" || t==="review";
   renderSrvBar();
   if(t==="profile" && S.profiles && !S.profLoading) loadProfiles(false);   // always show fresh server numbers
-  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,profile:renderProfile})[t]();
+  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,review:renderReview,profile:renderProfile})[t]();
 }
 
 /* ---------- profile: my account on every server ---------- */
@@ -1233,6 +1241,7 @@ function closeGame(silent){
   if(!silent) showTab(S.tab);
 }
 $("#back").onclick=()=>closeGame(false);
+$("#grev").onclick=()=>{ const g=S.game; if(!g||g.loading) return; openReviewFromGame(g); };
 function boardState(g,upto){
   // sizes and coordinates come from the Go server: keep them to real board sizes and whole numbers
   const clamp=v=>Math.min(52,Math.max(1,(v|0)||19)), W=clamp(g.width), H=clamp(g.height);
@@ -1265,8 +1274,9 @@ function stars(n){ if(n===19)return[3,9,15]; if(n===13)return[3,6,9]; if(n===9)r
 
 function renderGame(){
   const g=S.game; if(!g||g.loading) return;
-  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""} · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>`;
-  $("#gsgf").onclick=e=>{ e.preventDefault(); saveSgf(S.game); };
+  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""} · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""}`;
+  $("#gsgf").onclick=e=>{ e.preventDefault(); saveSgf(S.game,"save"); };
+  if($("#gshare")) $("#gshare").onclick=e=>{ e.preventDefault(); saveSgf(S.game,"share"); };
   const n=g.moves.length; if(S.view!=null && S.view>=n) S.view=null;
   const live=S.view==null, st=boardState(g, live?null:S.view); g._st=st;
   const W=g.width,H=g.height,c=30,pad=c, vw=pad*2+c*(W-1), vh=pad*2+c*(H-1);
@@ -1447,23 +1457,325 @@ function gameSgf(g){
   const moves=(g.moves||[]).map(m=>{ const s=`;${c}[${pt(m)}]`; c=c==="B"?"W":"B"; return s; });
   return `(;${p.join("")}${moves.join("")})\n`;
 }
-async function saveSgf(g){
-  if(!g||g.loading) return;
-  const safe=x=>String(x||"").replace(/[^A-Za-z0-9_-]+/g,"").slice(0,20)||"player";
-  const name=`${g.server}-${g.id}-${safe(g.black?.name)}-vs-${safe(g.white?.name)}.sgf`, text=gameSgf(g);
-  toast("Getting the game record ready…","wait",0);
+/* ---------- saving a game record: a file where you pick, or the share sheet ---------- */
+async function saveText(name, text, how){
+  const mime="application/x-go-sgf";
+  toast(how==="share"?"Getting it ready to share…":"Saving "+name+"…","wait",0);
   try{
-    if(window.ConnorGoShareFile){ await window.ConnorGoShareFile(name,text,"application/x-go-sgf"); toast("Pick where to save or send it ✓","ok"); return; }
-    const blob=new Blob([text],{type:"application/x-go-sgf"}), file=new File([blob],name,{type:"application/x-go-sgf"});
-    if(navigator.canShare&&navigator.canShare({files:[file]})&&matchMedia("(pointer:coarse)").matches){ await navigator.share({files:[file],title:name}); toast("Shared ✓","ok"); return; }
-    const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(()=>URL.revokeObjectURL(a.href),5000); toast("Saved "+name+" ✓","ok",5000);
+    if(how==="share"){
+      if(window.ConnorGoShareFile){ await window.ConnorGoShareFile(name,text,mime); toast("Pick where to send it ✓","ok"); return; }
+      const file=new File([text],name,{type:mime});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file],title:name}); toast("Shared ✓","ok"); return; }
+      how="save";
+    }
+    if(window.ConnorGoSaveFile){ await window.ConnorGoSaveFile(name,text); toast("Saved "+name+" ✓","ok",5000); return; }
+    const blob=new Blob([text],{type:mime}), a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); toast("Saved "+name+" (your downloads) ✓","ok",5000);
   }catch(e){
-    if(e&&e.name==="AbortError"){ toast("Not saved","wait",3000); return; }
+    if(e&&(e.name==="AbortError"||e.code==="CANCELLED"||/not saved|cancel/i.test(e.message||""))){ toast("Not saved","wait",3000); return; }
     try{ await navigator.clipboard.writeText(text); toast("Couldn't save a file, so the SGF is copied: paste it anywhere ✓","ok",7000); }
     catch(x){ toast("Couldn't save the game record: "+(e.message||e),"bad",8000); }
   }
 }
+const canShare=()=>!!window.ConnorGoShareFile||!!(navigator.canShare&&matchMedia("(pointer:coarse)").matches);
+const sgfName=(server,id,b,w)=>{ const safe=x=>String(x||"").replace(/[^A-Za-z0-9_-]+/g,"").slice(0,20)||"player"; return `${server||"review"}-${id||Date.now().toString(36)}-${safe(b)}-vs-${safe(w)}.sgf`; };
+function saveSgf(g,how){ if(!g||g.loading) return; saveText(sgfName(g.server,g.id,g.black?.name,g.white?.name), gameSgf(g), how||"save"); }
+
+/* ---------- score estimate without AI: influence (Bouzy 5/21) and a dead-group check ---------- */
+function influence(b,W,H){
+  let v=b.map(r=>r.map(c=>c===1?128:c===2?-128:0));
+  const N=[]; for(let y=0;y<H;y++){ N.push([]); for(let x=0;x<W;x++) N[y].push(nb(x,y,W,H)); }
+  for(let k=0;k<5;k++){ const o=v.map(r=>r.slice());
+    for(let y=0;y<H;y++) for(let x=0;x<W;x++){ const val=v[y][x], ns=N[y][x];
+      if(val>=0&&!ns.some(([a,c])=>v[c][a]<0)) o[y][x]+=ns.filter(([a,c])=>v[c][a]>0).length;
+      if(val<=0&&!ns.some(([a,c])=>v[c][a]>0)) o[y][x]-=ns.filter(([a,c])=>v[c][a]<0).length; }
+    v=o; }
+  for(let k=0;k<21;k++){ const o=v.map(r=>r.slice());
+    for(let y=0;y<H;y++) for(let x=0;x<W;x++){ const val=v[y][x], ns=N[y][x];
+      if(val>0) o[y][x]=Math.max(0,val-ns.filter(([a,c])=>v[c][a]<=0).length);
+      else if(val<0) o[y][x]=Math.min(0,val+ns.filter(([a,c])=>v[c][a]>=0).length); }
+    v=o; }
+  return v;
+}
+function estimateScore(b0,W,H,caps,komi,rules){
+  const b=b0.map(r=>r.slice()), dead=new Set(), seen=new Set();
+  // a group is dead when, taken off the board, its points belong to the other side and it can't make life where it is
+  for(let pass=0;pass<2;pass++){
+    const base=influence(b,W,H); seen.clear();
+    for(let y=0;y<H;y++) for(let x=0;x<W;x++){ const c=b[y][x]; if(!c||seen.has(x+","+y)) continue;
+      const g=group(b,x,y,W,H); g.st.forEach(([a,d])=>seen.add(a+","+d));
+      const sgn=c===1?1:-1;
+      if(g.libs>=6||g.st.length>14) continue;
+      // two real eyes (empty points whose every neighbour is this colour) = alive, wherever it is
+      const eyes=new Set(); for(const [a,d] of g.st) for(const [ex,ey] of nb(a,d,W,H)) if(!b[ey][ex]&&nb(ex,ey,W,H).every(([u,w])=>b[w][u]===c)) eyes.add(ex+","+ey);
+      if(eyes.size>=2) continue;
+      const t=b.map(r=>r.slice()); g.st.forEach(([a,d])=>t[d][a]=0);
+      const without=influence(t,W,H), theirs=g.st.filter(([a,d])=>Math.sign(without[d][a])===-sgn).length;
+      if(theirs>=g.st.length*0.7){ g.st.forEach(([a,d])=>{ dead.add(a+","+d); b[d][a]=0; }); }
+    } }
+  const v=influence(b,W,H), own=v.map(r=>r.map(x=>x>0?1:x<0?-1:0));
+  let terr={1:0,2:0}, stones={1:0,2:0}, deadOf={1:0,2:0};
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    if(b[y][x]) stones[b[y][x]]++;
+    else if(own[y][x]) terr[own[y][x]>0?1:2]++;
+    if(dead.has(x+","+y)) deadOf[b0[y][x]]++; }
+  const area=/chin|aga|area|new.?zeal|nz/i.test(rules||""), k=komi==null||isNaN(+komi)?6.5:+komi;
+  const B=area?stones[1]+terr[1]:terr[1]+deadOf[2]+(caps[1]||0), Wt=(area?stones[2]+terr[2]:terr[2]+deadOf[1]+(caps[2]||0))+k;
+  return {own,dead,B,W:Wt,lead:B-Wt,area,komi:k,terr,deadOf};
+}
+const scoreText=e=>`${e.lead>0?"Black":"White"} ahead by ${Math.abs(e.lead).toFixed(1)} (estimate, ${e.area?"area":"territory"} scoring: ${e.B.toFixed(1)} to ${e.W.toFixed(1)} with komi ${e.komi})`;
+
+/* ---------- Review: study games with variations, marks and comments; several open at once, as tabs ---------- */
+const RV={list:[],cur:null,tool:"play",sub:null,est:false};
+try{ const v=JSON.parse(localStorage.getItem("cg_reviews")||"null"); if(v&&Array.isArray(v.list)){ RV.list=v.list.filter(r=>r&&r.root&&r.W&&r.H&&Array.isArray(r.path)); RV.cur=v.cur; } }catch(e){}
+let rvSaveT=0;
+function rvSave(){ clearTimeout(rvSaveT); rvSaveT=setTimeout(()=>{ try{ localStorage.setItem("cg_reviews",JSON.stringify({list:RV.list,cur:RV.cur})); }catch(e){ toast("Couldn't keep this review on this device (storage full?)","bad",6000); } },300); }
+const rvNow=()=>RV.list.find(r=>r.id===RV.cur)||null;
+function rvNode(rv,path){ let n=rv.root; for(const i of path||rv.path){ n=n.ch[i]; if(!n) return null; } return n; }
+function rvPos(rv,path){
+  const W=rv.W,H=rv.H,b=Array.from({length:H},()=>Array(W).fill(0)),caps={1:0,2:0},on=(x,y)=>Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x<W&&y<H;
+  for(const [x,y] of rv.initial.black||[]) if(on(x,y)) b[+y|0][+x|0]=1;
+  for(const [x,y] of rv.initial.white||[]) if(on(x,y)) b[+y|0][+x|0]=2;
+  let node=rv.root,last=null,n=0;
+  for(const i of path||rv.path){ node=node.ch[i]; if(!node) break; n++; const [x,y]=node.m||[-1,-1], c=node.c===2?2:1;
+    if(!on(x,y)){ last=null; continue; }
+    const X=+x|0,Y=+y|0, opp=3-c; b[Y][X]=c; last=[X,Y];
+    for(const [nx,ny] of nb(X,Y,W,H)) if(b[ny][nx]===opp){ const g=group(b,nx,ny,W,H); if(!g.libs){ for(const [gx,gy] of g.st) b[gy][gx]=0; caps[c]+=g.st.length; } }
+    const own=group(b,X,Y,W,H); if(!own.libs){ for(const [gx,gy] of own.st) b[gy][gx]=0; caps[opp]+=own.st.length; } }
+  return {b,caps,last,n,node};
+}
+const rvNext=n=>n.ch.findIndex(c=>c.main)>=0?n.ch.findIndex(c=>c.main):0;   // "forward" follows the game, else the first line
+function newReview(o){
+  return Object.assign({id:"r"+Date.now().toString(36)+Math.random().toString(36).slice(2,6), created:Date.now(), komi:null, rules:"",
+    black:{name:"Black",rank:""}, white:{name:"White",rank:""}, initial:{black:[],white:[]}, firstColor:1,
+    root:{ch:[],mk:{},cm:""}, path:[], src:null},o);
+}
+function rvTitle(rv){ const s=x=>String(x||"?").slice(0,12); return rv.title||`${s(rv.black.name)} – ${s(rv.white.name)}`; }
+function rvAdd(rv){
+  RV.list.push(rv); RV.cur=rv.id;
+  while(RV.list.length>12){ const old=RV.list.shift(); toast(`Closed the oldest review (${rvTitle(old)}) to make room`,"wait",5000); }
+  rvSave();
+}
+/* the game's moves as the main line; new moves of a live game are added as they come */
+function rvSync(rv,g){
+  let n=rv.root, k=0;
+  while(true){ const i=n.ch.findIndex(c=>c.main); if(i<0) break; n=n.ch[i]; k++; }
+  let c=k? (n.c===2?1:2) : (g.initial_player==="white"?2:1);
+  for(const m of (g.moves||[]).slice(k)){ const node={m:[m[0],m[1]],c,ch:[],mk:{},cm:"",main:true}; n.ch.push(node); n=node; c=3-c; }
+  rv.src=Object.assign(rv.src||{}, {n:(g.moves||[]).length, phase:g.phase, outcome:g.outcome||"", winner:g.winner||null,
+    live:!rv.src?.archived && g.phase!=="finished"});
+}
+function openReviewFromGame(g){
+  if(!g||g.loading) return;
+  let rv=RV.list.find(r=>r.src&&r.src.server===g.server&&String(r.src.id)===String(g.id));
+  if(!rv){
+    rv=newReview({W:g.width,H:g.height,komi:g.komi??null,rules:g.rules||"",black:{name:g.black?.name||"Black",rank:g.black?.rank||""},
+      white:{name:g.white?.name||"White",rank:g.white?.rank||""},initial:{black:(g.initial?.black||[]).map(p=>[p[0],p[1]]),white:(g.initial?.white||[]).map(p=>[p[0],p[1]])},
+      firstColor:g.initial_player==="white"?2:1, src:{server:g.server,id:g.id,archived:!!g.archived,url:g.url||""}});
+    rvSync(rv,g); rvAdd(rv);
+  } else { rvSync(rv,g); RV.cur=rv.id; }
+  const upto=S.view==null?g.moves.length:S.view;           // start where you were looking
+  rv.path=[]; let n=rv.root; for(let i=0;i<upto;i++){ const j=n.ch.findIndex(c=>c.main); if(j<0) break; rv.path.push(j); n=n.ch[j]; }
+  rvSave(); showTab("review");
+}
+function rvUnsub(){ if(RV.sub){ const [server,id]=RV.sub; RV.sub=null; call("close",{server,game_id:id}).catch(()=>{}); } }
+function rvLiveSub(rv){
+  const want=rv&&rv.src&&rv.src.live?[rv.src.server,rv.src.id]:null;
+  if(RV.sub&&(!want||RV.sub[0]!==want[0]||String(RV.sub[1])!==String(want[1]))) rvUnsub();
+  if(want&&!RV.sub){ RV.sub=want; call("open",{server:want[0],game_id:want[1]}).then(g=>{ if(g&&RV.sub===want){ rvSync(rv,g); rvSave(); if(S.tab==="review") renderReview(); } }).catch(()=>{}); }
+}
+function rvOnGame(m){
+  let hit=false;
+  for(const rv of RV.list) if(rv.src&&rv.src.server===m.server&&String(rv.src.id)===String(m.game?.id)){ rvSync(rv,m.game); hit=true; }
+  if(hit){ rvSave(); if(S.tab==="review"&&!S.game) renderReview(); }
+}
+/* SGF in: variations, setup stones, marks and comments */
+function parseSgf(s){
+  let i=0; const ws=()=>{ while(i<s.length&&/\s/.test(s[i])) i++; };
+  function tree(depth){
+    if(depth>2000) throw new Error("the file nests too deep");
+    i++; const seq=[]; ws();
+    while(s[i]===";"){ i++; const props={}; ws();
+      while(i<s.length&&/[A-Za-z]/.test(s[i])){ let id=""; while(i<s.length&&/[A-Za-z]/.test(s[i])) id+=s[i++]; id=id.replace(/[a-z]/g,""); ws(); const vals=[];
+        while(s[i]==="["){ i++; let v=""; while(i<s.length&&s[i]!=="]"){ if(s[i]==="\\") i++; v+=s[i++]||""; } i++; vals.push(v); ws(); }
+        (props[id]=props[id]||[]).push(...vals); }
+      seq.push(props); ws(); }
+    const subs=[]; while(s[i]==="("){ subs.push(tree(depth+1)); ws(); }
+    if(s[i]===")") i++;
+    return {seq,subs};
+  }
+  const st=s.indexOf("("); if(st<0) throw new Error("this isn't an SGF file"); i=st; return tree(0);
+}
+function sgfToReview(text,fname){
+  const t=parseSgf(text), p0=t.seq[0]||{}, one=(p,k)=>(p[k]||[""])[0]||"";
+  const sz=String(one(p0,"SZ")||"19").split(":"), W=Math.min(25,Math.max(2,+sz[0]||19)), H=Math.min(25,Math.max(2,+(sz[1]||sz[0])||19));
+  const pt=v=>{ if(!v||v.length<2) return [-1,-1]; const x=v.charCodeAt(0)-97,y=v.charCodeAt(1)-97; return x>=0&&y>=0&&x<W&&y<H?[x,y]:[-1,-1]; };
+  const pts=vs=>(vs||[]).flatMap(v=>{ if(v.includes(":")){ const [a,b]=v.split(":").map(pt); if(a[0]<0||b[0]<0) return []; const out=[];
+      for(let x=Math.min(a[0],b[0]);x<=Math.max(a[0],b[0]);x++) for(let y=Math.min(a[1],b[1]);y<=Math.max(a[1],b[1]);y++) out.push([x,y]); return out; }
+    const q=pt(v); return q[0]<0?[]:[q]; });
+  const marks=p=>{ const mk={}; for(const k of ["TR","SQ","CR","MA"]) for(const q of pts(p[k])) mk[q.join(",")]=k;
+    for(const v of p.LB||[]){ const j=v.indexOf(":"), q=pt(v.slice(0,j)); if(j>0&&q[0]>=0) mk[q.join(",")]="LB:"+v.slice(j+1).slice(0,3); } return mk; };
+  const rv=newReview({W,H,title:one(p0,"GN").slice(0,24)||"",komi:one(p0,"KM")===""?null:+one(p0,"KM"),rules:one(p0,"RU"),
+    black:{name:one(p0,"PB")||"Black",rank:one(p0,"BR")},white:{name:one(p0,"PW")||"White",rank:one(p0,"WR")},
+    initial:{black:pts(p0.AB),white:pts(p0.AW)},firstColor:one(p0,"PL").toUpperCase()==="W"?2:1,src:{file:fname||"",sgfRE:one(p0,"RE")}});
+  rv.root.mk=marks(p0); rv.root.cm=one(p0,"C");
+  let count=0;
+  const build=(parent,tr,from)=>{ let cur=parent;
+    for(let k=from;k<tr.seq.length;k++){ const p=tr.seq[k], mv=p.B?[1,p.B[0]]:p.W?[2,p.W[0]]:null;
+      if(!mv){ if(p.C) cur.cm=(cur.cm?cur.cm+"\n":"")+p.C[0]; Object.assign(cur.mk,marks(p)); continue; }
+      if(++count>20000) throw new Error("the file has too many moves");
+      const n={m:pt(mv[1]),c:mv[0],ch:[],mk:marks(p),cm:one(p,"C")}; cur.ch.push(n); cur=n; }
+    for(const sub of tr.subs) build(cur,sub,0); };
+  build(rv.root,t,1);
+  let n=rv.root; while(n.ch.length){ n.ch[0].main=true; n=n.ch[0]; }         // the file's first line counts as its main line
+  return rv;
+}
+/* SGF out, with every variation, mark and comment */
+function reviewSgf(rv){
+  const v=x=>String(x??"").replace(/[\\\]]/g,c=>"\\"+c), pt=([x,y])=>x<0||y<0?"":String.fromCharCode(97+x)+String.fromCharCode(97+y);
+  const mk=n=>{ const g={}; for(const [k,t] of Object.entries(n.mk||{})){ const p=pt(k.split(",").map(Number));
+      if(t.startsWith("LB:")) (g.LB=g.LB||[]).push(p+":"+v(t.slice(3))); else (g[t]=g[t]||[]).push(p); }
+    return Object.entries(g).map(([k,a])=>k+a.map(s=>`[${s}]`).join("")).join(""); };
+  const one=n=>`;${n.c===2?"W":"B"}[${pt(n.m)}]`+mk(n)+(n.cm?`C[${v(n.cm)}]`:"");
+  const seq=n=>{ let out="", cur=n; while(true){ out+=one(cur); if(cur.ch.length===1){ cur=cur.ch[0]; continue; } if(cur.ch.length>1) out+=cur.ch.map(c=>"("+seq(c)+")").join(""); return out; } };
+  const r=rv.root, add=(k,x)=>x!=null&&x!==""?`${k}[${v(x)}]`:"", list=(k,a)=>a&&a.length?k+a.map(p=>`[${pt(p)}]`).join(""):"";
+  let head=`;GM[1]FF[4]CA[UTF-8]AP[ConnorGo]`+(rv.W===rv.H?`SZ[${rv.W}]`:`SZ[${rv.W}:${rv.H}]`)+add("GN",rv.title)+add("PB",rv.black.name)+add("BR",rv.black.rank)+
+    add("PW",rv.white.name)+add("WR",rv.white.rank)+add("KM",rv.komi)+add("RU",rv.rules)+add("PC",rv.src?.url||"")+add("RE",rv.src?.sgfRE||"")+
+    list("AB",rv.initial.black)+list("AW",rv.initial.white)+(rv.firstColor===2?"PL[W]":"")+mk(r)+(r.cm?`C[${v(r.cm)}]`:"");
+  const body=r.ch.length===1?seq(r.ch[0]):r.ch.map(c=>"("+seq(c)+")").join("");
+  return `(${head}${body})\n`;
+}
+/* ---------- drawing and controls ---------- */
+function rvBoardSvg(rv,pos,est){
+  const W=rv.W,H=rv.H,c=30,pad=c,vw=pad*2+c*(W-1),vh=pad*2+c*(H-1),X=x=>pad+x*c,Y=y=>pad+y*c;
+  let s=`<svg viewBox="0 0 ${vw} ${vh}" id="rsvg"><defs>
+    <radialGradient id="rgk" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#555"/><stop offset="1" stop-color="#050505"/></radialGradient>
+    <radialGradient id="rgw" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#cfcfc8"/></radialGradient></defs>
+    <rect width="${vw}" height="${vh}" rx="6" fill="var(--wood)"/>`;
+  for(let i=0;i<W;i++) s+=`<line x1="${X(i)}" y1="${pad}" x2="${X(i)}" y2="${Y(H-1)}" stroke="#3b2a12" stroke-width="1"/>`;
+  for(let j=0;j<H;j++) s+=`<line x1="${pad}" y1="${Y(j)}" x2="${X(W-1)}" y2="${Y(j)}" stroke="#3b2a12" stroke-width="1"/>`;
+  if(W===H) for(const x of stars(W)) for(const y of stars(H)) s+=`<circle cx="${X(x)}" cy="${Y(y)}" r="3" fill="#3b2a12"/>`;
+  for(let i=0;i<W;i++) s+=`<text x="${X(i)}" y="${pad*0.45}" font-size="10" text-anchor="middle" fill="#5a4320">${LET[i]||""}</text>`;
+  for(let j=0;j<H;j++) s+=`<text x="${pad*0.4}" y="${Y(j)+3.5}" font-size="10" text-anchor="middle" fill="#5a4320">${H-j}</text>`;
+  if(est) for(let y=0;y<H;y++) for(let x=0;x<W;x++){ const o=est.own[y][x]; if(o&&!(pos.b[y][x]&&!est.dead.has(x+","+y)))
+    s+=`<rect x="${X(x)-6}" y="${Y(y)-6}" width="12" height="12" fill="${o>0?"#111":"#f4f4ee"}" opacity=".8"/>`; }
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){ const v=pos.b[y][x]; if(!v) continue; const dead=est&&est.dead.has(x+","+y);
+    s+=`<circle cx="${X(x)}" cy="${Y(y)}" r="${c*0.47}" fill="url(#${v===1?"rgk":"rgw"})" ${v===2?'stroke="#999" stroke-width=".5"':""} opacity="${dead?0.4:1}"/>`; }
+  const node=pos.node||rv.root, ink=(x,y)=>pos.b[y][x]===1?"#fff":"#111";
+  if(pos.last&&!(node.mk||{})[pos.last.join(",")]){ const [x,y]=pos.last; s+=`<circle cx="${X(x)}" cy="${Y(y)}" r="${c*0.18}" fill="none" stroke="${ink(x,y)}" stroke-width="2"/>`; }
+  for(const [k,t] of Object.entries(node.mk||{})){ const [x,y]=k.split(",").map(Number); if(!(x>=0&&y>=0&&x<W&&y<H)) continue; const cx=X(x),cy=Y(y),col=ink(x,y);
+    if(!pos.b[y][x]&&t.startsWith("LB:")) s+=`<rect x="${cx-9}" y="${cy-9}" width="18" height="18" fill="var(--wood)"/>`;
+    s+= t==="TR"?`<path d="M${cx} ${cy-9}L${cx+8} ${cy+6}L${cx-8} ${cy+6}Z" fill="none" stroke="${col}" stroke-width="2"/>`
+      : t==="SQ"?`<rect x="${cx-7}" y="${cy-7}" width="14" height="14" fill="none" stroke="${col}" stroke-width="2"/>`
+      : t==="CR"?`<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="${col}" stroke-width="2"/>`
+      : t==="MA"?`<path d="M${cx-7} ${cy-7}L${cx+7} ${cy+7}M${cx+7} ${cy-7}L${cx-7} ${cy+7}" stroke="${col}" stroke-width="2.4"/>`
+      : t.startsWith("LB:")?`<text x="${cx}" y="${cy+5}" font-size="14" font-weight="700" text-anchor="middle" fill="${col}">${esc(t.slice(3))}</text>`:""; }
+  if(node.ch.length>1) node.ch.forEach((ch,i)=>{ const [x,y]=ch.m||[-1,-1]; if(x>=0&&!pos.b[y][x]) s+=`<circle cx="${X(x)}" cy="${Y(y)}" r="9" fill="var(--accent)" opacity=".85"/><text x="${X(x)}" y="${Y(y)+4}" font-size="11" font-weight="700" text-anchor="middle" fill="#0c1a17">${String.fromCharCode(65+i)}</text>`; });
+  return s+`<rect id="rhit" width="${vw}" height="${vh}" fill="transparent"/></svg>`;
+}
+function rvTreeSvg(rv){
+  // x = move number, y = line; each variation takes the next free row below its parent's
+  const dots=[], lines=[]; let rows=0, maxX=0;
+  const walk=(n,path,x,y)=>{ n.ch.forEach((ch,i)=>{ const cy=i===0?y:++rows; const p=path.concat(i); if(i>0) lines.push([x,y,x+1,cy]); else if(x>=0) lines.push([x,y,x+1,cy]);
+      dots.push([x+1,cy,ch.c,p.join("."),ch.main,!!(ch.cm||Object.keys(ch.mk||{}).length)]); maxX=Math.max(maxX,x+1); walk(ch,p,x+1,cy); }); };
+  walk(rv.root,[],0,0);
+  const d=18, cur=rv.path.join(".");
+  let s=`<svg id="rtree" width="${(maxX+2)*d}" height="${(rows+1)*d+8}" style="display:block">`;
+  s+=`<circle cx="${d/2}" cy="${d/2+4}" r="5" fill="#556" data-p=""${cur===""?' stroke="var(--accent)" stroke-width="3"':""}/>`;
+  for(const [x1,y1,x2,y2] of lines) s+=`<line x1="${x1*d+d/2}" y1="${y1*d+d/2+4}" x2="${x2*d+d/2}" y2="${y2*d+d/2+4}" stroke="#4a525d" stroke-width="1.5"/>`;
+  for(const [x,y,c,p,main,note] of dots) s+=`<circle cx="${x*d+d/2}" cy="${y*d+d/2+4}" r="6" fill="${c===1?"#111":"#eee"}" stroke="${p===cur?"var(--accent)":main?"#777":"#9a7"}" stroke-width="${p===cur?3:1}" data-p="${p}"/>${note?`<circle cx="${x*d+d/2+5}" cy="${y*d+d/2-1}" r="2.5" fill="var(--warn)"/>`:""}`;
+  return s+"</svg>";
+}
+const RV_TOOLS=[["play","Play"],["TR","△"],["SQ","□"],["CR","○"],["MA","✕"],["LB:A","A"],["LB:1","1"],["erase","Erase"]];
+function renderReview(){
+  const el=$("#v-review"); if(!el) return;
+  const rv=RV.cur==="__new"?null:(rvNow()||RV.list[RV.list.length-1]||null); if(rv) RV.cur=rv.id;
+  const chips=`<div class="rvtabs">${RV.list.map(r=>`<span class="rvtab${r===rv?" on":""}"><button data-rv="${r.id}">${esc(rvTitle(r))}${r.src&&r.src.live?' <span class="sd ok"></span>':""}</button><button data-rvx="${r.id}" aria-label="Close ${esc(rvTitle(r))}">×</button></span>`).join("")}
+    <button class="b" id="rvnew">+ New</button></div>`;
+  if(!rv){ rvLiveSub(null);
+    el.innerHTML=chips+`<div class="card"><b>Review</b><div class="sub" style="margin:6px 0 10px">Study a game: try other moves (each becomes a variation), mark points, write notes and get a score estimate. Open any game and tap <b>Review</b>, or start here.</div>
+      <div class="actions"><button class="b pri" id="rvopen">Open an SGF file</button>${[19,13,9].map(n=>`<button class="b" data-rvb="${n}">Empty ${n}×${n}</button>`).join("")}</div></div><input type="file" id="rvfile" accept=".sgf,application/x-go-sgf,text/plain" hidden>`;
+    return rvBind(null);
+  }
+  rvLiveSub(rv);
+  const pos=rvPos(rv), node=pos.node||rv.root, toPlay=node===rv.root?rv.firstColor:(node.c===2?1:2);
+  const est=RV.est?estimateScore(pos.b,rv.W,rv.H,pos.caps,rv.komi,rv.rules):null;
+  const src=rv.src||{}, mainLen=(()=>{ let n=rv.root,k=0; while(true){ const i=n.ch.findIndex(c=>c.main); if(i<0) return k; n=n.ch[i]; k++; } })();
+  const live=src.server?(src.live?`<b style="color:var(--accent)">Live</b> · the game is at move ${src.n??mainLen}`:src.phase==="finished"||src.archived?`Game over${src.outcome||src.winner?": "+esc([src.winner?(src.winner==="black"?"Black":"White")+" won":"",src.outcome].filter(Boolean).join(", ")):""} · ${src.n??mainLen} moves`:`${src.n??mainLen} moves`):
+    src.file?`From ${esc(src.file)}${src.sgfRE?" · result "+esc(src.sgfRE):""}`:"Your own board";
+  const inMain=(()=>{ let n=rv.root; for(const i of rv.path){ n=n.ch[i]; if(!n||!n.main) return false; } return true; })();
+  const kids=node.ch.length>1?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><span class="sub">Next:</span>${node.ch.map((c,i)=>`<button class="b" data-rvk="${i}" style="min-height:36px;padding:3px 10px">${String.fromCharCode(65+i)}${c.main?" · game":""}</button>`).join("")}</div>`:"";
+  el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><div class="row" style="gap:8px;align-items:flex-start"><div class="grow"><b>${esc(rv.black.name)}${rv.black.rank?` <span class="sub">${esc(rv.black.rank)}</span>`:""} (B) – ${esc(rv.white.name)}${rv.white.rank?` <span class="sub">${esc(rv.white.rank)}</span>`:""} (W)</b>
+      <div class="sub">${src.server?esc(LABEL[src.server]||src.server)+" · ":""}${live}${rv.komi!=null?" · komi "+esc(rv.komi):""}</div></div>
+      ${src.server?`<button class="b pri" id="rvback">Return to game</button>`:""}</div></div>
+    <div id="rvboard">${rvBoardSvg(rv,pos,est)}</div>
+    <div class="sub" style="margin:6px 2px">Move ${pos.n}${inMain?"":" (variation)"} · ${toPlay===1?"Black":"White"} to play · captures B ${pos.caps[1]} W ${pos.caps[2]}${est?`<br><b style="color:var(--text)">${esc(scoreText(est))}</b>`:""}</div>
+    <div class="gnav"><button class="b" id="rv0" aria-label="Start">|◀</button><button class="b" id="rvp" aria-label="Back">◀</button><button class="b" id="rvup" aria-label="Previous variation">▲</button><button class="b" id="rvdn" aria-label="Next variation">▼</button><button class="b" id="rvn" aria-label="Forward">▶</button><button class="b" id="rvl" aria-label="End of this line">▶|</button>${!inMain?`<button class="b" id="rvmain" style="padding:8px 10px">Back to game line</button>`:""}</div>
+    ${kids}
+    <div class="seg" role="radiogroup" aria-label="Tool" style="grid-template-columns:repeat(8,minmax(0,1fr));margin-top:10px">${RV_TOOLS.map(([k,l])=>`<button data-rvt="${k}" role="radio" aria-checked="${RV.tool===k}" class="${RV.tool===k?"on":""}" style="padding:8px 0">${l}</button>`).join("")}</div>
+    <div class="actions"><button class="b" id="rvpass">Pass</button><button class="b${RV.est?" pri":""}" id="rvest">${RV.est?"Hide estimate":"Estimate score"}</button><button class="b danger" id="rvdel">Delete this move</button></div>
+    <label class="f" style="margin-top:8px">Note on this move<textarea id="rvcm" rows="2" style="width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit">${esc(node.cm||"")}</textarea></label>
+    <div class="sub" style="margin-top:10px">Moves and variations (tap to jump)</div><div id="rvtree" style="overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px">${rvTreeSvg(rv)}</div>
+    <div class="actions"><button class="b" id="rvsave">Save SGF</button>${canShare()?`<button class="b" id="rvshare">Share</button>`:""}<button class="b" id="rvopen">Open SGF</button></div><input type="file" id="rvfile" accept=".sgf,application/x-go-sgf,text/plain" hidden>`;
+  rvBind(rv,pos);
+  const cur=$("#rtree [stroke-width='3']"), box=$("#rvtree"); if(cur&&box){ const cx=+cur.getAttribute("cx"); if(cx<box.scrollLeft+20||cx>box.scrollLeft+box.clientWidth-20) box.scrollLeft=Math.max(0,cx-box.clientWidth/2); }
+}
+function rvGo(rv,path){ rv.path=path; rvSave(); renderReview(); }
+function rvBind(rv,pos){
+  document.querySelectorAll("[data-rv]").forEach(b=>b.onclick=()=>{ RV.cur=b.dataset.rv; RV.est=false; rvSave(); renderReview(); });
+  document.querySelectorAll("[data-rvx]").forEach(b=>b.onclick=()=>{ const r=RV.list.find(x=>x.id===b.dataset.rvx); if(!r||!confirm(`Close the review “${rvTitle(r)}”? Its variations and notes go with it (save it as SGF first to keep them).`)) return;
+    RV.list=RV.list.filter(x=>x!==r); if(RV.cur===r.id) RV.cur=RV.list[RV.list.length-1]?.id||null; rvSave(); renderReview(); toast("Review closed","ok"); });
+  const nw=$("#rvnew"); if(nw) nw.onclick=()=>{ RV.cur="__new"; RV.est=false; renderReview(); };
+  document.querySelectorAll("[data-rvb]").forEach(b=>b.onclick=()=>{ const n=+b.dataset.rvb; rvAdd(newReview({W:n,H:n,komi:n===19?6.5:n===13?6.5:5.5,title:`Empty ${n}×${n}`})); renderReview(); });
+  const op=$("#rvopen"), fi=$("#rvfile");
+  if(op&&fi){ op.onclick=()=>fi.click(); fi.onchange=async()=>{ const f=fi.files[0]; if(!f) return; toast("Opening "+f.name+"…","wait",0);
+    try{ if(f.size>2e6) throw new Error("that file is too big for a game record"); rvAdd(sgfToReview(await f.text(),f.name)); toast("Opened "+f.name+" ✓","ok"); renderReview(); }
+    catch(e){ toast("Couldn't open it: "+e.message,"bad",7000); } fi.value=""; }; }
+  if(!rv) return;
+  const node=pos.node||rv.root;
+  const back=$("#rvback"); if(back) back.onclick=()=>{ rvUnsub(); const {server,id,archived}=rv.src; archived?openArchived(server,id):openGame(server,id); };
+  $("#rv0").onclick=()=>rvGo(rv,[]);
+  $("#rvp").onclick=()=>rv.path.length&&rvGo(rv,rv.path.slice(0,-1));
+  $("#rvn").onclick=()=>node.ch.length&&rvGo(rv,rv.path.concat(rvNext(node)));
+  $("#rvl").onclick=()=>{ const p=rv.path.slice(); let n=node; while(n.ch.length){ const i=rvNext(n); p.push(i); n=n.ch[i]; } rvGo(rv,p); };
+  const sib=d=>{ if(!rv.path.length) return; const par=rvNode(rv,rv.path.slice(0,-1)), i=rv.path[rv.path.length-1]+d; if(i<0||i>=par.ch.length){ toast("No other variation here","wait"); return; } rvGo(rv,rv.path.slice(0,-1).concat(i)); };
+  $("#rvup").onclick=()=>sib(-1); $("#rvdn").onclick=()=>sib(1);
+  const mb=$("#rvmain"); if(mb) mb.onclick=()=>{ const p=[]; let n=rv.root; for(const i of rv.path){ const c=n.ch[i]; if(!c||!c.main) break; p.push(i); n=c; } rvGo(rv,p); };
+  document.querySelectorAll("[data-rvk]").forEach(b=>b.onclick=()=>rvGo(rv,rv.path.concat(+b.dataset.rvk)));
+  document.querySelectorAll("[data-rvt]").forEach(b=>b.onclick=()=>{ RV.tool=b.dataset.rvt; renderReview(); });
+  $("#rvpass").onclick=()=>rvPlay(rv,node,[-1,-1]);
+  $("#rvest").onclick=()=>{ RV.est=!RV.est; renderReview(); };
+  $("#rvdel").onclick=()=>{ if(!rv.path.length){ toast("Nothing to delete at the start","wait"); return; }
+    if((node.main||node.ch.length)&&!confirm(node.main?"Delete this move of the actual game and everything after it, here in the review?":"Delete this move and everything after it?")) return;
+    const par=rvNode(rv,rv.path.slice(0,-1)); par.ch.splice(rv.path[rv.path.length-1],1); rvGo(rv,rv.path.slice(0,-1)); toast("Deleted ✓","ok"); };
+  $("#rvcm").oninput=e=>{ node.cm=e.target.value.slice(0,5000); rvSave(); };
+  $("#rvsave").onclick=()=>saveText(sgfName(rv.src?.server,rv.src?.id,rv.black.name,rv.white.name).replace(/\.sgf$/,"-review.sgf"),reviewSgf(rv),"save");
+  const sh=$("#rvshare"); if(sh) sh.onclick=()=>saveText(sgfName(rv.src?.server,rv.src?.id,rv.black.name,rv.white.name).replace(/\.sgf$/,"-review.sgf"),reviewSgf(rv),"share");
+  const tree=$("#rtree"); if(tree) tree.onclick=e=>{ const p=e.target.closest("[data-p]"); if(!p) return; rvGo(rv,p.dataset.p===""?[]:p.dataset.p.split(".").map(Number)); };
+  $("#rhit").onclick=ev=>{ const svg=$("#rsvg"), pt=svg.createSVGPoint(); pt.x=ev.clientX; pt.y=ev.clientY; const q=pt.matrixTransform(svg.getScreenCTM().inverse());
+    const x=Math.round((q.x-30)/30), y=Math.round((q.y-30)/30); if(x<0||y<0||x>=rv.W||y>=rv.H) return;
+    if(RV.tool==="play") return rvPlay(rv,node,[x,y],pos);
+    const k=x+","+y; node.mk=node.mk||{};
+    if(RV.tool==="erase") delete node.mk[k];
+    else if(RV.tool.startsWith("LB:")){ if(node.mk[k]?.startsWith("LB:")) delete node.mk[k]; else { const used=new Set(Object.values(node.mk).filter(t=>t.startsWith("LB:")).map(t=>t.slice(3)));
+        let lab; if(RV.tool==="LB:A"){ for(let i=0;i<26;i++){ const c=String.fromCharCode(65+i); if(!used.has(c)){ lab=c; break; } } } else { for(let i=1;i<100;i++){ if(!used.has(String(i))){ lab=String(i); break; } } }
+        if(lab) node.mk[k]="LB:"+lab; } }
+    else node.mk[k]=node.mk[k]===RV.tool?undefined:RV.tool;
+    if(node.mk[k]===undefined) delete node.mk[k];
+    rvSave(); renderReview(); };
+}
+function rvPlay(rv,node,m,pos){
+  const pass=m[0]<0, toPlay=node===rv.root?rv.firstColor:(node.c===2?1:2);
+  if(!pass&&pos&&pos.b[m[1]][m[0]]){ toast("That point is taken","wait"); return; }
+  const same=node.ch.findIndex(c=>(c.m||[-1,-1])[0]===m[0]&&(c.m||[-1,-1])[1]===m[1]);
+  if(same>=0) return rvGo(rv,rv.path.concat(same));
+  const child={m,c:toPlay,ch:[],mk:{},cm:""}; node.ch.push(child);
+  const p=rv.path.concat(node.ch.length-1);
+  if(!pass){ const after=rvPos(rv,p); if(!after.b[m[1]][m[0]]){ node.ch.pop(); toast("That move would capture itself","wait"); return; } }
+  if(node.ch.length>1) toast(`New variation ${String.fromCharCode(64+node.ch.length)} ✓`,"ok",2500);
+  rvGo(rv,p);
+}
+
 function showEmote(m){
   const g=S.game; if(!g||g.loading) return;
   const under=g.me==="white"?"white":"black", el=$("#"+(m.color===under?"pbtm":"ptop")); if(!el) return;

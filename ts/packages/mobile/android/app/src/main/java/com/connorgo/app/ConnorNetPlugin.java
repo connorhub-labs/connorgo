@@ -236,6 +236,35 @@ public class ConnorNetPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Save a small text file (a game record) where the person picks: Downloads, Drive, any folder (Android's file picker). */
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/octet-stream");
+        i.putExtra(Intent.EXTRA_TITLE, call.getString("name", "game.sgf").replaceAll("[^A-Za-z0-9._ -]", "_"));
+        startActivityForResult(call, i, "saveFileResult");
+    }
+
+    @com.getcapacitor.annotation.ActivityCallback
+    private void saveFileResult(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != android.app.Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("not saved", "CANCELLED");
+            return;
+        }
+        android.net.Uri uri = result.getData().getData();
+        try (OutputStream o = getContext().getContentResolver().openOutputStream(uri, "wt")) {
+            if (o == null) throw new IOException("the folder didn't open");
+            o.write(call.getString("text", "").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            JSObject ret = new JSObject();
+            ret.put("uri", uri.toString());
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("couldn't save the file: " + e.getMessage());
+        }
+    }
+
     /** Hand a small text file (a game record) to Android's share sheet: Drive, Files, email, a Go app... */
     @PluginMethod
     public void shareFile(PluginCall call) {

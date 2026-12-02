@@ -18,6 +18,7 @@ declare const __CONNORGO_VERSION__: string;
 };
 
 // game screen → SGF: the share sheet (save to Files or Drive, send, open in a Go app)
+(window as any).ConnorGoSaveFile = (name: string, text: string): Promise<{ uri: string }> => ConnorNet.saveFile({ name, text });
 (window as any).ConnorGoShareFile = (name: string, text: string, mime?: string): Promise<void> => ConnorNet.shareFile({ name, text, mime });
 
 const log = memoryLogger();

@@ -18,6 +18,8 @@ export interface ConnorNetPlugin {
   keepAlive(o: { on: boolean; text?: string }): Promise<void>;
   /** Android: a text file (a game record) to the share sheet. */
   shareFile(o: { name: string; text: string; mime?: string }): Promise<void>;
+  /** Android: save a text file where the person picks (file picker). Rejects with code CANCELLED if they back out. */
+  saveFile(o: { name: string; text: string }): Promise<{ uri: string }>;
   addListener(ev: "ws" | "tcp", fn: (e: NetEvent) => void): Promise<PluginListenerHandle>;
 }
 
