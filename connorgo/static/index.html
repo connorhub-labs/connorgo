@@ -645,7 +645,9 @@ function bindUpdate(){
 }
 function meExtras(){
   return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
-      <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div></div>
+      <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div>
+      <div class="row" style="margin-top:12px"><div class="grow"><b>AI analysis</b><div class="sub">Where "Analyze with AI" sends a game: ${esc(aiLabel(aiPref()))}</div></div>
+      <button class="b" id="maich">Change</button></div></div>
     <div class="sect">Another device</div>${copyCard()}
     `+reportCard();
 }
@@ -744,6 +746,7 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   if(S.updChecks===undefined){ S.updChecks=null; fetch("/api/settings",{cache:"no-store"}).then(r=>r.json()).then(d=>{ S.updChecks=d.update_check!==false; const a=$("#uAuto"); if(a){ a.classList.toggle("on",S.updChecks); a.setAttribute("aria-checked",S.updChecks); } }).catch(()=>{}); }
   bindServers();
   document.querySelectorAll("[data-mo]").forEach(b=>b.onclick=()=>{ const k=b.dataset.mo; S.meOpen=S.meOpen===k?null:k; renderProfile(); });
+  const mai=$("#maich"); if(mai) mai.onclick=()=>aiChooser(null);
   const mh=$("#mehid"); if(mh) mh.onclick=()=>{ S.meHidden=!S.meHidden; renderProfile(); };
   document.querySelectorAll("#v-profile [data-save]").forEach(b=>b.onclick=()=>saveLogin(b.dataset.save,false,b));
   document.querySelectorAll("#v-profile [data-del]").forEach(b=>b.onclick=()=>{ if(confirm("Remove the saved "+LABEL[b.dataset.del]+" login?")) saveLogin(b.dataset.del,true,b); });
@@ -1274,7 +1277,8 @@ function stars(n){ if(n===19)return[3,9,15]; if(n===13)return[3,6,9]; if(n===9)r
 
 function renderGame(){
   const g=S.game; if(!g||g.loading) return;
-  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""} · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""}`;
+  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""} · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""} · <a href="#" id="gai" style="color:var(--accent)">Analyze with AI</a>`;
+  $("#gai").onclick=e=>{ e.preventDefault(); if(S.game&&!S.game.loading) aiAnalyze(gameAiSrc(S.game)); };
   $("#gsgf").onclick=e=>{ e.preventDefault(); saveSgf(S.game,"save"); };
   if($("#gshare")) $("#gshare").onclick=e=>{ e.preventDefault(); saveSgf(S.game,"share"); };
   const n=g.moves.length; if(S.view!=null && S.view>=n) S.view=null;
@@ -1530,6 +1534,55 @@ function estimateScore(b0,W,H,caps,komi,rules){
 }
 const scoreText=e=>`${e.lead>0?"Black":"White"} ahead by ${Math.abs(e.lead).toFixed(1)} (estimate, ${e.area?"area":"territory"} scoring: ${e.B.toFixed(1)} to ${e.W.toFixed(1)} with komi ${e.komi})`;
 
+/* ---------- AI analysis: hand the game to whatever the person uses (their choice, remembered on this device) ---------- */
+const AI_SITES={
+  aisensei:{label:"AI Sensei",how:"site",url:"https://ai-sensei.com/add-game",hint:"Free cloud review with KataGo. Upload the file on its Add Game page."},
+  zbaduk:{label:"ZBaduk",how:"site",url:"https://zbaduk.com/",hint:"Free cloud review with KataGo. Upload the file there."},
+  server:{label:"The game's own server",how:"server",hint:"Opens the game on its server, for servers with their own AI review (OGS)."},
+  app:{label:"An app on this device",how:"app",hint:"KaTrain, Sabaki, BadukAI or any app that opens SGF files: the file goes to it."},
+  custom:{label:"Another website",how:"site",hint:"Any site you name: the file is saved and that site opens."},
+};
+const aiPref=()=>{ try{ return JSON.parse(localStorage.getItem("cg_ai")||"null")||{}; }catch(e){ return {}; } };
+const aiSetPref=v=>{ try{ localStorage.setItem("cg_ai",JSON.stringify(v)); }catch(e){} };
+const aiLabel=p=>p.svc?(p.svc==="custom"?(p.name||"Your website"):AI_SITES[p.svc]?.label||"Ask"):"Ask each time";
+async function analyzeWith(svc,src,opts){
+  const o=opts||{}, d=AI_SITES[svc]; if(!d) return;
+  if(d.how==="server"){
+    if(src.url&&/online-go\.com/.test(src.url)){ window.open(src.url,"_blank","noopener"); toast(`Opened on OGS: its AI review is on the game page ✓`,"ok",5000); return; }
+    toast(`${esc(LABEL[src.server]||"This server")} has no AI review of its own: pick another way`,"wait",6000); return aiChooser(src,{noserver:true});
+  }
+  if(d.how==="app") return saveText(src.name,src.text(),window.ConnorGoShareFile||matchMedia("(pointer:coarse)").matches?"share":"save");
+  const url=svc==="custom"?aiPref().url:d.url, name=svc==="custom"?(aiPref().name||"your site"):d.label;
+  if(!url){ toast("Set your website in Me → Settings → AI analysis first","wait",6000); return; }
+  if(window.ConnorGoSaveFile){ await saveText(src.name,src.text(),"save"); window.open(url,"_blank","noopener"); }   // app: save first, then the browser
+  else { window.open(url,"_blank","noopener"); await saveText(src.name,src.text(),"save"); }                       // browser: open in the click, then download
+  toast(`Saved ${src.name}: upload it on ${name} ✓`,"ok",8000);
+}
+function aiAnalyze(src){ const p=aiPref(); if(p.svc&&AI_SITES[p.svc]&&!(p.svc==="server"&&!(src.url&&/online-go\.com/.test(src.url)))) analyzeWith(p.svc,src); else aiChooser(src); }
+function aiChooser(src,o){
+  o=o||{}; const old=$("#aich"); if(old) old.remove();
+  const opts=Object.entries(AI_SITES).filter(([k])=>!(k==="server"&&(o.noserver||!(src&&src.url&&/online-go\.com/.test(src.url))))).filter(([k])=>k!=="custom"||aiPref().url);
+  const el=document.createElement("div"); el.id="aich"; el.setAttribute("role","dialog"); el.setAttribute("aria-label","Analyze with AI");
+  el.style.cssText="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center";
+  el.innerHTML=`<div class="card" style="width:100%;max-width:520px;margin:0 0 calc(env(safe-area-inset-bottom) + 8px);border-radius:14px 14px 0 0">
+    <b>${src?"Analyze this game with AI":"AI analysis: what do you use?"}</b><div class="sub" style="margin:4px 0 10px">ConnorGo doesn't run an AI itself: it hands the game to the service or app you pick.</div>
+    ${opts.map(([k,d])=>`<button class="b" data-ai="${k}" style="display:block;width:100%;text-align:left;margin-bottom:6px"><b>${esc(k==="custom"?(aiPref().name||"Your website"):d.label)}</b><div class="sub">${esc(d.hint)}</div></button>`).join("")}
+    ${src?"":`<button class="b" data-ai="" style="display:block;width:100%;text-align:left;margin-bottom:6px"><b>Ask each time</b><div class="sub">Pick a service every time you analyze a game.</div></button>`}
+    <label class="row" style="gap:8px;margin:8px 0"><input type="checkbox" id="airem" ${src?"":"checked"}> <span>Remember my choice (change it in Me → Settings)</span></label>
+    <div class="actions"><button class="b" id="aiset">Use another website…</button><button class="b" id="aicancel">Cancel</button></div></div>`;
+  document.body.appendChild(el);
+  const close=()=>el.remove();
+  el.onclick=e=>{ if(e.target===el) close(); };
+  $("#aicancel").onclick=close;
+  $("#aiset").onclick=()=>{ const url=prompt("The website's address (where you upload games):",aiPref().url||"https://"); if(!url) return;
+    if(!/^https:\/\/[^\s/]+\.[^\s]+/.test(url)){ toast("Use a full https:// address","bad",5000); return; }
+    const name=(prompt("A short name for it:",aiPref().name||new URL(url).hostname)||new URL(url).hostname).slice(0,30);
+    aiSetPref({...aiPref(),svc:"custom",url,name}); close(); toast(`Saved: ${name} ✓`,"ok"); if(src) analyzeWith("custom",src); else if(S.tab==="profile") renderProfile(); };
+  el.querySelectorAll("[data-ai]").forEach(b=>b.onclick=()=>{ const k=b.dataset.ai; if($("#airem").checked||!k) aiSetPref({...aiPref(),svc:k||null}); close();
+    if(src) analyzeWith(k,src); else { toast(`AI analysis: ${aiLabel(aiPref())} ✓`,"ok"); if(S.tab==="profile") renderProfile(); } });
+}
+const gameAiSrc=g=>({name:sgfName(g.server,g.id,g.black?.name,g.white?.name),text:()=>gameSgf(g),url:g.url||"",server:g.server});
+
 /* ---------- Review: study games with variations, marks and comments; several open at once, as tabs ---------- */
 const RV={list:[],cur:null,tool:"play",sub:null,est:false};
 try{ const v=JSON.parse(localStorage.getItem("cg_reviews")||"null"); if(v&&Array.isArray(v.list)){ RV.list=v.list.filter(r=>r&&r.root&&r.W&&r.H&&Array.isArray(r.path)); RV.cur=v.cur; } }catch(e){}
@@ -1721,7 +1774,7 @@ function renderReview(){
     <div class="actions"><button class="b" id="rvpass">Pass</button><button class="b${RV.est?" pri":""}" id="rvest">${RV.est?"Hide estimate":"Estimate score"}</button><button class="b danger" id="rvdel">Delete this move</button></div>
     <label class="f" style="margin-top:8px">Note on this move<textarea id="rvcm" rows="2" style="width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit">${esc(node.cm||"")}</textarea></label>
     <div class="sub" style="margin-top:10px">Moves and variations (tap to jump)</div><div id="rvtree" style="overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px">${rvTreeSvg(rv)}</div>
-    <div class="actions"><button class="b" id="rvsave">Save SGF</button>${canShare()?`<button class="b" id="rvshare">Share</button>`:""}<button class="b" id="rvopen">Open SGF</button></div><input type="file" id="rvfile" accept=".sgf,application/x-go-sgf,text/plain" hidden>`;
+    <div class="actions"><button class="b pri" id="rvai">Analyze with AI</button><button class="b" id="rvsave">Save SGF</button>${canShare()?`<button class="b" id="rvshare">Share</button>`:""}<button class="b" id="rvopen">Open SGF</button></div><input type="file" id="rvfile" accept=".sgf,application/x-go-sgf,text/plain" hidden>`;
   rvBind(rv,pos);
   const cur=$("#rtree [stroke-width='3']"), box=$("#rvtree"); if(cur&&box){ const cx=+cur.getAttribute("cx"); if(cx<box.scrollLeft+20||cx>box.scrollLeft+box.clientWidth-20) box.scrollLeft=Math.max(0,cx-box.clientWidth/2); }
 }
@@ -1755,6 +1808,7 @@ function rvBind(rv,pos){
     const par=rvNode(rv,rv.path.slice(0,-1)); par.ch.splice(rv.path[rv.path.length-1],1); rvGo(rv,rv.path.slice(0,-1)); toast("Deleted ✓","ok"); };
   $("#rvcm").oninput=e=>{ node.cm=e.target.value.slice(0,5000); rvSave(); };
   $("#rvsave").onclick=()=>saveText(sgfName(rv.src?.server,rv.src?.id,rv.black.name,rv.white.name).replace(/\.sgf$/,"-review.sgf"),reviewSgf(rv),"save");
+  $("#rvai").onclick=()=>aiAnalyze({name:sgfName(rv.src?.server,rv.src?.id,rv.black.name,rv.white.name).replace(/\.sgf$/,"-review.sgf"),text:()=>reviewSgf(rv),url:rv.src?.url||"",server:rv.src?.server});
   const sh=$("#rvshare"); if(sh) sh.onclick=()=>saveText(sgfName(rv.src?.server,rv.src?.id,rv.black.name,rv.white.name).replace(/\.sgf$/,"-review.sgf"),reviewSgf(rv),"share");
   const tree=$("#rtree"); if(tree) tree.onclick=e=>{ const p=e.target.closest("[data-p]"); if(!p) return; rvGo(rv,p.dataset.p===""?[]:p.dataset.p.split(".").map(Number)); };
   $("#rhit").onclick=ev=>{ const svg=$("#rsvg"), pt=svg.createSVGPoint(); pt.x=ev.clientX; pt.y=ev.clientY; const q=pt.matrixTransform(svg.getScreenCTM().inverse());

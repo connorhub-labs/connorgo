@@ -66,6 +66,9 @@ install sees it within a day.
   board. Try other moves (each becomes a variation), mark points (triangle, square, circle, X, letters, numbers), write
   notes, jump around a move tree, and save it all as SGF. Several reviews stay open as tabs. Return to game goes back;
   a live game's new moves join the review as they're played. **Estimate score** (no AI) shows who is ahead and by how much.
+- **Analyze with AI** on every game and review: ConnorGo doesn't run an AI, it hands the game to what you use: AI Sensei,
+  ZBaduk, the game's own server (OGS has AI review on its game page), an app on your device (KaTrain, Sabaki, BadukAI...)
+  or any website you name. Ask each time, or set your choice once in Me → Settings → AI analysis.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - New experimental server: **Little Golem**, turn-based Go (9×9, 13×13, 19×19) with your Little Golem email address and password (Little Golem no longer accepts the login name).
