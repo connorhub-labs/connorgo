@@ -317,6 +317,208 @@ public class ConnorNetPlugin extends Plugin {
         }
     }
 
+    // ---------- two phones on the same Wi-Fi: one hosts a game, the other joins (lines of JSON over one TCP socket) ----------
+    private static final int LAN_FIND_PORT = 37433;
+    private java.net.ServerSocket lanServer;
+    private volatile Socket lanSock;
+    private volatile java.io.BufferedWriter lanOut;
+    private volatile boolean lanAdvertising;
+
+    private static String wifiIp() {
+        try {
+            for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses()))
+                    if (a instanceof java.net.Inet4Address && a.isSiteLocalAddress()) return a.getHostAddress();
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private void lanEvent(String type, String text) {
+        JSObject e = new JSObject();
+        e.put("type", type);
+        if (text != null) e.put("text", text);
+        notifyListeners("lan", e);
+    }
+
+    /** Read lines from the other phone until the socket closes. Only private (home network) addresses are accepted. */
+    private void lanRun(Socket s) {
+        try {
+            java.net.InetAddress peer = s.getInetAddress();
+            if (peer == null || !(peer.isSiteLocalAddress() || peer.isLinkLocalAddress())) { s.close(); return; }
+            s.setTcpNoDelay(true);
+            s.setSoTimeout(0);
+            lanSock = s;
+            lanOut = new java.io.BufferedWriter(new java.io.OutputStreamWriter(s.getOutputStream(), java.nio.charset.StandardCharsets.UTF_8));
+            lanEvent("open", peer.getHostAddress());
+            java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+            String line;
+            while ((line = in.readLine()) != null) {
+                if (line.length() > 8192) break;              // game messages are tiny
+                lanEvent("line", line);
+            }
+            lanEvent("close", "the other phone left");
+        } catch (Exception e) {
+            lanEvent("close", e.getMessage());
+        } finally {
+            try { s.close(); } catch (Exception ignored) { }
+            if (lanSock == s) { lanSock = null; lanOut = null; }
+        }
+    }
+
+    /** Host: listen on a free port, announce it on the Wi-Fi (UDP broadcast) until the other phone connects. */
+    @PluginMethod
+    public void lanHost(final PluginCall call) {
+        lanStop();
+        final String ip = wifiIp();
+        if (ip == null) { call.reject("this phone isn't on a Wi-Fi network"); return; }
+        try {
+            lanServer = new java.net.ServerSocket(0);
+            final int port = lanServer.getLocalPort();
+            final String ad = new JSObject().put("cg", 1).put("port", port).put("name", call.getString("name", "ConnorGo"))
+                    .put("size", call.getInt("size", 19)).toString();
+            lanAdvertising = true;
+            pool.execute(() -> {
+                try (java.net.DatagramSocket d = new java.net.DatagramSocket()) {
+                    d.setBroadcast(true);
+                    byte[] b = ad.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    java.net.InetAddress all = java.net.InetAddress.getByName("255.255.255.255");
+                    for (int i = 0; i < 400 && lanAdvertising; i++) {    // up to 10 minutes
+                        d.send(new java.net.DatagramPacket(b, b.length, all, LAN_FIND_PORT));
+                        Thread.sleep(1500);
+                    }
+                } catch (Exception ignored) { }
+            });
+            final java.net.ServerSocket server = lanServer;
+            pool.execute(() -> {
+                try {
+                    while (!server.isClosed()) {
+                        Socket s = server.accept();
+                        if (lanSock != null) { s.close(); continue; }    // one opponent at a time
+                        lanAdvertising = false;
+                        lanRun(s);
+                    }
+                } catch (Exception ignored) { }
+            });
+            JSObject ret = new JSObject();
+            ret.put("ip", ip);
+            ret.put("port", port);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("couldn't start hosting: " + e.getMessage());
+        }
+    }
+
+    /** Join: listen for hosts announcing a game on this Wi-Fi for a few seconds. */
+    @PluginMethod
+    public void lanFind(final PluginCall call) {
+        final int ms = Math.max(1000, Math.min(call.getInt("ms", 4000), 15000));
+        pool.execute(() -> {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getContext().getApplicationContext().getSystemService(android.content.Context.WIFI_SERVICE);
+            android.net.wifi.WifiManager.MulticastLock lock = wm != null ? wm.createMulticastLock("connorgo-find") : null;
+            com.getcapacitor.JSArray found = new com.getcapacitor.JSArray();
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
+            try (java.net.DatagramSocket d = new java.net.DatagramSocket(null)) {
+                if (lock != null) lock.acquire();
+                d.setReuseAddress(true);
+                d.bind(new InetSocketAddress(LAN_FIND_PORT));
+                long end = System.currentTimeMillis() + ms;
+                byte[] buf = new byte[1024];
+                while (System.currentTimeMillis() < end) {
+                    d.setSoTimeout((int) Math.max(1, end - System.currentTimeMillis()));
+                    java.net.DatagramPacket p = new java.net.DatagramPacket(buf, buf.length);
+                    try { d.receive(p); } catch (java.net.SocketTimeoutException t) { break; }
+                    java.net.InetAddress from = p.getAddress();
+                    if (from == null || !from.isSiteLocalAddress()) continue;
+                    try {
+                        JSObject o = new JSObject(new String(p.getData(), 0, p.getLength(), java.nio.charset.StandardCharsets.UTF_8));
+                        if (o.getInteger("cg", 0) != 1) continue;
+                        String key = from.getHostAddress() + ":" + o.getInteger("port", 0);
+                        if (!seen.add(key)) continue;
+                        o.put("ip", from.getHostAddress());
+                        found.put(o);
+                    } catch (Exception ignored) { }
+                }
+                JSObject ret = new JSObject();
+                ret.put("hosts", found);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("couldn't look for games: " + e.getMessage());
+            } finally {
+                if (lock != null && lock.isHeld()) lock.release();
+            }
+        });
+    }
+
+    @PluginMethod
+    public void lanJoin(final PluginCall call) {
+        final String host = call.getString("host", "");
+        final int port = call.getInt("port", 0);
+        lanStop();
+        pool.execute(() -> {
+            try {
+                java.net.InetAddress a = java.net.InetAddress.getByName(host);
+                if (!a.isSiteLocalAddress()) { call.reject("that isn't an address on your home network"); return; }
+                Socket s = new Socket();
+                s.connect(new InetSocketAddress(a, port), 8000);
+                call.resolve();
+                lanRun(s);
+            } catch (Exception e) {
+                call.reject("couldn't reach the other phone: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void lanSend(final PluginCall call) {
+        final String text = call.getString("text", "").replace("\n", " ");
+        pool.execute(() -> {
+            java.io.BufferedWriter o = lanOut;
+            if (o == null) { call.reject("not connected to the other phone"); return; }
+            try { synchronized (o) { o.write(text); o.write("\n"); o.flush(); } call.resolve(); }
+            catch (Exception e) { call.reject("couldn't send: " + e.getMessage()); }
+        });
+    }
+
+    private void lanStop() {
+        lanAdvertising = false;
+        try { if (lanServer != null) lanServer.close(); } catch (Exception ignored) { }
+        lanServer = null;
+        try { if (lanSock != null) lanSock.close(); } catch (Exception ignored) { }
+        lanSock = null;
+        lanOut = null;
+    }
+
+    @PluginMethod
+    public void lanClose(PluginCall call) { lanStop(); call.resolve(); }
+
+    // ---------- "your move" notifications for correspondence games ----------
+    private static final String TURN_CHANNEL = "yourmove";
+
+    @PluginMethod
+    public void notify(PluginCall call) {
+        android.content.Context c = getContext();
+        if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (getActivity() != null) androidx.core.app.ActivityCompat.requestPermissions(getActivity(), new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7301);
+            call.reject("notifications are off for ConnorGo", "NO_PERMISSION");
+            return;
+        }
+        android.app.NotificationManager nm = (android.app.NotificationManager) c.getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(TURN_CHANNEL) == null)
+            nm.createNotificationChannel(new android.app.NotificationChannel(TURN_CHANNEL, "Your move", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+        Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        if (open != null) { open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP); }
+        int id = call.getInt("id", 1);
+        android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, id, open, android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+        android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(c, TURN_CHANNEL) : new android.app.Notification.Builder(c);
+        b.setSmallIcon(c.getApplicationInfo().icon).setContentTitle(call.getString("title", "Your move"))
+                .setContentText(call.getString("text", "")).setAutoCancel(true).setContentIntent(pi);
+        nm.notify("turn", id, b.build());
+        call.resolve();
+    }
+
     @PluginMethod
     public void keepAlive(PluginCall call) {
         Intent i = new Intent(getContext(), KeepAliveService.class);

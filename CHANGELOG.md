@@ -69,6 +69,18 @@ install sees it within a day.
 - **Analyze with AI** on every game and review: ConnorGo doesn't run an AI, it hands the game to what you use: AI Sensei,
   ZBaduk, the game's own server (OGS has AI review on its game page), an app on your device (KaTrain, Sabaki, BadukAI...)
   or any website you name. Ask each time, or set your choice once in Me → Settings → AI analysis.
+- **Study** (was Review) has three parts: your reviews and games, **Problems** (thousands of life-and-death and tesuji
+  problems from OGS's public collections, by level, with right/wrong answers, a problem of the day and a daily
+  streak), and the **Joseki** explorer (OGS's joseki dictionary: tap a coloured move to follow a corner sequence,
+  with notes; ideal, good, mistake and trick moves shown in colour). No account needed.
+- **Play on this device:** two people on one phone, or the **practice bot** (a simple rule-based player, not an AI,
+  that works offline). Pass, undo, resign; at the end tap groups to mark them dead and see the count.
+- **Two phones on Wi-Fi** (phone app): one phone hosts, the other finds it on the same Wi-Fi and joins with a 4-digit
+  number. No server or account involved.
+- **"Your move" alerts** when it's your turn in a game you don't have open (Me → Settings).
+- **Board look** (Me → Settings): board colour, flat stones, coordinates on or off. **Voice countdown** says the last
+  ten seconds of your own byo-yomi out loud.
+- **Picture** on every game, review and problem saves a PNG of the board to send or post.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - New experimental server: **Little Golem**, turn-based Go (9×9, 13×13, 19×19) with your Little Golem email address and password (Little Golem no longer accepts the login name).

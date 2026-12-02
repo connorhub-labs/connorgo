@@ -495,7 +495,7 @@ function renderStatus(){
   renderSrvBar();
   if(S.tab==="games"&&!S.game) renderGames();
 }
-function updateTitle(){ const n=[...S.games.values()].flat().filter(g=>g.my_turn).length; document.title=(n?`(${n}) `:"")+"ConnorGo"; }
+function updateTitle(){ const n=[...S.games.values()].flat().filter(g=>g.my_turn).length; document.title=(n?`(${n}) `:"")+"ConnorGo"; try{ turnWatch(); }catch(e){} }
 
 /* ---------- server picker ---------- */
 function renderSrvBar(){
@@ -650,7 +650,7 @@ function meExtras(){
   return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
       <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div>
       <div class="row" style="margin-top:12px"><div class="grow"><b>AI analysis</b><div class="sub">Where "Analyze with AI" sends a game: ${esc(aiLabel(aiPref()))}</div></div>
-      <button class="b" id="maich">Change</button></div>${lookCard()}</div>
+      <button class="b" id="maich">Change</button></div>${lookCard()}${notifyRow()}</div>
     <div class="sect">Another device</div>${copyCard()}
     `+reportCard();
 }
@@ -754,7 +754,7 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   document.querySelectorAll("#v-profile [data-save]").forEach(b=>b.onclick=()=>saveLogin(b.dataset.save,false,b));
   document.querySelectorAll("#v-profile [data-del]").forEach(b=>b.onclick=()=>{ if(confirm("Remove the saved "+LABEL[b.dataset.del]+" login?")) saveLogin(b.dataset.del,true,b); });
   bindAltLogins();
-  bindLook();
+  bindLook(); bindNotify();
   const s=$("#msnd"); if(s) s.onclick=()=>{ SND.on=!SND.on; try{localStorage.setItem("cg_snd",SND.on?"1":"0")}catch(e){} sndButton(); s.classList.toggle("on",SND.on); s.setAttribute("aria-checked",SND.on); if(SND.on){ sndCtx(); play("stone"); } };
 }
 async function loadProfiles(loud){
@@ -1937,19 +1937,20 @@ function renderLocalGame(el,chips,rv){
   const est=L.over&&!L.resigned?localScore(rv):null;
   const turn=L.over?esc(L.result):L.kind==="two"?`${c===1?"Black":"White"} to play`:c===L.me?`Your move (${c===1?"Black":"White"})`:L.kind==="bot"?"The bot is thinking…":"Your friend's move";
   el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><b>${esc(rv.black.name)} (B) – ${esc(rv.white.name)} (W)</b>
-      <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":"Two phones on Wi-Fi"+(L.conn?" · connected":" · not connected")} · komi ${esc(rv.komi)} · move ${pos.n} · captures B ${pos.caps[1]} W ${pos.caps[2]}</div>
+      <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":"Two phones on Wi-Fi"+(L.kind==="net"&&NET.connected&&NET.rv===rv?" · connected":" · not connected")} · komi ${esc(rv.komi)} · move ${pos.n} · captures B ${pos.caps[1]} W ${pos.caps[2]}</div>
       <div style="margin-top:6px;font-weight:600">${turn}</div></div>
     <div id="rvboard">${rvBoardSvg(rv,pos,est)}</div>
     <div class="actions">${L.over?`<button class="b pri" id="lpagain">Play again</button><button class="b" id="lpreview">Review this game</button>`:
       `<button class="b" id="lppass">Pass</button>${L.kind!=="net"?`<button class="b" id="lpundo">Undo</button>`:""}<button class="b danger" id="lpres">Resign</button>`}
       <button class="b" id="rvpic">Picture</button></div>`;
-  const mine=()=>!L.over&&(L.kind==="two"||c===L.me);
+  const linked=L.kind!=="net"||(NET.connected&&NET.rv===rv);
+  const mine=()=>!L.over&&linked&&(L.kind==="two"||c===L.me);
   $("#rhit").onclick=ev=>{ const svg=$("#rsvg"), pt=svg.createSVGPoint(); pt.x=ev.clientX; pt.y=ev.clientY; const q=pt.matrixTransform(svg.getScreenCTM().inverse());
     const x=Math.round((q.x-30)/30), y=Math.round((q.y-30)/30); if(x<0||y<0||x>=rv.W||y>=rv.H) return;
     if(L.over&&!L.resigned){ if(!pos.b[y][x]) return; const k=x+","+y, g=group(pos.b,x,y,rv.W,rv.H), keys=g.st.map(([a,d])=>a+","+d);
       L.dead=(L.dead||[]).some(d=>keys.includes(d))?L.dead.filter(d=>!keys.includes(d)):(L.dead||[]).concat(k);
       const e=localScore(rv); L.result=`${e.lead>0?"Black":"White"} wins by ${Math.abs(e.lead).toFixed(1)} (counted here; tap stones to mark them dead or alive)`; rvSave(); return renderReview(); }
-    if(!mine()) return toast(L.kind==="bot"?"Wait for the bot":"Wait for your friend's move","wait",1500);
+    if(!mine()) return toast(!linked?"The other phone isn't connected":L.kind==="bot"?"Wait for the bot":"Wait for your friend's move","wait",1500);
     if(localMove(rv,[x,y])){ if(L.kind==="net") netSend(rv,{t:"move",m:[x,y],n:pos.n+1}); renderReview(); if(L.kind==="bot") setTimeout(()=>botTurn(rv),350); } };
   const by=id=>$("#"+id);
   if(by("lppass")) by("lppass").onclick=()=>{ if(!mine()) return; if(localMove(rv,[-1,-1])){ if(L.kind==="net") netSend(rv,{t:"move",m:[-1,-1],n:pos.n+1}); renderReview(); if(L.kind==="bot") setTimeout(()=>botTurn(rv),350); } };
@@ -2100,6 +2101,126 @@ function renderStudy(){
   if(RV.mode==="joseki"){ rvUnsub(); renderJoseki(el,head).then(bindHead); bindHead(); return; }
   renderReviewInner(head); bindHead();
 }
+
+/* ---------- "your move" notifications (when ConnorGo isn't on screen, or another game is open) ---------- */
+const TURN={seen:new Set(),ready:new Set()};
+function turnWatch(){
+  if(LOOK.notify===false) return;
+  const now=new Set();
+  for(const [k,gs] of S.games){ if(!S.gamesLoaded?.has(k)) continue;
+    for(const g of gs||[]) if(g.my_turn) now.add(k+":"+g.id); }
+  for(const key of now){ if(TURN.seen.has(key)) continue;
+    const [k,id]=[key.slice(0,key.indexOf(":")),key.slice(key.indexOf(":")+1)], g=(S.games.get(k)||[]).find(x=>String(x.id)===id);
+    const viewing=!document.hidden&&S.game&&S.game.server===k&&String(S.game.id)===id;
+    if(TURN.ready.has(k)&&!viewing&&(document.hidden||g?.speed==="correspondence")) turnNotify(k,g); }
+  TURN.seen=now; for(const k of S.games.keys()) if(S.gamesLoaded?.has(k)) TURN.ready.add(k);
+}
+let turnN=0;
+function turnNotify(k,g){
+  const opp=g?.opponent?.name||g?.opponent||"", title=`Your move on ${LABEL[k]||k}`, text=opp?`against ${typeof opp==="string"?opp:""}`:(g?.name||"");
+  try{
+    if(window.ConnorGoNotify){ window.ConnorGoNotify(1+(turnN++%50),title,text).catch(()=>{}); return; }
+    if("Notification" in window&&Notification.permission==="granted"&&document.hidden){ const n=new Notification(title,{body:text,tag:k+":"+(g?.id||"")}); n.onclick=()=>{ window.focus(); if(g) openGame(k,g.id); n.close(); }; return; }
+    if(!document.hidden) toast(`${title}${text?" "+text:""}`,"wait",5000);
+  }catch(e){}
+}
+function notifyRow(){
+  return `<div class="row" style="margin-top:12px"><div class="grow"><b>"Your move" alerts</b><div class="sub">A notification when it's your turn in a game you don't have open${window.ConnorGoNotify?" (works while ConnorGo is open or keeping your games connected)":""}</div></div>
+    <button class="sw${LOOK.notify!==false?" on":""}" id="lknotify" role="switch" aria-checked="${LOOK.notify!==false}" aria-label="Your move alerts"></button></div>`;
+}
+function bindNotify(){
+  const b=$("#lknotify"); if(!b) return;
+  b.onclick=async()=>{ const on=LOOK.notify===false; setLook("notify",on);
+    if(on&&!window.ConnorGoNotify&&"Notification" in window&&Notification.permission==="default"){ try{ await Notification.requestPermission(); }catch(e){} }
+    if(on&&window.ConnorGoNotify) window.ConnorGoNotify(999,"Alerts are on","ConnorGo will tell you when it's your move").catch(e=>toast(e&&e.code==="NO_PERMISSION"?"Allow notifications for ConnorGo, then turn this on again":"Couldn't show a notification: "+(e.message||e),"wait",6000));
+    renderProfile(); };
+}
+
+/* ---------- two phones on the same Wi-Fi ---------- */
+const NET={rv:null,pin:"",host:false,size:9,me:1,name:"",connected:false};
+function netSend(rv,o){ if(!window.ConnorGoNet||!NET.connected) return; window.ConnorGoNet.send(JSON.stringify(o)).catch(e=>toast("Couldn't reach the other phone: "+(e.message||e),"bad",5000)); }
+function netDialog(html){
+  const old=$("#netdlg"); if(old) old.remove(); if(html==null) return null;
+  const el=document.createElement("div"); el.id="netdlg"; el.setAttribute("role","dialog"); el.setAttribute("aria-label","Two phones on Wi-Fi");
+  el.style.cssText="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center";
+  el.innerHTML=`<div class="card" style="width:100%;max-width:520px;margin:0 0 calc(env(safe-area-inset-bottom) + 8px);border-radius:14px 14px 0 0">${html}</div>`;
+  document.body.appendChild(el); el.addEventListener("click",e=>{ if(e.target===el){ netCancel(); } }); return el;
+}
+function netCancel(){ netDialog(null); if(!NET.connected&&window.ConnorGoNet) window.ConnorGoNet.close().catch(()=>{}); }
+function wifiStart(n,me){
+  if(!window.ConnorGoNet) return toast("Two-phone play works in the ConnorGo phone app","wait",4000);
+  NET.size=n; NET.me=me;
+  const d=netDialog(`<b>Two phones on Wi-Fi</b><div class="sub" style="margin:4px 0 10px">Both phones need to be on the same Wi-Fi and have ConnorGo open. One phone hosts, the other joins.</div>
+    <button class="b pri" id="nhost" style="display:block;width:100%;margin-bottom:6px">Host a ${n}×${n} game (I play ${me===1?"Black":"White"})</button>
+    <button class="b" id="njoin" style="display:block;width:100%;margin-bottom:6px">Join a game on this Wi-Fi</button>
+    <button class="b" id="ncancel" style="display:block;width:100%">Cancel</button>`);
+  d.querySelector("#ncancel").onclick=netCancel;
+  d.querySelector("#nhost").onclick=netHost;
+  d.querySelector("#njoin").onclick=netFind;
+}
+async function netHost(){
+  NET.host=true; NET.pin=String(1000+Math.floor(Math.random()*9000));
+  window.ConnorGoNet.on(netEvent);
+  netDialog(`<b>Hosting…</b><div class="sub" style="margin-top:6px">Starting…</div>`);
+  try{ const r=await window.ConnorGoNet.host(netName()||"ConnorGo",NET.size);
+    const d=netDialog(`<b>Waiting for the other phone</b><div class="sub" style="margin:6px 0 10px">On the other phone: Play → Two phones on Wi-Fi → Join. Pick this game, then enter the number:</div>
+      <div style="font-size:40px;font-weight:700;letter-spacing:6px;text-align:center;margin:6px 0">${NET.pin}</div>
+      <div class="sub" style="text-align:center">If it isn't listed there, join by address: <b>${esc(r.ip)}:${esc(r.port)}</b></div>
+      <div class="actions"><button class="b" id="ncancel">Cancel</button></div>`);
+    d.querySelector("#ncancel").onclick=netCancel; }
+  catch(e){ netDialog(null); toast("Couldn't host: "+(e.message||e),"bad",6000); }
+}
+async function netFind(){
+  NET.host=false; window.ConnorGoNet.on(netEvent);
+  let d=netDialog(`<b>Looking for games on this Wi-Fi…</b><div class="sub" style="margin-top:6px">About 4 seconds</div>`);
+  let hosts=[]; try{ hosts=await window.ConnorGoNet.find(4000); }catch(e){ toast("Couldn't look: "+(e.message||e),"bad",5000); }
+  d=netDialog(`<b>${hosts.length?"Pick the game":"No games found"}</b><div class="sub" style="margin:4px 0 10px">${hosts.length?"":"Check that the other phone is hosting and on the same Wi-Fi. Some Wi-Fi networks hide phones from each other: then type the address the host shows."}</div>
+    ${hosts.map((h,i)=>`<button class="b" data-nh="${i}" style="display:block;width:100%;text-align:left;margin-bottom:6px"><b>${esc(h.name||"ConnorGo")}</b><div class="sub">${esc(h.size)}×${esc(h.size)} · ${esc(h.ip)}</div></button>`).join("")}
+    <label class="f">Or the address the host shows<input id="naddr" placeholder="192.168.1.20:40123" autocomplete="off" autocapitalize="off" inputmode="url"></label>
+    <label class="f">The host's number<input id="npin" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+    <div class="actions"><button class="b pri" id="ngo">Join</button><button class="b" id="nagain">Look again</button><button class="b" id="ncancel">Cancel</button></div>`);
+  let pick=null;
+  d.querySelectorAll("[data-nh]").forEach(b=>b.onclick=()=>{ pick=hosts[+b.dataset.nh]; d.querySelectorAll("[data-nh]").forEach(x=>x.classList.toggle("pri",x===b)); $("#naddr").value=pick.ip+":"+pick.port; $("#npin").focus(); });
+  d.querySelector("#ncancel").onclick=netCancel; d.querySelector("#nagain").onclick=netFind;
+  d.querySelector("#ngo").onclick=async()=>{
+    const m=/^\s*(\d{1,3}(?:\.\d{1,3}){3}):(\d{2,5})\s*$/.exec($("#naddr").value||""), pin=($("#npin").value||"").trim();
+    if(!m) return toast("Pick a game or type its address","wait",3000); if(!/^\d{4}$/.test(pin)) return toast("Type the 4-digit number on the host's screen","wait",3000);
+    NET.pin=pin; toast("Connecting…","wait",0);
+    try{ await window.ConnorGoNet.join(m[1],+m[2]); }catch(e){ toast("Couldn't connect: "+(e.message||e),"bad",6000); } };
+}
+function netEvent(e){
+  if(e.type==="open"){ NET.connected=true;
+    if(!NET.host){ window.ConnorGoNet.send(JSON.stringify({t:"hello",pin:NET.pin,name:netName(),v:1})).catch(()=>{}); toast("Connected: waiting for the host…","wait",0); }
+    return; }
+  if(e.type==="close"){ const was=NET.connected; NET.connected=false; netDialog(null);
+    const L=NET.rv&&NET.rv.local; if(L){ L.conn=false; rvSave(); if(S.tab==="review") renderReview(); }
+    if(was) toast("The other phone disconnected"+(L&&!L.over?": the game is saved here, start a new one to keep playing":""),"wait",7000);
+    return; }
+  let m; try{ m=JSON.parse(e.text||""); }catch(x){ return; }
+  if(NET.host&&m.t==="hello"){
+    if(String(m.pin)!==NET.pin){ window.ConnorGoNet.send(JSON.stringify({t:"bye",why:"wrong number"})).catch(()=>{}); setTimeout(()=>window.ConnorGoNet.close().catch(()=>{}),300); toast("Someone tried to join with the wrong number","wait",5000); return; }
+    netDialog(null);
+    NET.rv=startLocal(NET.size,"net",NET.me,{conn:true,peer:String(m.name||"").slice(0,30)});
+    if(m.name) (NET.me===1?NET.rv.white:NET.rv.black).name=String(m.name).slice(0,30);
+    netSend(NET.rv,{t:"start",size:NET.size,hostColor:NET.me,komi:NET.rv.komi,name:netName()});
+    toast("Connected ✓ The game is on","ok",3000); return; }
+  if(!NET.host&&m.t==="bye"){ toast("The host said: "+String(m.why||"no"),"bad",6000); return; }
+  if(!NET.host&&m.t==="start"){
+    const n=[9,13,19].includes(+m.size)?+m.size:9, me=+m.hostColor===1?2:1;
+    netDialog(null); NET.rv=startLocal(n,"net",me,{conn:true}); if(m.komi!=null) NET.rv.komi=+m.komi;
+    if(m.name) (me===1?NET.rv.white:NET.rv.black).name=String(m.name).slice(0,30);
+    rvSave(); renderReview(); toast("Connected ✓ The game is on","ok",3000); return; }
+  const rv=NET.rv, L=rv&&rv.local; if(!L||L.kind!=="net") return;
+  if(m.t==="move"&&Array.isArray(m.m)){
+    const pos=rvPos(rv), c=rvToPlay(rv,pos.node||rv.root);
+    if(c===L.me||+m.n!==pos.n+1) return netSend(rv,{t:"sync",n:pos.n});
+    const x=+m.m[0], y=+m.m[1]; if(!(x===-1&&y===-1)&&!(x>=0&&y>=0&&x<rv.W&&y<rv.H)) return;
+    if(localMove(rv,[x,y])){ if(S.tab==="review") renderReview(); if(SND&&SND.on) try{ play(x<0?"pass":"stone"); }catch(e){} }
+    return; }
+  if(m.t==="end"&&m.resigned){ if(!L.over){ L.resigned=+m.resigned; localEnd(rv,+m.resigned); rvSave(); if(S.tab==="review") renderReview(); toast(L.result,"ok",5000); } return; }
+  if(m.t==="sync") toast("The two phones got out of step: start a new game","wait",6000);
+}
+function netName(){ try{ return (localStorage.getItem("cg_netname")||"").slice(0,30); }catch(e){ return ""; } }
 
 function renderReview(){ renderStudy(); }
 function renderReviewInner(head){
