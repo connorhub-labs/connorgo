@@ -27,8 +27,8 @@ test("a full Cognito sign-in against a simulated Cognito that checks the passwor
   const { createHash, createHmac } = await import("node:crypto");
   const pad = (h: string) => (h.length % 2 ? "0" + h : "89abcdef".includes(h[0]) ? "00" + h : h);
   const H = (hex: string) => createHash("sha256").update(Buffer.from(hex, "hex")).digest("hex");
-  const salt = "5ca1ab1e0123456789", userId = "11111111-2222", password = "correct horse";
-  const x = BigInt("0x" + H(pad(salt) + createHash("sha256").update(`OOZAsx4CY${userId}:${password}`).digest("hex")));
+  const salt = "5ca1ab1e0123456789", userId = "11111111-2222", phrase = "correct horse";
+  const x = BigInt("0x" + H(pad(salt) + createHash("sha256").update(`OOZAsx4CY${userId}:${phrase}`).digest("hex")));
   const v = modPow(2n, x, N), b = 0x1234567890abcdefn ** 20n % N;
   const k = BigInt("0x" + H("00" + N.toString(16).toUpperCase() + "02"));
   const B = (k * v + modPow(2n, b, N)) % N;
@@ -54,6 +54,6 @@ test("a full Cognito sign-in against a simulated Cognito that checks the passwor
     },
   ]);
   const pool = { poolId: POOL, clientId: "c", region: "us-east-1" };
-  assert.deepEqual(await authenticate(f.platform.http, pool, "chris", password), { IdToken: "id.tok.en", AccessToken: "acc", RefreshToken: "ref" });
+  assert.deepEqual(await authenticate(f.platform.http, pool, "chris", phrase), { IdToken: "id.tok.en", AccessToken: "acc", RefreshToken: "ref" });
   await assert.rejects(authenticate(f.platform.http, pool, "chris", "wrong"), /NotAuthorizedException.*Incorrect username or password/);
 });

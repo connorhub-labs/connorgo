@@ -32,7 +32,7 @@
  */
 import type { Adapter, Hub } from "./hub";
 import { HttpSession } from "./session";
-import { errText, isObj, sleep, unescapeHtml, type Json } from "./util";
+import { errText, isObj, sleep, stripTags, unescapeHtml, type Json } from "./util";
 
 export const LG_API = "https://api.littlegolem.net";
 export const LG_WEB = "https://www.littlegolem.net";
@@ -50,18 +50,39 @@ export function lgPoint(jmove: string, size: number): number[] | null {
   return [x, size - 1 - yb];
 }
 
+/** `name="value"` from one opening tag, or null. */
+function tagAttr(tag: string, name: string): string | null {
+  const k = ` ${name}="`, i = tag.indexOf(k);
+  if (i < 0) return null;
+  const j = tag.indexOf("\"", i + k.length);
+  return j < 0 ? null : tag.slice(i + k.length, j);
+}
+
+/** The text between `open` and the next `close`, or "". */
+function between(s: string, open: string, close: string): string {
+  const i = s.indexOf(open);
+  if (i < 0) return "";
+  const j = s.indexOf(close, i + open.length);
+  return j < 0 ? "" : s.slice(i + open.length, j);
+}
+
 /** The game chat page -> lines; Little Golem's own messages (the count) have user "Little Golem". */
 export function lgChat(html: string, me: string | undefined): Json[] {
   const out: Json[] = [];
-  for (const m of html.matchAll(/<article[^>]*data-message-id="(\d+)"[^>]*data-incoming="(true|false)"[^>]*>([\s\S]*?)<\/article>/g)) {
-    const body = m[3];
+  for (const chunk of html.split("<article").slice(1)) {
+    const gt = chunk.indexOf(">"), end = chunk.indexOf("</article>");
+    if (gt < 0 || end < gt) continue;
+    const tag = chunk.slice(0, gt), body = chunk.slice(gt + 1, end);
+    const id = tagAttr(tag, "data-message-id"), incoming = tagAttr(tag, "data-incoming");
+    if (!id || !/^\d+$/.test(id) || (incoming !== "true" && incoming !== "false")) continue;
     const a = /<a href="\/web\/players\/(\d+)">([^<]*)<\/a>/.exec(body);
     const when = /<span>([^<]*)<\/span>/.exec(body)?.[1] ?? "";
-    const md = /<div class="markdown">([\s\S]*?)<\/div>/.exec(body)?.[1] ?? "";
-    const text = unescapeHtml(md.replace(/<br\s*\/?>/g, "\n").replace(/<\/p>\s*<p>/g, "\n").replace(/<[^>]+>/g, "")).trim();
+    const md = between(body, '<div class="markdown">', "</div>");
+    const text = unescapeHtml(stripTags(md.split("<br>").join("\n").split("<br/>").join("\n").split("<br />").join("\n")
+      .replace(/<\/p>\s*<p>/g, "\n"))).trim();
     const user = a && a[1] === "2" ? "Little Golem" : unescapeHtml(a?.[2] ?? "");
     const t = Date.parse(when.replace(" UTC", "Z").replace(" ", "T"));
-    out.push({ id: Number(m[1]), user, text, mine: m[2] === "false" && user === me, t: Number.isFinite(t) ? t / 1000 : 0 });
+    out.push({ id: Number(id), user, text, mine: incoming === "false" && user === me, t: Number.isFinite(t) ? t / 1000 : 0 });
   }
   return out;
 }

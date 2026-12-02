@@ -79,15 +79,22 @@ export function untable(d: Json): Json {
   const hdr = d.list_header, rows = d.list_result;
   if (hdr && Array.isArray(rows) && rows.length && Array.isArray(rows[0])) {
     d.list_result = rows.map((row: Json[]) => {
-      const obj: Json = {};
+      // built in Maps, then turned into plain objects with fromEntries: no dynamic property writes, nothing to pollute
+      type Tree = Map<string, Tree | Json>;
+      const root: Tree = new Map();
       for (let i = 0; i < Math.min(hdr.length, row.length); i++) {
         const parts = String(hdr[i]).split(".");
         if (parts.some((x) => x === "__proto__" || x === "constructor" || x === "prototype")) continue;   // never touch prototypes
-        let cur = obj;
-        for (const part of parts.slice(0, -1)) cur = (cur[part] ??= {});
-        cur[parts[parts.length - 1]] = row[i];
+        let cur = root;
+        for (const part of parts.slice(0, -1)) {
+          let next = cur.get(part);
+          if (!(next instanceof Map)) { next = new Map(); cur.set(part, next); }
+          cur = next as Tree;
+        }
+        cur.set(parts[parts.length - 1], row[i]);
       }
-      return obj;
+      const plain = (t: Tree): Json => Object.fromEntries([...t].map(([k, v]) => [k, v instanceof Map ? plain(v as Tree) : v]));
+      return plain(root);
     });
   }
   for (const k of ["list_totals", "list_size", "list_has_next"]) {

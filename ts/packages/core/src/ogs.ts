@@ -678,7 +678,7 @@ export class OGS implements Adapter {
         const speeds = (Array.isArray(m.speeds) && m.speeds.length ? m.speeds : ["rapid"]).filter((x: Json) => ["blitz", "rapid", "live", "correspondence"].includes(x));
         if (!sizes.length || !speeds.length) throw new Error("Pick at least one board size and speed");
         if (this.automatch) await this.send("automatch/cancel", { uuid: this.automatch.uuid }).catch(() => {});
-        const uuid = `cg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        const uuid = `cg-${Date.now()}-${Array.from(globalThis.crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
         const diff = Math.max(0, Math.min(9, pyInt(m.rank_range, 3)));
         const req = {
           uuid, size_speed_options: sizes.flatMap((size: string) => speeds.map((speed: string) => ({ size, speed, system: "byoyomi" }))),

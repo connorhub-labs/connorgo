@@ -218,7 +218,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 // every server ConnorGo knows; the core's status replaces this with its catalog (kinds, play/watch, the person's choice)
 let ALL_SERVERS=[["ogs","OGS"],["kgs","KGS"],["igs","IGS"],["dgs","DGS"],["playgo","PlayGo"],["fox","Fox"],["tygem","Tygem"]];
 const EXP=new Set(["playgo","fox","tygem"]);   // experimental: hidden until turned on under Me
-let CAT={};                                    // server -> {label,kinds,play,watch,experimental,mode,on}
+let CAT=new Map();                                    // server -> {label,kinds,play,watch,experimental,mode,on}
 // servers you play on (Play, Bots, Games)
 let SERVERS=ALL_SERVERS.filter(([k])=>!EXP.has(k));
 // servers in the Watch tab: the ones you play on and the ones you only watch
@@ -226,7 +226,7 @@ let WATCHERS=SERVERS;
 // running servers you can save a login for, and every running server
 let LOGINS=SERVERS, ONLINE=SERVERS;
 const LABEL=Object.fromEntries(ALL_SERVERS);
-const modeOf=k=>CAT[k]?.mode||"play";
+const modeOf=k=>CAT.get(k)?.mode||"play";
 const tabServers=t=>(t||S.tab)==="watch"?WATCHERS:SERVERS;
 const SOON=new Set();
 const SIGNUP={ogs:["https://online-go.com/register","Free, instant. Signed up with Google, GitHub or Facebook? Use “Connect with OGS” below instead of a password."],
@@ -391,14 +391,14 @@ function onEvent(m){
   if(m.server!==undefined && !Object.prototype.hasOwnProperty.call(LABEL,m.server)) return;
   switch(m.ev){
     case "status": { S.status=m;
-      if(Array.isArray(m.catalog)){ CAT={}; for(const c of m.catalog) if(c&&typeof c.key==="string"&&c.key!=="__proto__") CAT[c.key]=c;
-        ALL_SERVERS=Object.values(CAT).map(c=>[c.key,c.label]); for(const [k,l] of ALL_SERVERS) LABEL[k]=l;
-        for(const k of EXP) if(!CAT[k]?.experimental) EXP.delete(k); for(const c of Object.values(CAT)) if(c.experimental) EXP.add(c.key); }
+      if(Array.isArray(m.catalog)){ CAT=new Map(); for(const c of m.catalog) if(c&&typeof c.key==="string") CAT.set(c.key,c);
+        ALL_SERVERS=[...CAT.values()].map(c=>[c.key,c.label]); for(const [k,l] of ALL_SERVERS) LABEL[k]=l;
+        for(const k of EXP) if(!CAT.get(k)?.experimental) EXP.delete(k); for(const c of CAT.values()) if(c.experimental) EXP.add(c.key); }
       const run=ALL_SERVERS.filter(([k])=>m.servers&&m.servers[k]);
-      LOGINS=run.filter(([k])=>CAT[k]?.play!==false);           // watch-only servers have no login
+      LOGINS=run.filter(([k])=>CAT.get(k)?.play!==false);           // watch-only servers have no login
       ONLINE=run;
       SERVERS=run.filter(([k])=>modeOf(k)==="play");
-      WATCHERS=run.filter(([k])=>modeOf(k)!=="hidden"&&CAT[k]?.watch!==false);
+      WATCHERS=run.filter(([k])=>modeOf(k)!=="hidden"&&CAT.get(k)?.watch!==false);
       for(const k of Object.keys(S.games)) if(!m.servers?.[k]) delete S.games[k];     // a server just hidden: its games go
       const list=tabServers();
       if(S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=list[0]?.[0]||SERVERS[0]?.[0]||"ogs";
@@ -421,12 +421,12 @@ function onEvent(m){
     case "bots": S.bots[m.server]=m.bots; if(S.tab==="bots"&&!S.game&&S.srv===m.server) renderBots(); break;
     case "notice": toast(m.text,"wait",6000); break;
     case "emote": if(isCur(m,m.game_id)) showEmote(m); break;
-    case "seek_answers": S.answers=Object.assign(S.answers||{},{[m.server]:m}); renderAnswers();
+    case "seek_answers": (S.answers=S.answers||new Map()).set(m.server,m); renderAnswers();
       if((m.answers||[]).length && !(S.tab==="play"&&S.srv===m.server)) toast(`${m.answers[m.answers.length-1].name} wants to play your ${LABEL[m.server]} game — see Play`,"wait",8000);
       break;
     case "invite": S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&i.challenge_id===m.challenge_id)).concat([m]);
       play("start"); toast(`${m.from} invites you to a game on ${LABEL[m.server]} — see Play`,"wait",10000); renderInvites(); break;
-    case "automatch": { const sv=S.status?.servers?.[m.server]; if(sv) sv.automatch=m.on;
+    case "automatch": { const sv=Object.entries(S.status?.servers||{}).find(([k])=>k===m.server)?.[1]; if(sv) sv.automatch=m.on;
       if(S.tab==="play"&&S.srv===m.server&&!S.game&&$("#amcard")){ $("#amcard").outerHTML=automatchHTML(m.server); wireAutomatch(m.server); } } break;
     case "game":
       if(m.game && m.game.phase==="finished" && m.game.me) markHistStale();
@@ -651,7 +651,7 @@ function bindReport(){
 const KIND_LABEL={live:"Live",correspondence:"Correspondence"};
 const MODE_LABEL={play:"Play",watch:"Watch",hidden:"Hidden"};
 function serversCard(){
-  const cat=Object.values(CAT);
+  const cat=[...CAT.values()];
   if(!cat.length) return "";                       // an older core: no choices to offer
   const row=c=>{ const guest=c.guest!==false&&c.watch, can={play:c.play,watch:guest,hidden:true};
     const what=[c.kinds.map(x=>KIND_LABEL[x]||x).join(" + "), !c.play?"watch only, no account needed":!guest?"needs an account even to watch":"watch as a guest or sign in to play"].join(" · ");
@@ -670,7 +670,7 @@ function serversCard(){
 }
 function bindServers(){
   document.querySelectorAll("[data-smode]").forEach(b=>b.onclick=async()=>{
-    const k=b.dataset.smode, md=b.dataset.m, c=CAT[k]; if(!c||c.mode===md||b.disabled) return;
+    const k=b.dataset.smode, md=b.dataset.m, c=CAT.get(k); if(!c||c.mode===md||b.disabled) return;
     const l=c.label;
     if(c.experimental && c.mode==="hidden" && !confirm(`Turn on ${l}? ConnorGo connects to ${l} the unofficial way. It can break without notice, and ${l} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${l}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
     const btns=document.querySelectorAll(`[data-smode="${k}"]`); btns.forEach(x=>x.disabled=true);
@@ -955,7 +955,7 @@ function renderPlay(){
 /* people who answered our open game, when we chose to pick the opponent ourselves */
 function renderAnswers(){
   const box=$("#answers"); if(!box) return; const k=S.srv;
-  const my=S.answers?.[k] ?? S.status?.servers?.[k]?.my_seek ?? null;
+  const my=S.answers?.get(k) ?? S.status?.servers?.[k]?.my_seek ?? null;
   const list=(my&&my.answers)||[];
   if(!list.length){ box.innerHTML=""; return; }
   box.innerHTML=`<div class="card"><b>Who wants to play your game</b><div class="sub" style="margin-bottom:6px">Pick one to start; declining tells them no.</div>
@@ -1413,7 +1413,7 @@ function renderEmotes(){
   const key=g.server+":"+g.id, cd=S.emoteCd||(S.emoteCd={});
   if(g.emote_wait>0) cd[key]=Math.max(cd[key]||0, Date.now()+g.emote_wait*1000);
   const wait=Math.ceil(((cd[key]||0)-Date.now())/1000);
-  el.innerHTML=`<span class="sub">Emote:</span>`+list.map(e=>`<button class="b" data-emo="${esc(e.id)}" title="${esc(e.label)}" ${wait>0?"disabled":""}>${e.icon} ${esc(e.label)}</button>`).join("")
+  el.innerHTML=`<span class="sub">Emote:</span>`+list.map(e=>`<button class="b" data-emo="${esc(e.id)}" title="${esc(e.label)}" ${wait>0?"disabled":""}>${esc(e.icon)} ${esc(e.label)}</button>`).join("")
     +(wait>0?`<span class="sub">${wait}s</span>`:"");
   if(wait>0){ clearTimeout(S.emoteT); S.emoteT=setTimeout(()=>{ if(S.game&&S.game.server+":"+S.game.id===key) renderEmotes(); },1000); }
   el.querySelectorAll("[data-emo]").forEach(b=>b.onclick=()=>{
@@ -1425,7 +1425,7 @@ function showEmote(m){
   const g=S.game; if(!g||g.loading) return;
   const under=g.me==="white"?"white":"black", el=$("#"+(m.color===under?"pbtm":"ptop")); if(!el) return;
   el.querySelectorAll(".emo").forEach(x=>x.remove());
-  const b=document.createElement("span"); b.className="emo"; b.innerHTML=`${m.emote.icon}<small>${esc(m.emote.label)}</small>`;
+  const b=document.createElement("span"); b.className="emo"; b.append(String(m.emote?.icon??"")); const sm=document.createElement("small"); sm.textContent=String(m.emote?.label??""); b.append(sm);
   el.appendChild(b); setTimeout(()=>b.remove(),4000);
   if(m.color!==g.me) play("stone");
 }

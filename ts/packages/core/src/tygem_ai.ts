@@ -55,6 +55,7 @@ export class Board {
 
   /** Place a stone; returns an error string or null. */
   play(x: number, y: number, c: number): string | null {
+    x = Math.trunc(Number(x)); y = Math.trunc(Number(y)); c = Number(c);   // numbers only, never property names
     if (!(x >= 0 && x < this.n && y >= 0 && y < this.n)) return "off the board";
     if (this.b[y][x]) return "that point is taken";
     if (this.ko && this.ko[0] === x && this.ko[1] === y) return "ko — you can't retake yet";
@@ -78,7 +79,7 @@ export class Board {
   score(dead: Iterable<[number, number]>, komi: number): Json {
     const b = this.b.map((r) => [...r]);
     const pris = { ...this.caps };
-    for (const [x, y] of dead) { const c = b[y][x]; if (c) { pris[3 - c] += 1; b[y][x] = 0; } }
+    for (const [dx, dy] of dead) { const x = Math.trunc(Number(dx)), y = Math.trunc(Number(dy)); const c = Number(b[y]?.[x]); if (c) { pris[3 - c] += 1; b[y][x] = 0; } }
     const terr: Record<number, number> = { 1: 0, 2: 0 };
     const seen = new Set<string>();
     for (let y = 0; y < this.n; y++) for (let x = 0; x < this.n; x++) {

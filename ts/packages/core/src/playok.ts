@@ -422,7 +422,7 @@ export class PlayOK implements Adapter {
 
   private async onRecord(sgf: string) {
     const m = this.my!;
-    const re = /RE\[([^\]]*)\]/.exec(sgf)?.[1] ?? null;
+    const re = sgfProp(sgf, "RE");
     const km = /KM\[([-\d.]+)\]/.exec(sgf)?.[1];
     if (km) m.komi = Number(km);
     if (m.state && m.state.turn === -1 && m.started) m.re = re;     // the game that just ended (not an old one on joining)
@@ -755,4 +755,12 @@ export class PlayOK implements Adapter {
     }
     throw new Error(`PlayOK: ${op} isn't available`);
   }
+}
+
+/** One SGF property value ("RE" -> "B+R"), found with indexOf; null if missing. */
+export function sgfProp(sgf: string, key: string): string | null {
+  const i = sgf.indexOf(key + "[");
+  if (i < 0) return null;
+  const j = sgf.indexOf("]", i + key.length + 1);
+  return j < 0 ? null : sgf.slice(i + key.length + 1, j);
 }

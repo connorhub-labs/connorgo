@@ -440,11 +440,11 @@ export class IGS implements Adapter {
     }
     m = /^51 Say in game (\d+)/.exec(line);
     if (m) { this.sayGame = parseInt(m[1], 10); return; }
-    m = /^19 \*(\S+)\*: ?(.*)$/.exec(line);
-    if (m) {
-      const gid = this.sayGame ?? this.gameOf(m[1]);
+    const say = igsSay(line);
+    if (say) {
+      const gid = this.sayGame ?? this.gameOf(say[1]);
       this.sayGame = null;
-      if (gid !== null && this.games.has(gid)) await this.addChat(gid, m[1], m[2]);
+      if (gid !== null && this.games.has(gid)) await this.addChat(gid, say[1], say[2]);
       return;
     }
     m = /^24 \*SYSTEM\*: (\S+) requests undo\./.exec(line);
@@ -888,4 +888,16 @@ export class IGS implements Adapter {
     const start = pyInt(m.from, 0);
     return { total: rows.length, games: rows.slice(start, start + pyInt(m.limit, 50)) };
   }
+}
+
+/** "19 *name*: text" -> [line, name, text] (indexOf, no backtracking regex). */
+export function igsSay(line: string): [string, string, string] | null {
+  if (!line.startsWith("19 *")) return null;
+  const end = line.indexOf("*:", 4);
+  if (end <= 4) return null;
+  const name = line.slice(4, end);
+  if (/\s/.test(name)) return null;
+  let text = line.slice(end + 2);
+  if (text.startsWith(" ")) text = text.slice(1);
+  return [line, name, text];
 }
