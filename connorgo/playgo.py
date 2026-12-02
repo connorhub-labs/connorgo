@@ -6,9 +6,10 @@ Login: AWS Cognito (us-east-1) USER_SRP_AUTH via pycognito; tokens refreshed bef
 Games are scored automatically by PlayGo, so there is no dead-stone marking.
 See research/NOTES.md for how the protocol was worked out.
 """
-import asyncio, json, logging, time, uuid
+import asyncio, json, logging, math, time, uuid
 
 import aiohttp
+from urllib.parse import quote
 
 log = logging.getLogger("goclient.playgo")
 API = "https://api2.playgo.gg/api/v2"
@@ -18,6 +19,37 @@ COGNITO = {"user_pool_id": "us-east-1_OOZAsx4CY", "client_id": "3hvi0sjoj4ub0447
 BOT_RANKS = [f"{n}k" for n in range(30, 0, -1)] + [f"{n}d" for n in range(1, 10)]
 TIMES = {"blitz": (60, 10), "live_fast": (60, 10), "live": (300, 20), "correspondence": (300, 20)}
 PAGE = 21   # spectate page size
+
+
+# what a game against a person offers on the page (PlayGo allows undo and pausing only in games from a challenge)
+PLAYGO_CAPS = {"undo": True, "pause": True, "cancel": True, "force_count": True}
+# PlayGo's emotes (its web app's list). Everyone has the four free ones; the others are unlocked on PlayGo's Reward Track,
+# some only with the paid pass, so ConnorGo offers only what's on the player's own emote wheel.
+PLAYGO_EMOTES = ["wave_sheep", "confused_bunny", "sad_bear", "cheer_shiba", "wave_kimono_girl", "wave_mermaid",
+                 "wave_reaper", "confused_jester", "confused_shadow", "confused_detective", "sad_dragon", "sad_robot", "sad_chick",
+                 "sad_hella", "sad_omega", "cheer_medusa", "cheer_empress", "cheer_cat"]
+PLAYGO_FREE_EMOTES = ["wave_sheep", "confused_jester", "cheer_medusa", "sad_dragon"]
+EMOTE_KIND = {"wave": ("👋", "Wave"), "confused": ("😕", "Confused"), "sad": ("😢", "Sad"), "cheer": ("🎉", "Cheer")}
+EMOTE_COOLDOWN = 10     # seconds between emotes (PlayGo's app)
+EMOTE_AFTER_END = 15    # emotes still allowed this long after the game ends
+
+
+def playgo_emote(eid):
+    """"cheer_medusa" -> {id, icon: "🎉", label: "Cheer"}"""
+    icon, label = EMOTE_KIND.get(str(eid).split("_")[0], ("💬", "Emote"))
+    return {"id": eid, "icon": icon, "label": label}
+
+
+def playgo_wheel(wheel):
+    """The emotes a player can send: their own wheel, or the four free ones when they haven't set one."""
+    own = [e for e in wheel if isinstance(e, str) and e in PLAYGO_EMOTES] if isinstance(wheel, list) else []
+    return list(dict.fromkeys(own)) if own else list(PLAYGO_FREE_EMOTES)
+ERRORS = {"too_many_moves_to_abort": "it's too late to cancel this game — only before the first moves",
+          "game_not_found": "that game is gone", "challenge_not_pending": "that challenge isn't open any more"}
+
+
+def err_words(e):
+    return ERRORS.get(str(e), str(e).replace("_", " "))
 
 
 def color_name(c):
@@ -46,6 +78,9 @@ class PlayGo:
         self.overview = []
         self.seeking = None
         self.seek_attempt = None    # the search request in flight (a "matched" event retires it)
+        self.received = {}          # challenges to us: gameId -> invitation
+        self.emote_wheel = list(PLAYGO_FREE_EMOTES)
+        self.sent_ch = {}           # our challenges waiting for an answer: gameId -> {to, text}
         self.kick = asyncio.Event()
 
     def status(self):
@@ -129,7 +164,8 @@ class PlayGo:
         self.owner_id = self.user["id"]
         try:
             me = await self.rest("GET", "/me")
-            u = (me or {}).get("user") or me or {}
+            u = (me or {}).get("me") or (me or {}).get("user") or me or {}
+            self.emote_wheel = playgo_wheel(u.get("emoteWheel"))
             nm = u.get("username") or u.get("displayName")
             if nm:
                 self.user["username"] = nm
@@ -137,6 +173,40 @@ class PlayGo:
                 self.user["rank"] = u["rank"]
         except Exception as e:
             log.info("PlayGo /me: %r", e)
+        asyncio.create_task(self._load_challenges_quietly())
+
+    async def _load_challenges_quietly(self):
+        try:
+            await self.load_challenges()
+        except Exception as e:
+            log.info("PlayGo challenges: %r", e)
+
+    async def load_challenges(self):
+        """Challenges sent to us while we were away, and ours still waiting."""
+        r = await self.rest("GET", "/challenges/received")
+        for c in r.get("challenges") or []:
+            if c.get("gameId") and c["gameId"] not in self.received:
+                await self.on_challenge(dict(c, challengerColor=None))
+        sres = await self.rest("GET", "/challenges/sent")
+        self.sent_ch = {c["gameId"]: {"to": c.get("targetDisplayName") or "someone", "text": self.challenge_text(c, c.get("challengerColor"))}
+                        for c in sres.get("challenges") or [] if c.get("gameId")}
+        await self.hub.broadcast(self.seeks_msg())
+
+    def challenge_text(self, c, my_colour):
+        ini = c.get("initialTime") or 0
+        tm = (f"{ini // 60} min" if ini >= 60 else f"{ini}s") + f" +{c.get('increment') or 0}s" + (" per move" if c.get("perMoveTime") else "") if ini else ""
+        col = f"you play {my_colour}" if my_colour in ("black", "white") else "colour by lot"
+        hc = f"{c['handicap']} handicap stones" if c.get("handicap") else f"komi {c.get('komi') if c.get('komi') is not None else 6.5}"
+        return " · ".join(x for x in (f"{c.get('size')}×{c.get('size')}", tm, col, hc) if x)
+
+    async def on_challenge(self, c):
+        """A challenge to us: show it as an invitation (accept or decline)."""
+        cc = c.get("challengerColor")
+        mine = c.get("yourColor") or ("white" if cc == "black" else "black" if cc == "white" else None)
+        inv = {"from": c.get("fromDisplayName") or "someone", "challenge_id": c["gameId"], "text": self.challenge_text(c, mine)}
+        self.received[c["gameId"]] = inv
+        await self.hub.broadcast({"ev": "invite", "server": self.name, **inv})
+        await self.hub.broadcast(self.seeks_msg())
 
     async def profile(self):
         """PlayGo's public profile (what playgo.gg/profile/<name> shows): Elo per board size, record per size."""
@@ -198,7 +268,10 @@ class PlayGo:
                 if self.session:
                     await self.session.close()
                 self.session = aiohttp.ClientSession(headers=HEADERS)
+                gen = getattr(self, "login_gen", 0)
                 await self.login()
+                if gen != getattr(self, "login_gen", 0):
+                    continue                  # the login changed while signing in: sign in again with the new one
                 url = f"{WS}?idToken={self.id_token}" if self.id_token else f"{WS}?guestId={self.guest}"
                 async with self.session.ws_connect(url, heartbeat=None, max_msg_size=0) as ws:
                     self.ws = ws
@@ -265,6 +338,12 @@ class PlayGo:
             self.hub.gamelog.raw(self.name, gid, "in", msg=d)
         if ty == "joined" and gid:
             d["_recv"] = time.time()
+            old = self.games.get(gid) or {}
+            for k in ("_undoDeclined", "_endedAt", "_emoteAt", "_emoteOff"):    # our own notes, not in PlayGo's state
+                if old.get(k) is not None:
+                    d[k] = old[k]
+            if d.get("gameEnded") and old and not old.get("gameEnded") and d.get("_endedAt") is None:
+                d["_endedAt"] = time.time()     # ended while we watched (resign comes this way)
             self.games[gid] = d
             for fut in self.waiters.pop(gid, []):
                 if not fut.done():
@@ -280,7 +359,8 @@ class PlayGo:
             if isinstance(n, int) and n <= len(g.get("moves", [])):
                 return                   # PlayGo sends each move twice (the reply to playMove + the broadcast)
             g.setdefault("moves", []).append(mv)
-            for k in ("blackTime", "whiteTime", "capturedBlackByWhite", "capturedWhiteByBlack", "lastMoveTime", "serverTime"):
+            for k in ("blackTime", "whiteTime", "capturedBlackByWhite", "capturedWhiteByBlack", "lastMoveTime", "serverTime",
+                      "forceCountAvailable", "forceCountColor"):
                 if k in d:
                     g[k] = d[k]
             g["_recv"] = time.time()
@@ -290,6 +370,7 @@ class PlayGo:
             await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": gid, "clock": self.clock(gid)})
             if d.get("gameEnded"):
                 g["gameEnded"] = True
+                g.setdefault("_endedAt", time.time())
                 asyncio.create_task(self.reload(gid))
             self.refresh_overview_soon()
         elif ty == "turn" and gid in self.games:
@@ -302,14 +383,62 @@ class PlayGo:
             g = self.games[gid]
             g.update({k: d.get(k) for k in ("winner", "winnerColor", "winReason", "score", "autoscored_removed",
                                               "blackTime", "whiteTime") if k in d})
+            if not g.get("gameEnded"):
+                g["_endedAt"] = time.time()
             g["gameEnded"] = True
             await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
             self.refresh_overview_soon()
         elif ty in ("gamePaused", "gameResumed") and gid in self.games:
-            self.games[gid]["isPaused"] = ty == "gamePaused"
-            await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": gid, "clock": self.clock(gid)})
+            g = self.games[gid]
+            g["isPaused"] = ty == "gamePaused"
+            g.update({k: d[k] for k in ("blackTime", "whiteTime", "lastMoveTime", "serverTime") if k in d})
+            g["_recv"] = time.time()
+            was = g.get("pendingUndo")
+            g["pendingUndo"] = d.get("undoRequest") if ty == "gamePaused" else None
+            if ty == "gameResumed" and was and d.get("undoOutcome") == "declined":
+                g["_undoDeclined"] = {"by": was.get("by"), "until": time.time() + 30}   # PlayGo ignores another ask for 30 s
+            if ty == "gameResumed" and was and d.get("undoOutcome") == "declined" and was.get("by") == (self.user or {}).get("id"):
+                await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo: your opponent declined the undo"})
+            await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
+        elif ty == "emote" and gid:
+            col = d.get("color") if d.get("color") in ("black", "white") else None
+            if col and isinstance(d.get("emoteId"), str) and d["emoteId"]:
+                await self.hub.broadcast({"ev": "emote", "server": self.name, "game_id": gid, "color": col,
+                                          "emote": playgo_emote(d["emoteId"])})
+        elif ty == "emoteMuteState" and gid in self.games:
+            # a player who hides emotes stops both sides sending them (PlayGo's app does the same)
+            self.games[gid]["_emoteOff"] = isinstance(d.get("off"), list) and len(d["off"]) > 0
+            await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
         elif ty == "gameReverted" and gid:
-            asyncio.create_task(self.reload(gid))
+            g = self.games.get(gid)
+            if g is not None and isinstance(d.get("moves"), list):
+                # an undo was allowed: PlayGo sends the moves left
+                g["moves"] = [{"x": mv.get("x", -1), "y": mv.get("y", -1), "color": mv.get("color")} for mv in d["moves"]]
+                g["pendingUndo"] = g["_undoDeclined"] = None
+                g.update({k: d[k] for k in ("blackTime", "whiteTime", "lastMoveTime", "capturedBlackByWhite", "capturedWhiteByBlack") if k in d})
+                g["turn"] = d.get("playerTurn", d.get("turn", g.get("turn")))
+                g["_recv"] = time.time()
+                await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
+            else:
+                asyncio.create_task(self.reload(gid))
+        elif ty == "challengeReceived" and gid:
+            await self.on_challenge(d)
+        elif ty == "challengeRevoked" and gid:
+            inv = self.received.pop(gid, None)
+            if inv:
+                await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"PlayGo: {inv['from']} withdrew their challenge"})
+            await self.hub.broadcast(self.seeks_msg())
+        elif ty in ("challengeAccepted", "challengeDeclined") and gid:
+            out = self.sent_ch.pop(gid, None)
+            who = d.get("fromDisplayName") or (out or {}).get("to") or "Your opponent"
+            if ty == "challengeAccepted":
+                self.watching.add(gid)
+                await self.connect_game(gid)
+                await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"PlayGo: {who} accepted — the game is in My games"})
+                self.refresh_overview_soon()
+            else:
+                await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"PlayGo: {who} declined your challenge"})
+            await self.hub.broadcast(self.seeks_msg())
         elif ty == "matched" and gid:
             self.seeking = None
             self.seek_attempt = None
@@ -319,10 +448,10 @@ class PlayGo:
             await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo found you a game — it's in My games"})
             self.refresh_overview_soon()
         elif ty == "error":
-            await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo: " + str(d.get("message") or d.get("error"))})
+            text = err_words(d.get("message") or d.get("error"))
+            await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo: " + text})
             if gid:
-                await self.hub.broadcast({"ev": "gameerror", "server": self.name, "game_id": gid,
-                                          "error": str(d.get("message") or d.get("error"))})
+                await self.hub.broadcast({"ev": "gameerror", "server": self.name, "game_id": gid, "error": text})
 
     async def reload(self, gid):
         await asyncio.sleep(1)
@@ -352,7 +481,10 @@ class PlayGo:
                 to_move = "black" if turn == 0 else "white"
             else:
                 mv = g.get("moves") or []
-                to_move = "white" if mv and mv[-1].get("color") == 1 else "black"
+                if mv:
+                    to_move = "white" if mv[-1].get("color") == 1 else "black"
+                else:
+                    to_move = "white" if g.get("initialPlayerTurn") == 1 else "black"   # handicap: White first
         elapsed = 0
         if g.get("serverTime") and g.get("lastMoveTime"):
             elapsed = max(0, g["serverTime"] - g["lastMoveTime"])
@@ -384,7 +516,9 @@ class PlayGo:
         winner = color_name(g.get("winnerColor")) or (g.get("winner") if g.get("winner") in ("black", "white") else None)
         sc = g.get("score")
         outcome = g.get("winReason") or ""
-        if isinstance(sc, (int, float)) and outcome in ("territory", "score", ""):
+        if isinstance(sc, dict) and isinstance(sc.get("margin"), (int, float)) and outcome in ("territory", "score", ""):
+            outcome = f"{abs(sc['margin'])} points"
+        elif isinstance(sc, (int, float)) and outcome in ("territory", "score", ""):
             outcome = f"{abs(sc)} points"
         tc = f"{g.get('initialTime', 0) // 60 if g.get('initialTime', 0) >= 60 else g.get('initialTime')}{'m' if g.get('initialTime', 0) >= 60 else 's'} +{g.get('increment')}s" if g.get("initialTime") else ""
         return {"server": self.name, "id": gid, "name": None, "width": size, "height": size,
@@ -393,7 +527,39 @@ class PlayGo:
                 "moves": [[m.get("x", -1) if m.get("x", -1) >= 0 else -1, m.get("y", -1) if m.get("y", -1) >= 0 else -1] for m in moves],
                 "phase": "finished" if g.get("gameEnded") else "play", "removed": removed,
                 "outcome": outcome, "winner": winner, "clock": self.clock(gid), "speed": "live", "time": tc,
-                "me": self.my_color(g), "url": f"https://www.playgo.gg/play/game/{gid}", "can_mark": False}
+                "me": self.my_color(g), "url": f"https://www.playgo.gg/play/game/{gid}", "can_mark": False,
+                **self.people_extras(g)}
+
+    def undo_blocked(self, g):
+        dd = g.get("_undoDeclined")
+        return bool(dd and dd.get("by") == (self.user or {}).get("id") and time.time() < dd.get("until", 0))
+
+    def people_extras(self, g):
+        """Undo, pausing, cancelling and force count, for games against a person."""
+        me = self.my_color(g)
+        pl = g.get("players") or {}
+        if not me or g.get("botRank") or (pl.get("black") or {}).get("isBot") or (pl.get("white") or {}).get("isBot"):
+            return {}
+        friend = bool(g.get("isFriendGame"))
+        caps = dict(PLAYGO_CAPS, undo=friend and not self.undo_blocked(g), pause=friend, cancel=not friend)
+        pu, undo = g.get("pendingUndo"), None
+        if pu:
+            mine = pu.get("by") == (self.user or {}).get("id")
+            opp = "white" if me == "black" else "black"
+            undo = {"role": me if mine else opp, "by": (self.user or {}).get("username") if mine else (pl.get(opp) or {}).get("username"),
+                    "state": "asked"}
+        fcc = g.get("forceCountColor")
+        return {"caps": caps, "undo": undo, "can_cancel": not g.get("gameEnded") and len(g.get("moves") or []) < 2,
+                **self.emote_info(g),
+                "force_count": not g.get("gameEnded") and bool(g.get("forceCountAvailable")) and (not fcc or color_name(fcc) == me)}
+
+    def emote_info(self, g):
+        """Emotes for a game against a person: what can be sent, and whether sending is open now."""
+        ended = g.get("_endedAt")
+        is_open = not g.get("_emoteOff") and (not g.get("gameEnded") or (ended is not None and time.time() < ended + EMOTE_AFTER_END))
+        wait = max(0, math.ceil((g.get("_emoteAt") or 0) + EMOTE_COOLDOWN - time.time()))
+        return {"emotes": [playgo_emote(e) for e in self.emote_wheel] if is_open else [], "emote_wait": wait,
+                "emotes_off": bool(g.get("_emoteOff"))}
 
     def refresh_overview_soon(self):
         if self.user:
@@ -447,6 +613,9 @@ class PlayGo:
 
     def seeks_msg(self):
         out = []
+        for gid, c in self.sent_ch.items():
+            out.append({"id": f"ch:{gid}", "user": f"Waiting for {c['to']} to answer…", "rank": "", "size": c["text"], "width": None,
+                        "ranked": False, "handicap": 0, "rules": "", "speed": "live", "time": "challenge sent", "mine": True, "name": ""})
         if self.seeking:
             out.append({"id": "seek", "user": "Searching for an opponent…", "rank": "", "size": self.seeking, "width": None,
                         "ranked": True, "handicap": 0, "rules": "", "speed": "live", "time": "automatch", "mine": True, "name": ""})
@@ -457,11 +626,39 @@ class PlayGo:
                 "bots": [{"id": r, "name": f"PlayGo AI {r}", "rank": r, "sizes": [9, 13, 19], "ranking": i}
                          for i, r in enumerate(BOT_RANKS)][::-1]}
 
+    async def invite(self, name, m):
+        """Challenge a player by their PlayGo name."""
+        if not name:
+            raise RuntimeError("Enter their PlayGo name")
+        r = await self.rest("GET", f"/users/search?q={quote(name)}&limit=10")
+        users = r.get("users") or []
+        u = next((x for x in users if str(x.get("displayName")).lower() == name.lower()), None)
+        if not u:
+            raise RuntimeError(f"No PlayGo player called {name}" + (f" (did you mean {', '.join(x.get('displayName') for x in users[:3])}?)" if users else ""))
+        if u.get("userId") == (self.user or {}).get("id"):
+            raise RuntimeError("That's you")
+        size = int(m.get("size", 19))
+        tdef = TIMES.get(m.get("time", "live"), TIMES["live"])
+        ini = int(m["main_time"]) if m.get("main_time") is not None else tdef[0]
+        inc = int(m["increment"]) if m.get("increment") is not None else tdef[1]
+        color = m.get("color", "automatic")
+        if color not in ("black", "white"):
+            color = "black" if int(time.time()) % 2 else "white"
+        hc = int(m.get("handicap") or 0)
+        body = {"targetUserId": u["userId"], "size": size, "initialTime": ini, "increment": inc, "challengerColor": color,
+                "handicap": hc if hc > 1 else 0, "komi": float(m["komi"]) if m.get("komi") is not None else (0.5 if hc > 1 else 6.5)}
+        d = await self.rest("POST", "/challenges/send", body)
+        if d.get("gameId"):
+            self.sent_ch[d["gameId"]] = {"to": u.get("displayName"), "text": self.challenge_text(body, color)}
+        await self.hub.broadcast(self.seeks_msg())
+        return {"status": "sent", "challenge_id": d.get("gameId")}
+
     # ---------- actions ----------
     async def act(self, op, m):
         if not self.connected and op not in ("watchlist",):
             raise RuntimeError(self.error or "PlayGo is not connected")
-        if op in ("move", "pass", "resign", "challenge_bot", "create_seek", "cancel_seek", "accept_score") and not self.user:
+        if op in ("move", "pass", "resign", "challenge_bot", "create_seek", "cancel_seek", "accept_score", "accept_seek", "decline_invite",
+                  "undo_request", "undo_accept", "undo_decline", "pause", "resume", "cancel_game", "force_count", "emote") and not self.user:
             raise RuntimeError("Save a PlayGo login first (My games → Manage logins)")
         gid = m.get("game_id")
         if op == "open":
@@ -539,6 +736,65 @@ class PlayGo:
                     log.info("PlayGo: created %s but couldn't subscribe yet: %r", gid, e)
                 self.refresh_overview_soon()
             return {"game_id": gid}
+        if op == "undo_request":
+            gid = str(gid)
+            g = self.games.get(gid) or {}
+            if not g.get("isFriendGame"):
+                raise RuntimeError("PlayGo allows undo only in games from a challenge")
+            if g.get("pendingUndo"):
+                raise RuntimeError("There's already an undo request open")
+            if self.undo_blocked(g):
+                raise RuntimeError(f"Your opponent declined — PlayGo lets you ask again in {int(g['_undoDeclined']['until'] - time.time()) + 1} s")
+            mv, c = g.get("moves") or [], 1 if self.my_color(g) == "black" else 2
+            # like PlayGo's own button: back to before your last move (it must be one of the last two)
+            target = next((i for i in range(len(mv) - 1, max(len(mv) - 3, -1), -1) if mv[i].get("color") == c), -1)
+            if target < 0:
+                raise RuntimeError("You have no move to take back")
+            await self.send({"action": "requestUndo", "gameId": gid, "targetMoveNumber": target})
+            return None
+        if op in ("undo_accept", "undo_decline"):
+            gid = str(gid)
+            if not (self.games.get(gid) or {}).get("pendingUndo"):
+                raise RuntimeError("No undo request to answer")
+            await self.send({"action": "respondUndo", "gameId": gid, "accept": op == "undo_accept"})
+            return None
+        if op in ("pause", "resume"):
+            await self.send({"action": "pauseGame" if op == "pause" else "resumeGame", "gameId": str(gid)})
+            return None
+        if op == "cancel_game":
+            await self.send({"action": "abort", "gameId": str(gid)})
+            return None
+        if op == "force_count":
+            await self.send({"action": "forceCount", "gameId": str(gid)})
+            return None
+        if op == "emote":
+            g = self.games.get(str(gid))
+            if not g or not self.my_color(g):
+                raise RuntimeError("You can only send emotes in your own games")
+            info = self.emote_info(g)
+            if info["emotes_off"]:
+                raise RuntimeError("Emotes are turned off in this game")
+            if not info["emotes"]:
+                raise RuntimeError("The game is over")
+            if str(m.get("emote")) not in self.emote_wheel:
+                raise RuntimeError("That emote isn't on your PlayGo emote wheel")
+            if info["emote_wait"] > 0:
+                raise RuntimeError(f"PlayGo allows one emote every {EMOTE_COOLDOWN} s — wait {info['emote_wait']} s")
+            g["_emoteAt"] = time.time()
+            await self.send({"action": "emote", "gameId": str(gid), "emoteId": str(m.get("emote"))})
+            return None
+        if op == "decline_invite":
+            cid = str(m.get("challenge_id"))
+            self.received.pop(cid, None)
+            try:
+                await self.rest("POST", "/challenges/decline", {"gameId": cid})
+            except RuntimeError as e:
+                if "not_found" not in str(e) and "not_pending" not in str(e):
+                    raise
+            await self.hub.broadcast(self.seeks_msg())
+            return None
+        if op == "create_seek" and m.get("opponent"):
+            return await self.invite(str(m["opponent"]).strip(), m)
         if op == "create_seek":
             size = int(m.get("size", 19))
             ini, inc = TIMES.get(m.get("time", "live"), TIMES["live"])
@@ -550,13 +806,32 @@ class PlayGo:
             self.seeking = f"{size}×{size}, {ini // 60 or ini}{'m' if ini >= 60 else 's'} +{inc}s"
             await self.hub.broadcast(self.seeks_msg())
             return {"status": d.get("status")}
+        if op == "cancel_seek" and str(m.get("challenge_id") or "").startswith("ch:"):
+            cid = str(m["challenge_id"])[3:]
+            await self.rest("POST", "/challenges/revoke", {"gameId": cid})
+            self.sent_ch.pop(cid, None)
+            await self.hub.broadcast(self.seeks_msg())
+            return None
         if op == "cancel_seek":
             await self.rest("POST", "/matchmaking/cancel", {})   # on failure the search stays visible to retry
             self.seeking = None
             await self.hub.broadcast(self.seeks_msg())
             return None
         if op == "accept_seek":
-            raise RuntimeError("PlayGo pairs players automatically — use Post game to search")
+            cid = str(m.get("challenge_id") or "")
+            if cid not in self.received:
+                raise RuntimeError("That challenge isn't open any more")
+            self.received.pop(cid)
+            await self.hub.broadcast(self.seeks_msg())
+            try:
+                d = await self.rest("POST", "/challenges/accept", {"gameId": cid})
+            except RuntimeError as e:
+                raise RuntimeError(err_words(str(e).replace("PlayGo: ", "")))
+            game = d.get("gameId") or cid
+            self.watching.add(game)
+            await self.connect_game(game)
+            self.refresh_overview_soon()
+            return {"game_id": game}
         if op == "watchlist":
             if int(m.get("from", 0)) > 0:
                 return {"total": 0, "games": []}

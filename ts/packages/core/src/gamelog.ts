@@ -1,0 +1,262 @@
+/**
+ * Close logging of the person's own games, for finding bugs. Port of gamelog.py; same files, same folder
+ * (storage keys gamelogs/...), so logs written by either version read back in the other.
+ *
+ * One JSON-lines file per game: gamelogs/<YYYYMMDD>-<server>-<game id>.jsonl
+ * Every line: {"t": unix time, "iso": local time, "kind": ..., ...}
+ *   kind "event"  - what the page was sent (game snapshots, moves, clocks, phases, errors)
+ *   kind "action" - what the page asked for (op + arguments), with ok/error/result and milliseconds
+ *   kind "raw"    - adapter-level protocol traffic for the game
+ *   kind "client" - warnings/errors the page itself showed (toasts)
+ * Actions not tied to a game yet (posting a seek, starting a bot game) go to gamelogs/actions-<YYYYMM>.jsonl.
+ * A game counts as "mine" once any adapter reports me = black/white for it, or it shows up in My games.
+ */
+import type { GameLog } from "./hub";
+import type { Logger, Storage } from "./platform";
+import { errText, type Json } from "./util";
+
+const DIR = "gamelogs/";
+const GAME_EVENTS = new Set(["game", "move", "clock", "phase", "removed", "gameerror"]);
+const GAME_OPS = new Set(["move", "pass", "resign", "mark_dead", "accept_score", "reject_score", "open", "close"]);
+const START_OPS = new Set(["challenge_bot", "create_seek", "accept_seek", "cancel_seek"]);
+
+export const safeName = (s: Json) => [...String(s)].map((c) => (/^[\p{L}\p{N}]$/u.test(c) || c === "-" || c === "_" ? c : "_")).join("").slice(0, 80);
+const p2 = (n: number) => String(n).padStart(2, "0");
+/** Local time as Python's time.strftime would give it. */
+export function localStamp(d = new Date()) {
+  return {
+    day: `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}`,
+    month: `${d.getFullYear()}${p2(d.getMonth() + 1)}`,
+    iso: `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`,
+    t: Math.round(d.getTime()) / 1000,
+  };
+}
+
+/** (first iso, iso and time of the last record, game) from one log file's text. The game is the last full board for
+ *  that game id, with the moves, phase changes and dead stones logged after it applied. */
+export function readLog(text: string, gid: Json = null): [string | null, string | null, number | null, Json] {
+  let first: string | null = null, lastIso: string | null = null, lastT: number | null = null, game: Json = null;
+  const want = gid === null || gid === undefined ? null : String(gid);
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let r: Json;
+    try { r = JSON.parse(line); } catch { continue; }
+    if (typeof r !== "object" || r === null || Array.isArray(r)) continue;
+    if (first === null) first = r.iso ?? null;
+    if (r.kind !== "event") continue;
+    const ev = r.ev;
+    if (ev === "game") {
+      const g = r.game || {};
+      if (want !== null && String(g.id) !== want) continue;           // a different game that landed in this file
+      game = { ...g };
+      lastIso = r.iso ?? null; lastT = r.t ?? null;
+      continue;
+    }
+    if (game === null || (r.game_id !== null && r.game_id !== undefined && String(r.game_id) !== String(game.id))) continue;
+    if (ev === "move") game.moves = [...(game.moves || []), [r.x ?? -1, r.y ?? -1]];
+    else if (ev === "phase" && typeof r.phase === "string") game.phase = r.phase;
+    else if (ev === "removed" && "removed" in r) game.removed = r.removed;
+    else continue;
+    lastIso = r.iso ?? null; lastT = r.t ?? null;
+  }
+  return [first, lastIso, lastT, game];
+}
+
+export function summarize(text: string): Json {
+  const [first, lastIso, lastT, g] = readLog(text);
+  if (!g) return null;
+  const me = g.me;
+  const opp = (me === "black" ? g.white : g.black) || {};
+  const mine = (me === "black" || me === "white" ? g[me] : null) || {};
+  const res = g.winner && g.winner === me ? "won" : g.winner ? "lost" : "";
+  return { server: g.server ?? null, id: g.id ?? null, started: first, ended: lastIso, t: lastT, phase: g.phase ?? null,
+           color: me ?? null, opponent: opp.name ?? null, opponent_rank: opp.rank ?? "", my_name: mine.name ?? null,
+           result: res, outcome: g.outcome || "", winner: g.winner ?? null, size: `${g.width ?? "None"}x${g.height ?? "None"}`,
+           moves: (g.moves || []).length, name: g.name ?? null };
+}
+
+export class StorageGameLog implements GameLog {
+  private mine = new Map<string, string>();        // "server|id" -> file name
+  private names = new Set<string>();               // file names already in gamelogs/
+  private queue: Promise<void> = Promise.resolve();
+  private hcache = new Map<string, [number, Json]>();
+
+  private constructor(private storage: Storage, private log: Logger, private clock: () => Date) {}
+
+  static async open(storage: Storage, log: Logger, clock: () => Date = () => new Date()): Promise<StorageGameLog> {
+    const g = new StorageGameLog(storage, log, clock);
+    try {
+      for (const k of await storage.list(DIR)) {
+        const n = k.slice(DIR.length);
+        if (!n.includes("/")) g.names.add(n);
+      }
+      await g.scrubLogins();
+    } catch (e) { log.warn(`game log folder: ${errText(e)}`); }
+    return g;
+  }
+
+  /** Versions before 0.9.5 wrote Tygem's login packet (account name and password, in hex) to the action log.
+   *  Remove those lines once. */
+  private async scrubLogins() {
+    const mark = DIR + ".scrubbed-tygem-login";
+    if (this.names.has(".scrubbed-tygem-login")) return;
+    for (const n of this.names) {
+      if (!n.startsWith("actions-") || !n.endsWith(".jsonl")) continue;
+      const text = (await this.storage.get(DIR + n)) ?? "";
+      const lines = text.split(/(?<=\n)/);
+      const keep = lines.filter((l) => !(l.includes('"tygem_out"') && /"cmd": ?165,/.test(l)));
+      if (keep.length !== lines.length) {
+        await this.storage.set(DIR + n, keep.join(""));
+        this.log.info(`removed ${lines.length - keep.length} logged Tygem login packets from ${n}`);
+      }
+    }
+    await this.storage.set(mark, "done\n");
+    this.names.add(".scrubbed-tygem-login");
+  }
+
+  private pathOf(server: Json, gid: Json): string {
+    const key = `${server}|${String(gid)}`;
+    let p = this.mine.get(key);
+    if (!p) {
+      const tail = `-${safeName(server)}-${safeName(gid)}.jsonl`;
+      const existing = [...this.names].filter((n) => n.endsWith(tail) && /^[^-]+-/.test(n) && !n.startsWith("actions-")).sort();
+      p = existing.length ? existing[existing.length - 1] : `${localStamp(this.clock()).day}${tail}`;
+      this.mine.set(key, p);
+    }
+    return p;
+  }
+
+  isMine(server: string, gid: Json): boolean { return this.mine.has(`${server}|${String(gid)}`); }
+
+  mineOf(server: string): Json[] {
+    const out: Json[] = [];
+    for (const k of this.mine.keys()) {
+      const i = k.indexOf("|");
+      if (k.slice(0, i) === server) out.push(k.slice(i + 1));
+    }
+    return out;
+  }
+
+  mark(server: Json, gid: Json, why = "") {
+    if (gid === null || gid === undefined || this.isMine(server, gid)) return;
+    this.pathOf(server, gid);
+    this.write(server, gid, "note", { text: `started logging this game (${why})` });
+  }
+
+  private appendLine(name: string, rec: Json) {
+    let line: string;
+    try { line = JSON.stringify(rec) + "\n"; } catch (e) { this.log.warn(`game log write: ${errText(e)}`); return; }
+    this.names.add(name);
+    this.queue = this.queue.then(() => this.storage.append(DIR + name, line))
+      .catch((e) => this.log.warn(`game log write: ${errText(e)}`));
+  }
+
+  write(server: Json, gid: Json, kind: string, data: Json = {}) {
+    const s = localStamp(this.clock());
+    this.appendLine(this.pathOf(server, gid), { t: s.t, iso: s.iso, kind, ...data });
+  }
+
+  writeActions(data: Json) {
+    const s = localStamp(this.clock());
+    this.appendLine(`actions-${s.month}.jsonl`, { t: s.t, iso: s.iso, ...data });
+  }
+
+  /** Wait for every line so far to be written (history reads, tests). */
+  flush(): Promise<void> { return this.queue; }
+
+  // ---- hooks called by the hub ----
+  onBroadcast(msg: Json) {
+    const ev = msg?.ev, server = msg?.server;
+    if (ev === "games") {                          // My games list: everything in it is mine
+      for (const g of msg.games || []) this.mark(server, g?.id, "listed in My games");
+      return;
+    }
+    if (!GAME_EVENTS.has(ev)) return;
+    if (ev === "game") {
+      const g = msg.game || {};
+      if (g.me) this.mark(server, g.id, "I'm playing " + String(g.me));
+      if (this.isMine(server, g.id)) this.write(server, g.id, "event", { ev: "game", game: g });
+      return;
+    }
+    const gid = msg.game_id;
+    if (this.isMine(server, gid)) {
+      const rest: Json = {};
+      for (const [k, v] of Object.entries(msg)) if (k !== "server") rest[k] = v;
+      this.write(server, gid, "event", rest);
+    }
+  }
+
+  onAction(req: Json, ok: boolean, result: Json, error: string | null, ms: number) {
+    const server = req.server, op = req.op, gid = req.game_id;
+    const args: Json = {};
+    for (const [k, v] of Object.entries(req)) if (!["id", "op", "server", "password"].includes(k)) args[k] = v;
+    const isDict = typeof result === "object" && result !== null && !Array.isArray(result);
+    if (op === "open" && ok && isDict && result.me) this.mark(server, result.id ?? gid, "opened, I'm playing " + String(result.me));
+    if (START_OPS.has(op)) {
+      this.writeActions({ server, op, args, ok, error, result, ms });
+      const newId = isDict ? result.game_id : null;
+      if (ok && newId) {
+        this.mark(server, newId, `created by ${op}`);
+        this.write(server, newId, "action", { op, args, ok, result, ms });
+      }
+      return;
+    }
+    if (gid !== null && gid !== undefined && this.isMine(server, gid)
+        && (GAME_OPS.has(op) || !["watchlist", "seeks", "bots", "games"].includes(op))) {
+      const res = op !== "open" ? result : { snapshot: result };
+      this.write(server, gid, "action", { op, args, ok, error, result: res, ms });
+      if (op === "open" && ok && isDict && result.moves !== null && result.moves !== undefined)
+        this.write(server, gid, "event", { ev: "game", game: result });     // so the game replays from the log
+    }
+  }
+
+  raw(server: string, gid: Json, dir: "in" | "out", data: Json) {
+    if (this.isMine(server, gid)) this.write(server, gid, "raw", { dir, ...data });
+  }
+
+  client(server: Json, gid: Json, text: string, extra: Json) {
+    if (gid !== null && gid !== undefined && server && this.isMine(server, gid)) this.write(server, gid, "client", { text, extra: extra ?? null });
+    else if (gid !== null && gid !== undefined && server) this.writeActions({ op: "client", server, game_id: gid, text, extra: extra ?? null });
+    else this.writeActions({ op: "client", server: server ?? null, text, extra: extra ?? null });
+  }
+
+  // ---- completed games, read back from the logs ----
+  async history(limit = 300): Promise<Json[]> {
+    await this.flush();
+    const files: [number, string][] = [];
+    for (const n of this.names) {
+      if (n.startsWith("actions-") || !n.endsWith(".jsonl")) continue;
+      const st = await this.storage.stat(DIR + n).catch(() => null);
+      if (st) files.push([st.mtime, n]);
+    }
+    files.sort((a, b) => b[0] - a[0]);
+    const out: Json[] = [];
+    for (const [mt, n] of files) {
+      let c = this.hcache.get(n);
+      if (!c || c[0] !== mt) {
+        try { c = [mt, summarize((await this.storage.get(DIR + n)) ?? "")]; }
+        catch (e) { this.log.warn(`history ${n}: ${errText(e)}`); continue; }
+        this.hcache.set(n, c);
+      }
+      const s = c[1];
+      if (s && s.phase === "finished" && s.color) out.push({ ...s });
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  async snapshot(server: Json, gid: Json): Promise<Json> {
+    await this.flush();
+    let name: string | undefined;
+    if (this.isMine(server, gid)) name = this.pathOf(server, gid);
+    else {
+      const tail = `-${safeName(server)}-${safeName(gid)}.jsonl`;
+      name = [...this.names].filter((n) => n.endsWith(tail) && !n.startsWith("actions-")).sort()[0];
+    }
+    const text = name ? await this.storage.get(DIR + name) : null;
+    if (text === null) throw new Error("No record of that game");
+    const g = readLog(text, gid)[3];
+    if (!g) throw new Error("That game's record has no board in it");
+    return g;
+  }
+}

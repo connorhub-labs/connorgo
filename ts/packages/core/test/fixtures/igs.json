@@ -1,0 +1,1541 @@
+{
+ "lines": [
+  "15 Game 12 I: opp (3 595 -1) vs chris (1 600 -1)",
+  "15   0(B): Q16",
+  "15   1(W): D4",
+  "15 Game 12 I: opp (3 590 -1) vs chris (2 580 -1)",
+  "15   2(B): R4",
+  "9 You can check your score with the score command, type 'done' when finished.",
+  "49 Game 12 chris is removing @ D4",
+  "9 {Game 12: opp vs chris : W+ 6.5}",
+  "9 Match[19x19] in 10 minutes requested with bob as White.",
+  "9 Use <match bob B 19 10 10> or <decline bob> to respond.",
+  "9 Creating match [15] with bob.",
+  "15 Game 15 I: bob (0 600 -1) vs chris (0 600 -1)",
+  "15   0(B): Handicap 2",
+  "15   1(W): K10",
+  "9 bob has resigned the game.",
+  "5 That is not a valid command."
+ ],
+ "cmds": {
+  "games 12": [
+   "7 [ 12]         opp [ 3k*] vs.       chris [ 5k*] (  2 19  0   6.5 10  I) (  3)"
+  ],
+  "games 15": [
+   "7 [ 15]         bob [  NR] vs.       chris [ 5k*] (  0 13  2   0.5 10  I) (  0)"
+  ],
+  "games": [
+   "7 [  1]           a [ 2d*] vs.           b [ 1d*] ( 50 19  0   6.5 10  I) ( 12)",
+   "7 [  2]           c [  1p] vs.           d [  9d] ( 10 19  0   6.5 10  I) ( 40)",
+   "7 [  3]           e [  NR] vs.           f [ 10k] (  3  9  0   5.5  5  I) (  0)",
+   "7 nonsense",
+   "9 something else"
+  ],
+  "who": [
+   "27  Info       Obs  Win        Idle  Rank |  Info       Obs  Win        Idle  Rank",
+   "27   Q!   --   --  alice     1m   3k*  |   X    --   --  closed    2s   1d",
+   "27        --   12  busy      0s   2k   |  !     --   --  bob       5s   NR",
+   "27        --   --  guest123  1s   NR   |       --   --  chris     1s   5k*",
+   "27        --   --  zed       9m   1d*  |"
+  ],
+  "stats chris": [
+   "9 Player:      chris",
+   "9 Rating:      5k*  1234",
+   "9 Rated Games:     42",
+   "9 Wins:        20",
+   "9 Losses:      22",
+   "9 Country:     USA",
+   "9 Address:  hidden",
+   "9 Bad:nospace"
+  ]
+ },
+ "out": [
+  [
+   {
+    "ev": "game",
+    "server": "igs",
+    "game": {
+     "server": "igs",
+     "id": 12,
+     "name": null,
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": "chris",
+      "name": "chris",
+      "rank": "5k*"
+     },
+     "white": {
+      "id": "opp",
+      "name": "opp",
+      "rank": "3k*"
+     },
+     "initial": {
+      "black": [],
+      "white": []
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": 6.5,
+     "rules": "japanese",
+     "moves": [],
+     "phase": "play",
+     "removed": [],
+     "outcome": "",
+     "winner": null,
+     "clock": {
+      "to_move": "black",
+      "black": {
+       "main": 600,
+       "periods": 0,
+       "period_time": 0,
+       "moves_left": null
+      },
+      "white": {
+       "main": 595,
+       "periods": 0,
+       "period_time": 0,
+       "moves_left": null
+      },
+      "last_move": 1,
+      "paused": false
+     },
+     "speed": "live",
+     "time": "10 min byo-yomi",
+     "me": "black",
+     "url": "",
+     "can_mark": true
+    }
+   },
+   {
+    "ev": "games",
+    "server": "igs",
+    "games": [
+     {
+      "server": "igs",
+      "id": 12,
+      "size": "19x19",
+      "opponent": "opp",
+      "opponent_rank": "3k*",
+      "color": "black",
+      "my_turn": true,
+      "phase": "play",
+      "speed": "live",
+      "moves": 0
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "igs",
+    "game_id": 12,
+    "x": 15,
+    "y": 3
+   },
+   {
+    "ev": "clock",
+    "server": "igs",
+    "game_id": 12,
+    "clock": {
+     "to_move": "white",
+     "black": {
+      "main": 600,
+      "periods": 0,
+      "period_time": 0,
+      "moves_left": null
+     },
+     "white": {
+      "main": 595,
+      "periods": 0,
+      "period_time": 0,
+      "moves_left": null
+     },
+     "last_move": 1,
+     "paused": false
+    }
+   },
+   {
+    "ev": "games",
+    "server": "igs",
+    "games": [
+     {
+      "server": "igs",
+      "id": 12,
+      "size": "19x19",
+      "opponent": "opp",
+      "opponent_rank": "3k*",
+      "color": "black",
+      "my_turn": false,
+      "phase": "play",
+      "speed": "live",
+      "moves": 1
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "igs",
+    "game_id": 12,
+    "x": 3,
+    "y": 15
+   },
+   {
+    "ev": "clock",
+    "server": "igs",
+    "game_id": 12,
+    "clock": {
+     "to_move": "black",
+     "black": {
+      "main": 600,
+      "periods": 0,
+      "period_time": 0,
+      "moves_left": null
+     },
+     "white": {
+      "main": 595,
+      "periods": 0,
+      "period_time": 0,
+      "moves_left": null
+     },
+     "last_move": 1,
+     "paused": false
+    }
+   },
+   {
+    "ev": "games",
+    "server": "igs",
+    "games": [
+     {
+      "server": "igs",
+      "id": 12,
+      "size": "19x19",
+      "opponent": "opp",
+      "opponent_rank": "3k*",
+      "color": "black",
+      "my_turn": true,
+      "phase": "play",
+      "speed": "live",
+      "moves": 2
+     }
+    ]
+   }
+  ],
+  [],
+  [
+   {
+    "ev": "move",
+    "server": "igs",
+    "game_id": 12,
+    "x": 16,
+    "y": 15
+   },
+   {
+    "ev": "clock",
+    "server": "igs",
+    "game_id": 12,
+    "clock": {
+     "to_move": "white",
+     "black": {
+      "main": 580,
+      "periods": 0,
+      "period_time": 0,
+      "moves_left": null
+     },
+     "white": {
+      "main": 590,
+      "periods": 0,
+      "period_time": 0,
+      "moves_left": null
+     },
+     "last_move": 1,
+     "paused": false
+    }
+   },
+   {
+    "ev": "games",
+    "server": "igs",
+    "games": [
+     {
+      "server": "igs",
+      "id": 12,
+      "size": "19x19",
+      "opponent": "opp",
+      "opponent_rank": "3k*",
+      "color": "black",
+      "my_turn": false,
+      "phase": "play",
+      "speed": "live",
+      "moves": 3
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "igs",
+    "game": {
+     "server": "igs",
+     "id": 12,
+     "name": null,
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": "chris",
+      "name": "chris",
+      "rank": "5k*"
+     },
+     "white": {
+      "id": "opp",
+      "name": "opp",
+      "rank": "3k*"
+     },
+     "initial": {
+      "black": [],
+      "white": []
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": 6.5,
+     "rules": "japanese",
+     "moves": [
+      [
+       15,
+       3
+      ],
+      [
+       3,
+       15
+      ],
+      [
+       16,
+       15
+      ]
+     ],
+     "phase": "stone removal",
+     "removed": [],
+     "outcome": "",
+     "winner": null,
+     "clock": {
+      "to_move": null,
+      "black": {
+       "main": 580,
+       "periods": 0,
+       "period_time": 0,
+       "moves_left": null
+      },
+      "white": {
+       "main": 590,
+       "periods": 0,
+       "period_time": 0,
+       "moves_left": null
+      },
+      "last_move": 1,
+      "paused": false
+     },
+     "speed": "live",
+     "time": "10 min byo-yomi",
+     "me": "black",
+     "url": "",
+     "can_mark": true
+    }
+   }
+  ],
+  [
+   {
+    "ev": "removed",
+    "server": "igs",
+    "game_id": 12,
+    "removed": [
+     [
+      3,
+      15
+     ]
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "igs",
+    "game": {
+     "server": "igs",
+     "id": 12,
+     "name": null,
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": "chris",
+      "name": "chris",
+      "rank": "5k*"
+     },
+     "white": {
+      "id": "opp",
+      "name": "opp",
+      "rank": "3k*"
+     },
+     "initial": {
+      "black": [],
+      "white": []
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": 6.5,
+     "rules": "japanese",
+     "moves": [
+      [
+       15,
+       3
+      ],
+      [
+       3,
+       15
+      ],
+      [
+       16,
+       15
+      ]
+     ],
+     "phase": "finished",
+     "removed": [
+      [
+       3,
+       15
+      ]
+     ],
+     "outcome": "W+ 6.5",
+     "winner": "white",
+     "clock": {
+      "to_move": null,
+      "black": {
+       "main": 580,
+       "periods": 0,
+       "period_time": 0,
+       "moves_left": null
+      },
+      "white": {
+       "main": 590,
+       "periods": 0,
+       "period_time": 0,
+       "moves_left": null
+      },
+      "last_move": 1,
+      "paused": false
+     },
+     "speed": "live",
+     "time": "10 min byo-yomi",
+     "me": "black",
+     "url": "",
+     "can_mark": true
+    }
+   },
+   {
+    "ev": "games",
+    "server": "igs",
+    "games": []
+   }
+  ],
+  [],
+  [
+   {
+    "ev": "seeks",
+    "server": "igs",
+    "seeks": [
+     {
+      "id": "bob",
+      "user": "bob",
+      "rank": "",
+      "size": "19\u00d719, 10 min, you play Black",
+      "width": null,
+      "ranked": true,
+      "handicap": 0,
+      "rules": "",
+      "speed": "live",
+      "time": "match bob B 19 10 10",
+      "mine": false,
+      "request": true,
+      "name": "wants to play you"
+     }
+    ]
+   },
+   {
+    "ev": "notice",
+    "server": "igs",
+    "text": "bob wants to play you on IGS"
+   }
+  ],
+  [
+   {
+    "ev": "seeks",
+    "server": "igs",
+    "seeks": []
+   }
+  ],
+  [],
+  [],
+  [],
+  [
+   {
+    "ev": "game",
+    "server": "igs",
+    "game": {
+     "server": "igs",
+     "id": 15,
+     "name": null,
+     "width": 13,
+     "height": 13,
+     "black": {
+      "id": "chris",
+      "name": "chris",
+      "rank": "5k*"
+     },
+     "white": {
+      "id": "bob",
+      "name": "bob",
+      "rank": "NR"
+     },
+     "initial": {
+      "black": [
+       [
+        9,
+        3
+       ],
+       [
+        3,
+        9
+       ]
+      ],
+      "white": []
+     },
+     "initial_player": "white",
+     "handicap": 2,
+     "free_handicap": false,
+     "komi": 0.5,
+     "rules": "japanese",
+     "moves": [
+      [
+       9,
+       3
+      ]
+     ],
+     "phase": "finished",
+     "removed": [],
+     "outcome": "B+Resign",
+     "winner": "black",
+     "clock": {
+      "to_move": null,
+      "black": {
+       "main": 600,
+       "periods": 0,
+       "period_time": 0,
+       "moves_left": null
+      },
+      "white": {
+       "main": 600,
+       "periods": 0,
+       "period_time": 0,
+       "moves_left": null
+      },
+      "last_move": 1,
+      "paused": false
+     },
+     "speed": "live",
+     "time": "10 min byo-yomi",
+     "me": "black",
+     "url": "",
+     "can_mark": true
+    }
+   }
+  ],
+  [
+   {
+    "ev": "notice",
+    "server": "igs",
+    "text": "IGS: That is not a valid command."
+   }
+  ]
+ ],
+ "sent_cmds": [
+  "games 12",
+  "moves 12",
+  "games 15",
+  "moves 15",
+  "games",
+  "games",
+  "games",
+  "who",
+  "stats chris"
+ ],
+ "watchlist": [
+  {
+   "total": 3,
+   "games": [
+    {
+     "id": 2,
+     "name": null,
+     "size": "19x19",
+     "black": {
+      "name": "d",
+      "rank": "9d"
+     },
+     "white": {
+      "name": "c",
+      "rank": "1p"
+     },
+     "moves": 10,
+     "bot": false,
+     "ranked": false,
+     "handicap": 0,
+     "stage": "40 watching"
+    },
+    {
+     "id": 1,
+     "name": null,
+     "size": "19x19",
+     "black": {
+      "name": "b",
+      "rank": "1d*"
+     },
+     "white": {
+      "name": "a",
+      "rank": "2d*"
+     },
+     "moves": 50,
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": "12 watching"
+    },
+    {
+     "id": 3,
+     "name": null,
+     "size": "9x9",
+     "black": {
+      "name": "f",
+      "rank": "10k"
+     },
+     "white": {
+      "name": "e",
+      "rank": "NR"
+     },
+     "moves": 3,
+     "bot": false,
+     "ranked": false,
+     "handicap": 0,
+     "stage": ""
+    }
+   ]
+  },
+  {
+   "total": 1,
+   "games": [
+    {
+     "id": 3,
+     "name": null,
+     "size": "9x9",
+     "black": {
+      "name": "f",
+      "rank": "10k"
+     },
+     "white": {
+      "name": "e",
+      "rank": "NR"
+     },
+     "moves": 3,
+     "bot": false,
+     "ranked": false,
+     "handicap": 0,
+     "stage": ""
+    }
+   ]
+  },
+  {
+   "total": 0,
+   "games": []
+  }
+ ],
+ "players": [
+  {
+   "name": "alice",
+   "rank": "3k*",
+   "idle": "1m",
+   "looking": true
+  },
+  {
+   "name": "bob",
+   "rank": "NR",
+   "idle": "5s",
+   "looking": true
+  },
+  {
+   "name": "zed",
+   "rank": "1d*",
+   "idle": "9m",
+   "looking": false
+  }
+ ],
+ "seeks": {
+  "ev": "seeks",
+  "server": "igs",
+  "seeks": [
+   {
+    "id": "player:alice",
+    "user": "alice",
+    "rank": "3k*",
+    "size": "challenge",
+    "width": null,
+    "ranked": false,
+    "handicap": 0,
+    "rules": "",
+    "speed": "live",
+    "time": "idle 1m \u00b7 looking for a game",
+    "mine": false,
+    "player": true,
+    "name": "",
+    "looking": true
+   },
+   {
+    "id": "player:bob",
+    "user": "bob",
+    "rank": "NR",
+    "size": "challenge",
+    "width": null,
+    "ranked": false,
+    "handicap": 0,
+    "rules": "",
+    "speed": "live",
+    "time": "idle 5s \u00b7 looking for a game",
+    "mine": false,
+    "player": true,
+    "name": "",
+    "looking": true
+   },
+   {
+    "id": "player:zed",
+    "user": "zed",
+    "rank": "1d*",
+    "size": "challenge",
+    "width": null,
+    "ranked": false,
+    "handicap": 0,
+    "rules": "",
+    "speed": "live",
+    "time": "idle 9m",
+    "mine": false,
+    "player": true,
+    "name": "",
+    "looking": false
+   }
+  ]
+ },
+ "profile": {
+  "extra": [
+   [
+    "Rated games",
+    "42"
+   ],
+   [
+    "Country",
+    "USA"
+   ]
+  ],
+  "url": "https://www.pandanet-igs.com/",
+  "rank": "5k*",
+  "wins": 20,
+  "losses": 22
+ },
+ "coord": [
+  [
+   "D4",
+   19,
+   [
+    3,
+    15
+   ]
+  ],
+  [
+   "q16",
+   19,
+   [
+    15,
+    3
+   ]
+  ],
+  [
+   "I5",
+   19,
+   null
+  ],
+  [
+   "T19",
+   19,
+   [
+    18,
+    0
+   ]
+  ],
+  [
+   "A1",
+   9,
+   [
+    0,
+    8
+   ]
+  ],
+  [
+   "Z9",
+   9,
+   null
+  ],
+  [
+   "pass",
+   19,
+   null
+  ]
+ ],
+ "rank_val": [
+  [
+   "3k*",
+   -3
+  ],
+  [
+   "NR",
+   -50
+  ],
+  [
+   "1d*",
+   1
+  ],
+  [
+   "9p",
+   29
+  ],
+  [
+   " 12k+ ",
+   -12
+  ],
+  [
+   "",
+   -50
+  ],
+  [
+   null,
+   -50
+  ],
+  [
+   "2d?",
+   2
+  ]
+ ],
+ "handicap": [
+  [
+   9,
+   0,
+   []
+  ],
+  [
+   9,
+   1,
+   []
+  ],
+  [
+   9,
+   2,
+   [
+    [
+     6,
+     2
+    ],
+    [
+     2,
+     6
+    ]
+   ]
+  ],
+  [
+   9,
+   3,
+   [
+    [
+     6,
+     2
+    ],
+    [
+     2,
+     6
+    ],
+    [
+     6,
+     6
+    ]
+   ]
+  ],
+  [
+   9,
+   4,
+   [
+    [
+     6,
+     2
+    ],
+    [
+     2,
+     6
+    ],
+    [
+     6,
+     6
+    ],
+    [
+     2,
+     2
+    ]
+   ]
+  ],
+  [
+   9,
+   5,
+   [
+    [
+     6,
+     2
+    ],
+    [
+     2,
+     6
+    ],
+    [
+     6,
+     6
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     4,
+     4
+    ]
+   ]
+  ],
+  [
+   9,
+   6,
+   [
+    [
+     6,
+     2
+    ],
+    [
+     2,
+     6
+    ],
+    [
+     6,
+     6
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     6,
+     4
+    ]
+   ]
+  ],
+  [
+   9,
+   7,
+   [
+    [
+     6,
+     2
+    ],
+    [
+     2,
+     6
+    ],
+    [
+     6,
+     6
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     6,
+     4
+    ],
+    [
+     4,
+     4
+    ]
+   ]
+  ],
+  [
+   9,
+   8,
+   [
+    [
+     6,
+     2
+    ],
+    [
+     2,
+     6
+    ],
+    [
+     6,
+     6
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     6,
+     4
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     4,
+     6
+    ]
+   ]
+  ],
+  [
+   9,
+   9,
+   [
+    [
+     6,
+     2
+    ],
+    [
+     2,
+     6
+    ],
+    [
+     6,
+     6
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     2,
+     4
+    ],
+    [
+     6,
+     4
+    ],
+    [
+     4,
+     2
+    ],
+    [
+     4,
+     6
+    ],
+    [
+     4,
+     4
+    ]
+   ]
+  ],
+  [
+   13,
+   0,
+   []
+  ],
+  [
+   13,
+   1,
+   []
+  ],
+  [
+   13,
+   2,
+   [
+    [
+     9,
+     3
+    ],
+    [
+     3,
+     9
+    ]
+   ]
+  ],
+  [
+   13,
+   3,
+   [
+    [
+     9,
+     3
+    ],
+    [
+     3,
+     9
+    ],
+    [
+     9,
+     9
+    ]
+   ]
+  ],
+  [
+   13,
+   4,
+   [
+    [
+     9,
+     3
+    ],
+    [
+     3,
+     9
+    ],
+    [
+     9,
+     9
+    ],
+    [
+     3,
+     3
+    ]
+   ]
+  ],
+  [
+   13,
+   5,
+   [
+    [
+     9,
+     3
+    ],
+    [
+     3,
+     9
+    ],
+    [
+     9,
+     9
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     6,
+     6
+    ]
+   ]
+  ],
+  [
+   13,
+   6,
+   [
+    [
+     9,
+     3
+    ],
+    [
+     3,
+     9
+    ],
+    [
+     9,
+     9
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     3,
+     6
+    ],
+    [
+     9,
+     6
+    ]
+   ]
+  ],
+  [
+   13,
+   7,
+   [
+    [
+     9,
+     3
+    ],
+    [
+     3,
+     9
+    ],
+    [
+     9,
+     9
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     3,
+     6
+    ],
+    [
+     9,
+     6
+    ],
+    [
+     6,
+     6
+    ]
+   ]
+  ],
+  [
+   13,
+   8,
+   [
+    [
+     9,
+     3
+    ],
+    [
+     3,
+     9
+    ],
+    [
+     9,
+     9
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     3,
+     6
+    ],
+    [
+     9,
+     6
+    ],
+    [
+     6,
+     3
+    ],
+    [
+     6,
+     9
+    ]
+   ]
+  ],
+  [
+   13,
+   9,
+   [
+    [
+     9,
+     3
+    ],
+    [
+     3,
+     9
+    ],
+    [
+     9,
+     9
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     3,
+     6
+    ],
+    [
+     9,
+     6
+    ],
+    [
+     6,
+     3
+    ],
+    [
+     6,
+     9
+    ],
+    [
+     6,
+     6
+    ]
+   ]
+  ],
+  [
+   19,
+   0,
+   []
+  ],
+  [
+   19,
+   1,
+   []
+  ],
+  [
+   19,
+   2,
+   [
+    [
+     15,
+     3
+    ],
+    [
+     3,
+     15
+    ]
+   ]
+  ],
+  [
+   19,
+   3,
+   [
+    [
+     15,
+     3
+    ],
+    [
+     3,
+     15
+    ],
+    [
+     15,
+     15
+    ]
+   ]
+  ],
+  [
+   19,
+   4,
+   [
+    [
+     15,
+     3
+    ],
+    [
+     3,
+     15
+    ],
+    [
+     15,
+     15
+    ],
+    [
+     3,
+     3
+    ]
+   ]
+  ],
+  [
+   19,
+   5,
+   [
+    [
+     15,
+     3
+    ],
+    [
+     3,
+     15
+    ],
+    [
+     15,
+     15
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     9,
+     9
+    ]
+   ]
+  ],
+  [
+   19,
+   6,
+   [
+    [
+     15,
+     3
+    ],
+    [
+     3,
+     15
+    ],
+    [
+     15,
+     15
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     3,
+     9
+    ],
+    [
+     15,
+     9
+    ]
+   ]
+  ],
+  [
+   19,
+   7,
+   [
+    [
+     15,
+     3
+    ],
+    [
+     3,
+     15
+    ],
+    [
+     15,
+     15
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     3,
+     9
+    ],
+    [
+     15,
+     9
+    ],
+    [
+     9,
+     9
+    ]
+   ]
+  ],
+  [
+   19,
+   8,
+   [
+    [
+     15,
+     3
+    ],
+    [
+     3,
+     15
+    ],
+    [
+     15,
+     15
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     3,
+     9
+    ],
+    [
+     15,
+     9
+    ],
+    [
+     9,
+     3
+    ],
+    [
+     9,
+     15
+    ]
+   ]
+  ],
+  [
+   19,
+   9,
+   [
+    [
+     15,
+     3
+    ],
+    [
+     3,
+     15
+    ],
+    [
+     15,
+     15
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     3,
+     9
+    ],
+    [
+     15,
+     9
+    ],
+    [
+     9,
+     3
+    ],
+    [
+     9,
+     15
+    ],
+    [
+     9,
+     9
+    ]
+   ]
+  ]
+ ]
+}

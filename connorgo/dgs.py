@@ -159,6 +159,12 @@ class DGS:
                 self.error = f"connection: {e!r}"[:200]
                 self.connected = False
                 await self.hub.broadcast(self.hub.status())
+                self.kick.clear()
+                try:
+                    await asyncio.wait_for(self.kick.wait(), 15)    # a network error: try again soon
+                except asyncio.TimeoutError:
+                    pass
+                continue
             self.kick.clear()
             try:
                 await asyncio.wait_for(self.kick.wait(), 120)
@@ -195,7 +201,7 @@ class DGS:
                                                                "owned_comments": "N"}) as r:
             sgf = await r.text()
             status = r.status
-        if status != 200 or not sgf.lstrip().startswith("(;"):
+        if status != 200 or not re.match(r"\(\s*;", sgf.lstrip()):     # DGS writes "(" and ";" on separate lines
             # an error page instead of a game record: keep what we had rather than show an empty board
             if gid in self.games:
                 return self.games[gid]

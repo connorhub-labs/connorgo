@@ -1,0 +1,549 @@
+{
+"script": [
+[
+"b",
+{
+"ev": "games",
+"server": "ogs",
+"games": [
+{
+"id": 11
+}
+]
+}
+],
+[
+"b",
+{
+"ev": "game",
+"server": "ogs",
+"game": {
+"server": "ogs",
+"id": 11,
+"me": "black",
+"width": 19,
+"height": 19,
+"moves": [
+[
+3,
+3
+]
+],
+"phase": "play",
+"black": {
+"name": "chris",
+"rank": "3k"
+},
+"white": {
+"name": "op",
+"rank": "2k"
+}
+}
+}
+],
+[
+"b",
+{
+"ev": "move",
+"server": "ogs",
+"game_id": 11,
+"x": 15,
+"y": 15
+}
+],
+[
+"b",
+{
+"ev": "clock",
+"server": "ogs",
+"game_id": 11,
+"clock": {
+"to_move": "black"
+}
+}
+],
+[
+"b",
+{
+"ev": "move",
+"server": "ogs",
+"game_id": 99,
+"x": 1,
+"y": 1
+}
+],
+[
+"b",
+{
+"ev": "game",
+"server": "igs",
+"game": {
+"id": 5,
+"moves": []
+}
+}
+],
+[
+"a",
+{
+"id": 3,
+"op": "move",
+"server": "ogs",
+"game_id": 11,
+"x": 4,
+"y": 4
+},
+true,
+null,
+null,
+12
+],
+[
+"a",
+{
+"id": 4,
+"op": "challenge_bot",
+"server": "tygem",
+"bot_id": 10,
+"password": "x"
+},
+true,
+{
+"game_id": "ai77"
+},
+null,
+30
+],
+[
+"a",
+{
+"id": 5,
+"op": "open",
+"server": "kgs",
+"game_id": 8
+},
+true,
+{
+"id": 8,
+"me": "white",
+"moves": [
+[
+1,
+2
+]
+],
+"phase": "play",
+"width": 9,
+"height": 9,
+"black": {
+"name": "x"
+},
+"white": {
+"name": "me"
+}
+},
+null,
+5
+],
+[
+"a",
+{
+"id": 6,
+"op": "watchlist",
+"server": "ogs",
+"game_id": 11
+},
+true,
+[],
+null,
+5
+],
+[
+"b",
+{
+"ev": "phase",
+"server": "ogs",
+"game_id": 11,
+"phase": "finished"
+}
+],
+[
+"b",
+{
+"ev": "game",
+"server": "kgs",
+"game": {
+"server": "kgs",
+"id": 8,
+"me": "white",
+"moves": [
+[
+1,
+2
+],
+[
+3,
+4
+]
+],
+"phase": "finished",
+"winner": "white",
+"outcome": "Resignation",
+"width": 9,
+"height": 9,
+"black": {
+"name": "x"
+},
+"white": {
+"name": "me"
+}
+}
+}
+],
+[
+"b",
+{
+"ev": "removed",
+"server": "kgs",
+"game_id": 8,
+"removed": [
+[
+1,
+2
+]
+]
+}
+],
+[
+"r",
+"ogs",
+11,
+"in",
+{
+"cmd": "x"
+}
+],
+[
+"r",
+"ogs",
+12,
+"in",
+{
+"cmd": "y"
+}
+],
+[
+"c",
+"ogs",
+11,
+"a toast",
+null
+],
+[
+"c",
+"dgs",
+3,
+"other toast",
+{
+"k": 1
+}
+],
+[
+"c",
+null,
+null,
+"plain",
+null
+]
+],
+"files": {
+"kgs-8.jsonl": [
+{
+"kind": "note",
+"text": "started logging this game (opened, I'm playing white)"
+},
+{
+"kind": "action",
+"op": "open",
+"args": {
+"game_id": 8
+},
+"ok": true,
+"error": null,
+"result": {
+"snapshot": {
+"id": 8,
+"me": "white",
+"moves": [
+[
+1,
+2
+]
+],
+"phase": "play",
+"width": 9,
+"height": 9,
+"black": {
+"name": "x"
+},
+"white": {
+"name": "me"
+}
+}
+},
+"ms": 5
+},
+{
+"kind": "event",
+"ev": "game",
+"game": {
+"id": 8,
+"me": "white",
+"moves": [
+[
+1,
+2
+]
+],
+"phase": "play",
+"width": 9,
+"height": 9,
+"black": {
+"name": "x"
+},
+"white": {
+"name": "me"
+}
+}
+},
+{
+"kind": "event",
+"ev": "game",
+"game": {
+"server": "kgs",
+"id": 8,
+"me": "white",
+"moves": [
+[
+1,
+2
+],
+[
+3,
+4
+]
+],
+"phase": "finished",
+"winner": "white",
+"outcome": "Resignation",
+"width": 9,
+"height": 9,
+"black": {
+"name": "x"
+},
+"white": {
+"name": "me"
+}
+}
+},
+{
+"kind": "event",
+"ev": "removed",
+"game_id": 8,
+"removed": [
+[
+1,
+2
+]
+]
+}
+],
+"ogs-11.jsonl": [
+{
+"kind": "note",
+"text": "started logging this game (listed in My games)"
+},
+{
+"kind": "event",
+"ev": "game",
+"game": {
+"server": "ogs",
+"id": 11,
+"me": "black",
+"width": 19,
+"height": 19,
+"moves": [
+[
+3,
+3
+]
+],
+"phase": "play",
+"black": {
+"name": "chris",
+"rank": "3k"
+},
+"white": {
+"name": "op",
+"rank": "2k"
+}
+}
+},
+{
+"kind": "event",
+"ev": "move",
+"game_id": 11,
+"x": 15,
+"y": 15
+},
+{
+"kind": "event",
+"ev": "clock",
+"game_id": 11,
+"clock": {
+"to_move": "black"
+}
+},
+{
+"kind": "action",
+"op": "move",
+"args": {
+"game_id": 11,
+"x": 4,
+"y": 4
+},
+"ok": true,
+"error": null,
+"result": null,
+"ms": 12
+},
+{
+"kind": "event",
+"ev": "phase",
+"game_id": 11,
+"phase": "finished"
+},
+{
+"kind": "raw",
+"dir": "in",
+"cmd": "x"
+},
+{
+"kind": "client",
+"text": "a toast",
+"extra": null
+}
+],
+"tygem-ai77.jsonl": [
+{
+"kind": "note",
+"text": "started logging this game (created by challenge_bot)"
+},
+{
+"kind": "action",
+"op": "challenge_bot",
+"args": {
+"bot_id": 10
+},
+"ok": true,
+"result": {
+"game_id": "ai77"
+},
+"ms": 30
+}
+],
+"actions": [
+{
+"server": "tygem",
+"op": "challenge_bot",
+"args": {
+"bot_id": 10
+},
+"ok": true,
+"error": null,
+"result": {
+"game_id": "ai77"
+},
+"ms": 30
+},
+{
+"op": "client",
+"server": "dgs",
+"game_id": 3,
+"text": "other toast",
+"extra": {
+"k": 1
+}
+},
+{
+"op": "client",
+"server": null,
+"text": "plain",
+"extra": null
+}
+]
+},
+"history": [
+{
+"server": "ogs",
+"id": 11,
+"phase": "finished",
+"color": "black",
+"opponent": "op",
+"opponent_rank": "2k",
+"my_name": "chris",
+"result": "",
+"outcome": "",
+"winner": null,
+"size": "19x19",
+"moves": 2,
+"name": null
+},
+{
+"server": "kgs",
+"id": 8,
+"phase": "finished",
+"color": "white",
+"opponent": "x",
+"opponent_rank": "",
+"my_name": "me",
+"result": "won",
+"outcome": "Resignation",
+"winner": "white",
+"size": "9x9",
+"moves": 2,
+"name": null
+}
+],
+"snap": {
+"server": "ogs",
+"id": 11,
+"me": "black",
+"width": 19,
+"height": 19,
+"moves": [
+[
+3,
+3
+],
+[
+15,
+15
+]
+],
+"phase": "finished",
+"black": {
+"name": "chris",
+"rank": "3k"
+},
+"white": {
+"name": "op",
+"rank": "2k"
+}
+},
+"mine": [
+"kgs|8",
+"ogs|11",
+"tygem|ai77"
+]
+}

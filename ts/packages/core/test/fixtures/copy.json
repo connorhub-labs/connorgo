@@ -1,0 +1,16 @@
+{
+"bundle": {
+"v": 1,
+"from": "python",
+"version": "0.9.9",
+"files": {
+"logins/kgs.cred": "chris\nsecret pw\n",
+"logins/ogs.cred": "aoeui1\nxyz\n",
+"logins/ogs.oauth.json": "{\"access_token\": \"a\", \"refresh_token\": \"r\"}",
+"settings.json": "{\"experimental\": [\"fox\"], \"note\": \"café\"}"
+}
+},
+"key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+"iv": "ZGVmZ2hpamtsbW5v",
+"blob": "ZGVmZ2hpamtsbW5vMzmoREPYerxYEDCF-F9IjTu2bmXlTt9Q0bTeO5LMy2quy3DudTyiJtHRHlaRJ7ntISC6i08tKEaJ3sexnK_G-G3o-TT0KFN34hyxLWLvUpQBDD9E0Jnj5PPTWqsceiAioR71DUUuyhvX2OTnw2LdnUsa3HG5AMNo3Fu_k7bbb65c7LfHDkFsRKg8Im2n6i_t-OXHZCsXpPNS8hs-k07RlftUSQCy5sG8STn91cBU_-zklKvbUsA6kAxuei2s3D306nMkmPQ3CSNuXRgGMU6bZic7uGj0N2KfyDp5iM6AaZsrVcuWx-tfX3bwfuuIDtzzNrl_99GZweub0nQEVlumuU1T1qIeSPIVFFT0-drbY1r8ketlJ4pYVxrMi1Nqdiw"
+}

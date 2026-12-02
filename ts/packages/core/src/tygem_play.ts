@@ -1,0 +1,1334 @@
+/**
+ * Playing people on Tygem (room-server protocol). Port of tygem_play.py; see its docstring for the message flow:
+ * player lists (WHO), challenges (INVITE), the host's room (CREATE / JOIN), settings (MATCH_REQ / MATCH_RSP / MATCH_IND),
+ * moves (MOVE_EX / MOVE / PASS), clocks (TIME), resigning (LOSE / DONE) and counting (STORE_INFO / USER_IND / DONE).
+ * Tygem allows one session per account: while this one is on, the Tygem app can't sign in with the same account.
+ */
+import type { WebSocketConn } from "./platform";
+import type { Hub } from "./hub";
+import { cat, hex, utf8 } from "./bytes";
+import { addCrc, be, loginBody, PacketSplitter, parseMatch, pongValue, RESULTS, textSc, tygemRank, tygemText, u16, u32, u32le } from "./tygem";
+import { Board } from "./tygem_ai";
+import { Deferred, errText, Mutex, sleep, withTimeout, type Json } from "./util";
+
+export const PLAY_URL = "ws://101.33.79.65:12420";
+const P = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, WHO_REQ: 20, WHO_RSP: 21, WHO_EVENT: 22,
+  USER_WHO_REQ: 29, USER_WHO_RSP: 30, INVITE_REQ: 67, INVITE_RSP: 68, CREATE_REQ: 54, CREATE_RSP: 55, JOIN_REQ: 56,
+  JOIN_RSP: 57, UNJOIN_REQ: 61, MATCH_REQ: 69, MATCH_RSP: 70, MATCH_IND: 113, MOVE: 104, MOVE_EX: 124, PASS: 105,
+  DEAD_REQ: 106, DEAD_RSP: 107, LOSE: 112, DONE: 114, TIME: 125, USER_IND: 123, STORE_INFO: 131, USERINFO_REQ: 145, USERINFO_RSP: 146,
+  TALK_GAME: 97, SERVER_NOTIFY: 27, LOGIN_KEY: 153, CREATE_INTEGRAL: 71 };
+/** Rooms numbered 5000 and up live on a "working" server of the room server: room n is room n % 5000 on worker
+ *  floor(n / 5000). The room server tells us the workers (PK_SERVER_NOTIFY_IND, type WORKINGINFO). */
+const MODE_GAMEROOMNO = 5000;
+const WORKINGINFO = 11;
+/** packets whose body starts with the room number */
+const ROOM_CMDS = new Set([56, 57, 61, 69, 70, 97, 101, 102, 103, 104, 105, 106, 107, 112, 113, 114, 123, 124, 125, 131]);
+/** where the room number sits in the body: first, except the settings packets (after both players' ids) */
+const roomAt = (cmd: number) => (cmd === 69 || cmd === 70 ? 32 : 0);
+
+/** A second connection to one working server, for rooms on it. Signs in with the room server's login key. */
+class WorkerLink {
+  ws: WebSocketConn | null = null;
+  key = 0;
+  ready: Deferred<void> | null = null;
+  private pending: [number, Uint8Array][] = [];
+  constructor(private s: PlaySession, public idx: number, public url: string) {}
+
+  async start() {
+    if (this.ready) return this.ready.promise;
+    this.ready = new Deferred<void>();
+    const ready = this.ready;
+    try {
+      const ws = await withTimeout(this.s.platformWs(this.url), 10000, "Tygem's game server didn't answer");
+      this.ws = ws;
+      const split = new PacketSplitter();
+      let queue: Promise<void> = Promise.resolve();
+      ws.onMessage(() => ws.close());
+      ws.onClose(() => { this.ws = null; this.ready = null; ready.reject(new Error("Tygem's game server closed the connection")); this.s.linkClosed(this); });
+      if (!ws.onBinary || !ws.sendBinary) throw new Error("this device can't send binary WebSocket messages");
+      ws.onBinary((data) => {
+        for (const pk of split.push(data)) queue = queue.then(() => this.onPacket(pk).catch((e) => this.s.log(`Tygem worker ${this.idx} packet ${pk[3]}: ${errText(e)}`)));
+      });
+      // PK_LOGIN_KEY: key[4] id[15] rsvd enc[4]; the answer carries this connection's own key in enc
+      this.sendRaw(P.LOGIN_KEY, cat(this.s.loginKey, pad(utf8(this.s.loginId), 15), new Uint8Array(5)));
+      await withTimeout(ready.promise, 10000, "Tygem's game server didn't sign us in");
+    } catch (e) { this.ws?.close(); throw e; }
+  }
+
+  sendRaw(cmd: number, body: Uint8Array) {
+    if (!this.ws?.sendBinary) throw new Error("Not connected to Tygem's game server");
+    this.ws.sendBinary(addCrc(cat(be([4 + body.length, 2], [19, 1], [cmd, 1]), body), this.key));
+  }
+
+  async send(cmd: number, body: Uint8Array) {
+    if (this.ws && this.key) { this.sendRaw(cmd, body); return; }
+    this.pending.push([cmd, body]);
+    await this.start();
+  }
+
+  async onPacket(d: Uint8Array) {
+    const cmd = d[3];
+    this.s.o.hub.gamelog.writeActions({ server: this.s.o.name, op: "tygem_in", worker: this.idx, cmd, hex: hex(d.slice(4, 120)) });
+    if (cmd === P.LOGIN_KEY) {
+      this.key = u32le(d, 24);
+      for (const [c, b] of this.pending.splice(0)) this.sendRaw(c, b);
+      this.ready?.resolve();
+      return;
+    }
+    if (cmd === P.PING) { this.sendRaw(P.PONG, be([pongValue(u32(d, 4)), 4])); return; }
+    const at = 4 + roomAt(cmd);
+    if (ROOM_CMDS.has(cmd) && d.length >= at + 2) {  // working-server room number -> the room server's
+      const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+      v.setUint16(at, this.idx * MODE_GAMEROOMNO + (v.getUint16(at) % MODE_GAMEROOMNO));
+    }
+    await this.s.onPacket(cmd, d);
+  }
+
+  close() { this.ws?.close(); }
+}
+const POS_GAMEJOIN = 2;
+const POS_FOR_SIZE: Record<number, number> = { 19: 1, 13: 12, 9: 10 };
+const SIZE_FOR_POS: Record<number, number> = { 1: 19, 12: 13, 10: 9 };
+const LINE_SETUP: Record<number, number> = { 9: 2, 13: 8, 19: 0 };
+const TIMES: Record<string, [number, number, number]> = { live: [600, 30, 3], live_fast: [300, 30, 3], blitz: [60, 20, 3], correspondence: [3600, 60, 3] };
+const WIN: Record<string, number> = { black: 0, white: 1, draw: 2, black_resign: 3, white_resign: 4, black_time: 7, white_time: 8 };
+const CHILD_WITHDRAW_REQ = 193, CHILD_WITHDRAW_RSP = 194, CHILD_EQUAL_REQ = 195, CHILD_EQUAL_RSP = 196, CHILD_RESULT_RSP = 198;
+/** What a game against a person offers on the page. */
+export const TYGEM_CAPS = { undo: true, draw: true, count: true, chat: true };
+const TYPE_PROCESS = 170;
+const START_DEADSTONE = 1, WHITE_RESULT = 4, BLACK_RESULT = 5, SHOW_AUTOGEGA = 8;
+
+/** The clock this module reads (tests freeze it). Seconds. */
+let clockFn = () => Date.now() / 1000;
+export const setClock = (fn: () => number) => { clockFn = fn; };
+const now = () => clockFn();
+
+const pad = (b: Uint8Array | null, n: number) => { const o = new Uint8Array(n); if (b) o.set(b.slice(0, n)); return o; };
+const fmtG = (x: number) => String(Number(x.toPrecision(6)));
+const eq = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
+function includes(hay: Uint8Array, needle: Uint8Array): boolean {
+  if (!needle.length) return true;
+  outer: for (let i = 0; i + needle.length <= hay.length; i++) {
+    for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer;
+    return true;
+  }
+  return false;
+}
+const rstripNul = (b: Uint8Array) => { let e = b.length; while (e && b[e - 1] === 0) e--; return b.slice(0, e); };
+
+export function encTime(seconds: number, periods: number, inByo: boolean, black: boolean): number {
+  const s = Math.max(0, Math.trunc(seconds));
+  let w = (((Math.floor(s / 3600) & 31) << 24) | (Math.floor((s % 3600) / 60) << 16) | ((s % 60) << 8) | (periods & 255)) >>> 0;
+  if (inByo) w = (w | (1 << 29)) >>> 0;
+  if (black) w = (w | (1 << 30)) >>> 0;
+  return w;
+}
+
+/** -> [seconds, periods, in byo-yomi, is black] */
+export function decTime(w: number): [number, number, boolean, boolean] {
+  const v = w & ((1 << 29) - 1);
+  return [((v >> 24) & 31) * 3600 + ((v >> 16) & 255) * 60 + ((v >> 8) & 255), v & 255, Boolean(w & (1 << 29)), Boolean(w & (1 << 30))];
+}
+
+/** A player as the server names them: raw id bytes (15), grade, login nick, text code. */
+export class Person {
+  raw: Uint8Array;
+  constructor(raw: Uint8Array, public geuk: number, public nick: string, public scode: number) { this.raw = pad(raw, 15); }
+  /** id[15] geuk nick[10] rsvd sCode (the layout used by invites, passes, resigns ...) */
+  block(): Uint8Array { return cat(this.raw, Uint8Array.from([this.geuk]), pad(utf8(this.nick), 10), Uint8Array.from([0, this.scode])); }
+}
+
+export function parsePerson(d: Uint8Array, p: number): [Person, string] {
+  return [new Person(d.slice(p, p + 15), d[p + 15], tygemText(d.slice(p + 16, p + 26)), d[p + 27]), textSc(d.slice(p, p + 15), d[p + 27])];
+}
+
+/** One player's clock: main time, then byo-yomi periods (or Fischer / absolute). */
+export class Clock {
+  periods: number;
+  start: number | null = null;
+  constructor(public main: number, public per: number, public cnt: number, public fischer = 0) { this.periods = cnt; }
+
+  /** [seconds left in main or the current period, periods left, out of time, in byo-yomi] */
+  left(at?: number): [number, number, boolean, boolean] {
+    let used = this.start ? (at ?? now()) - this.start : 0;
+    if (this.main > 0 || this.fischer) {
+      if (used <= this.main) return [this.main - used, this.periods, false, false];
+      used -= this.main;
+      if (this.fischer || !this.per) return [0, 0, true, false];
+    }
+    if (!this.per) return [0, 0, true, false];
+    const lost = Math.floor(used / this.per);
+    if (lost >= this.periods) return [0, 0, true, true];
+    return [this.per - (used - lost * this.per), this.periods - lost, false, true];
+  }
+
+  run() { this.start = now(); }
+
+  stop(): boolean {
+    if (!this.start) return true;
+    const [left, periods, out, byo] = this.left();
+    this.start = null;
+    if (out) return false;
+    if (byo) { this.main = 0; this.periods = periods; }
+    else this.main = left + (this.fischer === 1 ? this.per : 0);
+    return true;
+  }
+
+  word(black: boolean): number {
+    const [left, periods, , byo] = this.left();
+    return encTime(left, periods, byo, black);
+  }
+}
+
+/** What the play session needs from the Tygem adapter. */
+export interface PlayOwner {
+  hub: Hub;
+  name: string;
+  readCred(): Promise<[string, string] | null>;
+  setAccount(ok: boolean, error: string | null): void;
+  seeksMsg(): Json;
+  refreshOverview(): Promise<void>;
+  normHuman(g: HumanGame): Json;
+  notice(text: string): Promise<void>;
+}
+
+/** Tygem's handicap points (the Tygem client's own table for 19×19: 2 = top right and bottom left, then the other
+ *  corners, the centre, the sides); smaller boards use the same pattern on their own star points. */
+const HCAP19: number[][] = [[3, 15], [15, 3], [3, 3], [15, 15], [3, 9], [15, 9], [9, 3], [9, 15]];
+export function tygemHandicapPoints(n: number, h: number): number[][] {
+  if (h < 2 || h > 9) return [];
+  const e = n >= 13 ? 3 : 2, c = (n - 1) / 2, f = n - 1 - e;
+  const map = (v: number) => v === 3 ? e : v === 9 ? c : f;
+  let pts = HCAP19.slice(0, 4);
+  if (h === 5) pts = [...pts, [9, 9]];
+  else if (h === 6) pts = HCAP19.slice(0, 6);
+  else if (h === 7) pts = [...HCAP19.slice(0, 6), [9, 9]];
+  else if (h === 8) pts = HCAP19.slice(0, 8);
+  else if (h === 9) pts = [...HCAP19, [9, 9]];
+  else pts = pts.slice(0, h);
+  return pts.map(([x, y]) => [map(x), map(y)]);
+}
+
+export class HumanGame {
+  id: string;
+  opp_color: string;
+  owner: number;
+  n: number;
+  board: Board;
+  moves: number[][] = [];
+  phase = "play";
+  removed = new Map<string, [number, number]>();
+  outcome = ""; winner: string | null = null; score: Json = null;
+  clocks: Record<string, Clock>;
+  komi: number;
+  /** handicap stones (Black's, placed before the game; White then moves first) */
+  hcap: number;
+  stones: number[][];
+  resultMine: boolean | null = null; resultPartner: boolean | null = null;
+  doneSent = false;
+  expired = false;
+  sending = false;
+  started = now();
+  /** chat lines, and the open undo / draw / count request ({role, by, state}) */
+  chat: Json[] = [];
+  undo: Json | null = null;
+  draw: Json | null = null;
+  count: Json | null = null;
+  private undoApplied = false;
+  /** the last gibo line number seen or sent (the first move is 2, so it starts at 1) */
+  seq = 1;
+  private watchTimer: ReturnType<typeof setInterval> | null;
+
+  constructor(private s: PlaySession, public room: number, public m: Json, public me: string, public opp: Person, public host: boolean) {
+    this.id = `r${room}`;
+    this.opp_color = me === "black" ? "white" : "black";
+    this.owner = host ? 0 : 1;
+    this.n = m.boardsize || 19;
+    this.hcap = m.rule > 1 && m.rule <= 9 ? m.rule : 0;
+    this.stones = tygemHandicapPoints(this.n, this.hcap);
+    this.board = this.freshBoard();
+    const fis = m.fischer ?? 0;
+    this.clocks = { black: new Clock(m.time, m.sec, m.seccnt, fis), white: new Clock(m.time, m.sec, m.seccnt, fis) };
+    this.komi = m.komi ?? 6.5;
+    this.clocks[this.toMove()].run();
+    this.watchTimer = setInterval(() => void this.clockTick(), 1000);
+  }
+
+  private timers = new Set<ReturnType<typeof setTimeout>>();
+
+  /** Run fn after ms unless the game is stopped first (stopWatch). */
+  private later(ms: number, fn: () => Promise<void>) {
+    const t = setTimeout(() => { this.timers.delete(t); void fn().catch(() => {}); }, ms);
+    this.timers.add(t);
+  }
+
+  /** Stop the clock watch and any pending fallbacks (the game is over or gone). */
+  stopWatch() {
+    if (this.watchTimer) clearInterval(this.watchTimer);
+    this.watchTimer = null;
+    for (const t of this.timers) clearTimeout(t);
+    this.timers.clear();
+  }
+
+  // ---------- helpers ----------
+  /** who played move i (0-based): Black first, or White first after handicap stones */
+  colourAt(i: number) { return (i % 2 === 0) === (this.hcap === 0) ? "black" : "white"; }
+  toMove() { return this.colourAt(this.moves.length); }
+  freshBoard() { const b = new Board(this.n); for (const [x, y] of this.stones) b.b[y][x] = 1; return b; }
+  lastTwoPasses() { return this.moves.length >= 2 && this.moves[this.moves.length - 1][0] < 0 && this.moves[this.moves.length - 2][0] < 0; }
+  removedSorted(): number[][] { return [...this.removed.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((p) => [...p]); }
+
+  clockMsg(): Json {
+    const tm = this.phase === "play" ? this.toMove() : null;
+    const out: Json = { to_move: tm, elapsed: 0, last_move: tm ? 1 : null, paused: this.phase !== "play" };
+    for (const c of ["black", "white"]) {
+      const ck = this.clocks[c];
+      const [left, periods, , byo] = ck.left();
+      out[c] = byo ? { main: left, periods: Math.max(periods - 1, 0), period_time: ck.per }
+                   : { main: left, periods: ck.per && !ck.fischer ? ck.periods : 0, period_time: !ck.fischer ? ck.per : 0 };
+    }
+    return out;
+  }
+
+  // ---------- sending ----------
+  async sendTime() {
+    const mine = this.clocks[this.me].word(this.me === "black");
+    const theirs = this.clocks[this.opp_color].word(this.opp_color === "black");
+    await this.s.send(P.TIME, be([this.room, 2], [this.owner, 1], [1, 1], [mine, 4], [theirs, 4]));
+  }
+
+  async play(x: number, y: number) {
+    if (this.phase !== "play") throw new Error("The game isn't in play");
+    if (this.expired) throw new Error("Your time ran out");
+    if (this.sending) throw new Error("Your last move is still being sent");
+    if (this.toMove() !== this.me) throw new Error("It's your opponent's turn");
+    this.sending = true;              // claim the turn before any network wait, so a second tap can't send too
+    try { await this.doPlay(x, y); } finally { this.sending = false; }
+  }
+
+  private async doPlay(x: number, y: number) {
+    const c = this.me === "black" ? 1 : 2;
+    if (x >= 0) { const err = this.board.copy().play(x, y, c); if (err) throw new Error(err); }
+    if (!this.clocks[this.me].stop()) { this.expired = true; throw new Error("Your time ran out"); }
+    const seq = this.seq + 1;
+    try {
+      if (x >= 0) {
+        const data = ((c === 1 ? 0 : 1) << 15) | 1024 | ((x & 31) << 5) | (y & 31);
+        // as the Tygem client does: the number of moves so far, and the next gibo line number
+        await this.s.send(P.MOVE_EX, be([this.room, 2], [data, 2], [this.s.unique.get(this.room) ?? 0, 4], [this.moves.length, 2], [seq, 2]));
+      } else {
+        await this.s.send(P.MOVE, cat(be([this.room, 2], [this.owner, 1], [1, 1], [this.s.unique.get(this.room) ?? 0, 4], [this.moves.length, 2], [0, 2]),
+                                      utf8(`SKI 0 ${seq}\n`), new Uint8Array(1)));
+      }
+      this.seq = seq;
+    } catch (e) {
+      this.clocks[this.me].run();     // nothing went out: it's still your turn
+      throw e;
+    }
+    if (x >= 0) this.board.play(x, y, c);
+    else {
+      try { await this.s.send(P.PASS, this.cvn(this.opp)); }
+      catch (e) { this.s.log(`Tygem game ${this.room}: pass notice not sent: ${errText(e)}`); }
+      this.board.ko = null;
+    }
+    this.moves.push([x, y]);
+    this.clocks[this.opp_color].run();
+    await this.sendTime();
+    await this.s.push(this);
+    if (this.lastTwoPasses()) await this.startCounting();
+  }
+
+  cvn(who: Person, response = 0, subcmd = 0, zipcnt = 0, broad = 1): Uint8Array {
+    return cat(be([this.room, 2], [this.owner, 1], [broad, 1]), who.block(), be([response, 1], [subcmd, 1], [zipcnt, 2]));
+  }
+
+  async resign() {
+    if (this.phase !== "play" && this.phase !== "stone removal") throw new Error("The game is over");
+    await this.s.send(P.LOSE, this.cvn(this.opp));
+    this.phase = "ending";
+    await this.s.push(this);
+    this.fallbackDone(this.opp_color, "resignation", 10000);
+  }
+
+  /** If the other client never reports the result, report it ourselves (as the Tygem app does). */
+  fallbackDone(winner: string, how: string, afterMs: number) {
+    this.later(afterMs, async () => { if (this.phase !== "finished") await this.sendDone(winner, how); });
+  }
+
+  async sendDone(winner: string | null, how: string, margin = 0) {
+    if (this.doneSent) return;
+    this.doneSent = true;
+    try {
+      const code = how === "resignation" ? WIN[`${winner}_resign`] : how === "time" ? WIN[`${winner}_time`]
+                 : winner === null ? WIN.draw : WIN[winner];
+      const w = winner === this.me ? this.s.me! : this.opp;
+      const wt = this.clocks.white.word(false), bt = this.clocks.black.word(true);
+      await this.s.send(P.DONE, cat(be([this.room, 2], [this.owner, 1], [1, 1]), w.raw, Uint8Array.from([w.geuk]),
+        be([code, 1], [0, 1], [Math.round(margin * 10), 2], [this.moves.length, 2], [w.scode, 1], [0, 1], [wt, 4], [bt, 4])));
+    } catch (e) {
+      this.doneSent = false;          // didn't go out: a later notice or the fallback can try again
+      throw e;
+    }
+  }
+
+  // ---------- requests: undo, draw, counting; chat ----------
+  private colourNo(c: string) { return c === "black" ? 1 : 2; }
+  private mineReq() { return { role: this.me, by: this.s.me?.nick ?? null, state: "asked" }; }
+  private theirReq() { return { role: this.opp_color, by: this.opp.nick, state: "asked" }; }
+  private async userInd(subcmd: number, response = 0) { await this.s.send(P.USER_IND, this.cvn(this.opp, response, subcmd, 0, 0)); }
+
+  /** Take back moves until one of colour col is gone (Tygem's WIT), then rebuild the board. */
+  takeBack(col: string) {
+    while (this.moves.length) {
+      const i = this.moves.length - 1;
+      this.moves.pop();
+      if (this.colourAt(i) === col) break;
+    }
+    this.board = this.freshBoard();
+    this.moves.forEach(([x, y], i) => { if (x >= 0) this.board.play(x, y, this.colourAt(i) === "black" ? 1 : 2); else this.board.ko = null; });
+    for (const c of Object.values(this.clocks)) c.stop();
+    this.clocks[this.toMove()].run();
+  }
+
+  /** The WIT line that tells the other client and the server's record which moves come off; sent before taking them
+   *  back. Like every gibo line it takes the next line number (so numbers keep counting up after an undo). */
+  private async sendWit(col: string) {
+    const seq = this.seq + 1;
+    await this.s.send(P.MOVE, cat(be([this.room, 2], [this.owner, 1], [1, 1], [this.s.unique.get(this.room) ?? 0, 4], [this.moves.length, 2], [0, 2]),
+                                  utf8(`WIT 0 ${seq} ${this.colourNo(col)} \n`), new Uint8Array(1)));
+    this.seq = seq;
+  }
+
+  async requestUndo() {
+    if (this.phase !== "play") throw new Error("The game isn't in play");
+    if (!this.moves.some((_, i) => this.colourAt(i) === this.me)) throw new Error("You haven't played a move yet");
+    if (this.undo) throw new Error("There's already an undo request open");
+    await this.userInd(CHILD_WITHDRAW_REQ);
+    this.undo = this.mineReq(); this.undoApplied = false;
+    await this.s.ev(this, "undo", { undo: this.undo });
+  }
+
+  async answerUndo(yes: boolean) {
+    if (!this.undo || this.undo.role === this.me) throw new Error("No undo request to answer");
+    await this.userInd(CHILD_WITHDRAW_RSP, yes ? 1 : 0);
+    this.undo = null;
+    await this.s.ev(this, "undo", { undo: null });
+    if (yes) {                       // the one who allows it takes the moves back and tells everyone (as the Tygem app does)
+      try { await this.sendWit(this.opp_color); } catch (e) { this.s.log(`Tygem game ${this.room}: WIT not sent: ${errText(e)}`); }
+      this.takeBack(this.opp_color);
+      await this.sendTime().catch(() => {});
+      await this.s.push(this);
+    }
+  }
+
+  /** The opponent answered our undo request. On a yes their client sends the WIT; if it doesn't come, apply it ourselves. */
+  async onUndoAnswer(yes: boolean) {
+    if (!this.undo || this.undo.role !== this.me) return;
+    if (!yes) { this.undo = null; await this.s.ev(this, "undo", { undo: null }); await this.s.notice(`${this.opp.nick} declined the undo`); return; }
+    this.later(2500, async () => {
+      if (this.undo?.role === this.me && !this.undoApplied) { await this.sendWit(this.me).catch(() => {}); await this.applyWit(this.me); }
+    });
+  }
+
+  async applyWit(col: string) {
+    if (this.phase !== "play") return;
+    if (col === this.me && this.undo?.role === this.me) { this.undoApplied = true; this.undo = null; await this.s.ev(this, "undo", { undo: null }); }
+    this.takeBack(col);
+    await this.s.push(this);
+  }
+
+  async requestDraw() {
+    if (this.phase !== "play") throw new Error("The game isn't in play");
+    if (this.draw) throw new Error("There's already a draw offer open");
+    await this.userInd(CHILD_EQUAL_REQ);
+    this.draw = this.mineReq();
+    await this.s.ev(this, "draw", { draw: this.draw });
+  }
+
+  async answerDraw(yes: boolean) {
+    if (!this.draw || this.draw.role === this.me) throw new Error("No draw offer to answer");
+    await this.userInd(CHILD_EQUAL_RSP, yes ? 1 : 0);
+    this.draw = null;
+    await this.s.ev(this, "draw", { draw: null });
+    if (yes) this.later(10000, async () => { if (this.phase !== "finished") await this.sendDone(null, ""); });   // the one who asked reports it
+  }
+
+  async onDrawAnswer(yes: boolean) {
+    if (!this.draw || this.draw.role !== this.me) return;
+    this.draw = null;
+    await this.s.ev(this, "draw", { draw: null, declined: !yes });
+    if (yes) { this.phase = "ending"; await this.sendDone(null, ""); await this.s.push(this); }
+  }
+
+  async requestCount() {
+    if (this.phase !== "play") throw new Error("The game isn't in play");
+    if (this.count) throw new Error("You've already asked");
+    const enough = ({ 9: 10, 13: 50 } as Json)[this.n] ?? 100;
+    if (this.moves.length < enough) throw new Error(`Tygem counts only after ${enough} moves on ${this.n}×${this.n} (or two passes in a row)`);
+    await this.s.send(P.DEAD_REQ, this.cvn(this.opp));
+    this.count = this.mineReq();
+    await this.s.ev(this, "count", { count: this.count });
+  }
+
+  async answerCount(yes: boolean) {
+    if (!this.count || this.count.role === this.me) throw new Error("Nothing to answer");
+    await this.s.send(P.DEAD_RSP, this.cvn(this.opp, yes ? 1 : 0));
+    this.count = null;
+    await this.s.ev(this, "count", { count: null });
+    if (yes) await this.startCounting();
+  }
+
+  async onCountAnswer(yes: boolean) {
+    const was = this.count;
+    this.count = null;
+    if (was) await this.s.ev(this, "count", { count: null, declined: !yes });
+    if (yes) await this.startCounting();
+    else if (was) await this.s.notice(`${this.opp.nick} wants to keep playing`);
+  }
+
+  async rejectScore() {
+    if (this.phase !== "stone removal") throw new Error("Not counting");
+    await this.userInd(CHILD_RESULT_RSP, 0);
+    await this.backToPlay("You didn't accept the count — play continues");
+  }
+
+  async sendChat(text: string) {
+    const me = this.s.me!;
+    const body = utf8(String(me.scode).slice(-1) + text);
+    if ([...text].some((ch) => ch.charCodeAt(0) > 0x7f) && [0, 1, 2, 4, 5, 6].includes(me.scode))
+      throw new Error("ConnorGo can send Tygem chat in English letters only for now");
+    const o = this.opp;
+    await this.s.send(P.TALK_GAME, cat(be([this.room, 2], [this.owner, 1], [1, 1]), o.raw, Uint8Array.from([o.geuk]),
+      me.raw, Uint8Array.from([me.geuk]), pad(utf8(me.nick), 10), Uint8Array.from([0, me.scode]), pad(utf8(o.nick), 10),
+      Uint8Array.from([0, o.scode]), be([0, 4], [body.length + 1, 2], [0, 1], [0, 1]), body, new Uint8Array(1)));
+    await this.addChat({ user: me.nick, text, mine: true, t: Date.now() });
+  }
+
+  async addChat(line: Json) {
+    this.chat.push(line);
+    if (this.chat.length > 200) this.chat.splice(0, this.chat.length - 200);
+    await this.s.ev(this, "chat", { line });
+  }
+
+  // ---------- counting ----------
+  async startCounting() {
+    if (this.phase !== "play") return;
+    this.phase = "stone removal";
+    for (const c of Object.values(this.clocks)) c.stop();
+    this.resultMine = this.resultPartner = null;
+    if (this.host) { await this.process(START_DEADSTONE, 1); await this.process(SHOW_AUTOGEGA, 1); }
+    await this.s.push(this);
+  }
+
+  async process(progress: number, result: number) {
+    const white = this.me === "white";
+    const mine = this.clocks[this.me].word(!white), theirs = this.clocks[this.opp_color].word(white);
+    const [wt, bt] = white ? [mine, theirs] : [theirs, mine];
+    await this.s.send(P.STORE_INFO, cat(be([this.room, 2], [TYPE_PROCESS, 1], [1, 1]),
+                                        be([progress, 1], [white ? 2 : 1, 1], [result, 1], [0, 1], [wt, 4], [bt, 4])));
+  }
+
+  toggleDead(x: number, y: number) {
+    if (this.phase !== "stone removal") throw new Error("Not counting yet");
+    if (!(x >= 0 && x < this.n && y >= 0 && y < this.n)) throw new Error("That point isn't on the board");
+    if (this.resultMine) throw new Error("You've already accepted this count — reject it first to change the dead stones");
+    if (!this.board.b[y][x]) throw new Error("Tap a stone");
+    const [g] = this.board.group(x, y);
+    if (this.removed.has(`${x},${y}`)) for (const key of g.keys()) this.removed.delete(key);
+    else for (const [key, p] of g) this.removed.set(key, p);
+  }
+
+  async acceptScore() {
+    if (this.phase !== "stone removal") throw new Error("Not counting yet");
+    this.score = this.board.score(this.removed.values(), this.komi);
+    this.resultMine = true;
+    await this.process(this.me === "white" ? WHITE_RESULT : BLACK_RESULT, 1);
+    await this.s.send(P.USER_IND, this.cvn(this.opp, 1, CHILD_RESULT_RSP, 0, 0));
+    await this.checkBoth();
+    this.countFallback();
+  }
+
+  /** If the other client never confirms or reports, report our count so the game doesn't hang. */
+  countFallback() {
+    this.later(45000, async () => {
+      if (this.phase === "stone removal" && this.resultMine) {
+        const diff = this.score.black - this.score.white;
+        await this.sendDone(diff === 0 ? null : diff > 0 ? "black" : "white", "score", Math.abs(diff));
+      }
+    });
+  }
+
+  async checkBoth() {
+    if (this.resultMine && this.resultPartner && this.phase === "stone removal") {
+      await sleep(this.s.checkBothDelayMs);   // usually the other client's DONE_IND arrives first; it decides
+      if (this.phase === "stone removal" && this.resultMine && this.resultPartner) {
+        const s = this.score || this.board.score(this.removed.values(), this.komi);
+        const diff = s.black - s.white;
+        await this.sendDone(diff === 0 ? null : diff > 0 ? "black" : "white", "score", Math.abs(diff));
+      }
+    }
+  }
+
+  async backToPlay(why: string) {
+    this.phase = "play";
+    this.count = null;
+    this.removed = new Map();
+    this.resultMine = this.resultPartner = null;
+    this.clocks[this.toMove()].run();
+    await this.s.notice(why);
+    await this.s.push(this);
+  }
+
+  /** Report the opponent's time loss (3 s grace for lag). */
+  async clockTick() {
+    if (!["play", "stone removal", "ending"].includes(this.phase)) { this.stopWatch(); return; }
+    if (this.phase !== "play") return;
+    const ck = this.clocks[this.opp_color];
+    if (this.toMove() === this.opp_color && ck.start) {
+      const [, , out] = ck.left(now() - 3);
+      if (out) {
+        this.phase = "ending";
+        await this.sendDone(this.me, "time").catch(() => {});
+        void this.s.push(this);
+      }
+    }
+  }
+
+  // ---------- receiving ----------
+  /** col 1 = black, 2 = white; seq = the gibo line number (first move = 2; an undo also takes a number); x < 0 = pass */
+  async onMove(seq: number, col: number, x: number, y: number) {
+    if (this.phase !== "play" && this.phase !== "stone removal") return;
+    const colour = col === 1 ? "black" : "white";
+    if (colour === this.me) return;                // our own move echoed
+    if (seq && seq <= this.seq) return;            // a repeat
+    if (seq) this.seq = seq;
+    if (this.phase === "stone removal") await this.backToPlay("Your opponent played on — counting cancelled");
+    if (this.undo && this.undo.role === this.me) { this.undo = null; await this.s.ev(this, "undo", { undo: null }); }
+    this.clocks[colour].stop();
+    if (x >= 0) {
+      const err = this.board.play(x, y, col);
+      if (err) {
+        // ConnorGo's board and Tygem's disagree: playing on would show a wrong board and count it wrong
+        this.s.log(`Tygem game ${this.room}: opponent move ${x},${y} rejected locally: ${err}`);
+        await this.s.notice("ConnorGo lost track of this Tygem board — please finish the game in the Tygem app");
+        this.phase = "finished"; this.outcome = "board out of sync — see the Tygem app"; this.winner = null;
+        this.stopWatch();
+        await this.s.push(this);
+        return;
+      }
+    } else this.board.ko = null;
+    this.moves.push([x, y]);
+    this.clocks[this.me].run();
+    await this.s.push(this);
+    if (this.lastTwoPasses()) await this.startCounting();
+  }
+
+  /** TIME_IND from the opponent: their clock (we keep our own). */
+  onTime(w1: number, w2: number) {
+    const t = now();
+    for (const w of [w1, w2]) {
+      const [secs, periods, byo, black] = decTime(w);
+      const colour = black ? "black" : "white";
+      if (colour === this.me) continue;
+      const c = this.clocks[colour];
+      if (byo) { c.main = 0; c.periods = Math.max(periods, 1); if (c.start) c.start = t - Math.max(0, c.per - secs); }
+      else { c.main = secs; if (c.start) c.start = t; }
+    }
+  }
+
+  async onDone(response: number, zipcnt: number) {
+    let [winner, how] = RESULTS[response] ?? [null, ""];
+    if (response === 0 || response === 1) how = zipcnt ? `${fmtG(zipcnt / 10)} points` : "points";
+    // Tygem's count is the result; drop ConnorGo's own breakdown if it came out differently
+    if ((response === 0 || response === 1) && this.score && Math.abs(Math.abs(this.score.black - this.score.white) - zipcnt / 10) > 0.01) this.score = null;
+    this.phase = "finished"; this.winner = winner; this.outcome = how || (winner ? "" : "draw");
+    this.undo = this.draw = this.count = null;
+    for (const c of Object.values(this.clocks)) c.start = null;
+    this.stopWatch();
+    await this.s.push(this);
+  }
+
+  /** The opponent resigned: the winner reports the result. */
+  async onLose() {
+    if (this.phase === "finished") return;
+    this.phase = "ending";
+    await this.sendDone(this.me, "resignation");
+    await this.s.push(this);
+  }
+}
+
+export class PlaySession {
+  ws: WebSocketConn | null = null;
+  key = 0;
+  ready: Deferred<boolean> | null = null;
+  running = false;
+  me: Person | null = null;
+  meId = "";
+  users = new Map<string, Json>();
+  requests = new Map<string, Json>();
+  offers = new Map<string, Json>();
+  /** players looked up by id (find) who may not be in the room's player list */
+  found = new Map<string, Person>();
+  /** working servers (index -> ws url) and our connections to them */
+  workers = new Map<number, string>();
+  links = new Map<number, WorkerLink>();
+  loginKey = new Uint8Array(4);
+  loginId = "";
+  /** room -> the colour we accepted in the host's settings */
+  agreedColour = new Map<number, string>();
+  fixedSize = 19;
+  outgoing = new Map<string, Json>();
+  fixed: string | null = null;
+  pendingSettings = new Map<number, Json>();
+  unique = new Map<number, number>();
+  hostRooms = new Set<number>();
+  /** finished games' rooms we've left */
+  leftRooms = new Set<number>();
+  joined = new Map<number, Deferred<boolean>>();
+  games = new Map<number, HumanGame>();
+  lastUse = now();
+  error: string | null = null;
+  infoWait: Deferred<Uint8Array> | null = null;
+  findWait: Deferred<Uint8Array> | null = null;
+  creating: string | null = null;
+  creatingT = 0;
+  checkBothDelayMs = 1500;
+  offerWaitMs = 20000;
+  private findLock = new Mutex();
+  private idleTimer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(readonly o: PlayOwner) {}
+
+  get online(): boolean { return this.ws !== null && this.me !== null; }
+  log(m: string) { this.o.hub.platform.log.info(m); }
+
+  // ---------- connection ----------
+  async ensure() {
+    this.lastUse = now();
+    if (this.online) return;
+    if (!this.running) {
+      this.error = null;
+      this.ready = new Deferred<boolean>();
+      void this.run();
+    }
+    try { await withTimeout(this.ready!.promise, 15000, "timeout"); }
+    catch (e) { throw errText(e) === "timeout" ? new Error("Tygem didn't sign you in") : e; }
+  }
+
+  platformWs(url: string) { return this.o.hub.platform.ws.connect(url, { Origin: "http://localhost" }); }
+  linkClosed(l: WorkerLink) { if (this.links.get(l.idx) === l) this.links.delete(l.idx); }
+
+  async send(cmd: number, body: Uint8Array = new Uint8Array()) {
+    const at = roomAt(cmd);
+    if (ROOM_CMDS.has(cmd) && body.length >= at + 2 && ((body[at] << 8) | body[at + 1]) >= MODE_GAMEROOMNO) {
+      // a room on a working server: its own connection, its own room number
+      const room = (body[at] << 8) | body[at + 1], idx = Math.floor(room / MODE_GAMEROOMNO);
+      const url = this.workers.get(idx);
+      if (!url) throw new Error(`That Tygem room is on a server ConnorGo doesn't know (${idx})`);
+      let l = this.links.get(idx);
+      if (!l) { l = new WorkerLink(this, idx, url); this.links.set(idx, l); }
+      const b = body.slice();
+      b[at] = ((room % MODE_GAMEROOMNO) >> 8) & 255; b[at + 1] = (room % MODE_GAMEROOMNO) & 255;
+      this.o.hub.gamelog.writeActions({ server: this.o.name, op: "tygem_out", worker: idx, cmd, hex: hex(b.slice(0, 240)) });
+      await l.send(cmd, b);
+      return;
+    }
+    if (cmd === P.LOGIN_REQ) this.o.hub.gamelog.writeActions({ server: this.o.name, op: "tygem_out", cmd, hex: "(login: not logged)" });
+    else if (cmd !== P.PONG) this.o.hub.gamelog.writeActions({ server: this.o.name, op: "tygem_out", cmd, hex: hex(body.slice(0, 240)) });
+    if (!this.ws?.sendBinary) throw new Error("Not connected to Tygem");
+    this.ws.sendBinary(addCrc(cat(be([4 + body.length, 2], [19, 1], [cmd, 1]), body), this.key));
+  }
+
+  async run() {
+    this.running = true;
+    const cred = await this.o.readCred();
+    try {
+      if (!cred) throw new Error("Save your Tygem login first (My games → Manage logins)");
+      const ws = await withTimeout(this.o.hub.platform.ws.connect(PLAY_URL, { Origin: "http://localhost" }), 10000, "Tygem didn't answer");
+      if (!ws.onBinary || !ws.sendBinary) throw new Error("this device can't send binary WebSocket messages");
+      this.ws = ws; this.key = 0;
+      const split = new PacketSplitter();
+      let queue: Promise<void> = Promise.resolve();
+      const closed = new Promise<string>((r) => ws.onClose(r));
+      ws.onMessage(() => ws.close());
+      ws.onBinary((data) => {
+        for (const pk of split.push(data)) {
+          queue = queue.then(async () => {
+            try { await this.onPacket(pk[3], pk); } catch (e) { this.o.hub.platform.log.error(`Tygem play packet ${pk[3]}`, e); }
+          });
+        }
+      });
+      await this.send(P.LOGIN_REQ, loginBody(cred[0], cred[1]));
+      this.idleTimer = setInterval(() => {
+        const busy = [...this.games.values()].some((g) => ["play", "stone removal", "ending"].includes(g.phase));
+        if (!busy && !this.outgoing.size && now() - this.lastUse > 20 * 60) { this.log("Tygem play session idle: signing out"); ws.close(); }
+      }, 60000);
+      await closed;
+      await queue;
+    } catch (e) {
+      this.error = errText(e);
+      this.log(`Tygem play session: ${this.error}`);
+    } finally {
+      if (this.idleTimer) clearInterval(this.idleTimer);
+      this.ws = null; this.me = null; this.running = false;
+      this.ready?.reject(new Error(this.error || "Tygem closed the connection"));
+      for (const g of this.games.values()) {
+        if (["play", "stone removal", "ending"].includes(g.phase)) {
+          // ConnorGo can't rejoin a Tygem room, so end it here; Tygem decides the real result
+          g.phase = "finished"; g.outcome = "connection lost — see the Tygem app for the result"; g.winner = null;
+          g.stopWatch();
+          await this.notice("Lost the connection to Tygem during your game. ConnorGo can't rejoin it: finish it in the Tygem app if it's still going");
+          await this.push(g).catch(() => {});
+        }
+      }
+      await this.o.hub.broadcast(this.o.seeksMsg());
+    }
+  }
+
+  async close() { this.ws?.close(); }
+
+  /** FIND_REQ 163 (id[15] geuk) -> FIND_RSP 72: is this player online, and where. */
+  find(uid: string): Promise<Json> {
+    return this.findLock.run(async () => {           // replies don't say whom they're about: one lookup at a time
+      this.findWait = new Deferred<Uint8Array>();
+      await this.send(163, cat(pad(utf8(uid), 15), new Uint8Array(1)));
+      let d: Uint8Array;
+      try { d = await withTimeout(this.findWait.promise, 8000, "Tygem didn't answer"); } finally { this.findWait = null; }
+      const nick = tygemText(d.slice(20, 30));
+      if (nick && d[19]) this.found.set(uid, new Person(d.slice(4, 19), d[19], nick, d[31]));
+      return { id: textSc(d.slice(4, 19), d[31]), rank: tygemRank(d[19]), nick, pos: d[32], hex: hex(d.slice(4, 80)) };
+    });
+  }
+
+  /** USERINFO_RSP for my account over this session (the profile while we're online). */
+  async userinfo(): Promise<Uint8Array> {
+    this.infoWait = new Deferred<Uint8Array>();
+    await this.send(P.USERINFO_REQ, cat(pad(utf8(this.me!.nick), 15), new Uint8Array(1)));
+    return withTimeout(this.infoWait.promise, 10000, "Tygem didn't answer");
+  }
+
+  // ---------- packets ----------
+  async onPacket(cmd: number, d: Uint8Array) {
+    if (![P.PING, P.WHO_EVENT, P.WHO_RSP, P.USER_WHO_RSP].includes(cmd))
+      this.o.hub.gamelog.writeActions({ server: this.o.name, op: "tygem_in", cmd, hex: hex(d.slice(4, 240)) });
+    if (cmd === P.LOGIN_RSP) {
+      if (d[4] !== 1) {
+        this.error = d[5] === 255 ? "you're signed in to Tygem somewhere else (the Tygem app?) — Tygem allows one sign-in"
+                                  : `Tygem refused the login (reason ${d[5]})`;
+        this.ws?.close();
+        return;
+      }
+      this.key = u32le(d, 8);
+      this.loginKey = d.slice(8, 12);
+      this.loginId = (await this.o.readCred())?.[0] ?? "";
+      this.o.setAccount(true, null);
+    } else if (cmd === P.PING) {
+      await this.send(P.PONG, be([pongValue(u32(d, 4)), 4]));
+    } else if (cmd === P.SINFO && this.me === null) {
+      const cred = await this.o.readCred();
+      await this.send(P.USERINFO_REQ, cat(pad(utf8(cred ? cred[0] : ""), 15), new Uint8Array(1)));
+    } else if (cmd === P.USERINFO_RSP) {
+      const nick = tygemText(d.slice(20, 30));
+      if (this.me === null) {
+        this.me = new Person(d.slice(4, 19), d[19], nick, d[31]);
+        this.meId = tygemText(d.slice(4, 19));
+        await this.send(P.WHO_REQ);
+        // type 1 = a grade range (the plain WHO list only has the first 100 people)
+        await this.send(P.USER_WHO_REQ, Uint8Array.from([0, 1, Math.max(0, this.me.geuk - 6), Math.min(40, this.me.geuk + 6)]));
+        this.ready?.resolve(true);
+      }
+      this.infoWait?.resolve(d);
+    } else if (cmd === P.WHO_RSP || cmd === P.WHO_EVENT || cmd === P.USER_WHO_RSP) {
+      const n = u16(d, 4);
+      let q = 8 + (cmd === P.USER_WHO_RSP ? 4 : 0);
+      for (let i = 0; i < n; i++) {
+        if (q + 20 > d.length) break;
+        if (d[q] === 0 && q + 56 <= d.length) {
+          const e = d.slice(q, q + 56);
+          const nick = tygemText(e.slice(20, 30));
+          const person = new Person(e.slice(4, 19), e[19], nick, e[31]);
+          this.users.set(nick, { nick, name: textSc(e.slice(4, 19), e[31]), geuk: e[19], rank: tygemRank(e[19]),
+                                 win: u32(e, 36), lose: u32(e, 40), pos: e[53], platform: e[54], person });
+          q += 56;
+        } else {
+          const raw = pad(d.slice(q + 4, q + 19), 15);
+          for (const [k, u] of [...this.users]) if (eq(u.person.raw, raw)) this.users.delete(k);
+          q += 20;
+        }
+      }
+      if (cmd !== P.WHO_EVENT) await this.o.hub.broadcast(this.o.seeksMsg());
+    } else if (cmd === 72) {
+      this.findWait?.resolve(d);
+    } else if (cmd === P.SERVER_NOTIFY) {
+      // type, value, size u16, then for WORKINGINFO: count, 3 bytes, entries of idx u8, x u8, port u16, ip[4], domain flag,
+      // 3 bytes, domain[64]; the game port is port + 100
+      if (d[4] === WORKINGINFO && d.length >= 12) {
+        const n = d[8];
+        for (let i = 0, p = 12; i < n && p + 12 <= d.length; i++, p += 76) {
+          const port = u16(d, p + 2) + 100, ip = `${d[p + 4]}.${d[p + 5]}.${d[p + 6]}.${d[p + 7]}`;
+          this.workers.set(d[p], `ws://${ip}:${port}`);
+        }
+        this.log(`Tygem working servers: ${[...this.workers].map(([k, v]) => `${k}=${v}`).join(", ")}`);
+      }
+    } else if (cmd === P.INVITE_REQ) {
+      await this.onInvite(d);
+    } else if (cmd === P.INVITE_RSP) {
+      await this.onInviteRsp(d);
+    } else if (cmd === P.CREATE_RSP) {
+      const room = d.length >= 6 ? u16(d, 4) : 0, bok = d.length >= 7 ? d[6] : 0, uid = d.length >= 12 ? u32(d, 8) : 0;
+      const who = this.creating;
+      this.creating = null;                          // the room is for this player
+      if (bok !== 1) { await this.notice("Tygem couldn't create the game room"); this.fixed = null; return; }
+      this.unique.set(room, uid);
+      this.hostRooms.add(room);
+      const opp = this.outgoing.get(who || this.fixed || "");
+      if (!opp) { await this.send(P.UNJOIN_REQ, be([room, 2], [0, 1], [0, 1])); return; }
+      this.pendingSettings.set(room, opp);
+      this.joined.set(room, new Deferred<boolean>());
+      await this.send(101, be([room, 2], [0, 1], [0, 1]));          // GAME_WHO_REQ: who is in my room
+      await this.send(P.INVITE_REQ, this.inviteBody(opp.person, POS_GAMEJOIN, room));
+      void this.offerSettingsSoon(room);
+    } else if (cmd === P.JOIN_RSP) {
+      const room = u16(d, 4), bok = d[6];
+      if (bok === 1) {
+        this.unique.set(room, u32(d, 4 + 4 + 15 + 1 + 10 + 2));
+        await this.send(101, be([room, 2], [0, 1], [0, 1]));
+      } else {
+        // seen with players in the Tygem Pro app: their room is on another Tygem server, so the number points elsewhere
+        await this.notice(bok === 2 ? "Couldn't join their game room — they're probably on a different Tygem server (the Tygem Pro app uses its own). Players in Tygem Lite or the Tygem website can play you."
+                                    : `Couldn't join the game room (code ${bok})`);
+        this.fixed = null;
+      }
+    } else if (cmd === 102 || cmd === 103) {         // GAME_WHO_RSP / _EVENT_RSP
+      const room = u16(d, 4);
+      const out = this.pendingSettings.get(room), ev = this.joined.get(room);
+      if (out && ev && includes(d, rstripNul(out.person.raw))) {
+        if (d.length > 12 && d[12] === 1 && cmd === 103) {     // entry mode 1: they left my room
+          this.pendingSettings.delete(room);
+          this.outgoing.delete(out.person.nick);
+          this.fixed = null;
+          await this.notice(`${out.person.nick} left the game room`);
+          await this.send(P.UNJOIN_REQ, be([room, 2], [0, 1], [0, 1]));
+          await this.o.hub.broadcast(this.o.seeksMsg());
+        } else ev.resolve(true);
+      }
+    } else if (cmd === P.MATCH_REQ) await this.onMatchReq(d);
+    else if (cmd === P.MATCH_RSP) await this.onMatchRsp(d);
+    else if (cmd === P.MATCH_IND) await this.onMatchInd(d);
+    else {
+      const room = d.length >= 6 ? u16(d, 4) : -1;
+      const g = this.games.get(room);
+      if (!g) return;
+      if (cmd === P.MOVE_EX) {
+        // the gibo number is what the Tygem client itself goes by (first move = 2)
+        const data = u16(d, 6), cnt = u16(d, 12), seq = u16(d, 14);
+        await g.onMove(seq || (cnt + 2), data >> 15 ? 2 : 1, (data >> 5) & 31, data & 31);
+      } else if (cmd === P.MOVE) {
+        const nul = d.indexOf(0, 16);
+        const text = String.fromCharCode(...d.slice(16, nul < 0 ? d.length : nul));
+        for (const line of text.split(/\r\n|\r|\n/)) {
+          const parts = line.split(/\s+/).filter(Boolean);
+          if (parts.length >= 6 && parts[0] === "STO") await g.onMove(parseInt(parts[2], 10), parseInt(parts[3], 10), parseInt(parts[4], 10), parseInt(parts[5], 10));
+          else if (parts.length >= 3 && parts[0] === "SKI" && d[6] !== g.owner) await g.onMove(parseInt(parts[2], 10), g.opp_color === "black" ? 1 : 2, -1, -1);
+          else if (parts.length >= 4 && parts[0] === "WIT" && d[6] !== g.owner) {
+            const n = parseInt(parts[2], 10);
+            if (n) g.seq = n;
+            await g.applyWit(parts[3] === "1" ? "black" : "white");
+          }
+        }
+      } else if (cmd === P.TIME) {
+        if (d[6] !== g.owner) { g.onTime(u32(d, 8), u32(d, 12)); await this.push(g, true); }
+      } else if (cmd === P.LOSE) {
+        if (d[6] !== g.owner) await g.onLose();
+      } else if (cmd === P.DONE) {
+        const p = 8 + 15;
+        await g.onDone(d[p + 1], u16(d, p + 3));
+        await this.o.refreshOverview();
+      } else if (cmd === P.DEAD_REQ) {
+        if (d[6] !== g.owner) {
+          const enough = ({ 9: 10, 13: 50 } as Json)[g.n] ?? 100;     // Tygem's own minimum moves before counting
+          const ok = g.phase === "play" && (g.lastTwoPasses() || g.moves.length >= enough);
+          if (ok) { g.count = { role: g.opp_color, by: g.opp.nick, state: "asked" }; await this.ev(g, "count", { count: g.count }); }
+          else {
+            await this.send(P.DEAD_RSP, g.cvn(g.opp, 0));
+            await this.notice(`${g.opp.nick} asked to count — too early for Tygem (${enough} moves), so ConnorGo said not yet`);
+          }
+        }
+      } else if (cmd === P.DEAD_RSP) {
+        if (d[6] !== g.owner) await g.onCountAnswer(d[36] === 1);
+      } else if (cmd === P.USER_IND) {
+        if (d[6] === g.owner) return;
+        const response = d[36], subcmd = d[37];
+        if (subcmd === CHILD_RESULT_RSP) {
+          if (response === 1) { g.resultPartner = true; await g.checkBoth(); }
+          else await g.backToPlay(`${g.opp.nick} didn't agree with the count — play continues`);
+        } else if (subcmd === CHILD_WITHDRAW_REQ || subcmd === CHILD_EQUAL_REQ) {
+          if (g.phase !== "play") { await this.send(P.USER_IND, g.cvn(g.opp, 0, subcmd + 1, 0, 0)); return; }
+          const req = { role: g.opp_color, by: g.opp.nick, state: "asked" };
+          if (subcmd === CHILD_WITHDRAW_REQ) { g.undo = req; await this.ev(g, "undo", { undo: req }); }
+          else { g.draw = req; await this.ev(g, "draw", { draw: req }); }
+        } else if (subcmd === CHILD_WITHDRAW_RSP) await g.onUndoAnswer(response === 1);
+        else if (subcmd === CHILD_EQUAL_RSP) await g.onDrawAnswer(response === 1);
+      } else if (cmd === P.TALK_GAME) {
+        // room, owner, flag, receiver id[15] geuk, sender id[15] geuk nick[10] x sCode, receiver nick[10] x sCode,
+        // colour u32, text length u16, 2 bytes, text (its first character is the sender's text code)
+        if (d.length < 72) return;
+        const sender = d.slice(24, 39), scode = d[51], n = u16(d, 68);
+        if (this.me && eq(pad(sender, 15), this.me.raw)) return;       // our own line coming back
+        const text = textSc(d.slice(72, 72 + n), scode).slice(1);
+        if (text) await g.addChat({ user: tygemText(d.slice(40, 50)), text, mine: false, t: Date.now() });
+      } else if (cmd === P.STORE_INFO) {
+        if (d[6] === TYPE_PROCESS && d.length >= 20) {
+          const progress = d[8], result = d[10];
+          if (progress === START_DEADSTONE && g.phase === "play") await g.startCounting();
+          else if ((progress === WHITE_RESULT || progress === BLACK_RESULT) && (progress === WHITE_RESULT) !== (g.me === "white") && result === 1) {
+            g.resultPartner = true;
+            await g.checkBoth();
+          }
+        }
+      }
+    }
+  }
+
+  // ---------- challenges ----------
+  inviteBody(to: Person, pos: number, room = 0): Uint8Array {
+    const me = this.me!;
+    return cat(to.raw, Uint8Array.from([to.geuk]), pad(utf8(to.nick), 10), Uint8Array.from([0, to.scode]),
+               me.raw, Uint8Array.from([me.geuk]), pad(utf8(me.nick), 10), Uint8Array.from([0, me.scode]),
+               be([pos, 1], [0, 1], [room, 2], [0, 4], [0, 4], [0, 4], [15, 1], [0, 1], [0, 2]));
+  }
+
+  parseInvite(d: Uint8Array): [Person, Person, string, number, number, number] {
+    const [to] = parsePerson(d, 4);
+    const [frm, frmName] = parsePerson(d, 32);
+    return [to, frm, frmName, d[60], d[61], u16(d, 62)];
+  }
+
+  async challenge(nick: string, settings: Json) {
+    await this.ensure();
+    let u = this.users.get(nick);
+    if (!u) {                          // not in this room's list: look the account up by name
+      await this.find(nick).catch(() => null);
+      const p = this.found.get(nick);
+      if (!p) throw new Error(`${nick} isn't online on Tygem (or isn't in the player list any more)`);
+      u = { nick: p.nick, person: p };
+    }
+    if ([...this.games.values()].some((g) => ["play", "stone removal", "ending"].includes(g.phase))) throw new Error("Finish your current Tygem game first");
+    const size = settings.size ?? 19;
+    if (!(size in POS_FOR_SIZE)) throw new Error("Tygem games are 19×19, 13×13 or 9×9");
+    this.outgoing.set(u.person.nick, { person: u.person, settings, t: now() });
+    await this.send(P.INVITE_REQ, this.inviteBody(u.person, POS_FOR_SIZE[size]));
+    await this.o.hub.broadcast(this.o.seeksMsg());
+  }
+
+  async onInvite(d: Uint8Array) {
+    const [, frm, name, pos, , room] = this.parseInvite(d);
+    if (pos === POS_GAMEJOIN) {           // "join my room": only from someone whose challenge we just accepted
+      if (this.fixed === frm.nick) await this.leaveFinished();
+      if (this.fixed === frm.nick) await this.send(P.JOIN_REQ, cat(be([room, 2], [0, 1], [0, 1]), new Uint8Array(12)));
+      return;
+    }
+    if (!(pos in SIZE_FOR_POS)) { await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, 11)); return; }   // REJECT_OTHERINVITE
+    if ([...this.games.values()].some((g) => ["play", "stone removal", "ending"].includes(g.phase))) {
+      await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, 10));    // REJECT_ONDAEKUK
+      return;
+    }
+    this.requests.set(frm.nick, { person: frm, pos, room, t: now(), name, rank: tygemRank(frm.geuk) });
+    await this.notice(`${frm.nick} (${tygemRank(frm.geuk)}) wants to play you (${SIZE_FOR_POS[pos]}×${SIZE_FOR_POS[pos]}) — answer in the Play tab within a few seconds`);
+    await this.o.hub.broadcast(this.o.seeksMsg());
+  }
+
+  rspBody(to: Person, pos: number, room: number, response: number): Uint8Array {
+    const body = this.inviteBody(to, pos, room);
+    body[57] = response;
+    return body;
+  }
+
+  async answer(nick: string, accept: boolean) {
+    const r = this.requests.get(nick);
+    this.requests.delete(nick);
+    if (!r) throw new Error("That request has expired");
+    if (accept) {
+      if (now() - r.t > 20) throw new Error("That request has expired");
+      this.fixed = nick;
+      this.fixedSize = SIZE_FOR_POS[r.pos] ?? 19;
+    }
+    await this.send(P.INVITE_RSP, this.rspBody(r.person, r.pos, r.room, accept ? 1 : 0));
+    await this.o.hub.broadcast(this.o.seeksMsg());
+  }
+
+  async onInviteRsp(d: Uint8Array) {
+    const [, frm, , , response] = this.parseInvite(d);
+    const out = this.outgoing.get(frm.nick);
+    if (!out) return;
+    if (response !== 1) {
+      this.outgoing.delete(frm.nick);
+      const why = ({ 0: "declined", 10: "is already playing", 11: "is busy with another request", 12: "doesn't take challenges",
+        13: "doesn't accept those settings", 14: "has blocked you", 19: "didn't answer", 15: "can't play: the game needs a fee", 20: "isn't on Tygem's Global server right now (the Tygem Pro app and Tygem's other servers can't be reached from here)", 21: "can't take more games right now" } as Json)[response] ?? `said no (${response})`;
+      await this.notice(`${frm.nick} ${why}`);
+      await this.o.hub.broadcast(this.o.seeksMsg());
+      return;
+    }
+    if (this.creating && this.creating !== frm.nick && now() - this.creatingT < 30) {
+      this.outgoing.delete(frm.nick);
+      await this.notice(`${frm.nick} also accepted, but you're already starting a game with ${this.creating}`);
+      return;
+    }
+    this.fixed = this.creating = frm.nick;
+    this.creatingT = now();
+    await this.leaveFinished();       // Tygem won't make a new room while we're still in a finished game's room
+    const size = out.settings.size ?? 19;
+    const setup = LINE_SETUP[size] ?? 0;
+    const userdef = ((0 | (setup << 8)) << 16) >>> 0;
+    await this.send(P.CREATE_REQ, cat(Uint8Array.from([0, setup]), new Uint8Array(12), Uint8Array.from([0, 255]), be([0, 2]),
+                                      Uint8Array.from([0, 0, 0, 0]), be([0, 2], [userdef, 4]), Uint8Array.from([0, 0, size, 0])));
+  }
+
+  /** A game still being played in this room (room numbers come round again, so a finished one doesn't count). */
+  liveGame(room: number) { const g = this.games.get(room); return !!g && g.phase !== "finished"; }
+
+  /** Leave the rooms of finished games (the game stays in the list). */
+  async leaveFinished() {
+    for (const [room, g] of this.games) {
+      if (g.phase !== "finished" || this.leftRooms.has(room)) continue;
+      this.leftRooms.add(room);
+      try { await this.send(P.UNJOIN_REQ, be([room, 2], [0, 1], [0, 1])); } catch (e) { this.log(`Tygem room ${room}: not left: ${errText(e)}`); }
+    }
+  }
+
+  /** As the room's host, send the settings once the other player is in; give up (and leave) if they never agree. */
+  async offerSettingsSoon(room: number) {
+    const ev = this.joined.get(room);
+    try { await withTimeout(ev!.promise, this.offerWaitMs, "never joined"); } catch { this.log(`Tygem room ${room}: partner never joined`); }
+    for (const wait of [30, 60]) {
+      if (this.liveGame(room) || !this.pendingSettings.has(room)) return;
+      await this.sendMatchReq(room);
+      for (let i = 0; i < wait; i++) {
+        await sleep(1000);
+        if (this.liveGame(room) || !this.pendingSettings.has(room)) return;
+      }
+    }
+    const out = this.pendingSettings.get(room);
+    this.pendingSettings.delete(room);
+    this.fixed = null;
+    if (out) {
+      this.outgoing.delete(out.person.nick);
+      await this.notice(`${out.person.nick} didn't start the game — room closed`);
+    }
+    await this.send(P.UNJOIN_REQ, be([room, 2], [0, 1], [0, 1]));
+    await this.o.hub.broadcast(this.o.seeksMsg());
+  }
+
+  matchBody(room: number, sender: Person, receiver: Person, st: Json, response = 0): Uint8Array {
+    const [main, per, cnt] = TIMES[st.time ?? "live"] ?? TIMES.live;
+    const color = st.color ?? "automatic";
+    // dolsel in the settings (MATCH_REQ / MATCH_RSP): 1 = the sender plays Black (checked against the Tygem app)
+    if (!("_dolsel" in st)) st._dolsel = color === "black" ? 1 : color === "white" ? 0 : (Math.random() < 0.5 ? 0 : 1);   // pick once
+    const dolsel = st._dolsel;
+    const kind = st.ranked ? 0 : 1;                  // UPDOWN (rated) / FRIEND
+    return cat(receiver.raw, Uint8Array.from([receiver.geuk]), sender.raw, Uint8Array.from([sender.geuk]),
+               be([room, 2], [main, 2], [per, 1], [cnt, 1], [0, 1], [0, 1], [dolsel, 1], [0, 1], [kind, 1], [response, 1]),
+               be([0, 4], [0, 4]), new Uint8Array(8),
+               pad(utf8(receiver.nick), 10), Uint8Array.from([0, receiver.scode]),
+               pad(utf8(sender.nick), 10), Uint8Array.from([0, sender.scode]),
+               be([0, 2], [0, 2], [0, 1], [15, 1], [15, 1], [0, 1], [0, 2], [0, 2], [0, 1], [0, 1], [0, 1], [0, 1], [0, 4]));
+  }
+
+  async sendMatchReq(room: number) {
+    const out = this.pendingSettings.get(room);
+    if (!out || out.modifies) return;               // after a counter-offer, only answer theirs
+    await this.send(P.MATCH_REQ, this.matchBody(room, this.me!, out.person, out.settings));
+  }
+
+  parseQcn(d: Uint8Array): Json {
+    let p = 4;
+    const m: Json = { recv_raw: d.slice(p, p + 15), r_geuk: d[p + 15], send_raw: d.slice(p + 16, p + 31), s_geuk: d[p + 31] };
+    p += 32;
+    Object.assign(m, { room: u16(d, p), time: u16(d, p + 2), sec: d[p + 4], seccnt: d[p + 5], rule: d[p + 6], dum: d[p + 7],
+                       dolsel: d[p + 8], back: d[p + 9], kind: d[p + 10], response: d[p + 11] });
+    p += 12 + 8 + 8;
+    m.r_nick = tygemText(d.slice(p, p + 10)); m.r_scode = d[p + 11]; p += 12;
+    m.s_nick = tygemText(d.slice(p, p + 10)); m.s_scode = d[p + 11]; p += 12;
+    m.fischer = p + 4 < d.length ? d[p + 4] : 0;
+    return m;
+  }
+
+  /** The host offers settings: show them and let the person decide (Accept / Decline in the Play tab). */
+  async onMatchReq(d: Uint8Array) {
+    const m = this.parseQcn(d);
+    if (this.fixed !== m.s_nick) return;
+    if (m.response === 3) {                          // host gave up
+      this.offers.delete(m.s_nick);
+      this.fixed = null;
+      await this.notice(`${m.s_nick} cancelled the game`);
+      await this.send(P.UNJOIN_REQ, be([m.room, 2], [0, 1], [0, 1]));
+      await this.o.hub.broadcast(this.o.seeksMsg());
+      return;
+    }
+    const size = this.fixedSize;
+    let colour = m.dolsel === 1 ? "White" : "Black";       // 1 = the host (sender) plays Black
+    const extra = m.rule > 1 ? `${m.rule} handicap stones${m.rule > 9 ? " (ConnorGo plays 2 to 9: Accept asks for an even game instead)" : ""}` : `komi ${fmtG(6.5 - m.dum)}`;
+    if (m.dolsel !== 0 && m.dolsel !== 1) colour = "colour by lot";
+    const text = `${size}×${size} · ${Math.floor(m.time / 60)} min + ${m.seccnt}×${m.sec}s · ${m.kind === 0 ? "rated" : "friendly"} · you play ${colour} · ${extra}`;
+    this.offers.set(m.s_nick, { d: d.slice(), t: now(), text, room: m.room });
+    await this.notice(`${m.s_nick}'s game settings: ${text} — Accept or Decline in the Play tab`);
+    await this.o.hub.broadcast(this.o.seeksMsg());
+  }
+
+  async expireOffer(nick: string, o: Json) {
+    if (this.offers.get(nick) === o) await this.answerOffer(nick, false).catch(() => {});   // still the same offer
+  }
+
+  async answerOffer(nick: string, accept: boolean) {
+    const off = this.offers.get(nick);
+    this.offers.delete(nick);
+    if (!off) throw new Error("Those settings are no longer on offer");
+    const d: Uint8Array = off.d;
+    const m = this.parseQcn(d);
+    // more than 9 handicap stones: accepting sends the settings back without the stones, at komi 6.5
+    // (the Tygem app's "change the conditions" answer; the host's app shows them to accept)
+    const even = accept && m.rule > 9;
+    const body = d.slice(4);
+    // swap sender and receiver: id+geuk blocks and nick blocks, flip the colour, response 1
+    body.set(d.slice(4 + 16, 4 + 32), 0); body.set(d.slice(4, 4 + 16), 16);
+    const nickAt = 32 + 12 + 8 + 8;
+    const rBlk = body.slice(nickAt, nickAt + 12), sBlk = body.slice(nickAt + 12, nickAt + 24);
+    body.set(sBlk, nickAt); body.set(rBlk, nickAt + 12);
+    const dsAt = 32 + 2 + 2 + 4;
+    if (body[dsAt] === 0 || body[dsAt] === 1) {
+      body[dsAt] ^= 1;
+      // the colour we agreed to: the Tygem app's start notice (MATCH_IND) doesn't say it the way ConnorGo's does
+      if (accept) this.agreedColour.set(m.room, body[dsAt] === 1 ? "black" : "white");
+    }
+    body[dsAt + 3] = accept ? (even ? 2 : 1) : 0;
+    if (even) { body[dsAt - 2] = 0; body[dsAt - 1] = 0; }       // no handicap stones, komi 6.5
+    await this.send(P.MATCH_RSP, body);
+    if (even) await this.notice(`Asked ${nick} for an even game (no handicap stones, komi 6.5) — waiting for them to agree`);
+    if (!accept) { this.fixed = null; await this.send(P.UNJOIN_REQ, be([m.room, 2], [0, 1], [0, 1])); }
+    await this.o.hub.broadcast(this.o.seeksMsg());
+  }
+
+  async onMatchRsp(d: Uint8Array) {
+    const m = this.parseQcn(d);
+    const room = m.room;
+    const out = this.pendingSettings.get(room);
+    if (!out) return;
+    if (m.response === 2 && (out.modifies ?? 0) < 3) {
+      // MATCH_RSP_MODIFY: they changed the conditions. Take theirs and offer them back (the Tygem app's "retry")
+      out.modifies = (out.modifies ?? 0) + 1;
+      const st = out.settings;
+      st._dolsel = 1 - m.dolsel;
+      st._time = [m.time, m.sec, m.seccnt];
+      st.ranked = m.kind === 0;
+      const b = d.slice(4);
+      b.set(d.slice(4 + 16, 4 + 32), 0); b.set(d.slice(4, 4 + 16), 16);
+      b.set(d.slice(4 + 72, 4 + 84), 60); b.set(d.slice(4 + 60, 4 + 72), 72);
+      b[40] = st._dolsel;
+      b[43] = 2;
+      this.log(`Tygem room ${room}: ${out.person.nick} changed the settings; offering them back`);
+      await this.send(P.MATCH_REQ, b);
+      return;
+    }
+    if (m.response !== 1) {
+      this.pendingSettings.delete(room);
+      this.outgoing.delete(out.person.nick);
+      this.fixed = null;
+      await this.notice(`${out.person.nick} didn't agree to the game settings`);
+      await this.send(P.UNJOIN_REQ, be([room, 2], [0, 1], [0, 1]));
+      await this.o.hub.broadcast(this.o.seeksMsg());
+      return;
+    }
+    // MATCH_IND: sender = host (me), receiver = partner; its dolsel is the partner's answer (1 = the partner plays Black)
+    const st = out.settings;
+    const size = st.size ?? 19;
+    const [main, per, cnt] = st._time ?? TIMES[st.time ?? "live"] ?? TIMES.live;
+    const dolsel = 1 - (st._dolsel ?? 1);
+    const kind = st.ranked ? 0 : 1;
+    const rcv: Person = out.person, snd = this.me!;
+    await this.send(P.MATCH_IND, cat(be([room, 2], [0, 1], [1, 1]), rcv.raw, Uint8Array.from([rcv.geuk]), snd.raw, Uint8Array.from([snd.geuk]),
+      be([main, 2], [per, 1], [cnt, 1], [0, 1], [0, 1], [dolsel, 1], [0, 1], [1, 1], [kind, 1], [0, 1], [0, 1]),
+      be([0, 4], [0, 4]), Uint8Array.from([0, 0, 0, 0]),
+      pad(utf8(rcv.nick), 10), Uint8Array.from([0, rcv.scode]), pad(utf8(snd.nick), 10), Uint8Array.from([0, snd.scode]),
+      be([0, 2], [0, 2], [0, 4], [0, 1], [15, 1], [15, 1], [size, 1], [0, 2], [0, 2], [0, 1], [0, 1], [0, 1], [0, 1], [0, 4])));
+  }
+
+  async onMatchInd(d: Uint8Array) {
+    const m = parseMatch(d);
+    const room = m.room;
+    const had = this.games.get(room);
+    if (had && had.phase !== "finished") return;
+    const me = this.me!.nick;
+    if (me !== m.r_nick && me !== m.s_nick) return;
+    if (m.rule > 9) {
+      this.fixed = null; this.agreedColour.delete(room); this.pendingSettings.delete(room);
+      await this.notice(`The Tygem game in room ${room} has ${m.rule} handicap stones, more than ConnorGo can play — please play it in the Tygem app`);
+      return;
+    }
+    const iAmSender = m.s_nick === me;
+    const senderWhite = m.dolsel === 1;
+    const myColor = this.agreedColour.get(room) ?? (iAmSender === senderWhite ? "white" : "black");
+    this.agreedColour.delete(room);
+    const oppNick = iAmSender ? m.r_nick : m.s_nick;
+    const off = iAmSender ? 8 : 8 + 16;
+    const opp = new Person(d.slice(off, off + 15), d[off + 15], oppNick, 0);
+    const out = this.outgoing.get(oppNick);
+    this.outgoing.delete(oppNick);
+    if (out) opp.scode = out.person.scode;
+    else { const u = this.users.get(oppNick); if (u) opp.scode = u.person.scode; }
+    m.fischer = d.length > 99 ? d[96] : 0;
+    m.boardsize = d.length > 99 ? d[99] : 19;
+    if (![9, 13, 19].includes(m.boardsize)) m.boardsize = ((this.pendingSettings.get(room) || {}).settings || {}).size ?? 19;
+    if (![0, 1, 2].includes(m.fischer)) m.fischer = 0;
+    this.pendingSettings.delete(room);
+    this.fixed = null;
+    const g = new HumanGame(this, room, m, myColor, opp, this.hostRooms.has(room));
+    this.games.set(room, g);
+    this.leftRooms.delete(room);
+    await this.o.hub.broadcast(this.o.seeksMsg());
+    await this.push(g);
+    await this.o.refreshOverview();
+  }
+
+  // ---------- to the page ----------
+  async push(g: HumanGame, clockOnly = false) {
+    if (clockOnly) { await this.o.hub.broadcast({ ev: "clock", server: this.o.name, game_id: g.id, clock: g.clockMsg() }); return; }
+    await this.o.hub.broadcast({ ev: "game", server: this.o.name, game: this.o.normHuman(g) });
+    await this.o.refreshOverview();
+  }
+
+  notice(text: string) { return this.o.notice(text); }
+
+  /** an event about one game (undo, draw, count, chat) */
+  ev(g: HumanGame, kind: string, body: Json) { return this.o.hub.broadcast({ ev: kind, server: this.o.name, game_id: g.id, ...body }); }
+
+  seeks(): Json[] {
+    const out: Json[] = [];
+    const t = now();
+    for (const [nick, r] of [...this.requests]) {
+      if (t - r.t > 20) { this.requests.delete(nick); continue; }
+      out.push({ id: "req:" + nick, user: nick, rank: r.rank, request: true, size: `${SIZE_FOR_POS[r.pos]}×${SIZE_FOR_POS[r.pos]}`, time: "", width: SIZE_FOR_POS[r.pos] });
+    }
+    for (const [nick, o] of [...this.offers]) {
+      if (t - o.t > 120) { if (!o.expiring) { o.expiring = true; void this.expireOffer(nick, o); } continue; }
+      out.push({ id: "set:" + nick, user: nick, rank: "", request: true, offer: true, size: o.text, time: "", width: null });
+    }
+    for (const [nick, o] of [...this.outgoing]) {
+      if (t - o.t > 90) { this.outgoing.delete(nick); continue; }
+      const st = o.settings;
+      out.push({ id: "out:" + nick, user: `Waiting for ${nick} to answer…`, rank: "", mine: true,
+                 size: `${st.size ?? 19}×${st.size ?? 19}`, time: "challenge sent", width: st.size ?? 19 });
+    }
+    const myname = this.me ? this.me.nick : "";
+    const mine = this.me ? this.me.geuk : 10;
+    // nearest ranks first, people waiting for a game before people playing
+    const users = [...this.users].sort(([, a], [, b]) =>
+      (Math.abs(a.geuk - mine) - Math.abs(b.geuk - mine)) || (Number(a.pos !== 0) - Number(b.pos !== 0)) || (b.geuk - a.geuk));
+    for (const [nick, u] of users) {
+      if (nick === myname) continue;
+      const state = ({ 0: "waiting", 1: "playing" } as Json)[u.pos] ?? "busy";
+      out.push({ id: nick, user: nick + (u.name && u.name !== nick ? ` (${u.name})` : ""), rank: u.rank, player: true,
+                 looking: u.pos === 0, time: `${u.win}–${u.lose} · ${state}`, width: null });
+    }
+    return out;
+  }
+}
