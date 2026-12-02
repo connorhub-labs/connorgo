@@ -1511,7 +1511,12 @@ function estimateScore(b0,W,H,caps,komi,rules){
       if(eyes.size>=2) continue;
       const t=b.map(r=>r.slice()); g.st.forEach(([a,d])=>t[d][a]=0);
       const without=influence(t,W,H), theirs=g.st.filter(([a,d])=>Math.sign(without[d][a])===-sgn).length;
-      if(theirs>=g.st.length*0.7){ g.st.forEach(([a,d])=>{ dead.add(a+","+d); b[d][a]=0; }); }
+      // and it's weak and alone: few liberties (or tiny), with no friendly stones close by that stand in their own area
+      const inG=new Set(g.st.map(([a,d])=>a+","+d)); let help=false;
+      for(const [a,d] of g.st) for(let dy=-2;dy<=2&&!help;dy++) for(let dx=-2;dx<=2&&!help;dx++){ const u=a+dx,w=d+dy;
+        if(Math.abs(dx)+Math.abs(dy)>2||u<0||w<0||u>=W||w>=H||inG.has(u+","+w)) continue;
+        if(b[w][u]===c&&Math.sign(without[w][u])===sgn) help=true; }
+      if(theirs>=g.st.length*0.8 && (g.libs<=3||g.st.length<=3) && !help){ g.st.forEach(([a,d])=>{ dead.add(a+","+d); b[d][a]=0; }); }
     } }
   const v=influence(b,W,H), own=v.map(r=>r.map(x=>x>0?1:x<0?-1:0));
   let terr={1:0,2:0}, stones={1:0,2:0}, deadOf={1:0,2:0};
