@@ -235,7 +235,7 @@ const SIGNUP={ogs:["https://online-go.com/register","Free, instant. Signed up wi
   dgs:["https://www.dragongoserver.net/register.php","Free. Turn-based games only."],
   playgo:["https://www.playgo.gg/","Free. Email + password works directly; signed up with Google? Paste your PlayGo session instead (steps below). Guests can watch."],
   fox:["https://www.foxwq.com/","Make the account in the Fox app with email or phone + a password. Signed up with WeChat, QQ or Apple? Set a password in the Fox app first. Watching works without one."],
-  littlegolem:["https://www.littlegolem.net/web/login","Free: sign up with your email (Little Golem emails you a PIN), then set a password under Account settings. ConnorGo signs in with your login name or email and that password."],
+  littlegolem:["https://www.littlegolem.net/web/login","Free: sign up with your email (Little Golem emails you a PIN), then set a password under Account settings. ConnorGo signs in with your <b>email address</b> (Little Golem no longer takes the login name) and that password."],
   playok:["https://www.playok.com/en/register.phtml","Free. Watching works without one. New PlayOK accounts can't chat at first."],
   tygem:["http://www.tygemgo.com/emember/member.asp?pn=2","Free, on Tygem's international site (no Korean phone check). User ID and password: 10 characters or fewer each. The site is plain http, so use a password you don't use anywhere else."]};
 const signupLink=(k,txt)=>`<a href="${SIGNUP[k][0]}" target="_blank" rel="noopener" style="color:var(--accent)">${txt||"Create a free "+LABEL[k]+" account"}</a>`;
@@ -262,7 +262,7 @@ async function openLogins(){
   $("#llist").innerHTML=LOGINS.map(([k,l])=>{const v=saved[k]||{}, [s,txt]=SOON.has(k)?["off",""]:srvState(k);
     return `<div class="card" data-l="${k}"><div class="row"><span class="sd ${s}"></span><b class="grow">${l}</b><span class="sub">${SOON.has(k)?"saved for when the connection is ready":s==="ok"?"signed in":s==="guest"?"guest":"not signed in"}</span></div>
       <div class="sub" style="margin:4px 0 8px">${v.saved?"Saved login: <b>"+esc(v.username)+"</b>":"No login saved."} ${s!=="ok"&&s!=="guest"&&v.saved?" · "+esc(txt):""}</div>
-      <div class="grid2"><label class="f">${k==="playgo"?"Email or username":"Username"}<input id="u_${k}" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(v.username||"")}"></label>
+      <div class="grid2"><label class="f">${k==="playgo"?"Email or username":k==="littlegolem"?"Email":"Username"}<input id="u_${k}" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(v.username||"")}"></label>
       <label class="f">Password<input id="p_${k}" type="password" autocomplete="current-password" placeholder="${v.saved?"unchanged":""}"></label></div>
       <div class="actions"><button class="b pri" data-save="${k}">${v.saved?"Update":"Save"}</button>${v.saved?`<button class="b danger" data-del="${k}">Remove</button>`:""}</div>
       <div class="sub">${signupLink(k,"No account? Sign up for "+l)}${SOON.has(k)?" · "+esc(SIGNUP[k][1]):""}</div>${altLogin(k)}</div>`}).join("");

@@ -58,7 +58,7 @@ install sees it within a day.
   for a few seconds. PlayGo has no chat, so there's no chat box.
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
-- New experimental server: **Little Golem**, turn-based Go (9×9, 13×13, 19×19) with your Little Golem login.
+- New experimental server: **Little Golem**, turn-based Go (9×9, 13×13, 19×19) with your Little Golem email address and password (Little Golem no longer accepts the login name).
   **Invite a player** by name (board, colour, rated or not, a message); invitations to you show with Accept /
   Ignore, and yours can be withdrawn. Moves, pass, resign and game chat. Little Golem counts the game itself a few
   minutes after two passes, with every stone on the board alive, so capture dead stones before passing; the result

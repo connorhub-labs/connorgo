@@ -76,7 +76,7 @@ test("Little Golem: sign in, my games, moves (with a stale count retried), invit
     return { status: 404, text: "" };
   }]);
   const hub = new Hub(f.platform);
-  await hub.store.saveCred("littlegolem", "aoeui1", "pw");
+  await hub.store.saveCred("littlegolem", "me@example.com", "pw");
   const a = new LittleGolem(hub);
   hub.adapters.set("littlegolem", a);
   await a.refresh();
@@ -138,7 +138,7 @@ test("Little Golem: an invitation to us is announced and can be accepted or decl
     return { status: 404, text: "" };
   }]);
   const hub = new Hub(f.platform);
-  await hub.store.saveCred("littlegolem", "xenograph", "pw");
+  await hub.store.saveCred("littlegolem", "x@example.com", "pw");
   const a = new LittleGolem(hub);
   const page = { got: [] as any[], closed: false, send(t: string) { this.got.push(JSON.parse(t)); }, close() {} };
   hub.clients.add(page as any);
@@ -147,4 +147,14 @@ test("Little Golem: an invitation to us is announced and can be accepted or decl
   assert.deepEqual(ev, [{ ev: "invite", server: "littlegolem", from: "aoeui1", challenge_id: "7", text: "19×19 · unrated · they play Black · gl" }]);
   assert.equal(await a.act("decline_invite", { challenge_id: "7" }), null);
   assert.deepEqual(answers, [{ accept: false }]);
+});
+
+test("Little Golem: a login name instead of an email gets a clear message, with no request sent", async () => {
+  let calls = 0;
+  const f = fakePlatform([(r) => { calls++; return { status: 400, text: "{}" }; }]);
+  const hub = new Hub(f.platform);
+  await hub.store.saveCred("littlegolem", "aoeui1", "pw");
+  const a = new LittleGolem(hub, "https://api.test");
+  await assert.rejects(a.call("GET", "/games/mygames"), /email address/);
+  assert.equal(calls, 0);
 });

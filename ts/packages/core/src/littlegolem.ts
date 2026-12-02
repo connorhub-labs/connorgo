@@ -4,7 +4,8 @@
  * (Little Golem gives each move days, not minutes).
  *
  * The JSON API its own app uses (app/main.dart.js), at https://api.littlegolem.net, with "Authorization: Bearer <token>":
- *   POST /admin/loginPassword {email, password}   -> {token, player: {plid, real_name}, …}   (email or login name both work;
+ *   POST /admin/loginPassword {email, password}   -> {token, player: {plid, real_name}, …}   (an email address only since
+ *        late 2026: a login name answers 400 invalid_format;
  *        now and then it answers 500, so sign-in is tried again after a pause)
  *   GET  /games/mygames                            -> {onmove: [game], waiting: [game], recent: [game]}
  *   GET  /games/gamedetail/<gid>                   -> game: {gid, gtid "go19", variant "GO9"|"GO13"|"DEFAULT", players
@@ -143,6 +144,12 @@ export class LittleGolem implements Adapter {
   private async login(): Promise<boolean> {
     const cred = await this.hub.loginFor(this.name);
     if (!cred) { this.user = null; this.token = ""; this.connected = false; this.error = null; return false; }
+    if (!cred[0].includes("@")) {
+      this.connected = false; this.user = null;
+      this.error = "Little Golem signs in with your email address now, not the login name: edit the saved login (Me → Manage logins)";
+      await this.hub.broadcast(this.hub.status());
+      return false;
+    }
     for (let i = 0; i < 4; i++) {
       const r = await this.http.request("POST", `${this.api}/admin/loginPassword`, { json: { email: cred[0], password: cred[1] } });
       let d: Json = null;
@@ -156,7 +163,7 @@ export class LittleGolem implements Adapter {
         await this.hub.broadcast(this.hub.status());
         return true;
       }
-      if (r.status === 200 || r.status === 401 || r.status === 403) break;     // a real refusal, not a hiccup
+      if (r.status >= 200 && r.status < 500) break;     // a real refusal (wrong password, bad format), not a hiccup
       await sleep(4000 * (i + 1));
     }
     this.connected = false; this.user = null;
