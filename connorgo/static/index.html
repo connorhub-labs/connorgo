@@ -79,6 +79,10 @@ html,body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 [hidden]{display:none!important}
 .grid2>*{min-width:0}.grid2 input,.grid2 select{width:100%;min-width:0}
 #srvbar{flex-wrap:wrap;overflow:visible}
+.mcard{padding:0}.mhead{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:12px 14px;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.mhead .mst{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55%}
+.mbody{display:flex;flex-direction:column;gap:14px;padding:12px 14px 14px;border-top:1px solid var(--line)}
+.mstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}.mstats>div{background:var(--bg);border-radius:10px;padding:8px 10px}
 #srvbar .seg{flex:1 0 100%;box-sizing:border-box}#srvbar .seg button{background:none;border:0;border-radius:9px;color:var(--dim);padding:8px 6px;font-size:15px}#srvbar .seg button.on{background:#2f3945;color:var(--text);font-weight:600}
 .myrank{display:flex;align-items:center;gap:10px}
 .myrank .rk{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -243,36 +247,16 @@ const SIGNUP={ogs:["https://online-go.com/register","Free, instant. Signed up wi
   playok:["https://www.playok.com/en/register.phtml","Free. Watching works without one. New PlayOK accounts can't chat at first."],
   tygem:["http://www.tygemgo.com/emember/member.asp?pn=2","Free, on Tygem's international site (no Korean phone check). User ID and password: 10 characters or fewer each. The site is plain http, so use a password you don't use anywhere else."]};
 const signupLink=(k,txt)=>`<a href="${SIGNUP[k][0]}" target="_blank" rel="noopener" style="color:var(--accent)">${txt||"Create a free "+LABEL[k]+" account"}</a>`;
-function accountsCard(){
-  return `<div class="card" id="accts"><b>Accounts</b>`+LOGINS.map(([k,l])=>{const [s,txt]=SOON.has(k)?["off",""]:srvState(k);
-    const away=!!S.status?.servers?.[k]?.elsewhere;
-    return `<div class="row" style="margin-top:8px;align-items:flex-start"><span class="sd ${s}" style="margin-top:6px"></span><div class="grow"><b>${l}</b> <span class="sub">${SOON.has(k)?"connection coming soon":away?"in use on another device":s==="ok"?"signed in as "+esc(txt):s==="guest"?"guest":"not signed in"}</span>
-      ${away?`<div class="sub">${esc(l)} allows one sign-in at a time, so this device stepped aside. <button class="b" data-useit="${k}" style="min-height:32px;padding:3px 10px;margin-left:4px">Use it here</button></div>`:""}
-      <div class="sub">${signupLink(k,"Sign up for "+l)} · ${esc(SIGNUP[k][1])}</div></div></div>`}).join("")+
-    `<div class="actions"><button class="b pri" id="manage">Manage logins</button></div></div>`;
-}
 /* ---------- logins ---------- */
-async function openLogins(){
-  if(S.tab!=="profile"){ S.tab="profile"; showTab("profile"); }
-  const el=$("#v-profile");
-  el.innerHTML=`<div class="row" style="margin-bottom:8px"><button class="b" id="lback">← Back</button><div class="grow"></div></div>
-    <div class="card"><b>Your logins</b><div class="sub">Saved only on the computer running ConnorGo (in your ConnorGo folder, readable by you alone). Passwords are never shown again after you save them.</div></div><div id="llist"><div class="empty">Loading…</div></div>`;
-  $("#lback").onclick=()=>renderProfile();
-  const seq=S.loginsSeq=(S.loginsSeq||0)+1, list=$("#llist");
-  let saved={};
-  try{ const r=await fetch("/api/logins",{cache:"no-store"}); saved=await r.json(); }
-  catch(e){ if(seq===S.loginsSeq && list&&list.isConnected) list.innerHTML=`<div class="empty">Couldn't read the saved logins.</div>`; return; }
-  if(seq!==S.loginsSeq || !list || !list.isConnected) return;     // the person left, or opened it again
-  $("#llist").innerHTML=LOGINS.map(([k,l])=>{const v=saved[k]||{}, [s,txt]=SOON.has(k)?["off",""]:srvState(k);
-    return `<div class="card" data-l="${k}"><div class="row"><span class="sd ${s}"></span><b class="grow">${l}</b><span class="sub">${SOON.has(k)?"saved for when the connection is ready":s==="ok"?"signed in":s==="guest"?"guest":"not signed in"}</span></div>
-      <div class="sub" style="margin:4px 0 8px">${v.saved?"Saved login: <b>"+esc(v.username)+"</b>":"No login saved."} ${s!=="ok"&&s!=="guest"&&v.saved?" · "+esc(txt):""}</div>
-      <div class="grid2"><label class="f">${k==="playgo"?"Email or username":k==="littlegolem"?"Email":"Username"}<input id="u_${k}" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(v.username||"")}"></label>
-      <label class="f">Password<input id="p_${k}" type="password" autocomplete="current-password" placeholder="${v.saved?"unchanged":""}"></label></div>
-      <div class="actions"><button class="b pri" data-save="${k}">${v.saved?"Update":"Save"}</button>${v.saved?`<button class="b danger" data-del="${k}">Remove</button>`:""}</div>
-      <div class="sub">${signupLink(k,"No account? Sign up for "+l)}${SOON.has(k)?" · "+esc(SIGNUP[k][1]):""}</div>${altLogin(k)}</div>`}).join("");
-  bindAltLogins();
-  $("#llist").querySelectorAll("[data-save]").forEach(b=>b.onclick=()=>saveLogin(b.dataset.save,false,b));
-  $("#llist").querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{ if(confirm("Remove the saved "+LABEL[b.dataset.del]+" login?")) saveLogin(b.dataset.del,true,b); });
+function openLogins(k){
+  if(k) S.meOpen=k;
+  if(S.tab!=="profile"){ S.tab="profile"; showTab("profile"); } else renderProfile();
+  if(k) setTimeout(()=>{ const c=document.querySelector(`[data-card="${k}"]`); if(c) c.scrollIntoView({block:"start",behavior:"smooth"}); },60);
+}
+async function loadSaved(){
+  try{ const r=await fetch("/api/logins",{cache:"no-store"}); S.saved=await r.json(); S.savedErr=null; }
+  catch(e){ S.savedErr="Couldn't read the saved logins"; }
+  if(S.tab==="profile"&&!S.game) renderProfile();
 }
 function altLogin(k){
   if(k==="ogs") return `<details style="margin-top:8px"><summary class="sub" style="cursor:pointer">Signed up with Google, GitHub or Facebook? Connect with OGS instead</summary>
@@ -299,7 +283,7 @@ function bindAltLogins(){
       catch(x){ toast("Couldn't start: "+x.message,"bad",7000); b.disabled=false; b.textContent="Connect with OGS"; } };
     if($("#oa_rm")) $("#oa_rm").onclick=async()=>{ toast("Disconnecting…","wait",0);
       try{ const r=await fetch("/api/ogs-oauth/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}); const d=await r.json().catch(()=>({}));
-        if(!r.ok||d.ok===false) throw new Error(d.error||("HTTP "+r.status)); toast("Disconnected ✓","ok"); openLogins(); }catch(x){ toast("Failed: "+x.message,"bad"); } };
+        if(!r.ok||d.ok===false) throw new Error(d.error||("HTTP "+r.status)); toast("Disconnected ✓","ok"); loadSaved(); }catch(x){ toast("Failed: "+x.message,"bad"); } };
   }).catch(()=>{ box.textContent="Couldn't load."; });
   const pg=$("#pg_save");
   if(pg) pg.onclick=async()=>{ const t=$("#pg_tok").value.trim(); if(t.length<100){ toast("That doesn't look like a refresh token — copy the whole value","bad",6000); return; }
@@ -317,7 +301,7 @@ async function saveLogin(k,remove,btn){
     const d=await r.json().catch(()=>({}));
     if(!r.ok||!d.ok) throw new Error(d.error||("HTTP "+r.status));
     $("#p_"+k) && ($("#p_"+k).value="");
-    const back=()=>{ if($("#llist")) openLogins(); };          // don't pull the person back if they moved on
+    const back=()=>loadSaved();                                // redraws Me if the person is still on it
     if(remove){ toast(LABEL[k]+" login removed ✓","ok"); setTimeout(back,1500); return; }
     if(SOON.has(k)){ toast(LABEL[k]+" login saved ✓ — ConnorGo will use it once the "+LABEL[k]+" connection is ready","ok",7000); back(); return; }
     toast("Saved ✓ — "+(d.mode==="play"?LABEL[k]+" switched from Watch to Play, ":"")+"signing in to "+LABEL[k]+"…","wait",0);
@@ -408,13 +392,13 @@ function onEvent(m){
       if(S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=list[0]?.[0]||SERVERS[0]?.[0]||"ogs";
     }
       if(S.tab==="watch"&&!S.game&&W.srv&&W.srv!=="all"&&W.srv===S.srv&&srvState(W.srv)[0]!==W.st){ W.srv=null; renderWatch(); }
-      renderStatus(); updDot(); if(S.tab==="profile"&&!S.game&&!$("#llist")&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
+      renderStatus(); updDot(); if(S.tab==="profile"&&!S.game&&!meTyping()&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
     case "games": {
         // a game of mine that wasn't there before (automatch found someone, a seek or challenge was accepted): open it
         S.seenGames=S.seenGames||new Set(); const first=!S.gamesLoaded?.[m.server];
         const fresh=(m.games||[]).filter(g=>!S.seenGames.has(m.server+":"+g.id) && g.phase!=="finished" && g.speed!=="correspondence");
         (m.games||[]).forEach(g=>S.seenGames.add(m.server+":"+g.id)); S.gamesLoaded=Object.assign(S.gamesLoaded||{},{[m.server]:true});
-        S.games[m.server]=m.games; if(S.tab==="games"&&!S.game&&!$("#llist")) renderGames(); updateTitle();
+        S.games[m.server]=m.games; if(S.tab==="games"&&!S.game) renderGames(); updateTitle();
         const g=fresh[0], already=g && S.game && S.game.server===m.server && S.game.id==g.id;
         if(!first && g && !already){
           const busy=S.game && S.game.phase==="play" && S.game.me && !S.game.archived;
@@ -499,7 +483,7 @@ function renderStatus(){
   p.textContent=`${n} of ${ONLINE.length} online`;
   p.className="pill "+(n?"ok":"bad");
   renderSrvBar();
-  if(S.tab==="games"&&!S.game&&!$("#llist")) renderGames();
+  if(S.tab==="games"&&!S.game) renderGames();
 }
 function updateTitle(){ const n=Object.values(S.games).flat().filter(g=>g.my_turn).length; document.title=(n?`(${n}) `:"")+"ConnorGo"; }
 
@@ -518,7 +502,7 @@ function srvNote(k, need){
   const [s,txt]=srvState(k), l=LABEL[k];
   if(s==="ok") return "";
   if(s==="guest" && !need) return `<div class="card sub">${esc(l)}: ${esc(txt)}.</div>`;
-  return `<div class="card"><b>${esc(l)}: ${s==="guest"?"signed in as guest":"not connected"}.</b><div class="sub">${esc(txt)}</div><div class="sub" style="margin-top:6px">No account yet? ${signupLink(k)}. Already have one? <a href="#" onclick="openLogins();return false" style="color:var(--accent)">Add your login</a>.</div></div>`;
+  return `<div class="card"><b>${esc(l)}: ${s==="guest"?"signed in as guest":"not connected"}.</b><div class="sub">${esc(txt)}</div><div class="sub" style="margin-top:6px">No account yet? ${signupLink(k)}. Already have one? <a href="#" onclick="openLogins('${k}');return false" style="color:var(--accent)">Add your login</a>.</div></div>`;
 }
 
 /* ---------- tabs ---------- */
@@ -548,25 +532,54 @@ function renderProfile(){
 }
 function renderProfileNow(){
   const el=$("#v-profile");
-  const head=`<div class="row" style="justify-content:space-between;margin-bottom:10px"><div class="sect" style="margin:0">Accounts · rank &amp; record</div><button class="b" id="pref">Refresh</button></div>`;
-  if(S.profLoading && !S.profiles){ el.innerHTML=head+`<div class="empty">Asking each server…</div>`+meExtras(); bindProf(); return; }
-  if(!S.profiles && S.profFailed){ el.innerHTML=head+`<div class="empty">Couldn't load your accounts (${esc(S.profFailed)}). Tap Refresh to try again.</div>`+meExtras(); bindProf(); return; }
-  if(!S.profiles){ el.innerHTML=head+`<div class="empty">Asking each server…</div>`+meExtras(); bindProf(); loadProfiles(false); return; }
-  el.innerHTML=head+S.profiles.map(p=>{
-    if(!p.signed_in) return `<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(p.label)}</b><span class="pill bad">not signed in</span></div><div class="sub">${esc(p.note||"")}</div></div>`;
-    const rows=[];
-    if(p.rating) rows.push(["Rating",p.rating]);
-    if(p.wins!=null || p.losses!=null) rows.push(["Record",`${p.wins??0} wins · ${p.losses??0} losses`]);
-    else if(p.recent) rows.push([p.recent.source==="log"?"Played through ConnorGo":"Recent games",`${p.recent.won}–${p.recent.lost} (${p.recent.games} game${p.recent.games===1?"":"s"})`]);
-    (p.extra||[]).forEach(x=>rows.push(x));
-    return `<div class="card">
-      <div class="row" style="justify-content:space-between;align-items:baseline"><div><b>${esc(p.label)}</b> <span class="sub">${esc(p.username)}</span></div>
-        <div style="font-size:1.3em;font-weight:700">${esc(p.rank||"—")}</div></div>
-      ${rows.map(([k,v])=>`<div class="row" style="justify-content:space-between"><span class="sub">${esc(k)}</span><span>${esc(v)}</span></div>`).join("")}
-      ${p.error?`<div class="sub" style="color:var(--bad)">Couldn't read everything: ${esc(p.error)}</div>`:""}
-      ${p.url?`<div class="sub" style="margin-top:4px"><a href="${esc(p.url)}" target="_blank" style="color:var(--dim)">open on ${esc(p.label)}</a></div>`:""}
-    </div>`;}).join("")+meExtras();
+  if(S.saved===undefined){ S.saved=null; loadSaved(); }
+  if(!S.profiles && !S.profLoading && !S.profFailed) loadProfiles(false);
+  const cat=CAT.size?[...CAT.values()]:ALL_SERVERS.map(([k,l])=>({key:k,label:l,kinds:["live"],play:true,watch:true,guest:true,experimental:EXP.has(k),mode:"play"}));
+  const vis=cat.filter(c=>c.mode!=="hidden"), hid=cat.filter(c=>c.mode==="hidden");
+  const signed=vis.filter(c=>srvState(c.key)[0]==="ok").length, need=vis.filter(c=>c.mode==="play"&&c.play!==false&&srvState(c.key)[0]!=="ok").length;
+  const head=`<div class="row" style="justify-content:space-between;margin-bottom:2px"><h2 style="margin:0;font-size:22px">Me</h2><button class="b" id="pref">Refresh</button></div>
+    <div class="sub" style="margin-bottom:10px">${signed} signed in${need?` · ${need} need${need===1?"s":""} a login`:""}${hid.length?` · ${hid.length} hidden`:""}${S.profLoading?" · checking each server…":""}</div>`;
+  const main=vis.filter(c=>!c.experimental), exp=vis.filter(c=>c.experimental);
+  el.innerHTML=head+`<div class="sect">Servers</div>`+main.map(serverCard).join("")+
+    (exp.length?`<div class="sect">Experimental</div><div class="sub" style="margin:-4px 2px 8px">ConnorGo connects to these the way their own apps do. They can break when the apps update, and may suspend accounts that sign in this way. Fox and Tygem aren't encrypted: use a password you don't use anywhere else.</div>`+exp.map(serverCard).join(""):"")+
+    (hid.length?`<button class="b" id="mehid" style="width:100%;justify-content:space-between;display:flex;border-style:dashed;margin-bottom:10px"><span>Hidden: ${hid.map(c=>esc(c.label)).join(", ")}</span><span class="sub">${S.meHidden?"Close":"Show"}</span></button>`+(S.meHidden?hid.map(serverCard).join(""):""):"")+
+    meExtras();
   bindProf();
+}
+/* someone is typing a login on Me: status updates mustn't redraw it away */
+const meTyping=()=>!!document.querySelector("#v-profile input:focus")||[...document.querySelectorAll('#v-profile input[type=password]')].some(i=>i.value);
+function serverCard(c){
+  const k=c.key, [st,txt]=srvState(k), o=S.status?.servers?.[k]||{}, p=(S.profiles||[]).find(x=>x.server===k), open=S.meOpen===k;
+  const guest=c.guest!==false&&c.watch, can={play:c.play,watch:guest,hidden:true}, away=!!o.elsewhere;
+  const status=c.mode==="hidden"?"hidden":away?"in use on another device":c.mode==="watch"?"watching as a guest":c.play===false?"watch only":st==="ok"?"signed in · "+txt:st==="guest"?"guest":"not connected";
+  const rec=p&&p.signed_in?[p.rank,p.wins!=null||p.losses!=null?`${p.wins??0}–${p.losses??0}`:p.recent?`${p.recent.won}–${p.recent.lost} recently`:""].filter(Boolean).join(" · "):"";
+  const sv=(S.saved||{})[k]||{};
+  const line=c.mode==="hidden"?"ConnorGo doesn't connect to it":c.play===false?"Watch games, no account needed":c.mode==="watch"?"Your saved login isn't used":
+    st==="ok"?(rec||"Signed in"):sv.saved?(o.error?"Saved login isn't working: "+o.error:"Signing in…"):"Save a login to play";
+  const dot=c.mode==="hidden"?"off":st;
+  let body="";
+  if(open){
+    const rows=[];
+    if(p&&p.signed_in){ if(p.rank) rows.push(["Rank",p.rank]); if(p.rating) rows.push(["Rating",p.rating]);
+      if(p.wins!=null||p.losses!=null) rows.push(["Record",`${p.wins??0} wins · ${p.losses??0} losses`]);
+      else if(p.recent) rows.push([p.recent.source==="log"?"Played through ConnorGo":"Recent games",`${p.recent.won}–${p.recent.lost} (${p.recent.games} game${p.recent.games===1?"":"s"})`]);
+      (p.extra||[]).forEach(x=>rows.push(x)); }
+    const stats=rows.length?`<div class="mstats">${rows.map(([a,b])=>`<div><div class="sub">${esc(a)}</div><b>${esc(b)}</b></div>`).join("")}</div>`+
+      (p.error?`<div class="sub" style="color:var(--bad)">Couldn't read everything: ${esc(p.error)}</div>`:"")+(p.url?`<div class="sub"><a href="${esc(p.url)}" target="_blank" style="color:var(--dim)">open on ${esc(c.label)}</a></div>`:""):"";
+    const awayBox=away?`<div class="sub">${esc(c.label)} allows one sign-in at a time, so this device stepped aside. <button class="b" data-useit="${k}" style="min-height:36px;padding:3px 12px;margin-left:4px">Use it here</button></div>`:"";
+    const modes=`<div><div class="sub" style="margin-bottom:4px">Show this server for</div><div class="seg" role="radiogroup" aria-label="${esc(c.label)}" style="grid-template-columns:repeat(3,minmax(0,1fr))">${["play","watch","hidden"].map(md=>
+        `<button data-smode="${esc(k)}" data-m="${md}" role="radio" aria-checked="${c.mode===md}" class="${c.mode===md?"on":""}"${can[md]?"":` disabled title="${md==="watch"?esc(c.label)+" needs an account even to watch":"ConnorGo only watches on "+esc(c.label)}"`}>${MODE_LABEL[md]}</button>`).join("")}</div>
+      <div class="sub" style="margin-top:4px">${c.mode==="play"?"Signs in with your login: playing, your games and watching.":c.mode==="watch"?"Watches as a guest; your saved login isn't used.":"ConnorGo doesn't connect to it."}</div></div>`;
+    const login=c.play===false||c.mode==="hidden"?"":`<div><div class="sub" style="margin-bottom:4px">Login · ${sv.saved?"saved: <b>"+esc(sv.username)+"</b>":"none saved"} · kept only on this device, password never shown again</div>
+      <div class="grid2"><label class="f">${k==="playgo"?"Email or username":k==="littlegolem"?"Email":"Username"}<input id="u_${k}" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(sv.username||"")}"></label>
+      <label class="f">Password<input id="p_${k}" type="password" autocomplete="current-password" placeholder="${sv.saved?"unchanged":""}"></label></div>
+      <div class="actions"><button class="b pri" data-save="${k}">${sv.saved?"Update":"Save"}</button>${sv.saved?`<button class="b danger" data-del="${k}">Remove</button>`:""}</div>
+      <div class="sub">${signupLink(k,"No account? Sign up for "+c.label)} · ${esc((SIGNUP[k]||["",""])[1])}</div>${altLogin(k)}</div>`;
+    body=`<div class="mbody">${stats}${awayBox}${modes}${login}</div>`;
+  }
+  return `<div class="card mcard" data-card="${k}"><button class="mhead" data-mo="${k}" aria-expanded="${open}"><span class="sd ${dot}"></span>
+    <span class="grow" style="min-width:0"><span class="row" style="justify-content:space-between;gap:8px"><b style="font-size:16px">${esc(c.label)}${c.experimental?' <span class="sub">β</span>':""}</b><span class="sub mst">${esc(status)}</span></span>
+    <span class="sub" style="display:block">${esc(line)}</span></span><span class="sub" aria-hidden="true" style="transform:rotate(${open?180:0}deg)">⌄</span></button>${body}</div>`;
 }
 function updDot(){
   const b=document.querySelector('nav button[data-t="profile"]'); if(!b) return;
@@ -625,7 +638,7 @@ function meExtras(){
   return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
       <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div></div>
     <div class="sect">Another device</div>${copyCard()}
-    <div class="sect">Servers</div>`+serversCard()+accountsCard()+reportCard();
+    `+reportCard();
 }
 function reportCard(){
   return `<div class="sect">Help</div><div class="card" id="report"><b>Report a problem</b>
@@ -658,24 +671,6 @@ function bindReport(){
 }
 const KIND_LABEL={live:"Live",correspondence:"Correspondence"};
 const MODE_LABEL={play:"Play",watch:"Watch",hidden:"Hidden"};
-function serversCard(){
-  const cat=[...CAT.values()];
-  if(!cat.length) return "";                       // an older core: no choices to offer
-  const row=c=>{ const guest=c.guest!==false&&c.watch, can={play:c.play,watch:guest,hidden:true};
-    const what=[c.kinds.map(x=>KIND_LABEL[x]||x).join(" + "), !c.play?"watch only, no account needed":!guest?"needs an account even to watch":"watch as a guest or sign in to play"].join(" · ");
-    return `<div class="srow" style="margin-top:12px"><div class="row" style="margin-bottom:6px"><div class="grow"><b>${esc(c.label)}</b>${c.experimental?' <span class="sub" title="Experimental">β</span>':""}
-      <div class="sub">${esc(what)}</div>${c.play===false&&S.status?.servers?.[c.key]?.elsewhere?`<div class="sub">Watching on another device right now, so this one stepped aside. <button class="b" data-useit="${esc(c.key)}" style="min-height:32px;padding:3px 10px;margin-left:4px">Use it here</button></div>`:""}</div></div>
-      <div class="seg" role="radiogroup" aria-label="${esc(c.label)}" style="grid-template-columns:repeat(3,minmax(0,1fr))">${["play","watch","hidden"].map(md=>
-        `<button data-smode="${esc(c.key)}" data-m="${md}" role="radio" aria-checked="${c.mode===md}" class="${c.mode===md?"on":""}"${can[md]?"":` disabled title="${md==="watch"?esc(c.label)+" needs an account even to watch":"ConnorGo only watches on "+esc(c.label)}"`}>${MODE_LABEL[md]}</button>`).join("")}</div></div>`; };
-  const main=cat.filter(c=>!c.experimental), exp=cat.filter(c=>c.experimental);
-  return `<div class="card"><div class="sub"><b>Play</b>: signs in with your login, for everything (playing, your games, watching). <b>Watch</b>: watches as a guest; your saved login isn't used and the server only shows up under Watch. <b>Hidden</b>: ConnorGo doesn't connect to it at all.</div>
-    ${main.map(row).join("")}
-    ${exp.length?`<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><b>Experimental</b><div class="sub" style="margin-top:4px">
-    These servers have no public way for other apps to connect, so ConnorGo talks to them the way their own apps do.
-    That can stop working whenever they update their apps, and they <b>may suspend accounts</b> that sign in this way.
-    <b>Fox and Tygem connections aren't encrypted</b> (their apps connect the same way): use a password you don't use anywhere else.
-    They stay hidden unless you choose Play or Watch.</div>${exp.map(row).join("")}</div>`:""}</div>`;
-}
 function bindServers(){
   document.querySelectorAll("[data-smode]").forEach(b=>b.onclick=async()=>{
     const k=b.dataset.smode, md=b.dataset.m, c=CAT.get(k); if(!c||c.mode===md||b.disabled) return;
@@ -739,6 +734,11 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   bindCopy(); bindReport(); bindUpdate();
   if(S.updChecks===undefined){ S.updChecks=null; fetch("/api/settings",{cache:"no-store"}).then(r=>r.json()).then(d=>{ S.updChecks=d.update_check!==false; const a=$("#uAuto"); if(a){ a.classList.toggle("on",S.updChecks); a.setAttribute("aria-checked",S.updChecks); } }).catch(()=>{}); }
   bindServers();
+  document.querySelectorAll("[data-mo]").forEach(b=>b.onclick=()=>{ const k=b.dataset.mo; S.meOpen=S.meOpen===k?null:k; renderProfile(); });
+  const mh=$("#mehid"); if(mh) mh.onclick=()=>{ S.meHidden=!S.meHidden; renderProfile(); };
+  document.querySelectorAll("#v-profile [data-save]").forEach(b=>b.onclick=()=>saveLogin(b.dataset.save,false,b));
+  document.querySelectorAll("#v-profile [data-del]").forEach(b=>b.onclick=()=>{ if(confirm("Remove the saved "+LABEL[b.dataset.del]+" login?")) saveLogin(b.dataset.del,true,b); });
+  bindAltLogins();
   const s=$("#msnd"); if(s) s.onclick=()=>{ SND.on=!SND.on; try{localStorage.setItem("cg_snd",SND.on?"1":"0")}catch(e){} sndButton(); s.classList.toggle("on",SND.on); s.setAttribute("aria-checked",SND.on); if(SND.on){ sndCtx(); play("stone"); } };
 }
 async function loadProfiles(loud){
