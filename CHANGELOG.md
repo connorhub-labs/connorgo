@@ -56,6 +56,12 @@ install sees it within a day.
   winning margin (it was blank). **Emotes**: send the ones on your PlayGo emote wheel (the four free ones if you
   haven't set one), one every 10 seconds, until 15 seconds after the game ends; your opponent's show on their name
   for a few seconds. PlayGo has no chat, so there's no chat box.
+- **Me** is one card per server: status, rank and record, Play / Watch / Hidden and the saved login together (tap to
+  open). Each server shows once; the separate logins page is gone.
+- **Watch** has a Live / Correspondence switch, each with only its own servers (OGS in both). **All live** is one list,
+  strongest players first across servers. Game-stage buttons only show where the server says how far along games are.
+  **Little Golem** games can be watched without an account.
+- **Save SGF** on every game screen (the phone app opens the share sheet: save to Files or Drive, or send it).
 - Two new experimental servers to watch, no account needed: **PlayOK** (live tables) and **Yike** (pro broadcasts).
   Turn them on under Me → Servers.
 - New experimental server: **Little Golem**, turn-based Go (9×9, 13×13, 19×19) with your Little Golem email address and password (Little Golem no longer accepts the login name).
