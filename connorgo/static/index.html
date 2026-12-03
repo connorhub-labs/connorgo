@@ -721,7 +721,7 @@ function activeCard(){
   return `<div class="card" id="activecard"><button class="b ${on?"pri":""}" data-actsw="1" style="width:100%;min-height:56px;font-size:18px;display:flex;justify-content:center;gap:10px;align-items:center">
       <span class="sd ${on?"ok":"off"}"></span>${on?"Active: taking games":"Watching: not taking games"}</button>
     <div class="sub" style="margin-top:6px">${sub}</div>
-    <details style="margin-top:6px"><summary class="sub" style="cursor:pointer">Take games on…</summary>
+    <details style="margin-top:6px"${S.accOpen?" open":""} ontoggle="S.accOpen=this.open"><summary class="sub" style="cursor:pointer">Take games on…</summary>
       <div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px">${srvs.map(c=>`<label class="f" style="flex-direction:row;gap:6px;align-items:center;margin:0"><input type="checkbox" data-acc="${esc(c.key)}" ${!acc||acc.has(c.key)?"checked":""} style="width:auto"> ${esc(c.label)}${c.mode==="watch"?' <span class="sub">(signed out)</span>':""}</label>`).join("")}</div>
       <div class="sub" style="margin-top:4px">Active takes games on the ticked servers and watches on the rest. Correspondence invitations always come through.</div></details>
     ${dec.length?`<div class="sub" style="margin-top:6px">Declined while watching: ${dec.slice(0,3).map(d=>`${esc(d.from)} on ${esc(LABEL[d.server]||d.server)}`).join(", ")}${dec.length>3?` and ${dec.length-3} more`:""}</div>`:""}</div>`;
