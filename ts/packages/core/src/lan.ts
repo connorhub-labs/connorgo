@@ -13,7 +13,7 @@
 import type { Hub } from "./hub";
 import type { LanListener, LanUdp, SocketConn } from "./platform";
 import { errText, type Json } from "./util";
-import { Clubs, canon, type ClubDoc, type ResultBody } from "./clubs";
+import { Clubs, canon, cleanRanks, type ClubDoc, type ResultBody } from "./clubs";
 
 export const LAN_PORT = 37433;
 const BEACON_MS = 2000, LOBBY_TTL_MS = 7000, SILENT_MS = 9000, MAX_LINE = 1_500_000, MAX_MEMBERS = 30, CHAT_KEEP = 100;
@@ -42,7 +42,7 @@ const cleanIds = (v: unknown): Record<string, string> => {
 const sizeOk = (n: unknown) => [9, 13, 19].includes(Number(n)) ? Number(n) : 0;
 const komiFor = (n: number) => (n === 9 ? 5.5 : 6.5);
 
-export interface LanMember { pid: string; name: string; ids: Record<string, string>; ip: string; port: number; joined: number }
+export interface LanMember { pid: string; name: string; ids: Record<string, string>; ranks?: Record<string, string>; ip: string; port: number; joined: number }
 interface Seek { id: string; pid: string; name: string; size: number; color: "black" | "white" | "auto"; at: number }
 interface ChatMsg { id: string; pid: string; name: string; text: string; at: number }
 interface LobbyState { id: string; title: string; host: string; club?: { id: string; name: string }; members: LanMember[]; seeks: Seek[]; queue: { pid: string; size: number }[] }
@@ -78,7 +78,7 @@ class Line {
 }
 
 export class LanLobby {
-  me = { pid: rid(), name: "", ids: {} as Record<string, string> };
+  me = { pid: rid(), name: "", ids: {} as Record<string, string>, ranks: {} as Record<string, string> };
   ip: string | null = null;
   port = 0;
   udpOk = false;
@@ -204,14 +204,15 @@ export class LanLobby {
   private emit(ev: Json): void { void this.hub.broadcast(ev); }
 
   // ---------- profile ----------
-  setProfile(name: unknown, ids: unknown): void {
+  setProfile(name: unknown, ids: unknown, ranks?: unknown): void {
+    if (ranks !== undefined) this.me.ranks = cleanRanks(ranks);
     this.me.name = clean(name, 24);
     this.me.ids = cleanIds(ids);
     void this.shareMyEntry();
-    if (this.role === "member") this.hostLine?.send({ t: "profile", name: this.me.name, ids: this.me.ids });
+    if (this.role === "member") this.hostLine?.send({ t: "profile", name: this.me.name, ids: this.me.ids, ranks: this.me.ranks });
     else if (this.role === "host" && this.lobby) {
       const m = this.lobby.members.find((x) => x.pid === this.me.pid);
-      if (m) { m.name = this.me.name; m.ids = this.me.ids; this.sendState(); }
+      if (m) { m.name = this.me.name; m.ids = this.me.ids; m.ranks = this.me.ranks; this.sendState(); }
     }
     this.push();
   }
@@ -226,13 +227,13 @@ export class LanLobby {
     this.joinedAt = Date.now();
     this.lobby = { id: rid(), title: clean(title, 40) || (club ? `${club.info.body.name} meetup` : `${this.me.name}'s lobby`), host: this.me.pid, seeks: [], queue: [],
                    members: [this.selfMember()], club: club ? { id: club.id, name: club.info.body.name } : undefined };
-    if (club) await this.clubs.join(club, this.me.name, this.me.ids);
+    if (club) await this.clubs.join(club, this.me.name, this.me.ids, this.me.ranks);
     this.role = "host"; this.chat = []; this.leaving = false;
     this.tick();
     this.push();
     return this.snapshot();
   }
-  private selfMember(): LanMember { return { pid: this.me.pid, name: this.me.name, ids: this.me.ids, ip: this.ip || "", port: this.port, joined: this.joinedAt }; }
+  private selfMember(): LanMember { return { pid: this.me.pid, name: this.me.name, ids: this.me.ids, ranks: this.me.ranks, ip: this.ip || "", port: this.port, joined: this.joinedAt }; }
 
   private sendState(): void {
     if (this.role !== "host" || !this.lobby) return;
@@ -266,7 +267,7 @@ export class LanLobby {
     const old = this.members.get(m.pid); if (old) { old.onClose = () => {}; old.close("reconnected"); }
     let mem = this.lobby.members.find((x) => x.pid === m.pid);
     if (!mem) { mem = { pid: m.pid, name: "", ids: {}, ip: l.from, port: 0, joined: Number(m.joined) || Date.now() }; this.lobby.members.push(mem); }
-    mem.name = clean(m.name, 24) || "Player"; mem.ids = cleanIds(m.ids); mem.ip = l.from; mem.port = port > 0 && port < 65536 ? port : 0;
+    mem.name = clean(m.name, 24) || "Player"; mem.ids = cleanIds(m.ids); mem.ranks = cleanRanks(m.ranks); mem.ip = l.from; mem.port = port > 0 && port < 65536 ? port : 0;
     this.lobby.members.sort((a, b) => a.joined - b.joined);
     this.members.set(m.pid, l);
     l.onMsg = (x) => this.fromMember(m.pid, x);
@@ -299,7 +300,7 @@ export class LanLobby {
         this.sendAll({ t: "chat", msg }); this.emit({ ev: "lan_chat", msg }); this.push();
         return;
       }
-      case "profile": mem.name = clean(x.name, 24) || mem.name; mem.ids = cleanIds(x.ids); this.sendState(); return;
+      case "profile": mem.name = clean(x.name, 24) || mem.name; mem.ids = cleanIds(x.ids); mem.ranks = cleanRanks(x.ranks); this.sendState(); return;
       case "seek": {
         const size = sizeOk(x.size); if (!size) return;
         const color = x.color === "black" || x.color === "white" ? x.color : "auto";
@@ -400,7 +401,7 @@ export class LanLobby {
         this.hostLine = l; this.role = "member"; this.leaving = false; this.migrating = false;
         this.lobby = this.readState(m.state);
         if (Array.isArray(m.chat)) this.chat = m.chat.slice(-CHAT_KEEP).map((c: Json) => this.readChat(c)).filter(Boolean) as ChatMsg[];
-        if (m.club && this.lobby.club) void this.clubs.join(m.club, this.me.name, this.me.ids).then((d) => {
+        if (m.club && this.lobby.club) void this.clubs.join(m.club, this.me.name, this.me.ids, this.me.ranks).then((d) => {
           // send the host our copy (with our roster entry and anything they haven't seen); they pass on what's new
           if (d && d.id === this.lobby?.club?.id) { l.send({ t: "club", doc: d }); this.emit({ ev: "club", club: this.clubs.view(d) }); this.push(); }
         });
@@ -409,14 +410,14 @@ export class LanLobby {
         this.push();
         resolve();
       };
-      l.send({ t: "hi", v: 2, kind: "lobby", lobby: lobbyId, gone, pid: this.me.pid, name: this.me.name, ids: this.me.ids, port: this.port, joined: this.joinedAt });
+      l.send({ t: "hi", v: 2, kind: "lobby", lobby: lobbyId, gone, pid: this.me.pid, name: this.me.name, ids: this.me.ids, ranks: this.me.ranks, port: this.port, joined: this.joinedAt });
     });
   }
 
   private readState(s: Json): LobbyState {
     const club = s.club && /^[0-9a-f]{12}$/.test(String(s.club.id)) ? { id: String(s.club.id), name: clean(s.club.name, 40) } : undefined;
     const members: LanMember[] = (Array.isArray(s.members) ? s.members : []).slice(0, MAX_MEMBERS + 1).map((m: Json) => ({
-      pid: clean(m.pid, 12), name: clean(m.name, 24) || "Player", ids: cleanIds(m.ids), ip: lanPeerOk(m.ip) ? String(m.ip) : "",
+      pid: clean(m.pid, 12), name: clean(m.name, 24) || "Player", ids: cleanIds(m.ids), ranks: cleanRanks(m.ranks), ip: lanPeerOk(m.ip) ? String(m.ip) : "",
       port: Number(m.port) > 0 && Number(m.port) < 65536 ? Number(m.port) : 0, joined: Number(m.joined) || 0 }));
     const seeks: Seek[] = (Array.isArray(s.seeks) ? s.seeks : []).slice(0, 60).map((k: Json) => ({
       id: clean(k.id, 12), pid: clean(k.pid, 12), name: clean(k.name, 24), size: sizeOk(k.size) || 19,
@@ -607,7 +608,7 @@ export class LanLobby {
   /** Our roster entry changed (name, usernames): sign it into the club and send it on. */
   private async shareMyEntry(): Promise<void> {
     const id = this.lobby?.club?.id; if (!id || !this.me.name) return;
-    const d = await this.clubs.join(this.clubs.clubs.get(id), this.me.name, this.me.ids);
+    const d = await this.clubs.join(this.clubs.clubs.get(id), this.me.name, this.me.ids, this.me.ranks);
     if (!d) return;
     if (this.role === "host") for (const l of this.members.values()) l.send({ t: "club", doc: d });
     else this.hostLine?.send({ t: "club", doc: d });
@@ -654,9 +655,9 @@ export class LanLobby {
   async op(op: string, r: Json): Promise<Json> {
     switch (op) {
       case "lan_status": return this.snapshot();
-      case "lan_start": this.setProfile(r.name, r.ids); await this.start(); return this.snapshot();
+      case "lan_start": this.setProfile(r.name, r.ids, r.ranks); await this.start(); return this.snapshot();
       case "lan_stop": await this.stop(); return this.snapshot();
-      case "lan_profile": this.setProfile(r.name, r.ids); return this.snapshot();
+      case "lan_profile": this.setProfile(r.name, r.ids, r.ranks); return this.snapshot();
       case "lan_host": return this.host(r.title, r.club);
       case "lan_result": return this.result(r.gid, r.winner, r.sgf);
       case "lan_join": return this.join({ lobby: r.lobby, ip: r.ip, port: r.port });

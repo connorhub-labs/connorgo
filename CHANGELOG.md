@@ -92,6 +92,11 @@ install sees it within a day.
   the others don't), **Challenge** through that server's own invitation (OGS, KGS, IGS, Fox, PlayGo, PlayOK, Little
   Golem, Tygem) and **Message** on servers with private messages (OGS, KGS, IGS). Messages you get show there with an
   unread dot. In a Wi-Fi lobby you can challenge a member directly.
+- **Overall rank** (Me, and next to everyone in Players and lobbies): all your server ranks on one scale. Each
+  server's rank is converted level by level using the 2020 go rank survey (OGS, KGS, IGS, Fox, Tygem, DGS), and
+  ranks with few games, a "?" or a wide rating range count for less. Shows how sure it is ("3k ±0.8") and how much
+  each server counted. The gaps between servers are also tuned to the people you know who have ranks on several
+  servers. Ranks you share travel with your profile (only for servers you share).
 - **Pro games** (Study): links to the big pro game collections (Go4Go, GoBase, GoGoD, Andries Brouwer's database,
   Waltheri's pattern search, GoKifu); download a game there and open it here.
 - **"Your move" alerts** when it's your turn in a game you don't have open (Me → Settings).

@@ -65,6 +65,7 @@ export class OGS implements Adapter {
   /** players we asked about (user/monitor) -> online now; and username -> player id */
   private onlineIds = new Map<number, boolean>();
   private idOf = new Map<string, number>();
+  private infoOf = new Map<string, Json>();
   /** automatch search: its uuid and settings, while searching */
   automatch: Json | null = null;
   private reqId = 0;
@@ -527,6 +528,8 @@ export class OGS implements Adapter {
     const hit = (r.results || []).find((p: Json) => String(p.username).toLowerCase() === name.toLowerCase());
     if (!hit) throw new Error(`There's no OGS player called ${name}`);
     this.idOf.set(name.toLowerCase(), Number(hit.id));
+    const ov = hit.ratings?.overall || {};
+    this.infoOf.set(name.toLowerCase(), { rank: hit.ranking != null ? rankStr(hit.ranking) : null, rating: ov.rating ?? null, deviation: ov.deviation ?? null });
     return hit.id;
   }
 
@@ -650,7 +653,7 @@ export class OGS implements Adapter {
           while (Date.now() - t0 < 3000 && want.some((i) => !this.onlineIds.has(i))) await sleep(100);
         }
         const out: Json = {};
-        for (const n of names) { const i = ids[n]; out[n] = { online: i == null ? null : this.onlineIds.has(i) ? this.onlineIds.get(i) : null, exists: i != null }; }
+        for (const n of names) { const i = ids[n]; out[n] = { online: i == null ? null : this.onlineIds.has(i) ? this.onlineIds.get(i) : null, exists: i != null, ...(this.infoOf.get(n.toLowerCase()) || {}) }; }
         return out;
       }
       case "pm": {

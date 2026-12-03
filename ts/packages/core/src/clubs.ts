@@ -65,7 +65,7 @@ export class Identity {
 
 export interface ClubInfo { name: string; discord: string; sheet: string; note: string; organizers: string[]; v: number }
 export interface Signed<T> { body: T; by: string; sig: string }
-export interface MemberBody { pid: string; name: string; ids: Record<string, string>; at: number }
+export interface MemberBody { pid: string; name: string; ids: Record<string, string>; ranks?: Record<string, string>; at: number }
 export interface ResultBody { gid: string; club: string; size: number; komi: number; black: string; white: string; winner: "black" | "white"; at: number; moves: number }
 export interface PostBody { id: string; club: string; kind: "news" | "meeting"; text: string; when?: string; where?: string; at: number; gone?: boolean }
 export interface ClubDoc {
@@ -144,19 +144,19 @@ export class Clubs {
     return d;
   }
   /** This device's own entry in a club's roster (lobby name and Go server usernames), signed. */
-  async memberEntry(id: string, name: string, ids: Record<string, string>): Promise<Signed<MemberBody>> {
+  async memberEntry(id: string, name: string, ids: Record<string, string>, ranks: Record<string, string> = {}): Promise<Signed<MemberBody>> {
     await this.load();
-    const body: MemberBody = { pid: this.me.pid, name: clean(name, 24), ids, at: Date.now() };
+    const body: MemberBody = { pid: this.me.pid, name: clean(name, 24), ids, ...(Object.keys(ranks).length ? { ranks } : {}), at: Date.now() };
     return { body, by: this.me.pid, sig: await this.me.sign(body) };
   }
-  async join(doc: unknown, name: string, ids: Record<string, string>): Promise<ClubDoc | null> {
+  async join(doc: unknown, name: string, ids: Record<string, string>, ranks: Record<string, string> = {}): Promise<ClubDoc | null> {
     await this.load();
     const d = await this.merge(doc);
     if (!d) return null;
     const mine = d.members[this.me.pid]?.body;
-    if (name && (!mine || mine.name !== name || canon(mine.ids) !== canon(ids))) {
+    if (name && (!mine || mine.name !== name || canon(mine.ids) !== canon(ids) || canon(mine.ranks || {}) !== canon(ranks))) {
       d.keys[this.me.pid] = this.me.pub;
-      d.members[this.me.pid] = await this.memberEntry(d.id, name, ids);
+      d.members[this.me.pid] = await this.memberEntry(d.id, name, ids, ranks);
       await this.save(d);
     }
     return d;
@@ -184,7 +184,8 @@ export class Clubs {
     for (const [pid, m] of Object.entries(r.members || {}).slice(0, MAX_MEMBERS)) {
       const k = await keyOf(pid); const b = m?.body;
       if (!k || !b || b.pid !== pid) continue;
-      const body: MemberBody = { pid, name: clean(b.name, 24), ids: cleanIds(b.ids), at: Number(b.at) || 0 };
+      const rk = cleanRanks(b.ranks);
+      const body: MemberBody = { pid, name: clean(b.name, 24), ids: cleanIds(b.ids), ...(Object.keys(rk).length ? { ranks: rk } : {}), at: Number(b.at) || 0 };
       if (canon(body) === canon(b) && (await verify(k, body, m.sig))) d.members[pid] = { body, by: pid, sig: m.sig };
     }
     for (const [pid, p] of Object.entries(r.posts || {}).slice(0, MAX_POSTS * 2)) {
@@ -306,5 +307,13 @@ export function cleanIds(v: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (v && typeof v === "object") for (const [k, x] of Object.entries(v as Record<string, unknown>).slice(0, 20))
     if (/^[a-z]{2,12}$/.test(k)) { const t = clean(x, 40); if (t && !t.includes("@")) out[k] = t; }
+  return out;
+}
+
+/** Shared ranks: server -> "3k" or "3k/42" (rank, and games played there when known). */
+export function cleanRanks(v: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (v && typeof v === "object") for (const [k, x] of Object.entries(v as Record<string, unknown>).slice(0, 20))
+    if (/^[a-z]{2,12}$/.test(k) && typeof x === "string" && /^\d{1,2}[kdp]\??(\/\d{1,6})?$/.test(x)) out[k] = x;
   return out;
 }

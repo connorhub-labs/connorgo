@@ -224,7 +224,8 @@ test("OGS players: who's online (user/monitor -> user/state), private messages b
     await until(() => ws.sent.some((m: any) => m[0] === "user/monitor"));
     assert.deepEqual(ws.sent.find((m: any) => m[0] === "user/monitor"), ["user/monitor", [55]]);
     ws.push(["user/state", { "55": 1 }]);
-    assert.deepEqual(await p, { bo: { online: true, exists: true }, nobody: { online: null, exists: false } });
+    const pr: any = await p;
+    assert.equal(pr.bo.online, true); assert.equal(pr.bo.exists, true); assert.deepEqual(pr.nobody, { online: null, exists: false });
     await ogs.act("pm", { name: "bo", text: "fancy a game?" });
     const pm: any = ws.sent.find((m: any) => m[0] === "chat/pm");
     assert.equal(pm[1].player_id, 55); assert.equal(pm[1].message, "fancy a game?");

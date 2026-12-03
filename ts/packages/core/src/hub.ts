@@ -7,6 +7,7 @@
 import { ogsPublic } from "./public";
 import { LanLobby } from "./lan";
 import { Clubs } from "./clubs";
+import { learnBias, overall, type ServerRank } from "./ranks";
 import type { Platform } from "./platform";
 import { Store } from "./store";
 import { errText, rankStr, withTimeout, type Json } from "./util";
@@ -127,10 +128,10 @@ export class Hub {
   private async clubOp(op: string, r: Json): Promise<Json> {
     const c = this.clubs!;
     await c.load();
-    const name = this.lan?.me.name || "", ids = this.lan?.me.ids || {};
+    const name = this.lan?.me.name || "", ids = this.lan?.me.ids || {}, ranks = this.lan?.me.ranks || {};
     switch (op) {
       case "club_list": return { me: c.me.pid, clubs: [...c.clubs.values()].map((d) => c.view(d)) };
-      case "club_create": { const d = await c.create(r); await c.join(d, name, ids); return c.view(c.need(d.id)); }
+      case "club_create": { const d = await c.create(r); await c.join(d, name, ids, ranks); return c.view(c.need(d.id)); }
       case "club_update": return c.view(await c.update(String(r.club), r));
       case "club_post": return c.view(await c.post(String(r.club), r));
       case "club_forget": await c.forget(String(r.club)); return null;
@@ -217,6 +218,12 @@ export class Hub {
         this.clubs ??= new Clubs(this);
         this.lan ??= new LanLobby(this, this.clubs);
         res = await this.clubOp(op, req);
+      } else if (op === "ranks_overall") {
+        // one overall rank per person; the per-server gaps are tuned by everyone listed who has ranks on 2+ servers
+        const list: { key: string; ranks: Record<string, ServerRank> }[] = (Array.isArray(req.people) ? req.people : []).slice(0, 500)
+          .map((p: Json) => ({ key: String(p?.key ?? ""), ranks: (p && typeof p.ranks === "object" ? p.ranks : {}) as Record<string, ServerRank> }));
+        const { bias, seen } = learnBias(list.map((p) => p.ranks));
+        res = { bias, seen, results: Object.fromEntries(list.map((p) => [p.key, overall(p.ranks, bias)])) };
       } else if (op === "ogs_public") {
         res = await ogsPublic(this, req.path);
       } else if (op === "take_back") {

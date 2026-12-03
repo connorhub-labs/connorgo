@@ -21,6 +21,7 @@ export * from "./littlegolem";
 export * from "./yike";
 export * from "./lan";
 export * from "./clubs";
+export * as ranks from "./ranks";
 export * from "./gamelog";
 export * as report from "./report";
 export * as update from "./update";

@@ -524,7 +524,7 @@ function srvNote(k, need){
 $("#tabs").onclick=e=>{const b=e.target.closest("button"); const t=b&&b.dataset.t; if(!t) return; showTab(t==="play"&&S.playMode==="bots"?"bots":t==="play"&&S.playMode==="local"?"local":t)};
 $("#playseg").onclick=e=>{const b=e.target.closest("button"); if(!b) return; S.playMode=b.dataset.pm; try{localStorage.setItem("cg_pm",S.playMode)}catch(x){} showTab(S.playMode==="bots"?"bots":S.playMode==="local"?"local":"play")};
 function showTab(t){
-  S.tab=t; closeGame(true);
+  S.tab=t; closeGame(true); if(t==="profile"&&!RK.res) rkSoon();
   if(t!=="watch" && S.srv==="all") S.srv=W.lastReal||"ogs";     // "All servers" is only for watching
   if(t==="watch" && S.srv==="all" && W.kind==="corr") S.srv=tabServers(t)[0]?.[0]||"ogs";   // "All live" is only in Live
   { const list=tabServers(t); if(S.srv!=="all" && list.length && !list.some(([k])=>k===S.srv)) S.srv=list[0][0]; }   // this tab doesn't show that server
@@ -537,7 +537,7 @@ function showTab(t){
   $("#srvbar").hidden = t==="games" || t==="profile" || t==="review" || t==="local" || t==="players";
   renderSrvBar();
   if(t==="profile" && S.profiles && !S.profLoading) loadProfiles(false);   // always show fresh server numbers
-  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,review:renderReview,profile:renderProfile,local:renderLocal,players:()=>{ if(!LANS.started&&!LANS.err) lanStart(); renderPlayersTab(); }})[t]();
+  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,review:renderReview,profile:renderProfile,local:renderLocal,players:()=>{ if(!LANS.started&&!LANS.err) lanStart(); if(!RK.res) rkSoon(); renderPlayersTab(); }})[t]();
 }
 
 /* ---------- profile: my account on every server ---------- */
@@ -766,7 +766,7 @@ async function loadProfiles(loud){
   S.profLoading=true;
   try{ S.profiles = loud ? await submit("Refreshing profiles","profiles",{},"Profiles updated ✓") : await call("profiles"); S.profFailed=null; }
   catch(e){ S.profFailed=e.message||"failed"; if(!loud) toast("Couldn't load profiles: "+e.message,"bad",6000); }
-  S.profLoading=false; if(S.tab==="profile"&&!S.game) renderProfile();
+  S.profLoading=false; rkSoon(); lanProfile(); if(S.tab==="profile"&&!S.game) renderProfile();
   if(S.tab==="play"&&!S.game&&$("#myrank")){ $("#myrank").outerHTML=myRankCard(S.srv);
     const nb=$("#if_near"); if(nb){ const n=rankNum(myRankFor(S.srv)); nb.disabled=n==null; if(n!=null) nb.parentNode.lastChild.textContent=` Within 2 ranks of me (${rankName(n-2)}–${rankName(n+2)})`; }
     renderSeeks(); }
@@ -2281,10 +2281,10 @@ function saveProf(){ try{ localStorage.setItem("cg_profile",JSON.stringify(PROF)
 function myIds(){ const out={}; for(const [k,v] of Object.entries(S.saved||{})) if(v&&v.username&&!String(v.username).includes("@")&&PROF.share[k]!==false) out[k]=String(v.username).slice(0,40); return out; }
 const LANS={st:null,err:null,started:false,clubs:null,clubOpen:null,clubTab:"news",lastNotice:""};
 const lanOk=()=>!LANS.err;
-async function lanProfile(){ if(!LANS.started) return; try{ await call("lan_profile",{name:PROF.name,ids:myIds()}); }catch(e){} }
+async function lanProfile(){ rkSoon(); if(!LANS.started) return; try{ await call("lan_profile",{name:PROF.name,ids:myIds(),ranks:shareRanks()}); }catch(e){} }
 async function lanStart(){
   if(!S.saved) await loadSaved();
-  try{ LANS.st=await call("lan_start",{name:PROF.name,ids:myIds()}); LANS.started=true; LANS.err=null; }
+  try{ LANS.st=await call("lan_start",{name:PROF.name,ids:myIds(),ranks:shareRanks()}); LANS.started=true; LANS.err=null; }
   catch(e){ LANS.err=e.message||String(e); }
   try{ LANS.clubs=await call("club_list"); }catch(e){}
   if(S.tab==="local") renderLocal();
@@ -2297,19 +2297,20 @@ const savePeople=v=>{ try{ localStorage.setItem("cg_people",JSON.stringify(v.sli
 function cleanPerson(p){
   if(!p||typeof p!=="object"||!/^[0-9a-f]{12}$/.test(String(p.pid||""))) return null;
   const ids={}; for(const [k,v] of Object.entries(p.ids||{}).slice(0,20)) if(Object.prototype.hasOwnProperty.call(LABEL,k)&&v&&!String(v).includes("@")) ids[k]=String(v).slice(0,40);
-  return {pid:p.pid,name:String(p.name||"").slice(0,24)||"Player",ids,at:Number(p.at)||Date.now()};
+  const ranks={}; for(const [k,v] of Object.entries(p.ranks||{}).slice(0,20)) if(Object.prototype.hasOwnProperty.call(LABEL,k)&&/^\d{1,2}[kdp]\??(\/\d{1,6})?$/.test(String(v))) ranks[k]=String(v);
+  return {pid:p.pid,name:String(p.name||"").slice(0,24)||"Player",ids,ranks,at:Number(p.at)||Date.now()};
 }
 /** Someone's newer profile (met again, or a newer code) replaces the old one; returns true if it changed. */
 function updatePerson(p,add){
   p=cleanPerson(p); if(!p) return false;
   const ps=people(), i=ps.findIndex(x=>x.pid===p.pid);
   if(i<0){ if(!add) return false; ps.push(p); savePeople(ps); return true; }
-  if(ps[i].name===p.name&&JSON.stringify(ps[i].ids)===JSON.stringify(p.ids)) return false;
+  if(ps[i].name===p.name&&JSON.stringify(ps[i].ids)===JSON.stringify(p.ids)&&JSON.stringify(ps[i].ranks||{})===JSON.stringify(p.ranks)) return false;
   ps[i]={...ps[i],...p,at:Math.max(ps[i].at||0,p.at)}; savePeople(ps); return true;
 }
 function myProfileCode(){
   const pid=LANS.st?.me?.pid||LANS.clubs?.me||"";
-  const j=JSON.stringify({v:1,pid,name:PROF.name,ids:myIds(),at:Date.now()});
+  const j=JSON.stringify({v:1,pid,name:PROF.name,ids:myIds(),ranks:shareRanks(),at:Date.now()});
   return "connorgo-profile:"+btoa(unescape(encodeURIComponent(j))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
 function readProfileCode(t){
@@ -2332,7 +2333,7 @@ function profileCard(){
     ${servers.length?servers.map(([k,v])=>`<label class="f" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" data-pfs="${esc(k)}" ${PROF.share[k]!==false?"checked":""} style="width:auto"> ${esc(LABEL[k]||k)}: <b>${esc(v.username)}</b></label>`).join(""):`<div class="sub">Save a login under Servers to share it.</div>`}
     <div class="actions"><button class="b pri" id="pfsave">Save</button><button class="b" id="pfshare"${PROF.name?"":" disabled"}>Share my profile</button><button class="b" id="pfadd">Add a shared profile</button></div>
     <div class="sub">Sharing gives someone your usernames on every server. When you meet again in a Wi-Fi lobby or club, their copy updates by itself.</div></div>
-    ${peopleCard()}`;
+    ${overallCard()}${peopleCard()}`;
 }
 function peopleCard(){
   const ps=people().sort((a,b)=>a.name.localeCompare(b.name));
@@ -2400,7 +2401,7 @@ function lobbyHtml(st,L){
     <div id="lchat" style="max-height:220px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 8px">${(L.chat||[]).map(c=>`<div><b>${esc(c.name)}</b> <span class="sub">${new Date(c.at).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}</span><div style="white-space:pre-wrap;word-break:break-word">${esc(c.text)}</div></div>`).join("")||`<div class="sub">No messages yet.</div>`}</div>
     <div class="row" style="gap:6px;margin-top:6px"><input id="lmsg" maxlength="300" placeholder="Message" style="flex:1" autocomplete="off"><button class="b pri" id="lsend">Send</button></div>
     <div class="sect" style="margin-top:10px">Here now</div>
-    ${mem.map(m=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(m.name)}${m.pid===L.host?' <span class="sub">host</span>':""}${m.pid===me?' <span class="sub">you</span>':""}</b>
+    ${mem.map(m=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(m.name)} ${rkBadge(m.pid)}${m.pid===L.host?' <span class="sub">host</span>':""}${m.pid===me?' <span class="sub">you</span>':""}</b>
         ${m.pid!==me?`<button class="b" data-lch="${esc(m.pid)}" style="min-height:32px;padding:2px 10px">Challenge</button>`:""}
         ${m.pid!==me?(people().some(p=>p.pid===m.pid)?`<span class="sub">saved</span>`:`<button class="b" data-lsave="${esc(m.pid)}" style="min-height:32px;padding:2px 10px">Save profile</button>`):""}</div><div style="margin-top:2px">${idChips(m.ids)}</div></div>`).join("")}</div>`;
 }
@@ -2485,7 +2486,8 @@ function clubSheet(){ if(!LANS.clubOpen) return; toast("Reading the club sheet�
 
 /* ---------- events from the core ---------- */
 function lanEv(m){
-  if(m.ev==="lan"){ LANS.st=m.state; const L=m.state?.lobby;
+  if(m.ev==="lan"){ const before=JSON.stringify((LANS.st?.lobby?.members||[]).map(x=>[x.pid,x.ranks])); LANS.st=m.state; const L=m.state?.lobby;
+    if(JSON.stringify((L?.members||[]).map(x=>[x.pid,x.ranks]))!==before) rkSoon();
     for(const mem of L?.members||[]) updatePerson({...mem,at:Date.now()},false);       // saved people met here: their latest usernames
     if(S.tab==="local"&&!(document.activeElement&&/^(lmsg|cpost|cwhen|cwhere|sname|sdisc|ssheet|snote|ltitle|laddr|cname|cdisc|lname)$/.test(document.activeElement.id))) renderLocal();
     if(S.tab==="review") { const rv=rvNow(); if(rv?.local?.gid) renderReview(); }
@@ -2570,6 +2572,44 @@ function doPost(e) {
 }
 `;
 
+/* ================= overall rank: all of someone's server ranks on one scale, weighted by how settled each is ================= */
+const RK={res:null,bias:{},seen:{},t:null,err:null};
+const rankOk=r=>/^\s*\d{1,2}\s*[kdp]/i.test(String(r||""));
+/** This person's own ranks, from their signed-in servers (with games played when the server says). */
+function myRanks(){
+  const out={};
+  for(const p of S.profiles||[]){ if(!p||!p.signed_in||!rankOk(p.rank)) continue;
+    const games=(p.wins!=null||p.losses!=null)?(+p.wins||0)+(+p.losses||0):p.recent?.games??null;
+    out[p.server]={rank:String(p.rank).trim().split(/\s/)[0],games}; }
+  return out;
+}
+function shareRanks(){ const out={}; for(const [k,r] of Object.entries(myRanks())) if(PROF.share[k]!==false){ const m=/^(\d{1,2}[kdp]\??)/i.exec(r.rank); if(m) out[k]=m[1].toLowerCase()+(r.games!=null?"/"+Math.min(999999,r.games):""); } return out; }
+function sharedToRanks(sh){ const out={}; for(const [k,v] of Object.entries(sh||{})){ const [rank,g]=String(v).split("/"); out[k]={rank,games:g!=null?+g:null}; } return out; }
+/** A person's ranks: what they shared, plus what the servers just told us (OGS gives rating and deviation). */
+function personRanks(p){
+  const out=sharedToRanks(p.ranks);
+  for(const [k,u] of Object.entries(p.ids||{})){ const st=PL.status[k+"|"+String(u).toLowerCase()]; if(st&&rankOk(st.rank)) out[k]={...(out[k]||{}),rank:String(st.rank),rating:st.rating??out[k]?.rating,deviation:st.deviation??out[k]?.deviation}; }
+  return out;
+}
+function rkSoon(){ clearTimeout(RK.t); RK.t=setTimeout(rkCompute,400); }
+async function rkCompute(){
+  const list=[{key:"me",ranks:myRanks()}].concat(playerList().map(p=>({key:p.pid||p.name,ranks:personRanks(p)})));
+  try{ const r=await call("ranks_overall",{people:list}); RK.res=r.results||{}; RK.bias=r.bias||{}; RK.seen=r.seen||{}; RK.err=null; }
+  catch(e){ RK.err=e.message||String(e); }
+  if(S.tab==="players") renderPlayersTab(); else if(S.tab==="profile"&&!meTyping()) renderProfile(); else if(S.tab==="local") renderLocal();
+}
+const rkOf=key=>RK.res&&RK.res[key];
+const rkBadge=key=>{ const o=rkOf(key); return o?`<span class="pill" title="Overall rank from ${o.parts.length} server${o.parts.length===1?"":"s"}, give or take ${o.sd} stones">≈ ${esc(o.rank)}${o.parts.length>1||o.sd>1.2?` ±${o.sd}`:""}</span>`:""; };
+function overallCard(){
+  const o=rkOf("me");
+  if(RK.err) return "";
+  if(!o) return `<div class="sect">Overall rank</div><div class="card"><div class="sub">Shows once you're signed in to a server that gives you a rank.</div></div>`;
+  const learned=Object.entries(RK.bias||{}).filter(([,b])=>Math.abs(b)>=0.25);
+  return `<div class="sect">Overall rank</div><div class="card"><div class="row" style="gap:12px;align-items:baseline"><b style="font-size:28px">${esc(o.rank)}</b><span class="sub">give or take ${o.sd} stone${o.sd===1?"":"s"}, on OGS's scale</span></div>
+    <div style="margin-top:6px">${o.parts.sort((a,b)=>b.weight-a.weight).map(x=>`<div class="row" style="gap:8px;padding:4px 0;border-top:1px solid var(--line)"><b style="min-width:84px">${esc(LABEL[x.server]||x.server)}</b><span class="grow">${esc(x.rank)}${x.server!=="ogs"?` <span class="sub">≈ ${esc(x.as_ogs)} on OGS</span>`:""}${x.games!=null?` <span class="sub">· ${esc(x.games)} games</span>`:""}</span><span class="sub">${x.weight}%</span></div>`).join("")}</div>
+    <div class="sub" style="margin-top:6px">Each server's rank is converted with the 2020 go rank survey (188 players with ranks on several servers). Ranks with few games, a "?" or a wide rating range count for less.${learned.length?` Gaps adjusted from the people you know: ${learned.map(([k,b])=>`${esc(LABEL[k]||k)} ${b>0?"+":""}${b.toFixed(1)} (${RK.seen[k]} people)`).join(", ")}.`:" As you save people with ranks on several servers, the gaps between servers are tuned to them."}</div></div>`;
+}
+
 /* ================= Players: everyone you follow, where they're on now, challenge or message them on any server ================= */
 const PL={status:{},checked:0,busy:false,openPerson:null};
 const PRESENCE=new Set(["ogs","igs","tygem"]);          // servers that can say who's online
@@ -2593,10 +2633,10 @@ function onPm(m){
 
 /** Everyone to show: saved people, club members, friends added by name, and who's in the Wi-Fi lobby right now. */
 function playerList(){
-  const out=new Map(); const add=(key,p)=>{ const cur=out.get(key); if(cur){ cur.ids={...p.ids,...cur.ids}; cur.tags=[...new Set([...cur.tags,...p.tags])]; if(p.pid&&!cur.pid) cur.pid=p.pid; } else out.set(key,{...p,tags:[...p.tags]}); };
-  for(const p of people()) add(p.pid,{pid:p.pid,name:p.name,ids:p.ids||{},tags:["saved"],saved:true});
-  for(const c of LANS.clubs?.clubs||[]) for(const m of c.members||[]) if(m.pid!==(LANS.clubs?.me)) add(m.pid,{pid:m.pid,name:m.name,ids:m.ids||{},tags:[c.name]});
-  const lob=LANS.st?.lobby; for(const m of lob?.members||[]) if(m.pid!==LANS.st.me?.pid) add(m.pid,{pid:m.pid,name:m.name,ids:m.ids||{},tags:["here on Wi-Fi"],here:true});
+  const out=new Map(); const add=(key,p)=>{ const cur=out.get(key); if(cur){ cur.ids={...p.ids,...cur.ids}; cur.ranks={...(p.ranks||{}),...(cur.ranks||{})}; cur.tags=[...new Set([...cur.tags,...p.tags])]; if(p.pid&&!cur.pid) cur.pid=p.pid; } else out.set(key,{...p,tags:[...p.tags]}); };
+  for(const p of people()) add(p.pid,{pid:p.pid,name:p.name,ids:p.ids||{},ranks:p.ranks||{},tags:["saved"],saved:true});
+  for(const c of LANS.clubs?.clubs||[]) for(const m of c.members||[]) if(m.pid!==(LANS.clubs?.me)) add(m.pid,{pid:m.pid,name:m.name,ids:m.ids||{},ranks:m.ranks||{},tags:[c.name]});
+  const lob=LANS.st?.lobby; for(const m of lob?.members||[]) if(m.pid!==LANS.st.me?.pid) add(m.pid,{pid:m.pid,name:m.name,ids:m.ids||{},ranks:m.ranks||{},tags:["here on Wi-Fi"],here:true});
   for(const f of friends()){
     const hit=[...out.values()].find(p=>Object.entries(p.ids).some(([k,u])=>(f.server==="any"||f.server===k)&&String(u).toLowerCase()===f.name.toLowerCase()));
     if(hit) continue;
@@ -2613,7 +2653,7 @@ async function checkPresence(force){
     try{ const r=await call("presence",{server:k,names:[...names]}); for(const [n,v] of Object.entries(r||{})) PL.status[k+"|"+n.toLowerCase()]={...v,at:Date.now()}; }
     catch(e){ for(const n of names) PL.status[k+"|"+n.toLowerCase()]={online:null,error:e.message,at:Date.now()}; }
   }));
-  PL.busy=false; PL.checked=Date.now();
+  PL.busy=false; PL.checked=Date.now(); rkSoon();
   if(S.tab==="players") renderPlayersTab();
 }
 function statusDot(k,u){
@@ -2644,10 +2684,10 @@ function renderPlayersTab(){
 function playerCard(p){
   const rows=Object.entries(p.ids).filter(([k])=>LABEL[k]).map(([k,u])=>{
     const can=signedIn(k), url=PROFILE_URL[k]?.(u);
-    return `<div class="row" style="gap:6px;padding:6px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div class="grow" style="min-width:140px"><b>${esc(LABEL[k])}</b> ${url?`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:inherit">${esc(u)}</a>`:esc(u)} <span style="margin-left:6px">${statusDot(k,u)}</span></div>
+    return `<div class="row" style="gap:6px;padding:6px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div class="grow" style="min-width:140px"><b>${esc(LABEL[k])}</b> ${url?`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:inherit">${esc(u)}</a>`:esc(u)} ${(()=>{ const rr=personRanks(p)[k]; return rr?` <span class="sub">${esc(rr.rank)}</span>`:""; })()}<span style="margin-left:6px">${statusDot(k,u)}</span></div>
       ${CHALLENGE_SERVERS.has(k)?`<button class="b" data-plch="${esc(k)}|${esc(u)}" style="min-height:34px;padding:2px 12px"${can?"":` disabled title="Sign in to ${esc(LABEL[k])} first"`}>Challenge</button>`:""}
       ${PM_SERVERS.has(k)?`<button class="b" data-pmopen="${esc(k)}|${esc(u)}" style="min-height:34px;padding:2px 12px"${can?"":` disabled title="Sign in to ${esc(LABEL[k])} first"`}>Message</button>`:""}</div>`; }).join("");
-  return `<div class="card"><div class="row" style="gap:8px"><b class="grow" style="font-size:16px">${esc(p.name)}</b>${p.tags.filter(t=>t!=="saved").map(t=>`<span class="pill">${esc(t)}</span>`).join(" ")}
+  return `<div class="card"><div class="row" style="gap:8px"><b class="grow" style="font-size:16px">${esc(p.name)} ${rkBadge(p.pid||p.name)}</b>${p.tags.filter(t=>t!=="saved").map(t=>`<span class="pill">${esc(t)}</span>`).join(" ")}
       ${p.pid&&!p.saved?`<button class="b" data-plsave="${esc(p.pid)}" style="min-height:32px;padding:2px 10px">Save</button>`:""}</div>
     ${p.here?`<div class="row" style="gap:6px;padding:6px 0"><div class="grow"><b>Wi-Fi</b> <span style="color:var(--accent)">● in your lobby</span></div><button class="b pri" data-plwifi="${esc(p.pid)}" style="min-height:34px;padding:2px 12px">Challenge on Wi-Fi</button></div>`:""}
     ${rows||`<div class="sub" style="margin-top:4px">No server usernames shared.</div>`}</div>`;
