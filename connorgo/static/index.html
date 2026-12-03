@@ -197,6 +197,8 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
    (chat, names). */
 const LANGS=[["en","English"],["zh-Hans","简体中文"],["zh-Hant","繁體中文"],["ko","한국어"],["ja","日本語"],["ru","Русский"],["uk","Українська"],
   ["de","Deutsch"],["fr","Français"],["pl","Polski"],["cs","Čeština"],["vi","Tiếng Việt"],["th","ไทย"],["es","Español"],["pt-BR","Português (Brasil)"]];
+/** Locale for dates and times in the chosen language (the device's own in English). */
+const uiLoc=()=>I18N.lang==="en"?[]:I18N.lang;
 const I18N={lang:"en",exact:new Map(),keys:new Map(),pats:new Map(),loose:[],cache:new Map(),obs:null};
 function langPick(){
   let s="auto"; try{ s=localStorage.getItem("cg_lang")||"auto"; }catch(e){}
@@ -756,7 +758,7 @@ function proCard(cat){
 function serverCard(c){
   const k=c.key, [st,txt]=srvState(k), o=S.status?.servers?.[k]||{}, p=(S.profiles||[]).find(x=>x.server===k), open=S.meOpen===k;
   const guest=c.guest!==false&&c.watch, can={play:c.play,watch:guest||c.play,hidden:true}, away=!!o.elsewhere;
-  const status=c.mode==="hidden"?"hidden":away?"in use on another device":c.mode==="watch"?(guest?"signed out · watching as a guest":"signed out"):c.play===false?"watch only":st==="ok"?(o.available?"taking games":"signed in · watching"):st==="guest"?"guest":"not connected";
+  const status=c.mode==="hidden"?"hidden":away?"in use on another device":c.mode==="watch"?(guest?"signed out · watching as a guest":"signed out"):c.play===false?"watch only":st==="ok"?(o.available?"taking games":"signed in · watching"):st==="guest"?"connected as a guest":"not connected";
   const rec=p&&p.signed_in?[rankShow(p.rank),p.wins!=null||p.losses!=null?`${p.wins??0}–${p.losses??0}`:p.recent?`${p.recent.won}–${p.recent.lost} recently`:""].filter(Boolean).join(" · "):"";
   const sv=(S.saved||{})[k]||{};
   const line=c.mode==="hidden"?"ConnorGo doesn't connect to it":c.play===false?"Watch games, no account needed":c.mode==="watch"?(guest?"Your saved login isn't used":"Not connected until you sign in"):
@@ -2801,7 +2803,7 @@ function lobbyHtml(st,L){
     ${L.seeks.filter(s=>s.pid!==me).map(s=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="grow"><b>${esc(s.name)}</b> <span class="sub">${s.size}×${s.size} · ${s.color==="auto"?"either colour":"they play "+s.color}</span></div><button class="b" data-lacc="${esc(s.id)}" style="min-height:34px;padding:2px 12px">Accept</button></div>`).join("")}
     ${L.queue.length?`<div class="sub" style="margin-top:4px">${L.queue.length} looking for a match</div>`:""}
     <div class="sect" style="margin-top:10px">Chat</div>
-    <div id="lchat" data-noi18n style="max-height:220px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 8px">${(L.chat||[]).map(c=>`<div><b>${esc(c.name)}</b> <span class="sub">${new Date(c.at).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}</span><div style="white-space:pre-wrap;word-break:break-word">${esc(c.text)}</div></div>`).join("")||`<div class="sub">${esc(tr("No messages yet."))}</div>`}</div>
+    <div id="lchat" data-noi18n style="max-height:220px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 8px">${(L.chat||[]).map(c=>`<div><b>${esc(c.name)}</b> <span class="sub">${new Date(c.at).toLocaleTimeString(uiLoc(), {hour:"numeric",minute:"2-digit"})}</span><div style="white-space:pre-wrap;word-break:break-word">${esc(c.text)}</div></div>`).join("")||`<div class="sub">${esc(tr("No messages yet."))}</div>`}</div>
     <div class="row" style="gap:6px;margin-top:6px"><input id="lmsg" maxlength="300" placeholder="Message" style="flex:1" autocomplete="off"><button class="b pri" id="lsend">Send</button></div>
     <div class="sect" style="margin-top:10px">Here now</div>
     ${mem.map(m=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(m.name)} ${rkBadge(m.pid)}${m.pid===L.host?' <span class="sub">host</span>':""}${m.pid===me?' <span class="sub">you</span>':""}</b>
@@ -3061,7 +3063,7 @@ function overallBlock(kind){
   const learned=Object.entries(RK.bias[kind]||{}).filter(([,b])=>Math.abs(b)>=0.25);
   return `<div style="margin-top:10px"><div class="row" style="gap:10px;align-items:baseline"><b>${title}</b><b style="font-size:26px">${esc(rankShow(o.rank))}</b><span class="sub">give or take ${o.sd} stone${o.sd===1?"":"s"}</span></div>
     ${o.parts.sort((a,b)=>b.weight-a.weight).map(x=>`<div class="row" style="gap:8px;padding:4px 0;border-top:1px solid var(--line)"><b style="min-width:84px">${esc(LABEL[x.server]||x.server)}</b><span class="grow">${esc(rankShow(x.rank))}${x.server!=="ogs"?` <span class="sub">≈ ${esc(rankShow(x.as_ogs))} on OGS</span>`:""}${x.games!=null?` <span class="sub">· ${esc(x.games)} games</span>`:""}</span><span class="sub">${x.weight}%</span></div>${myRanks()[x.key]?.last?`<div class="sub" style="margin:-2px 0 4px 92px">last seen ${esc(new Date(myRanks()[x.key].last).toLocaleDateString())} (signed out)</div>`:""}`).join("")}
-    ${learned.length?`<div class="sub">Gaps tuned from people you know: ${learned.map(([k,b])=>`${esc(LABEL[k.replace(/\.c$/,"")]||k)} ${b>0?"+":""}${b.toFixed(1)} (${RK.seen[kind][k]} people)`).join(", ")}</div>`:""}</div>`;
+    ${learned.length?`<div class="sub">Gaps tuned from people you know: ${learned.map(([k,b])=>{ const L=esc(LABEL[k.replace(/\.c$/,"")]||k), sg=b>0?"+":"", v=b.toFixed(1), n=RK.seen[kind][k]; return n===1?`${L} ${sg}${v} (1 person)`:`${L} ${sg}${v} (${n} people)`; }).join(", ")}</div>`:""}</div>`;
 }
 function overallCard(){
   if(RK.err) return "";
@@ -3133,9 +3135,9 @@ function renderPlayersTab(){
   const conv=[...convs.values()].sort((a,b)=>b.at-a.at).slice(0,8);
   el.innerHTML=`<div class="card" style="padding:10px 12px"><div class="row" style="gap:8px"><div class="grow"><b>Players</b><div class="sub">People you've saved, your clubs' members and friends: where they're on now, and challenge or message them on any server you both use.</div></div>
       <button class="b" id="plcheck">${PL.busy?"Checking…":"Check who's on"}</button></div>
-      ${PL.checked?`<div class="sub" style="margin-top:4px">Checked ${new Date(PL.checked).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}. OGS, IGS and Tygem say who's online; the others don't.</div>`:""}</div>
+      ${PL.checked?`<div class="sub" style="margin-top:4px">Checked ${new Date(PL.checked).toLocaleTimeString(I18N.lang==="en"?[]:I18N.lang, {hour:"numeric",minute:"2-digit"})}. OGS, IGS and Tygem say who's online; the others don't.</div>`:""}</div>
     ${conv.length?`<div class="sect">Messages</div><div class="card" style="padding:4px 12px">${conv.map(m=>{ const unread=pms().filter(x=>x.server===m.server&&x.with.toLowerCase()===m.with.toLowerCase()&&!x.mine&&!x.read).length;
-      return `<button class="b" data-pmopen="${esc(m.server)}|${esc(m.with)}" style="display:block;width:100%;text-align:left;margin:6px 0;${unread?"border-color:var(--accent)":""}"><b>${esc(m.with)}</b> <span class="sub">${esc(LABEL[m.server]||m.server)} · ${new Date(m.at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}${unread?` · ${unread} new`:""}</span><div class="sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.mine?"You: ":""}${esc(m.text)}</div></button>`; }).join("")}</div>`:""}
+      return `<button class="b" data-pmopen="${esc(m.server)}|${esc(m.with)}" style="display:block;width:100%;text-align:left;margin:6px 0;${unread?"border-color:var(--accent)":""}"><b>${esc(m.with)}</b> <span class="sub">${esc(LABEL[m.server]||m.server)} · ${new Date(m.at).toLocaleString(uiLoc(), {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}${unread?` · ${unread} new`:""}</span><div class="sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.mine?"You: ":""}${esc(m.text)}</div></button>`; }).join("")}</div>`:""}
     <div class="row" style="justify-content:space-between;align-items:center"><div class="sect">People</div><button class="b" id="pladd" style="min-height:34px;padding:2px 12px">Add contact</button></div>
     ${list.length?list.map(playerCard).join(""):`<div class="card"><div class="sub">Nobody yet. Tap Add contact to open the profile file someone sent you, scan or paste their code, or add a friend by username. People you meet in a Wi-Fi lobby or club show up here too.</div></div>`}`;
   bindPlayers(list);
@@ -3214,7 +3216,7 @@ function pmDialog(k,name){
   const thread=all.filter(m=>m.server===k&&m.with.toLowerCase()===name.toLowerCase()).slice(-80);
   const draft=$("#pmtext")?.value||"";
   const el=sheet("pmdlg","Messages",`<div class="row" style="gap:8px"><b class="grow">${esc(name)} <span class="sub">on ${esc(LABEL[k]||k)}</span></b><button class="b" id="pmx">Close</button></div>
-    <div id="pmthread" style="max-height:50vh;overflow:auto;margin:8px 0;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:10px">${thread.map(m=>`<div style="margin:4px 0;text-align:${m.mine?"right":"left"}"><div style="display:inline-block;max-width:85%;padding:6px 10px;border-radius:12px;background:${m.mine?"var(--accent)":"#2a3039"};color:${m.mine?"#0c1a17":"inherit"};white-space:pre-wrap;word-break:break-word;text-align:left">${esc(m.text)}</div><div class="sub" style="font-size:11px">${new Date(m.at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</div></div>`).join("")||`<div class="sub">No messages yet. ${k==="igs"?"IGS delivers messages only while they're online.":k==="kgs"?"KGS delivers messages only while they're online.":"OGS keeps messages for them if they're away."}</div>`}</div>
+    <div id="pmthread" style="max-height:50vh;overflow:auto;margin:8px 0;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:10px">${thread.map(m=>`<div style="margin:4px 0;text-align:${m.mine?"right":"left"}"><div style="display:inline-block;max-width:85%;padding:6px 10px;border-radius:12px;background:${m.mine?"var(--accent)":"#2a3039"};color:${m.mine?"#0c1a17":"inherit"};white-space:pre-wrap;word-break:break-word;text-align:left">${esc(m.text)}</div><div class="sub" style="font-size:11px">${new Date(m.at).toLocaleString(uiLoc(), {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</div></div>`).join("")||`<div class="sub">No messages yet. ${k==="igs"?"IGS delivers messages only while they're online.":k==="kgs"?"KGS delivers messages only while they're online.":"OGS keeps messages for them if they're away."}</div>`}</div>
     <div class="row" style="gap:6px"><input id="pmtext" maxlength="${k==="igs"?240:500}" placeholder="Message" style="flex:1" autocomplete="off"><button class="b pri" id="pmsend">Send</button></div>`);
   el.dataset.k=key;
   const t=el.querySelector("#pmthread"); t.scrollTop=t.scrollHeight;
