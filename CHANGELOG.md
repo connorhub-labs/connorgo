@@ -87,6 +87,11 @@ install sees it within a day.
 - **Your profile** (Me): a lobby name and which usernames you share. **Share my profile** sends someone a code with
   your usernames on every server; people you've saved update themselves whenever you meet in a lobby or club, and
   their games are starred in Watch.
+- **Players** (new tab): everyone you follow in one place: saved profiles, your clubs' members, friends added by
+  name and who's in your Wi-Fi lobby. For each server they're on: whether they're online (OGS, IGS and Tygem say;
+  the others don't), **Challenge** through that server's own invitation (OGS, KGS, IGS, Fox, PlayGo, PlayOK, Little
+  Golem, Tygem) and **Message** on servers with private messages (OGS, KGS, IGS). Messages you get show there with an
+  unread dot. In a Wi-Fi lobby you can challenge a member directly.
 - **Pro games** (Study): links to the big pro game collections (Go4Go, GoBase, GoGoD, Andries Brouwer's database,
   Waltheri's pattern search, GoKifu); download a game there and open it here.
 - **"Your move" alerts** when it's your turn in a game you don't have open (Me → Settings).
