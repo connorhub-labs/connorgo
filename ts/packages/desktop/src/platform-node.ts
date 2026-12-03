@@ -4,8 +4,10 @@ import { dirname, join, resolve, sep } from "node:path";
 import * as net from "node:net";
 import { hostname } from "node:os";
 import * as tls from "node:tls";
+import * as dgram from "node:dgram";
+import { networkInterfaces } from "node:os";
 import WebSocket from "ws";
-import type { Platform, Storage, Logger, HttpResponse, WebSocketConn, SocketConn } from "@connorgo/core";
+import { lanPeerOk, type Platform, type Storage, type Logger, type HttpResponse, type WebSocketConn, type SocketConn, type Lan, type LanListener, type LanUdp } from "@connorgo/core";
 
 export function fileStorage(home: string): Storage {
   const root = resolve(home);
@@ -126,6 +128,7 @@ export function nodePlatform(home: string, version: string, log: Logger): Platfo
         });
       },
     },
+    lan: nodeLan(),
     sockets: {
       connect(host, port, opts = {}): Promise<SocketConn> {
         return new Promise((resolve, reject) => {
@@ -147,6 +150,62 @@ export function nodePlatform(home: string, version: string, log: Logger): Platfo
           s.once("close", () => fireClose("closed"));
         });
       },
+    },
+  };
+}
+
+/** Wi-Fi lobbies: a TCP listener and a broadcast UDP socket. Only devices on the home network get through. */
+export function nodeLan(): Lan {
+  const wrap = (s: net.Socket): SocketConn => {
+    const closeFns: ((r: string) => void)[] = [];
+    let closed = false;
+    const fireClose = (why: string) => { if (closed) return; closed = true; for (const f of closeFns) f(why); };
+    s.once("error", (e) => fireClose(String(e)));
+    s.once("close", () => fireClose("closed"));
+    s.setNoDelay(true);
+    return {
+      write: (d) => { if (!closed) s.write(d); },
+      close: () => { s.destroy(); fireClose("closed"); },
+      onData: (fn) => s.on("data", (d: Uint8Array) => fn(d)),
+      onClose: (fn) => { closeFns.push(fn); if (closed) fn("closed"); },
+    };
+  };
+  return {
+    async address() {
+      const all: string[] = [];
+      for (const list of Object.values(networkInterfaces()))
+        for (const a of list || []) if (a.family === "IPv4" && !a.internal && lanPeerOk(a.address)) all.push(a.address);
+      return all.find((a) => a.startsWith("192.168.")) ?? all[0] ?? null;
+    },
+    listen(port): Promise<LanListener> {
+      return new Promise((resolve, reject) => {
+        let onConn: (c: SocketConn, from: string) => void = (c) => c.close();
+        const srv = net.createServer((s) => {
+          const from = (s.remoteAddress || "").replace(/^::ffff:/, "");
+          if (!lanPeerOk(from)) { s.destroy(); return; }
+          onConn(wrap(s), from);
+        });
+        srv.maxConnections = 64;
+        srv.once("error", reject);
+        srv.listen(port, () => {
+          const a = srv.address();
+          resolve({ port: typeof a === "object" && a ? a.port : port, onConnection: (fn) => { onConn = fn; }, close: () => srv.close() });
+        });
+      });
+    },
+    udp(port): Promise<LanUdp> {
+      return new Promise((resolve, reject) => {
+        const u = dgram.createSocket({ type: "udp4", reuseAddr: true });
+        let onMsg: (t: string, from: string) => void = () => {};
+        u.on("message", (b, r) => { if (b.length <= 2048 && lanPeerOk(r.address)) onMsg(b.toString("utf8"), r.address); });
+        u.once("error", reject);
+        u.bind(port, () => {
+          u.setBroadcast(true);
+          u.removeListener("error", reject);
+          u.on("error", () => {});
+          resolve({ send: (t, host, p) => { u.send(Buffer.from(t, "utf8"), p, host); }, onMessage: (fn) => { onMsg = fn; }, close: () => { try { u.close(); } catch { /* gone */ } } });
+        });
+      });
     },
   };
 }

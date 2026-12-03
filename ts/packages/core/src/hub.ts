@@ -5,6 +5,8 @@
  * On desktop these travel over the /ws WebSocket; in the phone app they are plain function calls.
  */
 import { ogsPublic } from "./public";
+import { LanLobby } from "./lan";
+import { Clubs } from "./clubs";
 import type { Platform } from "./platform";
 import { Store } from "./store";
 import { errText, rankStr, withTimeout, type Json } from "./util";
@@ -117,6 +119,27 @@ export class Hub {
   inUse(): boolean { return Date.now() - this.foregroundAt < 600_000; }
   private watchCache = new Map<string, [number, Json[], Json, Json]>();
 
+  /** Wi-Fi lobbies and games (lan.ts), made the first time the page asks. */
+  lan: LanLobby | null = null;
+  /** Clubs (clubs.ts): what each club keeps, shared at meetups. */
+  clubs: Clubs | null = null;
+
+  private async clubOp(op: string, r: Json): Promise<Json> {
+    const c = this.clubs!;
+    await c.load();
+    const name = this.lan?.me.name || "", ids = this.lan?.me.ids || {};
+    switch (op) {
+      case "club_list": return { me: c.me.pid, clubs: [...c.clubs.values()].map((d) => c.view(d)) };
+      case "club_create": { const d = await c.create(r); await c.join(d, name, ids); return c.view(c.need(d.id)); }
+      case "club_update": return c.view(await c.update(String(r.club), r));
+      case "club_post": return c.view(await c.post(String(r.club), r));
+      case "club_forget": await c.forget(String(r.club)); return null;
+      case "club_sheet": return c.sheetRead(String(r.club));
+      case "club_sgf": return c.sgf(String(r.club), String(r.game));
+    }
+    throw new Error(`unknown op ${op}`);
+  }
+
   constructor(public platform: Platform) {
     this.store = new Store(platform.storage, platform.log);
     this.update = { current: platform.version, latest: null, available: false, notes: [], checked: null,
@@ -186,6 +209,14 @@ export class Hub {
         this.gamelog.client(req.server, req.game_id, String(req.text ?? "").slice(0, 500), req.extra);
       } else if (op === "status") {
         res = this.status();
+      } else if (typeof op === "string" && op.startsWith("lan_")) {
+        this.clubs ??= new Clubs(this);
+        this.lan ??= new LanLobby(this, this.clubs);
+        res = await this.lan.op(op, req);
+      } else if (typeof op === "string" && op.startsWith("club_")) {
+        this.clubs ??= new Clubs(this);
+        this.lan ??= new LanLobby(this, this.clubs);
+        res = await this.clubOp(op, req);
       } else if (op === "ogs_public") {
         res = await ogsPublic(this, req.path);
       } else if (op === "take_back") {
@@ -234,7 +265,7 @@ export class Hub {
       this.platform.log.info(`op ${op} failed: ${err}`);
     }
     const out = err === null ? { re: rid, ok: true, data: res ?? null } : { re: rid, ok: false, error: err };
-    if (!["status", "clientlog", "history", "history_game", "profiles", "take_back"].includes(op)) {
+    if (!["status", "clientlog", "history", "history_game", "profiles", "take_back"].includes(op) && !/^(lan|club)_/.test(String(op))) {
       try {
         this.gamelog.onAction({ ...req, server: req.server || "ogs" }, err === null, res, err, Date.now() - t0);
       } catch (e) { this.platform.log.error("game log action", e); }

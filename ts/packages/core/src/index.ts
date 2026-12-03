@@ -19,6 +19,8 @@ export * from "./servers";
 export * from "./playok";
 export * from "./littlegolem";
 export * from "./yike";
+export * from "./lan";
+export * from "./clubs";
 export * from "./gamelog";
 export * as report from "./report";
 export * as update from "./update";
@@ -41,4 +43,5 @@ export async function startCore(platform: Platform): Promise<Hub> {
 
 export async function stopCore(hub: Hub): Promise<void> {
   for (const a of hub.adapters.values()) await a.stop();
+  if (hub.lan) await hub.lan.stop();
 }

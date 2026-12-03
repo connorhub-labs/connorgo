@@ -56,6 +56,30 @@ export interface Sockets {
   connect(host: string, port: number, opts?: { tls?: boolean; timeoutMs?: number }): Promise<SocketConn>;
 }
 
+/** A TCP listener on the home network (Wi-Fi lobbies). Platforms only hand over connections from private addresses. */
+export interface LanListener {
+  readonly port: number;
+  onConnection(fn: (conn: SocketConn, from: string) => void): void;
+  close(): void;
+}
+
+/** A UDP socket for finding lobbies on the Wi-Fi: broadcasts out, announcements in (private senders only). */
+export interface LanUdp {
+  send(text: string, host: string, port: number): void;
+  onMessage(fn: (text: string, from: string) => void): void;
+  close(): void;
+}
+
+/** The home network: optional, since not every device can do all of it (iPhones can't broadcast without Apple's OK). */
+export interface Lan {
+  /** This device's address on the home network (192.168.x.x first), or null when it isn't on one. */
+  address(): Promise<string | null>;
+  /** Listen on a port on every interface (0 = any free port). */
+  listen(port: number): Promise<LanListener>;
+  /** A broadcast-capable UDP socket bound to this port, shared with other ConnorGo copies on the same device. */
+  udp?(port: number): Promise<LanUdp>;
+}
+
 /**
  * Small named records: settings, logins, OAuth tokens, game logs. Desktop keeps them as files in ~/.connorgo (logins
  * in ~/.connorgo/logins, mode 0600, same files as the Python version); phones keep secrets in Keychain/Keystore.
@@ -93,6 +117,8 @@ export interface Platform {
   deviceName?: string;
   /** Device details for problem reports (report.ts): OS, log tail, home folder (redacted), ... */
   diagnostics?(): Promise<import("./report").DiagInfo>;
+  /** Wi-Fi lobbies and games between ConnorGo devices on the same network. */
+  lan?: Lan;
   /** ConnorGo's own version, sent to the Go servers as the client version. */
   version: string;
 }

@@ -1,21 +1,38 @@
 /** The Platform for phones and tablets: network through the ConnorNet plugin, records in the app's private folder. */
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { Capacitor } from "@capacitor/core";
-import type { Platform, Storage, Logger, WebSocketConn, SocketConn, report } from "@connorgo/core";
-import { ConnorNet, type NetEvent } from "./connornet";
+import type { Platform, Storage, Logger, WebSocketConn, SocketConn, LanListener, LanUdp, report } from "@connorgo/core";
+import { ConnorNet, type NetEvent, type LanEvent } from "./connornet";
 
 const b64 = (d: Uint8Array) => { let s = ""; for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000)); return btoa(s); };
 const unb64 = (s: string) => { const b = atob(s); const o = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return o; };
 
 /** One listener per event type, routed to the connection by id. */
-const routes = { ws: new Map<string, (e: NetEvent) => void>(), tcp: new Map<string, (e: NetEvent) => void>() };
+const routes = { ws: new Map<string, (e: NetEvent) => void>(), tcp: new Map<string, (e: NetEvent) => void>(),
+                 lan: new Map<string, (e: LanEvent) => void>() };
 let listening: Promise<unknown> | null = null;
 function listen() {
   listening ??= Promise.all([
     ConnorNet.addListener("ws", (e) => routes.ws.get(e.id)?.(e)),
     ConnorNet.addListener("tcp", (e) => routes.tcp.get(e.id)?.(e)),
+    ConnorNet.addListener("lan", (e: LanEvent) => routes.lan.get(e.type === "accept" ? e.listener ?? "" : e.id)?.(e)),
   ]);
   return listening;
+}
+
+/** A connection by its plugin id: the same wrapper for ones we opened and ones a listener accepted. */
+function tcpConn(id: string): SocketConn {
+  let onData: (d: Uint8Array) => void = () => {};
+  const closers: ((r: string) => void)[] = [];
+  let closed = false;
+  const fireClose = (r: string) => { if (closed) return; closed = true; routes.tcp.delete(id); for (const f of closers) f(r); };
+  routes.tcp.set(id, (e) => { if (e.type === "data") onData(unb64(e.b64 ?? "")); else if (e.type === "close") fireClose(e.reason || "closed"); });
+  return {
+    write: (d) => { void ConnorNet.tcpWrite({ id, b64: b64(d) }).catch(() => fireClose("write failed")); },
+    close: () => { void ConnorNet.tcpClose({ id }).catch(() => {}); fireClose("closed"); },
+    onData: (fn) => { onData = fn; },
+    onClose: (fn) => { if (closed) fn("closed"); else closers.push(fn); },
+  };
 }
 
 /** Records under the app's private data folder ("connorgo/<key>"): not visible to other apps or in backups' clear text. */
@@ -114,16 +131,33 @@ export function capacitorPlatform(version: string, log: ReturnType<typeof memory
       async connect(host, port, opts): Promise<SocketConn> {
         await listen();
         const { id } = await ConnorNet.tcpConnect({ host, port, tls: Boolean(opts?.tls), timeoutMs: opts?.timeoutMs ?? 15000 });
-        let onData: (d: Uint8Array) => void = () => {};
-        const closers: ((r: string) => void)[] = [];
-        let closed = false;
-        const fireClose = (r: string) => { if (closed) return; closed = true; routes.tcp.delete(id); for (const f of closers) f(r); };
-        routes.tcp.set(id, (e) => { if (e.type === "data") onData(unb64(e.b64 ?? "")); else if (e.type === "close") fireClose(e.reason || "closed"); });
+        return tcpConn(id);
+      },
+    },
+    lan: {
+      async address() { try { return (await ConnorNet.lanAddress()).ip ?? null; } catch { return null; } },
+      async listen(port): Promise<LanListener> {
+        await listen();
+        const { id, port: p } = await ConnorNet.lanListen({ port });
+        let onConn: (c: SocketConn, from: string) => void = (c) => c.close();
+        routes.lan.set(id, (e) => {
+          if (e.type !== "accept") return;
+          // wrap first, then let the plugin start reading, so no data arrives before there's someone to take it
+          const c = tcpConn(e.id);
+          onConn(c, e.from ?? "");
+          void ConnorNet.lanRead({ id: e.id }).catch(() => c.close());
+        });
+        return { port: p, onConnection: (fn) => { onConn = fn; }, close: () => { routes.lan.delete(id); void ConnorNet.lanUnlisten({ id }).catch(() => {}); } };
+      },
+      async udp(port): Promise<LanUdp> {
+        await listen();
+        const { id } = await ConnorNet.udpOpen({ port });
+        let onMsg: (t: string, from: string) => void = () => {};
+        routes.lan.set(id, (e) => { if (e.type === "udp") onMsg(e.text ?? "", e.from ?? ""); });
         return {
-          write: (d) => { void ConnorNet.tcpWrite({ id, b64: b64(d) }).catch(() => fireClose("write failed")); },
-          close: () => { void ConnorNet.tcpClose({ id }).catch(() => {}); fireClose("closed"); },
-          onData: (fn) => { onData = fn; },
-          onClose: (fn) => { if (closed) fn("closed"); else closers.push(fn); },
+          send: (text, host, p) => { void ConnorNet.udpSend({ id, text, host, port: p }).catch(() => {}); },
+          onMessage: (fn) => { onMsg = fn; },
+          close: () => { routes.lan.delete(id); void ConnorNet.udpClose({ id }).catch(() => {}); },
         };
       },
     },

@@ -75,8 +75,20 @@ install sees it within a day.
   with notes; ideal, good, mistake and trick moves shown in colour). No account needed.
 - **Play on this device:** two people on one phone, or the **practice bot** (a simple rule-based player, not an AI,
   that works offline). Pass, undo, resign; at the end tap groups to mark them dead and see the count.
-- **Two phones on Wi-Fi** (phone app): one phone hosts, the other finds it on the same Wi-Fi and joins with a 4-digit
-  number. No server or account involved.
+- **Wi-Fi & clubs** (Play → Wi-Fi & clubs), on phones, tablets and computers: open a **lobby** anyone with ConnorGo on
+  the same Wi-Fi can see and join. Chat, post game offers or tap **Match me**, and play each other directly. If the
+  host leaves, the lobby moves to the next member. No server or account involved. (iPhones and iPads join and host by
+  address: Apple doesn't let apps announce themselves on the Wi-Fi without special permission.)
+- **Clubs** that meet on the Wi-Fi: start one, open its lobby at meetings, and everyone's copy catches up: roster
+  (with each member's usernames on every server), announcements and meetings from the organizers, a **ladder** from
+  games both players confirmed, and the games' records. Nothing is stored on a server; the founder's signature
+  protects the club's details. Optional: a **Discord** link, and the organizer's **Google Sheet** (a small script the
+  app gives you) to collect results, list meetings for people who missed one, and post results to Discord.
+- **Your profile** (Me): a lobby name and which usernames you share. **Share my profile** sends someone a code with
+  your usernames on every server; people you've saved update themselves whenever you meet in a lobby or club, and
+  their games are starred in Watch.
+- **Pro games** (Study): links to the big pro game collections (Go4Go, GoBase, GoGoD, Andries Brouwer's database,
+  Waltheri's pattern search, GoKifu); download a game there and open it here.
 - **"Your move" alerts** when it's your turn in a game you don't have open (Me → Settings).
 - **Board look** (Me → Settings): board colour, flat stones, coordinates on or off. **Voice countdown** says the last
   ten seconds of your own byo-yomi out loud.

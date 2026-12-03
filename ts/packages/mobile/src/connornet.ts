@@ -3,6 +3,7 @@
  *  TCP for IGS. Bytes cross the bridge as base64. */
 import { registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 
+export interface LanEvent { type: "accept" | "udp"; id: string; listener?: string; from?: string; text?: string }
 export interface NetEvent { id: string; type: "text" | "binary" | "data" | "close"; text?: string; b64?: string; reason?: string }
 
 export interface ConnorNetPlugin {
@@ -22,16 +23,19 @@ export interface ConnorNetPlugin {
   saveFile(o: { name: string; text: string; b64?: string; mime?: string }): Promise<{ uri: string }>;
   /** Android: say a short phrase with the phone's text-to-speech. */
   speak(o: { text: string }): Promise<void>;
-  /** Android: two phones on one Wi-Fi. Host listens and announces itself; the other phone finds it and joins. */
-  lanHost(o: { name: string; size: number }): Promise<{ ip: string; port: number }>;
-  lanFind(o: { ms: number }): Promise<{ hosts: { ip: string; port: number; name: string; size: number }[] }>;
-  lanJoin(o: { host: string; port: number }): Promise<void>;
-  lanSend(o: { text: string }): Promise<void>;
-  lanClose(): Promise<void>;
+  /** Wi-Fi lobbies: the device's home-network address, a TCP listener (accepted connections arrive as "lan" accept
+   *  events and read like tcpConnect's once lanRead is called) and broadcast UDP. */
+  lanAddress(): Promise<{ ip: string | null }>;
+  lanListen(o: { port: number }): Promise<{ id: string; port: number }>;
+  lanRead(o: { id: string }): Promise<void>;
+  lanUnlisten(o: { id: string }): Promise<void>;
+  udpOpen(o: { port: number }): Promise<{ id: string }>;
+  udpSend(o: { id: string; text: string; host: string; port: number }): Promise<void>;
+  udpClose(o: { id: string }): Promise<void>;
   /** Android: a "your move" notification. Rejects with code NO_PERMISSION (and asks) if notifications are off. */
   notify(o: { id: number; title: string; text: string }): Promise<void>;
   addListener(ev: "ws" | "tcp", fn: (e: NetEvent) => void): Promise<PluginListenerHandle>;
-  addListener(ev: "lan", fn: (e: { type: "open" | "line" | "close"; text?: string }) => void): Promise<PluginListenerHandle>;
+  addListener(ev: "lan", fn: (e: LanEvent) => void): Promise<PluginListenerHandle>;
 }
 
 export const ConnorNet = registerPlugin<ConnorNetPlugin>("ConnorNet");

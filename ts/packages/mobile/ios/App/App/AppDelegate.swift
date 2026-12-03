@@ -75,6 +75,13 @@ public class ConnorNetPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWebSocketDe
         CAPPluginMethod(name: "tcpWrite", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "tcpClose", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "keepAlive", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "lanAddress", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "lanListen", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "lanRead", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "lanUnlisten", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "udpOpen", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "udpSend", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "udpClose", returnType: CAPPluginReturnPromise),
     ]
 
     private lazy var session: URLSession = {
@@ -90,6 +97,8 @@ public class ConnorNetPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWebSocketDe
     private var sockets: [String: URLSessionWebSocketTask] = [:]
     private var pendingOpen: [Int: (String, CAPPluginCall)] = [:]
     private var tcp: [String: NWConnection] = [:]
+    private var listeners: [String: NWListener] = [:]
+    private var acceptedConns: [String: NWConnection] = [:]
     private var bgTask: UIBackgroundTaskIdentifier = .invalid
 
     private func nextId(_ p: String) -> String { lock.lock(); defer { lock.unlock() }; seq += 1; return "\(p)\(seq)" }
@@ -262,6 +271,97 @@ public class ConnorNetPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWebSocketDe
         conn?.cancel()
         call.resolve()
     }
+
+    // MARK: Wi-Fi lobbies
+    /// Home-network IPv4 only (10/8, 172.16/12, 192.168/16, 169.254/16).
+    private static func homeAddress(_ ip: String) -> Bool {
+        let p = ip.split(separator: ".").compactMap { Int($0) }
+        guard p.count == 4 else { return false }
+        return p[0] == 10 || (p[0] == 172 && (16...31).contains(p[1])) || (p[0] == 192 && p[1] == 168) || (p[0] == 169 && p[1] == 254)
+    }
+
+    @objc func lanAddress(_ call: CAPPluginCall) {
+        var best: String? = nil
+        var ifs: UnsafeMutablePointer<ifaddrs>? = nil
+        if getifaddrs(&ifs) == 0 {
+            var p = ifs
+            while let cur = p {
+                if let sa = cur.pointee.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) {
+                    var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    if getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                        let ip = String(cString: host)
+                        if ConnorNetPlugin.homeAddress(ip) && (best == nil || ip.hasPrefix("192.168.")) { best = ip }
+                    }
+                }
+                p = cur.pointee.ifa_next
+            }
+            freeifaddrs(ifs)
+        }
+        call.resolve(["ip": best as Any])
+    }
+
+    @objc func lanListen(_ call: CAPPluginCall) {
+        do {
+            let port = NWEndpoint.Port(rawValue: UInt16(call.getInt("port") ?? 0)) ?? .any
+            let l = try NWListener(using: .tcp, on: port)
+            let id = nextId("l")
+            var answered = false
+            l.newConnectionHandler = { [weak self] conn in
+                guard let self = self else { conn.cancel(); return }
+                var from = ""
+                if case let .hostPort(host, _) = conn.endpoint { from = "\(host)".components(separatedBy: "%").first ?? "" }
+                if from.hasPrefix("::ffff:") { from = String(from.dropFirst(7)) }
+                guard ConnorNetPlugin.homeAddress(from) else { conn.cancel(); return }
+                let sid = self.nextId("t")
+                self.lock.lock(); self.acceptedConns[sid] = conn; self.lock.unlock()
+                self.notifyListeners("lan", data: ["type": "accept", "listener": id, "id": sid, "from": from])
+            }
+            l.stateUpdateHandler = { [weak self] state in
+                switch state {
+                case .ready:
+                    if !answered { answered = true; self?.lock.lock(); self?.listeners[id] = l; self?.lock.unlock()
+                        call.resolve(["id": id, "port": Int(l.port?.rawValue ?? 0)]) }
+                case .failed(let e):
+                    if !answered { answered = true; call.reject(e.localizedDescription) }
+                default: break
+                }
+            }
+            l.start(queue: DispatchQueue(label: "connornet.\(id)"))
+        } catch {
+            call.reject("couldn't listen: \(error.localizedDescription)")
+        }
+    }
+
+    @objc func lanRead(_ call: CAPPluginCall) {
+        let id = call.getString("id") ?? ""
+        lock.lock(); let conn = acceptedConns.removeValue(forKey: id); lock.unlock()
+        guard let c = conn else { call.reject("gone"); return }
+        c.stateUpdateHandler = { [weak self] state in
+            guard let self = self else { return }
+            switch state {
+            case .ready:
+                self.lock.lock(); self.tcp[id] = c; self.lock.unlock()
+                self.read(id, c)
+            case .failed(let e): self.tcpGone(id, e.localizedDescription)
+            case .cancelled: self.tcpGone(id, "closed")
+            default: break
+            }
+        }
+        c.start(queue: DispatchQueue(label: "connornet.\(id)"))
+        call.resolve()
+    }
+
+    @objc func lanUnlisten(_ call: CAPPluginCall) {
+        lock.lock(); let l = listeners.removeValue(forKey: call.getString("id") ?? ""); lock.unlock()
+        l?.cancel()
+        call.resolve()
+    }
+
+    /// Broadcasting needs Apple's multicast permission for this app, which it doesn't have: iPhones and iPads join
+    /// lobbies by address, and others join theirs the same way.
+    @objc func udpOpen(_ call: CAPPluginCall) { call.reject("Finding lobbies on the Wi-Fi isn't possible on iPhone or iPad: join by address") }
+    @objc func udpSend(_ call: CAPPluginCall) { call.reject("not available") }
+    @objc func udpClose(_ call: CAPPluginCall) { call.resolve() }
 
     // MARK: background
     /// iOS gives an app in the background a short while to finish; ask for it, so a move in flight isn't lost.

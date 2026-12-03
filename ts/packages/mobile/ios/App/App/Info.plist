@@ -64,5 +64,7 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>ConnorGo uses the camera only to scan a copy code from your other device.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>ConnorGo connects to other ConnorGo devices on your Wi-Fi for lobbies and games.</string>
 </dict>
 </plist>

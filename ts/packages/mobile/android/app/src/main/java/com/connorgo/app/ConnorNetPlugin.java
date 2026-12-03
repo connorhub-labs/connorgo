@@ -317,181 +317,154 @@ public class ConnorNetPlugin extends Plugin {
         }
     }
 
-    // ---------- two phones on the same Wi-Fi: one hosts a game, the other joins (lines of JSON over one TCP socket) ----------
-    private static final int LAN_FIND_PORT = 37433;
-    private java.net.ServerSocket lanServer;
-    private volatile Socket lanSock;
-    private volatile java.io.BufferedWriter lanOut;
-    private volatile boolean lanAdvertising;
+    // ---------- Wi-Fi lobbies: a TCP listener and a broadcast UDP socket (the core speaks the protocol) ----------
+    private final Map<String, java.net.ServerSocket> listeners = new ConcurrentHashMap<>();
+    private final Map<String, Socket> accepted = new ConcurrentHashMap<>();
+    private final Map<String, java.net.DatagramSocket> udps = new ConcurrentHashMap<>();
+    private android.net.wifi.WifiManager.MulticastLock multicast;
 
-    private static String wifiIp() {
+    private static boolean homeAddress(java.net.InetAddress a) {
+        return a instanceof java.net.Inet4Address && (a.isSiteLocalAddress() || a.isLinkLocalAddress());
+    }
+
+    private void lanEvent(JSObject e) { notifyListeners("lan", e); }
+
+    @PluginMethod
+    public void lanAddress(PluginCall call) {
+        String best = null;
         try {
             for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
                 if (!ni.isUp() || ni.isLoopback()) continue;
                 for (java.net.InetAddress a : java.util.Collections.list(ni.getInetAddresses()))
-                    if (a instanceof java.net.Inet4Address && a.isSiteLocalAddress()) return a.getHostAddress();
+                    if (a instanceof java.net.Inet4Address && a.isSiteLocalAddress()) {
+                        String h = a.getHostAddress();
+                        if (best == null || h.startsWith("192.168.")) best = h;
+                    }
             }
         } catch (Exception ignored) { }
-        return null;
+        JSObject ret = new JSObject();
+        ret.put("ip", best);
+        call.resolve(ret);
     }
 
-    private void lanEvent(String type, String text) {
-        JSObject e = new JSObject();
-        e.put("type", type);
-        if (text != null) e.put("text", text);
-        notifyListeners("lan", e);
-    }
-
-    /** Read lines from the other phone until the socket closes. Only private (home network) addresses are accepted. */
-    private void lanRun(Socket s) {
-        try {
-            java.net.InetAddress peer = s.getInetAddress();
-            if (peer == null || !(peer.isSiteLocalAddress() || peer.isLinkLocalAddress())) { s.close(); return; }
-            s.setTcpNoDelay(true);
-            s.setSoTimeout(0);
-            lanSock = s;
-            lanOut = new java.io.BufferedWriter(new java.io.OutputStreamWriter(s.getOutputStream(), java.nio.charset.StandardCharsets.UTF_8));
-            lanEvent("open", peer.getHostAddress());
-            java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
-            String line;
-            while ((line = in.readLine()) != null) {
-                if (line.length() > 8192) break;              // game messages are tiny
-                lanEvent("line", line);
-            }
-            lanEvent("close", "the other phone left");
-        } catch (Exception e) {
-            lanEvent("close", e.getMessage());
-        } finally {
-            try { s.close(); } catch (Exception ignored) { }
-            if (lanSock == s) { lanSock = null; lanOut = null; }
-        }
-    }
-
-    /** Host: listen on a free port, announce it on the Wi-Fi (UDP broadcast) until the other phone connects. */
+    /** Listen for lobby members and opponents. Connections from outside the home network are dropped. */
     @PluginMethod
-    public void lanHost(final PluginCall call) {
-        lanStop();
-        final String ip = wifiIp();
-        if (ip == null) { call.reject("this phone isn't on a Wi-Fi network"); return; }
+    public void lanListen(PluginCall call) {
         try {
-            lanServer = new java.net.ServerSocket(0);
-            final int port = lanServer.getLocalPort();
-            final String ad = new JSObject().put("cg", 1).put("port", port).put("name", call.getString("name", "ConnorGo"))
-                    .put("size", call.getInt("size", 19)).toString();
-            lanAdvertising = true;
-            pool.execute(() -> {
-                try (java.net.DatagramSocket d = new java.net.DatagramSocket()) {
-                    d.setBroadcast(true);
-                    byte[] b = ad.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                    java.net.InetAddress all = java.net.InetAddress.getByName("255.255.255.255");
-                    for (int i = 0; i < 400 && lanAdvertising; i++) {    // up to 10 minutes
-                        d.send(new java.net.DatagramPacket(b, b.length, all, LAN_FIND_PORT));
-                        Thread.sleep(1500);
-                    }
-                } catch (Exception ignored) { }
-            });
-            final java.net.ServerSocket server = lanServer;
+            final java.net.ServerSocket server = new java.net.ServerSocket(call.getInt("port", 0));
+            final String id = "l" + seq.incrementAndGet();
+            listeners.put(id, server);
             pool.execute(() -> {
                 try {
                     while (!server.isClosed()) {
                         Socket s = server.accept();
-                        if (lanSock != null) { s.close(); continue; }    // one opponent at a time
-                        lanAdvertising = false;
-                        lanRun(s);
+                        if (!homeAddress(s.getInetAddress())) { s.close(); continue; }
+                        s.setTcpNoDelay(true);
+                        String sid = "t" + seq.incrementAndGet();
+                        accepted.put(sid, s);
+                        JSObject e = new JSObject();
+                        e.put("type", "accept"); e.put("listener", id); e.put("id", sid); e.put("from", s.getInetAddress().getHostAddress());
+                        lanEvent(e);
                     }
                 } catch (Exception ignored) { }
             });
             JSObject ret = new JSObject();
-            ret.put("ip", ip);
-            ret.put("port", port);
+            ret.put("id", id);
+            ret.put("port", server.getLocalPort());
             call.resolve(ret);
         } catch (Exception e) {
-            call.reject("couldn't start hosting: " + e.getMessage());
+            call.reject("couldn't listen: " + e.getMessage());
         }
     }
 
-    /** Join: listen for hosts announcing a game on this Wi-Fi for a few seconds. */
+    /** Start reading an accepted connection once the page side is ready for its data (same events as tcpConnect). */
     @PluginMethod
-    public void lanFind(final PluginCall call) {
-        final int ms = Math.max(1000, Math.min(call.getInt("ms", 4000), 15000));
+    public void lanRead(PluginCall call) {
+        final String id = call.getString("id", "");
+        final Socket s = accepted.remove(id);
+        if (s == null) { call.reject("gone"); return; }
+        tcp.put(id, s);
+        call.resolve();
         pool.execute(() -> {
-            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getContext().getApplicationContext().getSystemService(android.content.Context.WIFI_SERVICE);
-            android.net.wifi.WifiManager.MulticastLock lock = wm != null ? wm.createMulticastLock("connorgo-find") : null;
-            com.getcapacitor.JSArray found = new com.getcapacitor.JSArray();
-            java.util.HashSet<String> seen = new java.util.HashSet<>();
-            try (java.net.DatagramSocket d = new java.net.DatagramSocket(null)) {
-                if (lock != null) lock.acquire();
-                d.setReuseAddress(true);
-                d.bind(new InetSocketAddress(LAN_FIND_PORT));
-                long end = System.currentTimeMillis() + ms;
-                byte[] buf = new byte[1024];
-                while (System.currentTimeMillis() < end) {
-                    d.setSoTimeout((int) Math.max(1, end - System.currentTimeMillis()));
-                    java.net.DatagramPacket p = new java.net.DatagramPacket(buf, buf.length);
-                    try { d.receive(p); } catch (java.net.SocketTimeoutException t) { break; }
-                    java.net.InetAddress from = p.getAddress();
-                    if (from == null || !from.isSiteLocalAddress()) continue;
+            String why = "closed";
+            try {
+                InputStream in = s.getInputStream();
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = in.read(buf)) >= 0) if (n > 0) event("tcp", id, "data", "b64", b64(buf, n));
+            } catch (IOException e) {
+                why = e.getMessage() == null ? "connection lost" : e.getMessage();
+            } finally {
+                tcp.remove(id);
+                try { s.close(); } catch (IOException ignored) { }
+                event("tcp", id, "close", "reason", why);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void lanUnlisten(PluginCall call) {
+        java.net.ServerSocket s = listeners.remove(call.getString("id", ""));
+        try { if (s != null) s.close(); } catch (Exception ignored) { }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void udpOpen(final PluginCall call) {
+        try {
+            final java.net.DatagramSocket d = new java.net.DatagramSocket(null);
+            d.setReuseAddress(true);
+            d.setBroadcast(true);
+            d.bind(new InetSocketAddress(call.getInt("port", 37433)));
+            final String id = "u" + seq.incrementAndGet();
+            udps.put(id, d);
+            if (multicast == null) {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getContext().getApplicationContext().getSystemService(android.content.Context.WIFI_SERVICE);
+                if (wm != null) { multicast = wm.createMulticastLock("connorgo-lobbies"); multicast.setReferenceCounted(false); }
+            }
+            if (multicast != null) multicast.acquire();
+            pool.execute(() -> {
+                byte[] buf = new byte[2048];
+                while (!d.isClosed()) {
                     try {
-                        JSObject o = new JSObject(new String(p.getData(), 0, p.getLength(), java.nio.charset.StandardCharsets.UTF_8));
-                        if (o.getInteger("cg", 0) != 1) continue;
-                        String key = from.getHostAddress() + ":" + o.getInteger("port", 0);
-                        if (!seen.add(key)) continue;
-                        o.put("ip", from.getHostAddress());
-                        found.put(o);
+                        java.net.DatagramPacket p = new java.net.DatagramPacket(buf, buf.length);
+                        d.receive(p);
+                        if (!homeAddress(p.getAddress())) continue;
+                        JSObject e = new JSObject();
+                        e.put("type", "udp"); e.put("id", id); e.put("from", p.getAddress().getHostAddress());
+                        e.put("text", new String(p.getData(), 0, p.getLength(), java.nio.charset.StandardCharsets.UTF_8));
+                        lanEvent(e);
                     } catch (Exception ignored) { }
                 }
-                JSObject ret = new JSObject();
-                ret.put("hosts", found);
-                call.resolve(ret);
-            } catch (Exception e) {
-                call.reject("couldn't look for games: " + e.getMessage());
-            } finally {
-                if (lock != null && lock.isHeld()) lock.release();
-            }
-        });
+            });
+            JSObject ret = new JSObject();
+            ret.put("id", id);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("couldn't open the Wi-Fi finder: " + e.getMessage());
+        }
     }
 
     @PluginMethod
-    public void lanJoin(final PluginCall call) {
-        final String host = call.getString("host", "");
-        final int port = call.getInt("port", 0);
-        lanStop();
+    public void udpSend(final PluginCall call) {
+        final java.net.DatagramSocket d = udps.get(call.getString("id", ""));
+        if (d == null) { call.reject("closed"); return; }
+        final String host = call.getString("host", "255.255.255.255");
+        final int port = call.getInt("port", 37433);
+        final byte[] b = call.getString("text", "").getBytes(java.nio.charset.StandardCharsets.UTF_8);
         pool.execute(() -> {
-            try {
-                java.net.InetAddress a = java.net.InetAddress.getByName(host);
-                if (!a.isSiteLocalAddress()) { call.reject("that isn't an address on your home network"); return; }
-                Socket s = new Socket();
-                s.connect(new InetSocketAddress(a, port), 8000);
-                call.resolve();
-                lanRun(s);
-            } catch (Exception e) {
-                call.reject("couldn't reach the other phone: " + e.getMessage());
-            }
+            try { d.send(new java.net.DatagramPacket(b, b.length, java.net.InetAddress.getByName(host), port)); call.resolve(); }
+            catch (Exception e) { call.reject(e.getMessage()); }
         });
     }
 
     @PluginMethod
-    public void lanSend(final PluginCall call) {
-        final String text = call.getString("text", "").replace("\n", " ");
-        pool.execute(() -> {
-            java.io.BufferedWriter o = lanOut;
-            if (o == null) { call.reject("not connected to the other phone"); return; }
-            try { synchronized (o) { o.write(text); o.write("\n"); o.flush(); } call.resolve(); }
-            catch (Exception e) { call.reject("couldn't send: " + e.getMessage()); }
-        });
+    public void udpClose(PluginCall call) {
+        java.net.DatagramSocket d = udps.remove(call.getString("id", ""));
+        if (d != null) d.close();
+        if (udps.isEmpty() && multicast != null && multicast.isHeld()) multicast.release();
+        call.resolve();
     }
-
-    private void lanStop() {
-        lanAdvertising = false;
-        try { if (lanServer != null) lanServer.close(); } catch (Exception ignored) { }
-        lanServer = null;
-        try { if (lanSock != null) lanSock.close(); } catch (Exception ignored) { }
-        lanSock = null;
-        lanOut = null;
-    }
-
-    @PluginMethod
-    public void lanClose(PluginCall call) { lanStop(); call.resolve(); }
 
     // ---------- "your move" notifications for correspondence games ----------
     private static final String TURN_CHANNEL = "yourmove";

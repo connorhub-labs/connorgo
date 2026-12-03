@@ -154,7 +154,7 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
   <button data-t="review"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h12v12H4z"/><path d="M4 10h12M10 4v12"/><circle cx="17" cy="17" r="3.5"/><path d="M19.5 19.5L22 22"/></svg>Study</button>
   <button data-t="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>Me</button>
 </nav>
-<div id="playseg" hidden><div class="seg" role="tablist" aria-label="Opponent"><button data-pm="people" role="tab">People</button><button data-pm="bots" role="tab">Bots</button></div></div>
+<div id="playseg" hidden><div class="seg" role="tablist" aria-label="Opponent"><button data-pm="people" role="tab">People</button><button data-pm="bots" role="tab">Bots</button><button data-pm="local" role="tab">Wi-Fi & clubs</button></div></div>
 <div id="srvbar" hidden></div>
 <main>
   <section id="v-games"></section>
@@ -162,6 +162,7 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
   <section id="v-bots" hidden></section>
   <section id="v-watch" hidden></section>
   <section id="v-review" hidden></section>
+  <section id="v-local" hidden></section>
   <section id="v-profile" hidden></section>
   <section id="game">
     <div class="row" style="margin-bottom:8px">
@@ -384,6 +385,7 @@ window.addEventListener("online",()=>heartbeat());
 window.addEventListener("pageshow",e=>{ if(e.persisted) heartbeat(); });
 const isCur=(m,id)=>S.game && !S.game.loading && S.game.server===m.server && S.game.id==id;
 function onEvent(m){
+  if(typeof m.ev==="string"&&(m.ev.startsWith("lan")||m.ev==="club")){ try{ lanEv(m); }catch(e){ console.error(e); } return; }
   // only known server names are used as keys (no "__proto__" from a stray message)
   if(m.server!==undefined && !Object.prototype.hasOwnProperty.call(LABEL,m.server)) return;
   switch(m.ev){
@@ -516,23 +518,23 @@ function srvNote(k, need){
 }
 
 /* ---------- tabs ---------- */
-$("#tabs").onclick=e=>{const b=e.target.closest("button"); const t=b&&b.dataset.t; if(!t) return; showTab(t==="play"&&S.playMode==="bots"?"bots":t)};
-$("#playseg").onclick=e=>{const b=e.target.closest("button"); if(!b) return; S.playMode=b.dataset.pm; try{localStorage.setItem("cg_pm",S.playMode)}catch(x){} showTab(S.playMode==="bots"?"bots":"play")};
+$("#tabs").onclick=e=>{const b=e.target.closest("button"); const t=b&&b.dataset.t; if(!t) return; showTab(t==="play"&&S.playMode==="bots"?"bots":t==="play"&&S.playMode==="local"?"local":t)};
+$("#playseg").onclick=e=>{const b=e.target.closest("button"); if(!b) return; S.playMode=b.dataset.pm; try{localStorage.setItem("cg_pm",S.playMode)}catch(x){} showTab(S.playMode==="bots"?"bots":S.playMode==="local"?"local":"play")};
 function showTab(t){
   S.tab=t; closeGame(true);
   if(t!=="watch" && S.srv==="all") S.srv=W.lastReal||"ogs";     // "All servers" is only for watching
   if(t==="watch" && S.srv==="all" && W.kind==="corr") S.srv=tabServers(t)[0]?.[0]||"ogs";   // "All live" is only in Live
   { const list=tabServers(t); if(S.srv!=="all" && list.length && !list.some(([k])=>k===S.srv)) S.srv=list[0][0]; }   // this tab doesn't show that server
-  const nav=t==="bots"?"play":t;
+  const nav=t==="bots"||t==="local"?"play":t;
   document.querySelectorAll("#tabs button").forEach(b=>{ b.classList.toggle("on",b.dataset.t===nav); if(b.dataset.t===nav) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
   $("#playseg").hidden = nav!=="play";
-  document.querySelectorAll("#playseg button").forEach(b=>{ const on=b.dataset.pm===(t==="bots"?"bots":"people"); b.classList.toggle("on",on); b.setAttribute("aria-selected",on); });
+  document.querySelectorAll("#playseg button").forEach(b=>{ const on=b.dataset.pm===(t==="bots"?"bots":t==="local"?"local":"people"); b.classList.toggle("on",on); b.setAttribute("aria-selected",on); });
   if(t!=="review") rvUnsub();
-  for(const v of ["games","play","bots","watch","review","profile"]) $("#v-"+v).hidden = v!==t;
-  $("#srvbar").hidden = t==="games" || t==="profile" || t==="review";
+  for(const v of ["games","play","bots","watch","review","profile","local"]) $("#v-"+v).hidden = v!==t;
+  $("#srvbar").hidden = t==="games" || t==="profile" || t==="review" || t==="local";
   renderSrvBar();
   if(t==="profile" && S.profiles && !S.profLoading) loadProfiles(false);   // always show fresh server numbers
-  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,review:renderReview,profile:renderProfile})[t]();
+  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,review:renderReview,profile:renderProfile,local:renderLocal})[t]();
 }
 
 /* ---------- profile: my account on every server ---------- */
@@ -651,7 +653,7 @@ function meExtras(){
       <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div>
       <div class="row" style="margin-top:12px"><div class="grow"><b>AI analysis</b><div class="sub">Where "Analyze with AI" sends a game: ${esc(aiLabel(aiPref()))}</div></div>
       <button class="b" id="maich">Change</button></div>${lookCard()}${notifyRow()}</div>
-    ${friendsCard()}<div class="sect">Another device</div>${copyCard()}
+    ${profileCard()}${friendsCard()}<div class="sect">Another device</div>${copyCard()}
     `+reportCard();
 }
 function reportCard(){
@@ -754,7 +756,7 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   document.querySelectorAll("#v-profile [data-save]").forEach(b=>b.onclick=()=>saveLogin(b.dataset.save,false,b));
   document.querySelectorAll("#v-profile [data-del]").forEach(b=>b.onclick=()=>{ if(confirm("Remove the saved "+LABEL[b.dataset.del]+" login?")) saveLogin(b.dataset.del,true,b); });
   bindAltLogins();
-  bindLook(); bindNotify(); bindFriends();
+  bindLook(); bindNotify(); bindFriends(); bindProfile();
   const s=$("#msnd"); if(s) s.onclick=()=>{ SND.on=!SND.on; try{localStorage.setItem("cg_snd",SND.on?"1":"0")}catch(e){} sndButton(); s.classList.toggle("on",SND.on); s.setAttribute("aria-checked",SND.on); if(SND.on){ sndCtx(); play("stone"); } };
 }
 async function loadProfiles(loud){
@@ -938,7 +940,7 @@ function renderPlay(){
       <div class="actions"><button class="b pri" id="post">Put me up for a game</button></div></div>`;
   else if(k==="tygem") top=`<div class="card"><b>Play people on Tygem</b><div class="sub" style="margin-bottom:8px">Pick the settings, then tap <b>Challenge</b> next to a player. Challenges from others show at the top for only a few seconds — Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.</div>${formHTML("s_")}</div>`;
   else top=`<div class="card"><b>DGS waiting room</b><div class="sub">Turn-based game offers. Tap Join to start one. (New offers can only be posted on dragongoserver.net.)</div></div>`;
-  el.innerHTML=srvNote(k,true)+localPlayCard()+(k==="ogs"?eventsCard():"")+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
+  el.innerHTML=srvNote(k,true)+(k==="ogs"?eventsCard():"")+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
       ${k==="igs"||k==="tygem"?igsFilterHTML():""}<div class="row" style="gap:8px;margin-bottom:8px${k==="igs"||k==="tygem"?";display:none":""}"><select id="fs"><option value="all">All sizes</option>${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select>
       ${k==="ogs"||k==="kgs"?`<select id="fsp"><option value="all">All speeds</option><option>live</option><option>blitz</option><option>rapid</option><option>correspondence</option></select>`:""}
       ${PULL.has(k)&&k!=="igs"?`<button class="b" id="sref">Refresh</button>`:""}</div>
@@ -1841,13 +1843,12 @@ function localPlayCard(){
   return `<div class="card"><b>Play on this device</b><div class="sub" style="margin:4px 0 8px">No server, no account: the game stays on this phone or computer.</div>
     <div class="grid2"><label class="f">Board<select id="lp_size"><option value="9">9×9</option><option value="13">13×13</option><option value="19">19×19</option></select></label>
     <label class="f">You play<select id="lp_color"><option value="1">Black</option><option value="2">White</option></select></label></div>
-    <div class="actions"><button class="b pri" data-lp="two">Two players, one device</button><button class="b" data-lp="bot">Practice bot</button>${window.ConnorGoNet?`<button class="b" data-lp="wifi">Two phones on Wi-Fi</button>`:""}</div>
+    <div class="actions"><button class="b pri" data-lp="two">Two players, one device</button><button class="b" data-lp="bot">Practice bot</button></div>
     <div class="sub">The practice bot is a simple rule-based player (not an AI): good for trying ideas, easy to beat.</div></div>`;
 }
 document.addEventListener("click",e=>{
   const b=e.target.closest("[data-lp]"); if(!b) return;
   const n=+($("#lp_size")?.value||9), me=+($("#lp_color")?.value||1), kind=b.dataset.lp;
-  if(kind==="wifi") return wifiStart(n,me);
   startLocal(n,kind,me);
 });
 function startLocal(n,kind,me,extra){
@@ -1888,7 +1889,7 @@ function localEnd(rv,resigned){
   if(resigned){ L.result=`${resigned===1?"White":"Black"} wins by resignation`; }
   else { const e=localScore(rv); L.result=`${e.lead>0?"Black":"White"} wins by ${Math.abs(e.lead).toFixed(1)} (counted here; tap stones to mark them dead or alive)`; }
   rv.src=Object.assign(rv.src||{},{sgfRE:resigned?(resigned===1?"W+R":"B+R"):""});
-  if(L.kind==="net"&&L.conn) netSend(rv,{t:"end",result:L.result,resigned:resigned||0});
+  if(L.kind==="net"&&L.gid){ if(resigned&&L.me===resigned) netSend(rv,{t:"end",result:L.result,resigned}); if(resigned&&L.club) reportClubResult(rv,resigned===1?"white":"black"); }
 }
 function localScore(rv){
   const pos=rvPos(rv), b=pos.b.map(r=>r.slice()), caps={...pos.caps}, L=rv.local;
@@ -1939,13 +1940,15 @@ function renderLocalGame(el,chips,rv){
   const est=L.over&&!L.resigned?localScore(rv):null;
   const turn=L.over?esc(L.result):L.kind==="two"?`${c===1?"Black":"White"} to play`:c===L.me?`Your move (${c===1?"Black":"White"})`:L.kind==="bot"?"The bot is thinking…":"Your friend's move";
   el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><b>${esc(rv.black.name)} (B) – ${esc(rv.white.name)} (W)</b>
-      <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":"Two phones on Wi-Fi"+(L.kind==="net"&&NET.connected&&NET.rv===rv?" · connected":" · not connected")} · komi ${esc(rv.komi)} · move ${pos.n} · captures B ${pos.caps[1]} W ${pos.caps[2]}</div>
+      <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":(L.club?"Club game on Wi-Fi":"Wi-Fi game")+(netLinked(rv)?" · connected":" · reconnecting…")} · komi ${esc(rv.komi)} · move ${pos.n} · captures B ${pos.caps[1]} W ${pos.caps[2]}</div>
       <div style="margin-top:6px;font-weight:600">${turn}</div></div>
     <div id="rvboard">${rvBoardSvg(rv,pos,est)}</div>
+    ${L.over&&L.club&&!L.reported?`<div class="card" style="padding:10px 12px;border-color:var(--accent)"><b>Who won?</b><div class="sub">For the club ladder: it counts once your opponent's app says the same.</div>
+      <div class="actions"><button class="b${est&&est.lead>0?" pri":""}" data-lpres="black">Black won</button><button class="b${est&&est.lead<0?" pri":""}" data-lpres="white">White won</button></div></div>`:L.over&&L.reported?`<div class="sub" style="margin:6px 2px">Reported to the club: ${L.reported==="black"?"Black":"White"} won.</div>`:""}
     <div class="actions">${L.over?`<button class="b pri" id="lpagain">Play again</button><button class="b" id="lpreview">Review this game</button>`:
       `<button class="b" id="lppass">Pass</button>${L.kind!=="net"?`<button class="b" id="lpundo">Undo</button>`:""}<button class="b danger" id="lpres">Resign</button>`}
       <button class="b" id="rvpic">Picture</button></div>`;
-  const linked=L.kind!=="net"||(NET.connected&&NET.rv===rv);
+  const linked=L.kind!=="net"||netLinked(rv);
   const mine=()=>!L.over&&linked&&(L.kind==="two"||c===L.me);
   $("#rhit").onclick=ev=>{ const svg=$("#rsvg"), pt=svg.createSVGPoint(); pt.x=ev.clientX; pt.y=ev.clientY; const q=pt.matrixTransform(svg.getScreenCTM().inverse());
     const x=Math.round((q.x-30)/30), y=Math.round((q.y-30)/30); if(x<0||y<0||x>=rv.W||y>=rv.H) return;
@@ -1959,9 +1962,10 @@ function renderLocalGame(el,chips,rv){
   if(by("lpundo")) by("lpundo").onclick=()=>{ if(!rv.path.length) return; const steps=L.kind==="bot"&&rv.path.length>=2&&c===L.me?2:1;
     for(let i=0;i<steps;i++){ const par=rvNode(rv,rv.path.slice(0,-1)); par.ch.splice(rv.path[rv.path.length-1],1); rv.path=rv.path.slice(0,-1); } L.passes=0; rvSave(); renderReview(); };
   if(by("lpres")) by("lpres").onclick=()=>{ if(!confirm("Resign this game?")) return; const loser=L.kind==="two"?c:L.me; L.resigned=loser; localEnd(rv,loser); rvSave(); renderReview(); };
-  if(by("lpagain")) by("lpagain").onclick=()=>{ if(L.kind==="net") return toast("Start a new Wi-Fi game from Play","wait",3000); startLocal(rv.W,L.kind,L.me); };
+  if(by("lpagain")) by("lpagain").onclick=()=>{ if(L.kind==="net"){ S.playMode="local"; return showTab("local"); } startLocal(rv.W,L.kind,L.me); };
   if(by("lpreview")) by("lpreview").onclick=()=>{ rv.local=null; rv.title=(rv.title||"")+" (review)"; rvSave(); renderReview(); };
   by("rvpic").onclick=()=>saveBoardPicture($("#rsvg"),`connorgo-${rv.W}x${rv.H}-move${pos.n}.png`,"save");
+  el.querySelectorAll("[data-lpres]").forEach(b=>b.onclick=()=>{ reportClubResult(rv,b.dataset.lpres); renderReview(); });
   if(L.kind==="bot"&&!L.over&&c!==L.me) setTimeout(()=>botTurn(rv),400);
 }
 
@@ -2093,14 +2097,31 @@ async function renderJoseki(el,head){
     JS.path.push({id:hit.node_id,placement:hit.placement}); renderStudy(); };
 }
 
+/* ---------- pro game records: the well-known collections, opened on their own sites ---------- */
+const PRO_LIBS=[
+  ["Go4Go","https://go4go.net/go/games","Over 120,000 pro games, updated weekly. Most can be viewed free online; downloads have a daily limit, and a yearly subscription gets the whole collection."],
+  ["GoBase","https://gobase.org/","Pro games, players and tournament results, with current tournaments followed closely. Study downloads are welcome in reasonable amounts."],
+  ["Games of Go on Download (GoGoD)","https://gogodonline.co.uk","The big curated collection (over 120,000 games, back to the 1600s), sold as a download."],
+  ["Andries Brouwer's database","https://homepages.cwi.nl/~aeb/go/games","Tens of thousands of Japanese pro games as one SGF download, plus famous sets like AlphaGo vs Lee Sedol."],
+  ["Waltheri's pattern search","https://ps.waltheri.net/","Search pro games by position: play a few moves and see the pro games that reached it."],
+  ["GoKifu","https://gokifu.com/","Recent pro games from the big tournaments, viewable online with SGF downloads."],
+];
+function libraryHtml(){
+  return `<div class="card" style="padding:10px 12px"><b>Pro games</b><div class="sub">These collections live on their own sites (ConnorGo doesn't copy them). Download a game's SGF there, then open it here to replay or study it.</div>
+    <div class="actions"><button class="b pri" id="libopen">Open an SGF file</button></div></div>
+    ${PRO_LIBS.map(([n,u,d])=>`<a class="card" href="${esc(u)}" target="_blank" rel="noopener" style="display:block;color:inherit;text-decoration:none"><b>${esc(n)}</b> <span class="sub">›</span><div class="sub">${esc(d)}</div></a>`).join("")}
+    <div class="card" style="padding:10px 12px"><b>Live pro games</b><div class="sub">Yike and Fox broadcast pro games as they're played: turn them on under Me → Servers, then look in Watch.</div></div>`;
+}
+
 /* ---------- the Study tab: reviews, problems, joseki ---------- */
 function renderStudy(){
   const el=$("#v-review"); if(!el) return;
   RV.mode=RV.mode||"reviews";
-  const head=`<div class="seg" role="tablist" aria-label="Study" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:10px">${[["reviews","Reviews & games"],["problems","Problems"],["joseki","Joseki"]].map(([k,l])=>`<button data-sm="${k}" role="tab" aria-selected="${RV.mode===k}" class="${RV.mode===k?"on":""}">${l}</button>`).join("")}</div>`;
+  const head=`<div class="seg" role="tablist" aria-label="Study" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:10px">${[["reviews","Reviews"],["problems","Problems"],["joseki","Joseki"],["library","Pro games"]].map(([k,l])=>`<button data-sm="${k}" role="tab" aria-selected="${RV.mode===k}" class="${RV.mode===k?"on":""}">${l}</button>`).join("")}</div>`;
   const bindHead=()=>el.querySelectorAll("[data-sm]").forEach(b=>b.onclick=()=>{ RV.mode=b.dataset.sm; if(RV.mode!=="reviews") rvUnsub(); renderStudy(); });
   if(RV.mode==="problems"){ rvUnsub(); renderProblems(el,head).then(bindHead); bindHead(); return; }
   if(RV.mode==="joseki"){ rvUnsub(); renderJoseki(el,head).then(bindHead); bindHead(); return; }
+  if(RV.mode==="library"){ rvUnsub(); el.innerHTML=head+libraryHtml(); bindHead(); el.querySelector("#libopen").onclick=()=>{ RV.mode="reviews"; RV.cur="__new"; renderStudy(); const b=$("#rvopen"); if(b) b.click(); }; return; }
   renderReviewInner(head); bindHead();
 }
 
@@ -2138,91 +2159,6 @@ function bindNotify(){
     renderProfile(); };
 }
 
-/* ---------- two phones on the same Wi-Fi ---------- */
-const NET={rv:null,pin:"",host:false,size:9,me:1,name:"",connected:false};
-function netSend(rv,o){ if(!window.ConnorGoNet||!NET.connected) return; window.ConnorGoNet.send(JSON.stringify(o)).catch(e=>toast("Couldn't reach the other phone: "+(e.message||e),"bad",5000)); }
-function netDialog(html){
-  const old=$("#netdlg"); if(old) old.remove(); if(html==null) return null;
-  const el=document.createElement("div"); el.id="netdlg"; el.setAttribute("role","dialog"); el.setAttribute("aria-label","Two phones on Wi-Fi");
-  el.style.cssText="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center";
-  el.innerHTML=`<div class="card" style="width:100%;max-width:520px;margin:0 0 calc(env(safe-area-inset-bottom) + 8px);border-radius:14px 14px 0 0">${html}</div>`;
-  document.body.appendChild(el); el.addEventListener("click",e=>{ if(e.target===el){ netCancel(); } }); return el;
-}
-function netCancel(){ netDialog(null); if(!NET.connected&&window.ConnorGoNet) window.ConnorGoNet.close().catch(()=>{}); }
-function wifiStart(n,me){
-  if(!window.ConnorGoNet) return toast("Two-phone play works in the ConnorGo phone app","wait",4000);
-  NET.size=n; NET.me=me;
-  const d=netDialog(`<b>Two phones on Wi-Fi</b><div class="sub" style="margin:4px 0 10px">Both phones need to be on the same Wi-Fi and have ConnorGo open. One phone hosts, the other joins.</div>
-    <button class="b pri" id="nhost" style="display:block;width:100%;margin-bottom:6px">Host a ${n}×${n} game (I play ${me===1?"Black":"White"})</button>
-    <button class="b" id="njoin" style="display:block;width:100%;margin-bottom:6px">Join a game on this Wi-Fi</button>
-    <button class="b" id="ncancel" style="display:block;width:100%">Cancel</button>`);
-  d.querySelector("#ncancel").onclick=netCancel;
-  d.querySelector("#nhost").onclick=netHost;
-  d.querySelector("#njoin").onclick=netFind;
-}
-async function netHost(){
-  NET.host=true; NET.pin=String(1000+Math.floor(Math.random()*9000));
-  window.ConnorGoNet.on(netEvent);
-  netDialog(`<b>Hosting…</b><div class="sub" style="margin-top:6px">Starting…</div>`);
-  try{ const r=await window.ConnorGoNet.host(netName()||"ConnorGo",NET.size);
-    const d=netDialog(`<b>Waiting for the other phone</b><div class="sub" style="margin:6px 0 10px">On the other phone: Play → Two phones on Wi-Fi → Join. Pick this game, then enter the number:</div>
-      <div style="font-size:40px;font-weight:700;letter-spacing:6px;text-align:center;margin:6px 0">${NET.pin}</div>
-      <div class="sub" style="text-align:center">If it isn't listed there, join by address: <b>${esc(r.ip)}:${esc(r.port)}</b></div>
-      <div class="actions"><button class="b" id="ncancel">Cancel</button></div>`);
-    d.querySelector("#ncancel").onclick=netCancel; }
-  catch(e){ netDialog(null); toast("Couldn't host: "+(e.message||e),"bad",6000); }
-}
-async function netFind(){
-  NET.host=false; window.ConnorGoNet.on(netEvent);
-  let d=netDialog(`<b>Looking for games on this Wi-Fi…</b><div class="sub" style="margin-top:6px">About 4 seconds</div>`);
-  let hosts=[]; try{ hosts=await window.ConnorGoNet.find(4000); }catch(e){ toast("Couldn't look: "+(e.message||e),"bad",5000); }
-  d=netDialog(`<b>${hosts.length?"Pick the game":"No games found"}</b><div class="sub" style="margin:4px 0 10px">${hosts.length?"":"Check that the other phone is hosting and on the same Wi-Fi. Some Wi-Fi networks hide phones from each other: then type the address the host shows."}</div>
-    ${hosts.map((h,i)=>`<button class="b" data-nh="${i}" style="display:block;width:100%;text-align:left;margin-bottom:6px"><b>${esc(h.name||"ConnorGo")}</b><div class="sub">${esc(h.size)}×${esc(h.size)} · ${esc(h.ip)}</div></button>`).join("")}
-    <label class="f">Or the address the host shows<input id="naddr" placeholder="192.168.1.20:40123" autocomplete="off" autocapitalize="off" inputmode="url"></label>
-    <label class="f">The host's number<input id="npin" inputmode="numeric" maxlength="4" autocomplete="off"></label>
-    <div class="actions"><button class="b pri" id="ngo">Join</button><button class="b" id="nagain">Look again</button><button class="b" id="ncancel">Cancel</button></div>`);
-  let pick=null;
-  d.querySelectorAll("[data-nh]").forEach(b=>b.onclick=()=>{ pick=hosts[+b.dataset.nh]; d.querySelectorAll("[data-nh]").forEach(x=>x.classList.toggle("pri",x===b)); $("#naddr").value=pick.ip+":"+pick.port; $("#npin").focus(); });
-  d.querySelector("#ncancel").onclick=netCancel; d.querySelector("#nagain").onclick=netFind;
-  d.querySelector("#ngo").onclick=async()=>{
-    const m=/^\s*(\d{1,3}(?:\.\d{1,3}){3}):(\d{2,5})\s*$/.exec($("#naddr").value||""), pin=($("#npin").value||"").trim();
-    if(!m) return toast("Pick a game or type its address","wait",3000); if(!/^\d{4}$/.test(pin)) return toast("Type the 4-digit number on the host's screen","wait",3000);
-    NET.pin=pin; toast("Connecting…","wait",0);
-    try{ await window.ConnorGoNet.join(m[1],+m[2]); }catch(e){ toast("Couldn't connect: "+(e.message||e),"bad",6000); } };
-}
-function netEvent(e){
-  if(e.type==="open"){ NET.connected=true;
-    if(!NET.host){ window.ConnorGoNet.send(JSON.stringify({t:"hello",pin:NET.pin,name:netName(),v:1})).catch(()=>{}); toast("Connected: waiting for the host…","wait",0); }
-    return; }
-  if(e.type==="close"){ const was=NET.connected; NET.connected=false; netDialog(null);
-    const L=NET.rv&&NET.rv.local; if(L){ L.conn=false; rvSave(); if(S.tab==="review") renderReview(); }
-    if(was) toast("The other phone disconnected"+(L&&!L.over?": the game is saved here, start a new one to keep playing":""),"wait",7000);
-    return; }
-  let m; try{ m=JSON.parse(e.text||""); }catch(x){ return; }
-  if(NET.host&&m.t==="hello"){
-    if(String(m.pin)!==NET.pin){ window.ConnorGoNet.send(JSON.stringify({t:"bye",why:"wrong number"})).catch(()=>{}); setTimeout(()=>window.ConnorGoNet.close().catch(()=>{}),300); toast("Someone tried to join with the wrong number","wait",5000); return; }
-    netDialog(null);
-    NET.rv=startLocal(NET.size,"net",NET.me,{conn:true,peer:String(m.name||"").slice(0,30)});
-    if(m.name) (NET.me===1?NET.rv.white:NET.rv.black).name=String(m.name).slice(0,30);
-    netSend(NET.rv,{t:"start",size:NET.size,hostColor:NET.me,komi:NET.rv.komi,name:netName()});
-    toast("Connected ✓ The game is on","ok",3000); return; }
-  if(!NET.host&&m.t==="bye"){ toast("The host said: "+String(m.why||"no"),"bad",6000); return; }
-  if(!NET.host&&m.t==="start"){
-    const n=[9,13,19].includes(+m.size)?+m.size:9, me=+m.hostColor===1?2:1;
-    netDialog(null); NET.rv=startLocal(n,"net",me,{conn:true}); if(m.komi!=null) NET.rv.komi=+m.komi;
-    if(m.name) (me===1?NET.rv.white:NET.rv.black).name=String(m.name).slice(0,30);
-    rvSave(); renderReview(); toast("Connected ✓ The game is on","ok",3000); return; }
-  const rv=NET.rv, L=rv&&rv.local; if(!L||L.kind!=="net") return;
-  if(m.t==="move"&&Array.isArray(m.m)){
-    const pos=rvPos(rv), c=rvToPlay(rv,pos.node||rv.root);
-    if(c===L.me||+m.n!==pos.n+1) return netSend(rv,{t:"sync",n:pos.n});
-    const x=+m.m[0], y=+m.m[1]; if(!(x===-1&&y===-1)&&!(x>=0&&y>=0&&x<rv.W&&y<rv.H)) return;
-    if(localMove(rv,[x,y])){ if(S.tab==="review") renderReview(); if(SND&&SND.on) try{ play(x<0?"pass":"stone"); }catch(e){} }
-    return; }
-  if(m.t==="end"&&m.resigned){ if(!L.over){ L.resigned=+m.resigned; localEnd(rv,+m.resigned); rvSave(); if(S.tab==="review") renderReview(); toast(L.result,"ok",5000); } return; }
-  if(m.t==="sync") toast("The two phones got out of step: start a new game","wait",6000);
-}
-function netName(){ try{ return (localStorage.getItem("cg_netname")||"").slice(0,30); }catch(e){ return ""; } }
 
 /* ---------- plan moves (OGS conditional moves): "if they play here, I answer there", sent while it's their turn ---------- */
 function planMoves(g){
@@ -2260,7 +2196,7 @@ function planMoves(g){
 /* ---------- friends: names on any server; their games come first in Watch, marked ★ ---------- */
 const friends=()=>{ try{ const v=JSON.parse(localStorage.getItem("cg_friends")||"[]"); return Array.isArray(v)?v:[]; }catch(e){ return []; } };
 const saveFriends=v=>{ try{ localStorage.setItem("cg_friends",JSON.stringify(v.slice(0,200))); }catch(e){} };
-const isFriend=(srv,name)=>!!name&&friends().some(f=>(f.server==="any"||f.server===srv)&&f.name.toLowerCase()===String(name).toLowerCase());
+let isFriend=(srv,name)=>!!name&&friends().some(f=>(f.server==="any"||f.server===srv)&&f.name.toLowerCase()===String(name).toLowerCase());
 const fstar=(srv,name)=>isFriend(srv,name)?'<span title="friend" style="color:var(--warn)">★</span> ':"";
 function friendsFirst(gs,k){ return gs.map((g,i)=>[g,i]).sort((a,b)=>{ const fa=isFriend(a[0].server||k,a[0].black.name)||isFriend(a[0].server||k,a[0].white.name), fb=isFriend(b[0].server||k,b[0].black.name)||isFriend(b[0].server||k,b[0].white.name); return (fb-fa)||(a[1]-b[1]); }).map(x=>x[0]); }
 function friendsCard(){
@@ -2334,6 +2270,299 @@ async function loadEvents(){
 }
 function bindEvents(){}
 document.addEventListener("click",e=>{ if(!e.target.closest("#evtog")) return; EV.open=!EV.open; const c=$("#evcard"); if(c) c.outerHTML=eventsCard(); if(EV.open&&(!EV.t||EV.err)) loadEvents(); });
+
+/* ================= Wi-Fi & clubs: lobbies on the home network, clubs that meet there, shared profiles ================= */
+const PROF=(()=>{ try{ return Object.assign({name:"",share:{}},JSON.parse(localStorage.getItem("cg_profile")||"{}")); }catch(e){ return {name:"",share:{}}; } })();
+function saveProf(){ try{ localStorage.setItem("cg_profile",JSON.stringify(PROF)); }catch(e){} lanProfile(); }
+/** The usernames this person shares: saved logins (never emails), minus servers they unticked. */
+function myIds(){ const out={}; for(const [k,v] of Object.entries(S.saved||{})) if(v&&v.username&&!String(v.username).includes("@")&&PROF.share[k]!==false) out[k]=String(v.username).slice(0,40); return out; }
+const LANS={st:null,err:null,started:false,clubs:null,clubOpen:null,clubTab:"news",lastNotice:""};
+const lanOk=()=>!LANS.err;
+async function lanProfile(){ if(!LANS.started) return; try{ await call("lan_profile",{name:PROF.name,ids:myIds()}); }catch(e){} }
+async function lanStart(){
+  if(!S.saved) await loadSaved();
+  try{ LANS.st=await call("lan_start",{name:PROF.name,ids:myIds()}); LANS.started=true; LANS.err=null; }
+  catch(e){ LANS.err=e.message||String(e); }
+  try{ LANS.clubs=await call("club_list"); }catch(e){}
+  if(S.tab==="local") renderLocal();
+}
+async function clubsReload(){ try{ LANS.clubs=await call("club_list"); }catch(e){} if(S.tab==="local") renderLocal(); }
+
+/* ---------- people: profiles shared by code or met in a lobby; each lists their usernames on every server ---------- */
+const people=()=>{ try{ const v=JSON.parse(localStorage.getItem("cg_people")||"[]"); return Array.isArray(v)?v:[]; }catch(e){ return []; } };
+const savePeople=v=>{ try{ localStorage.setItem("cg_people",JSON.stringify(v.slice(0,300))); }catch(e){} };
+function cleanPerson(p){
+  if(!p||typeof p!=="object"||!/^[0-9a-f]{12}$/.test(String(p.pid||""))) return null;
+  const ids={}; for(const [k,v] of Object.entries(p.ids||{}).slice(0,20)) if(Object.prototype.hasOwnProperty.call(LABEL,k)&&v&&!String(v).includes("@")) ids[k]=String(v).slice(0,40);
+  return {pid:p.pid,name:String(p.name||"").slice(0,24)||"Player",ids,at:Number(p.at)||Date.now()};
+}
+/** Someone's newer profile (met again, or a newer code) replaces the old one; returns true if it changed. */
+function updatePerson(p,add){
+  p=cleanPerson(p); if(!p) return false;
+  const ps=people(), i=ps.findIndex(x=>x.pid===p.pid);
+  if(i<0){ if(!add) return false; ps.push(p); savePeople(ps); return true; }
+  if(ps[i].name===p.name&&JSON.stringify(ps[i].ids)===JSON.stringify(p.ids)) return false;
+  ps[i]={...ps[i],...p,at:Math.max(ps[i].at||0,p.at)}; savePeople(ps); return true;
+}
+function myProfileCode(){
+  const pid=LANS.st?.me?.pid||LANS.clubs?.me||"";
+  const j=JSON.stringify({v:1,pid,name:PROF.name,ids:myIds(),at:Date.now()});
+  return "connorgo-profile:"+btoa(unescape(encodeURIComponent(j))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function readProfileCode(t){
+  const m=/connorgo-profile:([A-Za-z0-9_-]{10,4000})/.exec(String(t||"")); if(!m) return null;
+  try{ return cleanPerson(JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,"+").replace(/_/g,"/")))))); }catch(e){ return null; }
+}
+const PROFILE_URL={ogs:u=>`https://online-go.com/user/view?username=${encodeURIComponent(u)}`,kgs:u=>`https://www.gokgs.com/graphPage.jsp?user=${encodeURIComponent(u)}`,
+  dgs:u=>`https://www.dragongoserver.net/userinfo.php?user=${encodeURIComponent(u)}`};
+function idChips(ids){ return Object.entries(ids||{}).map(([k,u])=>{ const url=PROFILE_URL[k]?.(u);
+  return `<span class="pill" style="margin:2px 4px 2px 0;display:inline-block">${esc(LABEL[k]||k)}: ${url?`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:inherit">${esc(u)}</a>`:esc(u)}</span>`; }).join("")||`<span class="sub">No usernames shared</span>`; }
+// a saved person counts as a friend on every server they've shared a username for
+const _isFriend=isFriend;
+isFriend=(srv,name)=>_isFriend(srv,name)||(!!name&&people().some(p=>p.friend!==false&&String(p.ids?.[srv]||"").toLowerCase()===String(name).toLowerCase()));
+
+function profileCard(){
+  const ids=myIds(), servers=Object.entries(S.saved||{}).filter(([,v])=>v&&v.username&&!String(v.username).includes("@"));
+  return `<div class="sect">Your profile</div><div class="card" id="profcard">
+    <label class="f">Lobby name<input id="pfname" maxlength="24" autocomplete="nickname" value="${esc(PROF.name)}" placeholder="How you show up in Wi-Fi lobbies and clubs"></label>
+    <div class="sub" style="margin:8px 0 4px">Usernames you share (from your saved logins; emails are never shared)</div>
+    ${servers.length?servers.map(([k,v])=>`<label class="f" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" data-pfs="${esc(k)}" ${PROF.share[k]!==false?"checked":""} style="width:auto"> ${esc(LABEL[k]||k)}: <b>${esc(v.username)}</b></label>`).join(""):`<div class="sub">Save a login under Servers to share it.</div>`}
+    <div class="actions"><button class="b pri" id="pfsave">Save</button><button class="b" id="pfshare"${PROF.name?"":" disabled"}>Share my profile</button><button class="b" id="pfadd">Add a shared profile</button></div>
+    <div class="sub">Sharing gives someone your usernames on every server. When you meet again in a Wi-Fi lobby or club, their copy updates by itself.</div></div>
+    ${peopleCard()}`;
+}
+function peopleCard(){
+  const ps=people().sort((a,b)=>a.name.localeCompare(b.name));
+  return `<div class="sect">People</div><div class="card">${ps.length?ps.map(p=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(p.name)}</b>
+      <button class="b" data-pdel="${esc(p.pid)}" style="min-height:32px;padding:2px 10px">Remove</button></div><div style="margin-top:4px">${idChips(p.ids)}</div></div>`).join("")
+    :`<div class="sub">Profiles people share with you, and members of your clubs, show here with their usernames on every server. Their games come first in Watch with a ★.</div>`}</div>`;
+}
+function bindProfile(){
+  const sv=$("#pfsave"); if(!sv) return;
+  sv.onclick=()=>{ const n=($("#pfname").value||"").trim().slice(0,24); PROF.name=n;
+    document.querySelectorAll("[data-pfs]").forEach(c=>PROF.share[c.dataset.pfs]=c.checked); saveProf(); toast("Profile saved ✓","ok"); renderProfile(); };
+  $("#pfshare").onclick=async()=>{ const code=myProfileCode();
+    try{ if(navigator.share){ await navigator.share({title:"My ConnorGo profile",text:`${PROF.name} on ConnorGo. Add me: Me → Add a shared profile, then paste this:\n${code}`}); toast("Shared ✓","ok"); return; } }catch(e){ if(e&&e.name==="AbortError") return; }
+    try{ await navigator.clipboard.writeText(code); toast("Copied your profile code: paste it to a friend ✓","ok",5000); }catch(e){ prompt("Copy your profile code:",code); } };
+  $("#pfadd").onclick=()=>{ const t=prompt("Paste the profile code someone shared with you:"); if(!t) return; const p=readProfileCode(t);
+    if(!p) return toast("That isn't a ConnorGo profile code","bad",4000);
+    if(p.pid===(LANS.st?.me?.pid||LANS.clubs?.me)) return toast("That's your own profile","wait",3000);
+    const had=people().some(x=>x.pid===p.pid); updatePerson(p,true); toast(had?`Updated ${p.name} ✓`:`Added ${p.name} ✓`,"ok"); renderProfile(); };
+  document.querySelectorAll("[data-pdel]").forEach(b=>b.onclick=()=>{ const ps=people(), p=ps.find(x=>x.pid===b.dataset.pdel); if(!p||!confirm(`Remove ${p.name}?`)) return;
+    savePeople(ps.filter(x=>x!==p)); toast("Removed","ok"); renderProfile(); });
+}
+
+/* ---------- the Wi-Fi & clubs view ---------- */
+function renderLocal(){
+  const el=$("#v-local"); if(!el) return;
+  if(!LANS.started&&!LANS.err){ el.innerHTML=`<div class="empty">Starting Wi-Fi play…</div>`; lanStart(); return; }
+  const st=LANS.st||{}, L=st.lobby;
+  const head=localPlayCard();
+  if(LANS.err){ el.innerHTML=head+`<div class="card"><b>Wi-Fi lobbies and clubs</b><div class="sub" style="margin-top:6px">${/unknown|isn't available/i.test(LANS.err)?"Wi-Fi play works in the ConnorGo app for phones, tablets and computers.":"Wi-Fi play didn't start: "+esc(LANS.err)}</div>
+    <div class="actions"><button class="b" id="lretry">Try again</button></div></div>`; $("#lretry").onclick=()=>{ LANS.err=null; LANS.started=false; renderLocal(); }; return; }
+  if(!PROF.name){ el.innerHTML=head+`<div class="card"><b>Choose your lobby name</b><div class="sub" style="margin:4px 0 8px">It's how you show up in Wi-Fi lobbies and clubs.</div>
+    <label class="f">Lobby name<input id="lname" maxlength="24" autocomplete="nickname"></label><div class="actions"><button class="b pri" id="lnamego">Save</button></div></div>`;
+    $("#lnamego").onclick=()=>{ const n=($("#lname").value||"").trim(); if(!n) return toast("Type a name","wait",2000); PROF.name=n.slice(0,24); saveProf(); toast("Saved ✓","ok"); renderLocal(); }; return; }
+  el.innerHTML=head+(L?lobbyHtml(st,L):lobbiesHtml(st))+clubsHtml();
+  bindLocal();
+  const ch=$("#lchat"); if(ch) ch.scrollTop=ch.scrollHeight;
+}
+function lobbiesHtml(st){
+  const ls=st.lobbies||[], cl=(LANS.clubs?.clubs||[]);
+  return `<div class="card"><b>Wi-Fi lobbies</b><div class="sub" style="margin:4px 0 8px">Lobbies other ConnorGo players have opened on this Wi-Fi. Chat, offer games, or get matched with someone.</div>
+    ${ls.length?ls.map(l=>`<button class="b" data-ljoin="${esc(l.id)}" style="display:block;width:100%;text-align:left;margin-bottom:6px"><b>${esc(l.title)}</b>${l.club?` <span class="pill">club: ${esc(l.club.name)}</span>`:""}<div class="sub">hosted by ${esc(l.name)} · ${esc(l.n)} here</div></button>`).join("")
+      :`<div class="sub">${st.find===false?"This device can't find lobbies by itself (iPhone and iPad): join one by its address below.":"No lobbies on this Wi-Fi right now."}</div>`}
+    <div class="grid2" style="margin-top:8px"><label class="f">Open a lobby<input id="ltitle" maxlength="40" placeholder="${esc(PROF.name)}'s lobby"></label>
+      <label class="f">For<select id="lclub"><option value="">Anyone on the Wi-Fi</option>${cl.map(c=>`<option value="${esc(c.id)}">Club: ${esc(c.name)}</option>`).join("")}</select></label></div>
+    <div class="actions"><button class="b pri" id="lhost">Open lobby</button></div>
+    <details style="margin-top:6px"><summary class="sub" style="cursor:pointer">Join by address</summary>
+      <label class="f">Address<input id="laddr" placeholder="192.168.1.20:40123" inputmode="url" autocomplete="off" autocapitalize="off"></label>
+      <div class="actions"><button class="b" id="laddrgo">Join</button></div></details></div>`;
+}
+function lobbyHtml(st,L){
+  const me=st.me?.pid, host=L.role==="host", mem=L.members||[], mine=L.seeks.find(s=>s.pid===me), queued=L.queue.find(q=>q.pid===me);
+  const games=(st.games||[]).filter(g=>!g.ended);
+  return `<div class="card"><div class="row" style="gap:8px"><div class="grow"><b>${esc(L.title)}</b>${L.club?` <span class="pill">club: ${esc(L.club.name)}</span>`:""}
+      <div class="sub">${host?"You're hosting":"Hosted by "+esc(mem.find(m=>m.pid===L.host)?.name||"?")} · ${mem.length} here${host&&st.ip?` · address <b>${esc(st.ip)}:${esc(st.port)}</b>`:""}</div></div>
+      <button class="b" id="lleave">Leave</button></div>
+    ${games.length?games.map(g=>`<div class="sub" style="margin-top:6px">Your game: ${esc(g.blackName)} (B) vs ${esc(g.whiteName)} (W) · ${g.connected?"connected":"connecting…"} <button class="b" data-lopen="${esc(g.gid)}" style="min-height:32px;padding:2px 10px">Open</button></div>`).join(""):""}
+    <div class="sect" style="margin-top:10px">Play</div>
+    <div class="grid2"><label class="f">Board<select id="lsize"><option value="19">19×19</option><option value="13">13×13</option><option value="9">9×9</option></select></label>
+      <label class="f">I play<select id="lcolor"><option value="auto">Either</option><option value="black">Black</option><option value="white">White</option></select></label></div>
+    <div class="actions">${queued?`<button class="b pri" id="lunmatch">Stop looking (${queued.size?queued.size+"×"+queued.size:"any size"})</button>`:`<button class="b pri" id="lmatch">Match me</button>`}
+      ${mine?`<button class="b" id="lunseek">Withdraw my offer</button>`:`<button class="b" id="lseek">Post an offer</button>`}</div>
+    ${L.seeks.filter(s=>s.pid!==me).map(s=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="grow"><b>${esc(s.name)}</b> <span class="sub">${s.size}×${s.size} · ${s.color==="auto"?"either colour":"they play "+s.color}</span></div><button class="b" data-lacc="${esc(s.id)}" style="min-height:34px;padding:2px 12px">Accept</button></div>`).join("")}
+    ${L.queue.length?`<div class="sub" style="margin-top:4px">${L.queue.length} looking for a match</div>`:""}
+    <div class="sect" style="margin-top:10px">Chat</div>
+    <div id="lchat" style="max-height:220px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 8px">${(L.chat||[]).map(c=>`<div><b>${esc(c.name)}</b> <span class="sub">${new Date(c.at).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}</span><div style="white-space:pre-wrap;word-break:break-word">${esc(c.text)}</div></div>`).join("")||`<div class="sub">No messages yet.</div>`}</div>
+    <div class="row" style="gap:6px;margin-top:6px"><input id="lmsg" maxlength="300" placeholder="Message" style="flex:1" autocomplete="off"><button class="b pri" id="lsend">Send</button></div>
+    <div class="sect" style="margin-top:10px">Here now</div>
+    ${mem.map(m=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(m.name)}${m.pid===L.host?' <span class="sub">host</span>':""}${m.pid===me?' <span class="sub">you</span>':""}</b>
+        ${m.pid!==me?(people().some(p=>p.pid===m.pid)?`<span class="sub">saved</span>`:`<button class="b" data-lsave="${esc(m.pid)}" style="min-height:32px;padding:2px 10px">Save profile</button>`):""}</div><div style="margin-top:2px">${idChips(m.ids)}</div></div>`).join("")}</div>`;
+}
+function clubsHtml(){
+  const cl=LANS.clubs?.clubs||[];
+  return `<div class="sect">Clubs</div>`+cl.map(clubCard).join("")+`<div class="card"><b>${cl.length?"Start another club":"Start a club"}</b><div class="sub" style="margin:4px 0 8px">A club meets on the same Wi-Fi: open its lobby at a meeting and members' copies of the club catch up (roster, announcements, ladder, game records). No server needed. Anyone who joins the club's lobby joins the club.</div>
+    <div class="grid2"><label class="f">Club name<input id="cname" maxlength="40"></label><label class="f">Discord invite (optional)<input id="cdisc" placeholder="https://discord.gg/…" autocomplete="off" autocapitalize="off"></label></div>
+    <div class="actions"><button class="b pri" id="cmake">Start club</button></div></div>`;
+}
+function clubCard(c){
+  const open=LANS.clubOpen===c.id, t=LANS.clubTab;
+  let body="";
+  if(open){
+    const tabs=[["news","News"],["ladder","Ladder"],["games","Games"],["members","Members"],...(c.sheet?[["sheet","Sheet"]]:[]),...(c.mine?[["setup","Setup"]]:[])];
+    const seg=`<div class="seg" role="tablist" style="grid-template-columns:repeat(${tabs.length},minmax(0,1fr));margin:8px 0">${tabs.map(([k,l])=>`<button data-ctab="${k}" class="${t===k?"on":""}" role="tab" aria-selected="${t===k}">${l}</button>`).join("")}</div>`;
+    const nm=p=>c.members.find(m=>m.pid===p)?.name||"Player";
+    let inner="";
+    if(t==="news") inner=(c.organizer?`<label class="f">Post to the club<textarea id="cpost" rows="2" maxlength="600" style="width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit" placeholder="An announcement, or a meeting's details"></textarea></label>
+        <div class="grid2"><label class="f">Meeting when (optional)<input id="cwhen" maxlength="40" placeholder="Thu Dec 10, 7pm"></label><label class="f">Where (optional)<input id="cwhere" maxlength="80"></label></div>
+        <div class="actions"><button class="b pri" id="cpostgo">Post</button></div><div class="sub">Members get it the next time they meet anyone who has it.</div>`:"")+
+      (c.posts.map(p=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)">${p.kind==="meeting"?`<b>📅 ${esc(p.when||"Meeting")}</b>${p.where?` · ${esc(p.where)}`:""}<br>`:""}<span style="white-space:pre-wrap">${esc(p.text)}</span><div class="sub">${new Date(p.at).toLocaleDateString()}${c.organizer?` · <a href="#" data-cdel="${esc(p.id)}" style="color:var(--dim)">remove</a>`:""}</div></div>`).join("")||`<div class="sub">No announcements yet.</div>`);
+    else if(t==="ladder") inner=c.standings.length?`<div class="sub" style="margin-bottom:4px">From games played in the club's lobby; both players' apps confirm each result.</div>`+c.standings.map((s,i)=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><b style="width:28px">${i+1}</b><div class="grow"><b>${esc(s.name)}</b> <span class="sub">${s.won}–${s.lost}</span></div><b>${s.rating}</b></div>`).join(""):`<div class="sub">No club games yet. Games played in the club's lobby count once both players' apps agree on the result.</div>`;
+    else if(t==="games") inner=c.results.length?c.results.map(r=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="grow">${esc(nm(r.black))} (B) – ${esc(nm(r.white))} (W) <span class="sub">${r.size}×${r.size} · ${r.winner==="black"?"Black":"White"} won · ${new Date(r.at).toLocaleDateString()}</span></div>${r.sgf?`<button class="b" data-csgf="${esc(r.gid)}" style="min-height:32px;padding:2px 10px">Review</button>`:""}</div>`).join(""):`<div class="sub">No club games yet.</div>`;
+    else if(t==="members") inner=c.members.map(m=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(m.name)}${c.organizers.includes(m.pid)?' <span class="sub">organizer</span>':""}</b>
+        ${c.mine&&m.pid!==c.founder?`<button class="b" data-corg="${esc(m.pid)}" style="min-height:32px;padding:2px 10px">${c.organizers.includes(m.pid)?"Not organizer":"Make organizer"}</button>`:""}</div><div>${idChips(m.ids)}</div></div>`).join("")||`<div class="sub">Members show here once they've joined the club's lobby.</div>`;
+    else if(t==="sheet"){ const sd=c.sheet_data; inner=`<div class="sub" style="margin-bottom:6px">From the club's Google Sheet: for anyone who missed a meeting.</div><div class="actions"><button class="b" id="csheet">Refresh from the sheet</button></div>`+
+        (sd?.error?`<div class="sub" style="color:var(--bad)">${esc(sd.error)}</div>`:"")+
+        (sd?.data?`<div class="sub" style="margin-top:6px">Meetings</div>${(sd.data.meetings||[]).map(r=>`<div>📅 ${esc(Object.values(r).join(" · "))}</div>`).join("")||`<div class="sub">None listed</div>`}<div class="sub" style="margin-top:6px">Results</div>${(sd.data.results||[]).slice(-30).reverse().map(r=>`<div>${esc(Object.values(r).join(" · "))}</div>`).join("")||`<div class="sub">None yet</div>`}`:""); }
+    else if(t==="setup") inner=`<label class="f">Club name<input id="sname" maxlength="40" value="${esc(c.name)}"></label>
+        <label class="f">Discord invite<input id="sdisc" value="${esc(c.discord)}" placeholder="https://discord.gg/…" autocomplete="off" autocapitalize="off"></label>
+        <label class="f">Google Sheet script address<input id="ssheet" value="${esc(c.sheet)}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" autocapitalize="off"></label>
+        <label class="f">About the club<input id="snote" maxlength="300" value="${esc(c.note)}"></label>
+        <div class="actions"><button class="b pri" id="ssave">Save club details</button><button class="b" id="sscript">Get the sheet script</button></div>
+        <div class="sub">The sheet is optional. Make a Google Sheet, open Extensions → Apps Script, paste the script, then Deploy → New deployment → Web app, run as you, access: Anyone. Paste the web app address here. Club results and roster then go to the sheet, and meetings you add to its "Meetings" tab show in everyone's app. To post results to Discord too, put a Discord webhook address in the script's DISCORD_WEBHOOK line: it stays in your sheet, not in the app.</div>`;
+    body=`${c.note?`<div class="sub" style="margin-top:4px">${esc(c.note)}</div>`:""}<div class="actions" style="margin-top:6px">${c.discord?`<a class="b" href="${esc(c.discord)}" target="_blank" rel="noopener">Discord</a>`:""}<button class="b" data-chost="${esc(c.id)}">Open the club lobby</button>${!c.mine?`<button class="b" data-cforget="${esc(c.id)}">Leave club</button>`:""}</div>${seg}${inner}`;
+  }
+  return `<div class="card"><button class="mhead" data-copen="${esc(c.id)}" aria-expanded="${open}" style="width:100%;text-align:left;background:none;border:0;color:inherit;padding:0;font:inherit"><b style="font-size:16px">${esc(c.name)}</b> <span class="sub">${c.members.length} member${c.members.length===1?"":"s"}${c.mine?" · you founded it":c.organizer?" · organizer":""}</span></button>${body}</div>`;
+}
+
+function bindLocal(){
+  const el=$("#v-local"), on=(id,f)=>{ const e=el.querySelector("#"+id); if(e) e.onclick=f; }, qa=(s,f)=>el.querySelectorAll(s).forEach(b=>b.onclick=()=>f(b));
+  on("lhost",()=>submit("Opening the lobby","lan_host",{title:($("#ltitle").value||"").trim(),club:$("#lclub").value||undefined},"Lobby open ✓ Others on the Wi-Fi can join now").then(s=>{LANS.st=s;renderLocal();}).catch(()=>{}));
+  qa("[data-ljoin]",b=>submit("Joining","lan_join",{lobby:b.dataset.ljoin},"Joined ✓").then(s=>{LANS.st=s;renderLocal();clubsReload();}).catch(()=>{}));
+  on("laddrgo",()=>{ const m=/^\s*(\d{1,3}(?:\.\d{1,3}){3}):(\d{2,5})\s*$/.exec($("#laddr").value||""); if(!m) return toast("Type the address the host shows, like 192.168.1.20:40123","wait",4000);
+    submit("Joining","lan_join",{ip:m[1],port:+m[2]},"Joined ✓").then(s=>{LANS.st=s;renderLocal();clubsReload();}).catch(()=>{}); });
+  on("lleave",()=>{ if(!confirm("Leave the lobby?")) return; submit("Leaving","lan_leave",{},"Left the lobby").then(s=>{LANS.st=s;renderLocal();}).catch(()=>{}); });
+  on("lmatch",()=>submit("Looking for a match","lan_match",{size:+$("#lsize").value},"Looking ✓ You'll be paired with the next person who asks").catch(()=>{}));
+  on("lunmatch",()=>submit("Stopping","lan_unmatch",{},"Stopped looking").catch(()=>{}));
+  on("lseek",()=>submit("Posting your offer","lan_seek",{size:+$("#lsize").value,color:$("#lcolor").value},"Offer posted ✓").catch(()=>{}));
+  on("lunseek",()=>submit("Withdrawing","lan_unseek",{},"Offer withdrawn").catch(()=>{}));
+  qa("[data-lacc]",b=>submit("Accepting","lan_accept",{seek:b.dataset.lacc},"Accepted ✓ Starting the game").catch(()=>{}));
+  qa("[data-lopen]",b=>{ const rv=RV.list.find(r=>r.local?.gid===b.dataset.lopen); if(rv){ RV.cur=rv.id; RV.mode="reviews"; showTab("review"); } });
+  const send=()=>{ const i=$("#lmsg"), t=(i.value||"").trim(); if(!t) return; i.value=""; call("lan_chat",{text:t}).catch(e=>{ i.value=t; toast("Couldn't send: "+e.message,"bad",4000); }); };
+  on("lsend",send); const mi=$("#lmsg"); if(mi) mi.onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); send(); } };
+  qa("[data-lsave]",b=>{ const m=(LANS.st?.lobby?.members||[]).find(x=>x.pid===b.dataset.lsave); if(m&&updatePerson({...m,at:Date.now()},true)){ toast(`Saved ${m.name} ✓`,"ok"); renderLocal(); } });
+  // clubs
+  on("cmake",()=>{ const name=($("#cname").value||"").trim(); if(!name) return toast("Give the club a name","wait",2500);
+    submit("Starting the club","club_create",{name,discord:($("#cdisc").value||"").trim()},"Club started ✓ Open its lobby at your next meeting").then(c=>{LANS.clubOpen=c.id;LANS.clubTab="news";clubsReload();}).catch(()=>{}); });
+  qa("[data-copen]",b=>{ LANS.clubOpen=LANS.clubOpen===b.dataset.copen?null:b.dataset.copen; renderLocal(); });
+  qa("[data-ctab]",b=>{ LANS.clubTab=b.dataset.ctab; renderLocal(); if(b.dataset.ctab==="sheet") clubSheet(); });
+  qa("[data-chost]",b=>{ const c=(LANS.clubs?.clubs||[]).find(x=>x.id===b.dataset.chost);
+    const found=(LANS.st?.lobbies||[]).find(l=>l.club?.id===b.dataset.chost);
+    if(found) return submit("Joining the club lobby","lan_join",{lobby:found.id},"Joined ✓").then(s=>{LANS.st=s;renderLocal();}).catch(()=>{});
+    submit("Opening the club lobby","lan_host",{club:b.dataset.chost},`${c?.name||"Club"} lobby open ✓`).then(s=>{LANS.st=s;renderLocal();}).catch(()=>{}); });
+  qa("[data-cforget]",b=>{ if(!confirm("Leave this club? Your copy of it is removed from this device; you can rejoin through its lobby.")) return;
+    submit("Leaving the club","club_forget",{club:b.dataset.cforget},"Left the club").then(()=>{LANS.clubOpen=null;clubsReload();}).catch(()=>{}); });
+  on("cpostgo",()=>{ const text=($("#cpost").value||"").trim(), when=($("#cwhen").value||"").trim(), where=($("#cwhere").value||"").trim();
+    if(!text) return toast("Write something first","wait",2500);
+    submit("Posting","club_post",{club:LANS.clubOpen,kind:when?"meeting":"news",text,when,where},"Posted ✓").then(clubsReload).catch(()=>{}); });
+  qa("[data-cdel]",b=>{ if(!confirm("Remove this post?")) return; submit("Removing","club_post",{club:LANS.clubOpen,id:b.dataset.cdel,gone:true,text:""},"Removed").then(clubsReload).catch(()=>{}); });
+  qa("[data-corg]",b=>{ const c=(LANS.clubs?.clubs||[]).find(x=>x.id===LANS.clubOpen); if(!c) return;
+    const orgs=c.organizers.includes(b.dataset.corg)?c.organizers.filter(p=>p!==b.dataset.corg):c.organizers.concat(b.dataset.corg);
+    submit("Updating organizers","club_update",{club:c.id,organizers:orgs.filter(p=>p!==c.founder)},"Organizers updated ✓").then(clubsReload).catch(()=>{}); });
+  qa("[data-csgf]",b=>call("club_sgf",{club:LANS.clubOpen,game:b.dataset.csgf}).then(t=>{ const rv=sgfToReview(t,"club game"); if(!rv) return toast("Couldn't read that game record","bad"); rvAdd(rv); RV.mode="reviews"; showTab("review"); }).catch(e=>toast(e.message,"bad",4000)));
+  on("csheet",clubSheet);
+  on("ssave",()=>submit("Saving","club_update",{club:LANS.clubOpen,name:$("#sname").value,discord:$("#sdisc").value.trim(),sheet:$("#ssheet").value.trim(),note:$("#snote").value},"Club details saved ✓ Members get them at the next meeting").then(clubsReload).catch(()=>{}));
+  on("sscript",async()=>{ try{ await navigator.clipboard.writeText(CLUB_SCRIPT); toast("Script copied ✓ Paste it into Extensions → Apps Script in your sheet","ok",6000); }catch(e){ saveText("connorgo-club-sheet.gs",CLUB_SCRIPT,"save"); } });
+}
+function clubSheet(){ if(!LANS.clubOpen) return; toast("Reading the club sheet…","wait",0);
+  call("club_sheet",{club:LANS.clubOpen}).then(()=>{ toast("Sheet read ✓","ok"); clubsReload(); }).catch(e=>{ toast("Couldn't read the sheet: "+e.message,"bad",6000); clubsReload(); }); }
+
+/* ---------- events from the core ---------- */
+function lanEv(m){
+  if(m.ev==="lan"){ LANS.st=m.state; const L=m.state?.lobby;
+    for(const mem of L?.members||[]) updatePerson({...mem,at:Date.now()},false);       // saved people met here: their latest usernames
+    if(S.tab==="local"&&!(document.activeElement&&/^(lmsg|cpost|cwhen|cwhere|sname|sdisc|ssheet|snote|ltitle|laddr|cname|cdisc|lname)$/.test(document.activeElement.id))) renderLocal();
+    if(S.tab==="review") { const rv=rvNow(); if(rv?.local?.gid) renderReview(); }
+    return; }
+  if(m.ev==="lan_chat"){ if(S.tab!=="local") toast(`${m.msg.name}: ${m.msg.text}`.slice(0,120),"wait",4000); return; }
+  if(m.ev==="lan_notice"){ toast(m.text,"wait",5000); return; }
+  if(m.ev==="club"){ const cl=LANS.clubs?.clubs; if(cl){ const i=cl.findIndex(c=>c.id===m.club.id); if(i>=0) cl[i]=m.club; else cl.push(m.club); }
+    for(const mem of m.club.members||[]) updatePerson(mem,false);
+    if(S.tab==="local") renderLocal(); return; }
+  if(m.ev==="lan_match"){ const g=m.game;
+    if(RV.list.some(r=>r.local?.gid===g.gid)) return;
+    const rv=startLocal(g.size,"net",g.me,{gid:g.gid,club:g.club||null});
+    rv.komi=g.komi; rv.black.name=g.me===1?"You":g.blackName; rv.white.name=g.me===2?"You":g.whiteName;
+    rv.title=`${g.blackName} – ${g.whiteName}`.slice(0,30); rvSave(); renderReview();
+    toast(`Game on: you're ${g.me===1?"Black":"White"} against ${g.me===1?g.whiteName:g.blackName}`,"ok",5000); play&&SND.on&&play("start"); return; }
+  const rv=RV.list.find(r=>r.local?.gid===m.gid), L=rv&&rv.local; if(!L) return;
+  if(m.ev==="lan_game_open"){ const pos=rvPos(rv); netSend(rv,{t:"have",n:pos.n,moves:mainMoves(rv)}); if(S.tab==="review") renderReview(); return; }
+  if(m.ev==="lan_game_close"){ if(!L.over) toast("Lost the connection to your opponent: reconnecting…","wait",5000); if(S.tab==="review") renderReview(); return; }
+  if(m.ev!=="lan_game") return;
+  const x=m.msg||{};
+  if(x.t==="move"&&Array.isArray(x.m)){
+    const pos=rvPos(rv), c=rvToPlay(rv,pos.node||rv.root);
+    if(c===L.me||+x.n!==pos.n+1) return netSend(rv,{t:"have",n:pos.n,moves:mainMoves(rv)});
+    const a=+x.m[0], b=+x.m[1]; if(!(a===-1&&b===-1)&&!(a>=0&&b>=0&&a<rv.W&&b<rv.H)) return;
+    if(localMove(rv,[a,b])){ if(S.tab==="review") renderReview(); try{ if(SND.on) play(a<0?"pass":"stone"); }catch(e){} }
+    return; }
+  if(x.t==="have"&&Array.isArray(x.moves)){
+    // after a reconnect: whoever has more moves of the same game wins
+    const mine=mainMoves(rv); if(x.moves.length<=mine.length) return;
+    if(!mine.every((mv,i)=>mv[0]===x.moves[i]?.[0]&&mv[1]===x.moves[i]?.[1])) return toast("The two devices disagree about this game: start a new one","wait",6000);
+    for(const mv of x.moves.slice(mine.length)) if(!localMove(rv,[+mv[0],+mv[1]])) break;
+    if(S.tab==="review") renderReview(); return; }
+  if(x.t==="end"&&x.resigned){ if(!L.over){ L.resigned=+x.resigned; localEnd(rv,+x.resigned); rvSave(); if(S.tab==="review") renderReview(); toast(L.result,"ok",5000); } return; }
+}
+function mainMoves(rv){ const out=[]; let n=rv.root; for(const i of rv.path){ n=n.ch[i]; if(!n) break; out.push(n.m); } return out; }
+const netLinked=rv=>!!(rv.local?.gid&&(LANS.st?.games||[]).find(g=>g.gid===rv.local.gid&&g.connected));
+function netSend(rv,o){ if(!rv.local?.gid) return; call("lan_game_send",{gid:rv.local.gid,msg:o}).catch(e=>{ if(o.t!=="have") toast("Couldn't reach your opponent: "+e.message,"bad",5000); }); }
+/** A club game is over: both players say who won; it counts on the club ladder once both apps agree. */
+function reportClubResult(rv,winner){
+  const L=rv.local; if(!L?.club||!L.gid||L.reported) return;
+  L.reported=winner; rvSave();
+  call("lan_result",{gid:L.gid,winner,sgf:reviewSgf(rv)}).then(r=>toast(r&&r.recorded?"On the club ladder ✓":"Result sent: it counts once your opponent's app agrees","ok",5000)).catch(e=>toast("Couldn't report the result: "+e.message,"bad",6000));
+}
+
+/* ---------- the organizer's Google Sheet: an Apps Script web app they deploy (no ConnorGo server) ---------- */
+const CLUB_SCRIPT=`// ConnorGo club sheet. Extensions -> Apps Script, paste this, then Deploy -> New deployment -> Web app,
+// Execute as: Me, Who has access: Anyone. Put the web app address in ConnorGo (club -> Setup).
+// Tabs it uses: Results, Members (written by the app) and Meetings (you fill it: When, Where, Note).
+var DISCORD_WEBHOOK = ""; // optional: a Discord channel webhook address, to post club results there
+
+function sheet_(name, head) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName(name);
+  if (!sh) { sh = ss.insertSheet(name); sh.appendRow(head); }
+  return sh;
+}
+function rows_(name) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var v = sh.getDataRange().getDisplayValues(), head = v[0];
+  return v.slice(1).map(function (r) { var o = {}; head.forEach(function (h, i) { if (h) o[h] = r[i]; }); return o; });
+}
+function doGet(e) {
+  var out = { meetings: rows_("Meetings"), results: rows_("Results").slice(-100), members: rows_("Members") };
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+function doPost(e) {
+  var j = JSON.parse(e.postData.contents || "{}"), lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    if (j.kind === "result") {
+      var sh = sheet_("Results", ["When", "Board", "Black", "White", "Winner", "Game"]);
+      var seen = sh.getRange(1, 6, Math.max(1, sh.getLastRow()), 1).getValues().some(function (r) { return r[0] === j.game; });
+      if (!seen) {
+        sh.appendRow([j.at, j.size + "x" + j.size, j.black, j.white, j.winner, j.game]);
+        if (DISCORD_WEBHOOK) UrlFetchApp.fetch(DISCORD_WEBHOOK, { method: "post", contentType: "application/json",
+          payload: JSON.stringify({ content: j.winner + " won a " + j.size + "x" + j.size + " club game (" + j.black + " vs " + j.white + ")" }) });
+      }
+    }
+  } finally { lock.releaseLock(); }
+  return ContentService.createTextOutput("{\\"ok\\":true}").setMimeType(ContentService.MimeType.JSON);
+}
+`;
 
 function renderReview(){ renderStudy(); }
 function renderReviewInner(head){

@@ -20,18 +20,6 @@ declare const __CONNORGO_VERSION__: string;
 // game screen → SGF: the share sheet (save to Files or Drive, send, open in a Go app)
 (window as any).ConnorGoSaveFile = (name: string, text: string, b64?: string, mime?: string): Promise<{ uri: string }> => ConnorNet.saveFile({ name, text, b64, mime });
 (window as any).ConnorGoSpeak = (text: string): void => { ConnorNet.speak({ text }).catch(() => {}); };
-// Play → Two phones on Wi-Fi
-type LanEv = { type: "open" | "line" | "close"; text?: string };
-let lanFn: ((e: LanEv) => void) | null = null;
-void ConnorNet.addListener("lan", (e: LanEv) => { if (lanFn) lanFn(e); });
-(window as any).ConnorGoNet = {
-  host: (name: string, size: number) => ConnorNet.lanHost({ name, size }),
-  find: (ms: number) => ConnorNet.lanFind({ ms }).then((r) => r.hosts || []),
-  join: (host: string, port: number) => ConnorNet.lanJoin({ host, port }),
-  send: (text: string) => ConnorNet.lanSend({ text }),
-  close: () => ConnorNet.lanClose(),
-  on: (fn: (e: LanEv) => void) => { lanFn = fn; },
-};
 // Correspondence games: "your move" notifications
 (window as any).ConnorGoNotify = (id: number, title: string, text: string): Promise<void> => ConnorNet.notify({ id, title, text });
 (window as any).ConnorGoShareFile = (name: string, text: string, mime?: string, b64?: string): Promise<void> => ConnorNet.shareFile({ name, text, mime, b64 });
