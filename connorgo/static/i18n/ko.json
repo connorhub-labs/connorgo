@@ -1498,5 +1498,6 @@
 "Your time": "내 시간",
 "Your time ran out": "시간이 초과됐어요",
 "Your turn: tap your opponent's dead groups, then": "내 차례: 상대의 죽은 돌을 탭한 다음",
-"Your website": "내 웹사이트"
+"Your website": "내 웹사이트",
+"{0} of {1} servers online": "서버 {1}개 중 {0}개 접속 중"
 }

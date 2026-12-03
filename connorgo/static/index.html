@@ -583,7 +583,7 @@ function renderStatus(){
   if(!S.status){p.textContent="…";return}
   const n=ONLINE.filter(([k])=>srvState(k)[0]!=="off").length;
   p.title=ONLINE.map(([k,l])=>{const s=srvState(k)[0]; return l+(s==="ok"?" ✓":s==="guest"?" ◐":" ✕");}).join("  ");
-  p.textContent=`${n} of ${ONLINE.length} online`;
+  p.textContent=`${n} of ${ONLINE.length} servers online`;
   p.className="pill "+(n?"ok":"bad");
   renderSrvBar();
   if(S.tab==="games"&&!S.game) renderGames();

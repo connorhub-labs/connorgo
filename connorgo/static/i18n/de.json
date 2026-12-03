@@ -1498,5 +1498,6 @@
 "No bot games": "Keine Bot-Partien",
 "No bot list on {0}.": "Keine Bot-Liste auf {0}.",
 "No bots are offering games right now.": "Gerade bieten keine Bots Partien an.",
-"No club games yet.": "Noch keine Clubpartien."
+"No club games yet.": "Noch keine Clubpartien.",
+"{0} of {1} servers online": "{0} von {1} Servern online"
 }

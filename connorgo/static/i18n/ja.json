@@ -1498,5 +1498,6 @@
 "Your time": "あなたの持ち時間",
 "Your time ran out": "時間切れになりました",
 "Your turn: tap your opponent's dead groups, then": "あなたの番：相手の死石をタップしてから、次を押してください：",
-"Your website": "あなたのウェブサイト"
+"Your website": "あなたのウェブサイト",
+"{0} of {1} servers online": "サーバー {0}/{1} 接続中"
 }
