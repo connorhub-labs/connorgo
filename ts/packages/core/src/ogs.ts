@@ -40,6 +40,15 @@ type Pending = { resolve: (v: Json) => void; reject: (e: Error) => void };
 export const OGS_CAPS = { undo: true, undo_cancel: true, chat: true, pause: true, cancel: true, rematch: true };
 const OGS_RULES = ["japanese", "chinese", "aga", "korean", "nz", "ing"];
 
+/** A direct challenge's speed, from its time control (a JSON string or an object in the notification). */
+function ogsInviteSpeed(gm: Json, data: Json): string {
+  let tc = gm?.time_control ?? data?.time_control;
+  if (typeof tc === "string") { try { tc = JSON.parse(tc); } catch { tc = { speed: /correspondence/.test(tc) ? "correspondence" : "" }; } }
+  if (tc?.speed) return String(tc.speed);
+  const perMove = Number(tc?.time_per_move ?? gm?.time_per_move ?? data?.time_per_move ?? 0);
+  return perMove >= 3600 ? "correspondence" : "live";
+}
+
 export class OGS implements Adapter {
   readonly name = "ogs";
   readonly label = "OGS";
@@ -352,7 +361,7 @@ export class OGS implements Adapter {
         const u = data.user || {}, gm = data.game || data;
         const size = gm.width ? `${gm.width}x${gm.height}` : "";
         await this.hub.broadcast({ ev: "invite", server: this.name, from: u.username ?? data.username ?? "someone",
-                                   challenge_id: cid, direct: true,
+                                   challenge_id: cid, direct: true, speed: ogsInviteSpeed(gm, data),
                                    text: [size && `${size} game`, gm.ranked ? "ranked" : "free", gm.handicap > 0 ? `${gm.handicap} stones` : ""]
                                      .filter(Boolean).join(", ") });
       }

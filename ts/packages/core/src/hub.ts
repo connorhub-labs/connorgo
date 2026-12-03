@@ -29,6 +29,8 @@ export interface Adapter {
   relogin(): Promise<void>;
   /** Servers that allow one sign-in per account: sign in here again after stepping aside for another device. */
   takeBack?(): Promise<void>;
+  /** Servers with their own "open for games" flag (IGS toggle open): taking games here switched on or off. */
+  setAvailable?(on: boolean): Promise<void>;
   act(op: string, m: Json): Promise<Json>;
   seeksMsg?(): Json;
   botsMsg?(): Json;
@@ -100,6 +102,9 @@ export function phaseOf(g: Json): string | null {
   return Object.entries(PHASES).find(([, [lo, hi]]) => lo <= n && n < hi)![0];
 }
 
+/** Servers whose games are all correspondence: their invitations never depend on being Active. */
+const CORRESPONDENCE_ONLY = new Set(["dgs", "littlegolem"]);
+
 export class Hub {
   readonly clients = new Set<Client>();
   readonly adapters = new Map<string, Adapter>();
@@ -109,6 +114,41 @@ export class Hub {
   gamelog: GameLog = nullGameLog;
   /** What the person chose for each server (play, watch, hidden); set from the settings by applyModes. */
   modes: Record<string, Mode> = {};
+  /** The big Active switch and the servers it takes games on (null = all); set from the settings by applyModes. */
+  active = true;
+  accept: Set<string> | null = null;
+  /** Live challenges declined while the person wasn't taking games there (newest first, kept short). */
+  declined: Json[] = [];
+
+  /** Is the person taking games on this server right now? Signed in, Active, and the server is one they take games on.
+   *  Signed in but not taking games = watching: invitations are declined (or refused by the server itself). */
+  available(name: string): boolean {
+    return (this.modes[name] ?? "play") === "play" && this.active && (this.accept === null || this.accept.has(name));
+  }
+
+  /** Taking games on a server switched on or off: tell the adapter (servers with their own flag), and when it goes
+   *  off, withdraw our live challenges and automatch there. */
+  async applyAvailable(name: string, on: boolean): Promise<void> {
+    const a = this.adapters.get(name);
+    if (!a) return;
+    try { await a.setAvailable?.(on); } catch (e) { this.platform.log.error(`${name}: availability`, e); }
+    if (on) return;
+    const seeks = (a.seeksMsg?.()?.seeks ?? []) as Json[];
+    for (const s of seeks)
+      if (s.mine && !s.request && !s.player && s.speed !== "correspondence" && s.id !== "looking")
+        await a.act("cancel_seek", { challenge_id: s.id }).catch(() => {});
+    if ((a.status() as Json).automatch) await a.act("automatch_stop", {}).catch(() => {});
+  }
+
+  /** A live invitation where the person isn't taking games: decline it (on KGS ignoring is declining) and note it. */
+  private async declineAway(msg: Json): Promise<void> {
+    const a = this.adapters.get(msg.server);
+    this.declined.unshift({ server: msg.server, from: msg.from ?? "someone", text: msg.text ?? "", at: Date.now() });
+    this.declined.length = Math.min(this.declined.length, 20);
+    this.platform.log.info(`${msg.server}: declined ${msg.from}'s challenge (not taking games there)`);
+    if (a) await a.act("decline_invite", { challenge_id: msg.challenge_id, room_id: msg.room_id, from: msg.from }).catch(() => {});
+    await this.broadcast(this.status());
+  }
 
   /** The login a server signs in with: none while the person only watches it (watching is as a guest). */
   async loginFor(name: string): Promise<[string, string] | null> {
@@ -148,6 +188,9 @@ export class Hub {
   }
 
   async broadcast(msg: Json): Promise<void> {
+    // not taking games here: a live invitation is declined instead of shown (correspondence ones always show)
+    if (msg?.ev === "invite" && msg.server && !this.available(msg.server) && msg.speed !== "correspondence"
+        && !CORRESPONDENCE_ONLY.has(msg.server)) { void this.declineAway(msg); return; }
     try { this.gamelog.onBroadcast(msg); } catch (e) { this.platform.log.error("game log", e); }
     const data = JSON.stringify(msg);
     await Promise.all([...this.clients].map(async (c) => {
@@ -166,11 +209,12 @@ export class Hub {
     for (const [k, a] of this.adapters) {
       const st = a.status();
       if (k in EXPERIMENTAL) st.experimental = true;
-      // Watch is a choice, not a missing login: say so instead of asking for one
-      if (this.modes[k] === "watch" && st.connected && !st.signed_in && !st.elsewhere) {
-        st.note = "watching as a guest";
-        if (typeof st.error === "string" && /login|sign/i.test(st.error)) st.error = null;
+      // Signed out is a choice, not a missing login: say so instead of asking for one
+      if (this.modes[k] === "watch" && !st.signed_in && !st.elsewhere && (st.connected || !CATALOG[k]?.guest)) {
+        st.note = st.connected ? "watching as a guest" : "signed out";
+        if (typeof st.error === "string" && /login|sign|account|password/i.test(st.error)) st.error = null;
       }
+      st.available = this.available(k) && Boolean(st.signed_in);
       servers[k] = st;
     }
     const experimental: Json = {};
@@ -178,7 +222,8 @@ export class Hub {
     // every known server, what it offers and what the person chose (Me > Servers); the page builds its lists from this
     const catalog: Json = SERVER_ORDER.map((k) => ({ key: k, ...CATALOG[k], mode: this.modes[k] ?? "hidden", on: this.adapters.has(k) }));
     return { ev: "status", version: this.platform.version, protocol: PROTOCOL_VERSION, servers, update: this.update,
-             experimental, catalog };
+             experimental, catalog, active: this.active, accept: this.accept ? [...this.accept] : null,
+             declined: this.declined.slice(0, 10) };
   }
 
   /** A page connected: send it the current state. */

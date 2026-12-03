@@ -59,11 +59,13 @@ export async function login(hub: Hub, body: Json): Promise<ApiResult> {
  *   server_modes: {server: "play"|"watch"|"hidden"}  — a server that stops being hidden starts now; one that becomes
  *                                                       hidden is disconnected now
  *   experimental_set / experimental                  — the older form (on = play, off = hidden), still accepted
+ *   active: bool                                      — the big switch: take games (on the `accept` servers) or watch everywhere
+ *   accept: [server] | null                           — the servers Active takes games on (null = every signed-in server)
  */
 export async function settings(hub: Hub, method: string, body?: Json): Promise<ApiResult> {
   const st = await hub.store.settings();
   if (method !== "POST") return ok({ experimental: st.experimental ?? [], update_check: st.update_check ?? true,
-                                     server_modes: allModes(st) });
+                                     server_modes: allModes(st), active: st.active !== false, accept: st.accept ?? null });
   if (!isObj(body)) return bad(400, "bad request");
   if ("update_check" in body) st.update_check = Boolean(body.update_check);
   const want: Record<string, Json> = {};
@@ -80,13 +82,22 @@ export async function settings(hub: Hub, method: string, body?: Json): Promise<A
       want[k] = v;
     }
   }
-  const changing = Object.keys(want).length > 0;
+  let taking = false;
+  if ("active" in body) { st.active = Boolean(body.active); taking = true; }
+  if ("accept" in body) {
+    if (body.accept === null) delete st.accept;
+    else if (Array.isArray(body.accept) && body.accept.every((k: Json) => typeof k === "string" && k in CATALOG)) st.accept = [...new Set(body.accept)];
+    else return bad(400, "accept is a list of servers");
+    taking = true;
+  }
+  const changing = Object.keys(want).length > 0 || taking;
   if (changing) setModes(st, want);
   await hub.store.saveSettings(st);
   if (!changing) return ok({ ok: true });
   const { started, stopped, switched } = await applyModes(hub);
   await hub.broadcast(hub.status());
-  return ok({ ok: true, started, stopped, switched, server_modes: allModes(st), restart_needed: [] });
+  return ok({ ok: true, started, stopped, switched, server_modes: allModes(st), active: hub.active,
+              accept: hub.accept ? [...hub.accept] : null, restart_needed: [] });
 }
 
 // ---------- OGS sign-in with OGS's own OAuth (accounts made with Google, GitHub or Facebook) ----------

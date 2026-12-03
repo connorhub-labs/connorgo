@@ -250,7 +250,10 @@ export class IGS implements Adapter {
         await this.cmd("toggle quiet true");
         if (!this.guest) {
           await this.cmd("toggle newundo on");      // without it the opponent can't ask us for an undo
-          await this.cmd("toggle open true");
+          // open = others can ask us for a match; off while the person only watches (not taking games on IGS)
+          const open = this.hub.available(this.name);
+          await this.cmd(`toggle open ${open ? "true" : "false"}`);
+          if (!open) this.looking = false;
           if (this.looking) await this.cmd("toggle looking true");
         }
         // only now: a request sent before client mode is on would get output we can't read
@@ -735,6 +738,14 @@ export class IGS implements Adapter {
     }
     if (out.rank === "NR" || out.rank === "0") out.rank = "NR (not ranked yet)";
     return out;
+  }
+
+  /** Taking games on IGS switched on or off: IGS's own flag, so match requests stop at the server. */
+  async setAvailable(on: boolean) {
+    if (this.guest || !this.connected) return;
+    await this.cmd(`toggle open ${on ? "true" : "false"}`);
+    if (!on && this.looking) await this.setLooking(false).catch(() => {});
+    if (!on && this.requests.size) { this.requests.clear(); await this.hub.broadcast(this.seeksMsg()); }
   }
 
   async setLooking(on: boolean) {

@@ -44,9 +44,10 @@ export const SERVER_ORDER: string[] = Object.keys(CATALOG);
 export function fitMode(key: string, want: Mode): Mode {
   const s = CATALOG[key];
   if (!s || want === "hidden") return "hidden";
-  const canWatch = s.watch && s.guest;
+  // "watch" = signed out: a guest where the server allows one, else connected to nothing until the person signs in
+  const canWatch = (s.watch && s.guest) || s.play;
   if (want === "play") return s.play ? "play" : canWatch ? "watch" : "hidden";
-  return canWatch ? "watch" : s.play ? "play" : "hidden";
+  return canWatch ? "watch" : "hidden";
 }
 
 export function modeOf(settings: Record<string, Json>, key: string): Mode {
@@ -60,6 +61,12 @@ export function modeOf(settings: Record<string, Json>, key: string): Mode {
 
 export function allModes(settings: Record<string, Json>): Record<string, Mode> {
   return Object.fromEntries(SERVER_ORDER.map((k) => [k, modeOf(settings, k)]));
+}
+
+/** Taking games: the big Active switch, and the servers it applies to (null = every server you're signed in to). */
+export function activeOf(settings: Record<string, Json>): boolean { return settings.active !== false; }
+export function acceptOf(settings: Record<string, Json>): Set<string> | null {
+  return Array.isArray(settings.accept) ? new Set(settings.accept.filter((k: Json) => typeof k === "string" && k in CATALOG && CATALOG[k].play)) : null;
 }
 
 /** Save modes, keeping the older `experimental` list in step with them. */

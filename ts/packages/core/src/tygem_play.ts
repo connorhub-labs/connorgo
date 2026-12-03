@@ -1033,6 +1033,12 @@ export class PlaySession {
       await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, 10));    // REJECT_ONDAEKUK
       return;
     }
+    if (this.o.hub.available?.("tygem") === false) {          // not taking games on Tygem: its own "doesn't take challenges" answer
+      await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, 12));
+      this.o.hub.declined?.unshift({ server: "tygem", from: frm.nick, text: `${SIZE_FOR_POS[pos]}×${SIZE_FOR_POS[pos]}`, at: Date.now() });
+      if (this.o.hub.declined) this.o.hub.declined.length = Math.min(this.o.hub.declined.length, 20);
+      return;
+    }
     this.requests.set(frm.nick, { person: frm, pos, room, t: now(), name, rank: tygemRank(frm.geuk) });
     await this.notice(`${frm.nick} (${tygemRank(frm.geuk)}) wants to play you (${SIZE_FOR_POS[pos]}×${SIZE_FOR_POS[pos]}) — answer in the Play tab within a few seconds`);
     await this.o.hub.broadcast(this.o.seeksMsg());

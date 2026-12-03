@@ -13,7 +13,7 @@ import { Tygem } from "./tygem";
 import { PlayOK } from "./playok";
 import { Yike } from "./yike";
 import { LittleGolem } from "./littlegolem";
-import { CATALOG, SERVER_ORDER, allModes, modeOf } from "./servers";
+import { CATALOG, SERVER_ORDER, allModes, modeOf, activeOf, acceptOf } from "./servers";
 
 const MAKERS: Record<string, (hub: Hub) => Adapter> = {
   ogs: (hub) => new OGS(hub),
@@ -55,7 +55,10 @@ export async function stopServer(hub: Hub, key: string): Promise<boolean> {
 export async function applyModes(hub: Hub): Promise<{ started: string[]; stopped: string[]; switched: string[] }> {
   const st = await hub.store.settings();
   const before = hub.modes;
+  const wasAvail = Object.fromEntries(SERVER_ORDER.map((k) => [k, hub.available(k)]));
   hub.modes = allModes(st);
+  hub.active = activeOf(st);
+  hub.accept = acceptOf(st);
   const started: string[] = [], stopped: string[] = [], switched: string[] = [];
   for (const k of SERVER_ORDER) {
     if (modeOf(st, k) === "hidden") { if (await stopServer(hub, k)) stopped.push(k); }
@@ -66,5 +69,9 @@ export async function applyModes(hub: Hub): Promise<{ started: string[]; stopped
       await hub.adapters.get(k)!.relogin().catch((e) => hub.platform.log.error(`switching ${k}`, e));
     }
   }
+  // taking games: servers whose Active state changed (a server just signed in or out tells its adapter on its own)
+  for (const k of SERVER_ORDER)
+    if (hub.adapters.has(k) && !started.includes(k) && !switched.includes(k) && wasAvail[k] !== hub.available(k))
+      await hub.applyAvailable(k, hub.available(k));
   return { started, stopped, switched };
 }

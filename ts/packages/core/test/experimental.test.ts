@@ -48,7 +48,7 @@ test("each server is play, watch or hidden; hidden ones don't run, and the choic
   assert.deepEqual(r.body.started, ["tygem"]);
   assert.ok(!hub.adapters.has("igs") && hub.adapters.has("kgs") && hub.adapters.has("tygem"));
   assert.equal(hub.modes.ogs, "watch");
-  assert.equal(hub.modes.kgs, "play");                    // KGS can't be watched as a guest: it stays Play
+  assert.equal(hub.modes.kgs, "watch");                   // signed out: KGS has no guests, so it just isn't signed in
   const st = await hub.store.settings();
   assert.deepEqual(st.experimental, ["tygem"]);           // older versions see the same choice
   await stopCore(hub);
@@ -56,7 +56,7 @@ test("each server is play, watch or hidden; hidden ones don't run, and the choic
   const again = await startCore(f.platform);
   assert.deepEqual([...again.adapters.keys()].sort(), ["dgs", "kgs", "ogs", "tygem"]);
   assert.deepEqual((await api.settings(again, "GET")).body.server_modes,
-    { ogs: "watch", kgs: "play", igs: "hidden", dgs: "play", playgo: "hidden", fox: "hidden", tygem: "watch",
+    { ogs: "watch", kgs: "watch", igs: "hidden", dgs: "play", playgo: "hidden", fox: "hidden", tygem: "watch",
       playok: "hidden", littlegolem: "hidden", yike: "hidden" });
   // a watch-only server can't be set to play: it watches
   await api.settings(again, "POST", { server_modes: { yike: "play" } });
@@ -104,4 +104,40 @@ test("ranks on one scale across servers", async () => {
   assert.equal(strengthOf("2100"), 0);
   assert.equal(strengthOf("?"), null);
   assert.ok((strengthOf("2k") as number) > (strengthOf("7k") as number));
+});
+
+test("Active takes games on the chosen servers; elsewhere live invitations are declined, correspondence ones still show", async () => {
+  const f = fakePlatform([]);
+  const hub: Hub = await startCore(f.platform);
+  assert.equal(hub.active, true);
+  assert.ok(hub.available("ogs") && hub.available("igs"));     // by default: every server you're signed in to
+  const declined: any[] = [];
+  const ogs = hub.adapters.get("ogs")!;
+  const realAct = ogs.act.bind(ogs);
+  (ogs as any).act = async (op: string, m: any) => { if (op === "decline_invite") { declined.push(m.challenge_id); return null; } return realAct(op, m); };
+  const sent: string[] = [];
+  hub.clients.add({ send: (t: string) => { sent.push(t); }, close() {}, closed: false });
+
+  assert.equal((await api.settings(hub, "POST", { accept: ["ogs", "nope"] })).status, 400);
+  const r = await api.settings(hub, "POST", { accept: ["igs"] });
+  assert.deepEqual(r.body.accept, ["igs"]);
+  assert.ok(!hub.available("ogs") && hub.available("igs"));
+  await hub.broadcast({ ev: "invite", server: "ogs", from: "bob", challenge_id: 7, speed: "live" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(declined, [7]);
+  assert.ok(!sent.some((t) => t.includes('"invite"')), "a declined invitation isn't shown");
+  assert.equal((hub.status() as any).declined[0].from, "bob");
+  await hub.broadcast({ ev: "invite", server: "ogs", from: "carol", challenge_id: 8, speed: "correspondence" });
+  assert.ok(sent.some((t) => t.includes('"carol"')), "correspondence invitations always show");
+
+  await api.settings(hub, "POST", { active: false });           // the big switch: watching everywhere
+  assert.ok(!hub.available("igs"));
+  assert.equal((await api.settings(hub, "GET")).body.active, false);
+  await stopCore(hub);
+  const again = await startCore(f.platform);                   // survives a restart
+  assert.equal(again.active, false);
+  assert.deepEqual([...again.accept!], ["igs"]);
+  await api.settings(again, "POST", { active: true, accept: null });
+  assert.ok(again.available("ogs"));
+  await stopCore(again);
 });

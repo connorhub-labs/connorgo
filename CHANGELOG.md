@@ -101,6 +101,13 @@ install sees it within a day.
   Little Golem (correspondence) and PlayOK (live) show number ratings, which the survey didn't cover: they're read
   roughly on the European rating scale (2100 = 1d) with a wide margin, so they matter mostly for people who play
   nowhere else.
+- **Active / Watching** (Me and Play): one big switch. Active takes games on the servers you tick and watches on the
+  rest; Watching takes games nowhere. Watching means signed in but unavailable: IGS's own "open" flag is turned off,
+  Tygem answers "doesn't take challenges", and elsewhere live challenges are declined (listed under the switch).
+  Correspondence invitations always come through, and going unavailable withdraws your live open games and automatch.
+- **Signed in / Signed out per server** (Me, replacing Play / Watch): signed out uses no login (a guest where the
+  server has guests). Your last rank on a server you've signed out of still counts in the overall rank, marked with
+  when it was last seen.
 - **Pro broadcasts** (Me): Yike's live pro games and Fox's featured broadcasts have their own on/off card, apart from
   the servers you play on. Turning one on only watches as a guest; Yike no longer sits in the server list.
 - **Pro games** (Study): links to the big pro game collections (Go4Go, GoBase, GoGoD, Andries Brouwer's database,

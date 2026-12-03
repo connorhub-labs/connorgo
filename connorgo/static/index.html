@@ -488,7 +488,7 @@ function srvState(k){
   if(o.elsewhere) return ["guest","in use on another device"];
   if(o.connected && o.signed_in) return ["ok", o.user?.username||""];
   if(o.connected) return ["guest", o.note||"not signed in"];
-  return ["off", o.error||"offline"];
+  return ["off", o.error||o.note||"offline"];
 }
 function renderStatus(){
   const p=$("#srv");
@@ -557,7 +557,7 @@ function renderProfileNow(){
   const head=`<div class="row" style="justify-content:space-between;margin-bottom:2px"><h2 style="margin:0;font-size:22px">Me</h2><button class="b" id="pref">Refresh</button></div>
     <div class="sub" style="margin-bottom:10px">${signed} signed in${need?` · ${need} need${need===1?"s":""} a login`:""}${hid.length?` · ${hid.length} hidden`:""}${S.profLoading?" · checking each server…":""}</div>`;
   const main=vis.filter(c=>!c.experimental), exp=vis.filter(c=>c.experimental);
-  el.innerHTML=head+`<div class="sect">Servers</div>`+main.map(serverCard).join("")+
+  el.innerHTML=head+activeCard()+`<div class="sect">Servers</div>`+main.map(serverCard).join("")+
     (exp.length?`<div class="sect">Experimental</div><div class="sub" style="margin:-4px 2px 8px">ConnorGo connects to these the way their own apps do. They can break when the apps update, and may suspend accounts that sign in this way. Fox and Tygem aren't encrypted: use a password you don't use anywhere else.</div>`+exp.map(serverCard).join(""):"")+
     proCard(cat)+
     (hid.length?`<button class="b" id="mehid" style="width:100%;justify-content:space-between;display:flex;border-style:dashed;margin-bottom:10px"><span>Hidden: ${hid.map(c=>esc(c.label)).join(", ")}</span><span class="sub">${S.meHidden?"Close":"Show"}</span></button>`+(S.meHidden?hid.map(serverCard).join(""):""):"")+
@@ -579,11 +579,11 @@ function proCard(cat){
 }
 function serverCard(c){
   const k=c.key, [st,txt]=srvState(k), o=S.status?.servers?.[k]||{}, p=(S.profiles||[]).find(x=>x.server===k), open=S.meOpen===k;
-  const guest=c.guest!==false&&c.watch, can={play:c.play,watch:guest,hidden:true}, away=!!o.elsewhere;
-  const status=c.mode==="hidden"?"hidden":away?"in use on another device":c.mode==="watch"?"watching as a guest":c.play===false?"watch only":st==="ok"?"signed in · "+txt:st==="guest"?"guest":"not connected";
+  const guest=c.guest!==false&&c.watch, can={play:c.play,watch:guest||c.play,hidden:true}, away=!!o.elsewhere;
+  const status=c.mode==="hidden"?"hidden":away?"in use on another device":c.mode==="watch"?(guest?"signed out · watching as a guest":"signed out"):c.play===false?"watch only":st==="ok"?(o.available?"taking games":"signed in · watching"):st==="guest"?"guest":"not connected";
   const rec=p&&p.signed_in?[p.rank,p.wins!=null||p.losses!=null?`${p.wins??0}–${p.losses??0}`:p.recent?`${p.recent.won}–${p.recent.lost} recently`:""].filter(Boolean).join(" · "):"";
   const sv=(S.saved||{})[k]||{};
-  const line=c.mode==="hidden"?"ConnorGo doesn't connect to it":c.play===false?"Watch games, no account needed":c.mode==="watch"?"Your saved login isn't used":
+  const line=c.mode==="hidden"?"ConnorGo doesn't connect to it":c.play===false?"Watch games, no account needed":c.mode==="watch"?(guest?"Your saved login isn't used":"Not connected until you sign in"):
     st==="ok"?(rec||"Signed in"):sv.saved?(o.error?"Saved login isn't working: "+o.error:"Signing in…"):"Save a login to play";
   const dot=c.mode==="hidden"?"off":st;
   let body="";
@@ -596,9 +596,9 @@ function serverCard(c){
     const stats=rows.length?`<div class="mstats">${rows.map(([a,b])=>`<div><div class="sub">${esc(a)}</div><b>${esc(b)}</b></div>`).join("")}</div>`+
       (p.error?`<div class="sub" style="color:var(--bad)">Couldn't read everything: ${esc(p.error)}</div>`:"")+(p.url?`<div class="sub"><a href="${esc(p.url)}" target="_blank" style="color:var(--dim)">open on ${esc(c.label)}</a></div>`:"")+ratingBox(k,p):"";
     const awayBox=away?`<div class="sub">${esc(c.label)} allows one sign-in at a time, so this device stepped aside. <button class="b" data-useit="${k}" style="min-height:36px;padding:3px 12px;margin-left:4px">Use it here</button></div>`:"";
-    const modes=`<div><div class="sub" style="margin-bottom:4px">Show this server for</div><div class="seg" role="radiogroup" aria-label="${esc(c.label)}" style="grid-template-columns:repeat(3,minmax(0,1fr))">${["play","watch","hidden"].map(md=>
+    const modes=`<div><div class="sub" style="margin-bottom:4px">Connection</div><div class="seg" role="radiogroup" aria-label="${esc(c.label)}" style="grid-template-columns:repeat(3,minmax(0,1fr))">${["play","watch","hidden"].map(md=>
         `<button data-smode="${esc(k)}" data-m="${md}" role="radio" aria-checked="${c.mode===md}" class="${c.mode===md?"on":""}"${can[md]?"":` disabled title="${md==="watch"?esc(c.label)+" needs an account even to watch":"ConnorGo only watches on "+esc(c.label)}"`}>${MODE_LABEL[md]}</button>`).join("")}</div>
-      <div class="sub" style="margin-top:4px">${c.mode==="play"?"Signs in with your login: playing, your games and watching.":c.mode==="watch"?"Watches as a guest; your saved login isn't used.":"ConnorGo doesn't connect to it."}</div></div>`;
+      <div class="sub" style="margin-top:4px">${c.mode==="play"?"Signed in with your login: your games, and taking new ones while you're Active (see the switch at the top).":c.mode==="watch"?(guest?"Signed out: you watch as a guest and nobody can challenge you here.":`Signed out. ${esc(c.label)} has no guests, so nothing shows until you sign in.`):"ConnorGo doesn't connect to it."}</div></div>`;
     const login=c.play===false||c.mode==="hidden"?"":`<div><div class="sub" style="margin-bottom:4px">Login · ${sv.saved?"saved: <b>"+esc(sv.username)+"</b>":"none saved"} · kept only on this device, password never shown again</div>
       <div class="grid2"><label class="f">${k==="playgo"?"Email or username":k==="littlegolem"?"Email":"Username"}<input id="u_${k}" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(sv.username||"")}"></label>
       <label class="f">Password<input id="p_${k}" type="password" autocomplete="current-password" placeholder="${sv.saved?"unchanged":""}"></label></div>
@@ -701,18 +701,56 @@ function bindReport(){
     sd.disabled=false; sd.textContent="Send report"; };
 }
 const KIND_LABEL={live:"Live",correspondence:"Correspondence"};
-const MODE_LABEL={play:"Play",watch:"Watch",hidden:"Hidden"};
+const MODE_LABEL={play:"Signed in",watch:"Signed out",hidden:"Hidden"};
+/* ---------- taking games: one big switch, and the servers it takes games on ---------- */
+// Signed in + taking games = available (open for challenges); signed in + not = watching (invitations declined,
+// or refused by the server itself on IGS and Tygem); signed out = a guest, or nothing where the server has no guests
+const ACC=()=>{ const a=S.status?.accept; return Array.isArray(a)?new Set(a):null; };
+const isActive=()=>S.status?.active!==false;
+function activeCard(){
+  if(!S.status||!CAT.size) return "";
+  const on=isActive(), acc=ACC();
+  const srvs=[...CAT.values()].filter(c=>c.play!==false&&c.mode!=="hidden");
+  const signed=srvs.filter(c=>c.mode==="play");
+  const taking=signed.filter(c=>!acc||acc.has(c.key));
+  const live=taking.filter(c=>S.status.servers?.[c.key]?.available);
+  const sub=!on?"Watching everywhere: you're signed in but not taking games, and live challenges are declined."
+    :taking.length?`Taking games on ${taking.map(c=>esc(c.label)).join(", ")}${signed.length>taking.length?` · watching on ${signed.filter(c=>!taking.includes(c)).map(c=>esc(c.label)).join(", ")}`:""}${live.length<taking.length?` · ${taking.length-live.length} not signed in yet`:""}`
+    :"No servers chosen for games: tick the ones you want below.";
+  const dec=(S.status.declined||[]).filter(d=>Date.now()-d.at<86400000);
+  return `<div class="card" id="activecard"><button class="b ${on?"pri":""}" data-actsw="1" style="width:100%;min-height:56px;font-size:18px;display:flex;justify-content:center;gap:10px;align-items:center">
+      <span class="sd ${on?"ok":"off"}"></span>${on?"Active: taking games":"Watching: not taking games"}</button>
+    <div class="sub" style="margin-top:6px">${sub}</div>
+    <details style="margin-top:6px"><summary class="sub" style="cursor:pointer">Take games on…</summary>
+      <div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px">${srvs.map(c=>`<label class="f" style="flex-direction:row;gap:6px;align-items:center;margin:0"><input type="checkbox" data-acc="${esc(c.key)}" ${!acc||acc.has(c.key)?"checked":""} style="width:auto"> ${esc(c.label)}${c.mode==="watch"?' <span class="sub">(signed out)</span>':""}</label>`).join("")}</div>
+      <div class="sub" style="margin-top:4px">Active takes games on the ticked servers and watches on the rest. Correspondence invitations always come through.</div></details>
+    ${dec.length?`<div class="sub" style="margin-top:6px">Declined while watching: ${dec.slice(0,3).map(d=>`${esc(d.from)} on ${esc(LABEL[d.server]||d.server)}`).join(", ")}${dec.length>3?` and ${dec.length-3} more`:""}</div>`:""}</div>`;
+}
+async function setTaking(body,msg){
+  toast(msg+"…","wait",0);
+  try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})).json();
+    if(!r.ok) throw new Error(r.error||"failed");
+    if(S.status){ S.status.active=r.active; S.status.accept=r.accept; }
+    toast(msg+" ✓","ok",3000); }
+  catch(x){ toast("Not changed: "+x.message,"bad",8000); }
+  if(S.tab==="profile"&&!S.game) renderProfile(); else if(S.tab==="play"&&!S.game) renderPlay();
+}
+document.addEventListener("click",e=>{ const b=e.target.closest("[data-actsw]"); if(!b) return;
+  const on=!isActive(); setTaking({active:on},on?"Active: taking games":"Watching everywhere"); });
+document.addEventListener("change",e=>{ const x=e.target.closest("[data-acc]"); if(!x) return;
+  const all=[...document.querySelectorAll("[data-acc]")], picked=all.filter(i=>i.checked).map(i=>i.dataset.acc);
+  setTaking({accept:picked.length===all.length?null:picked},`${x.checked?"Taking games on":"Watching on"} ${LABEL[x.dataset.acc]||x.dataset.acc}`); });
 function bindServers(){
   document.querySelectorAll("[data-smode]").forEach(b=>b.onclick=async()=>{
     const k=b.dataset.smode, md=b.dataset.m, c=CAT.get(k); if(!c||c.mode===md||b.disabled) return;
     const l=c.label;
     if(c.experimental && c.mode==="hidden" && md==="play" && !confirm(`Turn on ${l}? ConnorGo connects to ${l} the unofficial way. It can break without notice, and ${l} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${l}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
     const btns=document.querySelectorAll(`[data-smode="${k}"]`); btns.forEach(x=>x.disabled=true);
-    S.srvBusy=true; toast(`${l}: ${md==="hidden"?"hiding":"switching to "+MODE_LABEL[md]}…`,"wait",0);
+    S.srvBusy=true; toast(`${l}: ${md==="hidden"?"hiding":md==="watch"?"signing out":"signing in"}…`,"wait",0);
     try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({server_modes:{[k]:md}})})).json();
       if(!r.ok) throw new Error(r.error||"failed");
       c.mode=md;
-      toast(md==="hidden"?((r.restart_needed||[]).includes(k)?`${l} is hidden ✓ Restart ConnorGo to disconnect it`:`${l} is hidden and disconnected ✓`):md==="watch"?`${l}: watching as a guest ✓`:`${l}: signing in to play ✓`,"ok",5000); }
+      toast(md==="hidden"?((r.restart_needed||[]).includes(k)?`${l} is hidden ✓ Restart ConnorGo to disconnect it`:`${l} is hidden and disconnected ✓`):md==="watch"?`${l}: signed out ✓`:`${l}: signing in ✓`,"ok",5000); }
     catch(x){ toast(`${l} not changed: `+x.message,"bad",8000); }
     S.srvBusy=false; if(S.tab==="profile"&&!S.game) renderProfile();
   });
@@ -955,7 +993,7 @@ function renderPlay(){
       <div class="actions"><button class="b pri" id="post">Put me up for a game</button></div></div>`;
   else if(k==="tygem") top=`<div class="card"><b>Play people on Tygem</b><div class="sub" style="margin-bottom:8px">Pick the settings, then tap <b>Challenge</b> next to a player. Challenges from others show at the top for only a few seconds — Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.</div>${formHTML("s_")}</div>`;
   else top=`<div class="card"><b>DGS waiting room</b><div class="sub">Turn-based game offers. Tap Join to start one. (New offers can only be posted on dragongoserver.net.)</div></div>`;
-  el.innerHTML=srvNote(k,true)+(k==="ogs"?eventsCard():"")+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
+  el.innerHTML=activeCard()+srvNote(k,true)+(k==="ogs"?eventsCard():"")+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
       ${k==="igs"||k==="tygem"?igsFilterHTML():""}<div class="row" style="gap:8px;margin-bottom:8px${k==="igs"||k==="tygem"?";display:none":""}"><select id="fs"><option value="all">All sizes</option>${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select>
       ${k==="ogs"||k==="kgs"?`<select id="fsp"><option value="all">All speeds</option><option>live</option><option>blitz</option><option>rapid</option><option>correspondence</option></select>`:""}
       ${PULL.has(k)&&k!=="igs"?`<button class="b" id="sref">Refresh</button>`:""}</div>
@@ -2642,7 +2680,16 @@ async function ogsIdOf(name){
   OGSID.set(k,id); return id;
 }
 /** This person's own ranks, from their signed-in servers (with games played when the server says). */
-function myRanks(){
+/* the last rank seen on each server: a server you've signed out of (or that's down) still counts, with that rank */
+const lastRanks=()=>{ try{ const v=JSON.parse(localStorage.getItem("cg_lastranks")||"{}"); return v&&typeof v==="object"?v:{}; }catch(e){ return {}; } };
+function myRanks(){ const out=myRanksNow(), last=lastRanks(), now=Date.now(); let changed=false;
+  for(const [k,r] of Object.entries(out)){ const o=last[k]; if(!o||o.rank!==r.rank||o.games!==r.games||now-o.at>86400000){ last[k]={...r,at:now}; changed=true; } }
+  if(changed) try{ localStorage.setItem("cg_lastranks",JSON.stringify(last)); }catch(e){}
+  const on=new Set((S.profiles||[]).filter(p=>p&&p.signed_in).map(p=>p.server));
+  for(const [k,r] of Object.entries(last)) if(!out[k]&&r&&r.rank&&CAT.get(k.replace(/\.c$/,""))&&!on.has(k.replace(/\.c$/,""))){ const {at,...rest}=r; out[k]={...rest,last:at}; }
+  return out;
+}
+function myRanksNow(){
   const out={};
   for(const p of S.profiles||[]){ if(!p||!p.signed_in||!rankOk(p.rank,p.server)) continue;
     const games=(p.wins!=null||p.losses!=null)?(+p.wins||0)+(+p.losses||0):p.recent?.games??null;
@@ -2691,7 +2738,7 @@ function overallBlock(kind){
   if(!o) return `<div style="margin-top:10px"><b>${title}</b> <span class="sub">${kind==="live"?"no live rank yet":"no correspondence rank yet (OGS correspondence or DGS games)"}</span></div>`;
   const learned=Object.entries(RK.bias[kind]||{}).filter(([,b])=>Math.abs(b)>=0.25);
   return `<div style="margin-top:10px"><div class="row" style="gap:10px;align-items:baseline"><b>${title}</b><b style="font-size:26px">${esc(o.rank)}</b><span class="sub">give or take ${o.sd} stone${o.sd===1?"":"s"}</span></div>
-    ${o.parts.sort((a,b)=>b.weight-a.weight).map(x=>`<div class="row" style="gap:8px;padding:4px 0;border-top:1px solid var(--line)"><b style="min-width:84px">${esc(LABEL[x.server]||x.server)}</b><span class="grow">${esc(x.rank)}${x.server!=="ogs"?` <span class="sub">≈ ${esc(x.as_ogs)} on OGS</span>`:""}${x.games!=null?` <span class="sub">· ${esc(x.games)} games</span>`:""}</span><span class="sub">${x.weight}%</span></div>`).join("")}
+    ${o.parts.sort((a,b)=>b.weight-a.weight).map(x=>`<div class="row" style="gap:8px;padding:4px 0;border-top:1px solid var(--line)"><b style="min-width:84px">${esc(LABEL[x.server]||x.server)}</b><span class="grow">${esc(x.rank)}${x.server!=="ogs"?` <span class="sub">≈ ${esc(x.as_ogs)} on OGS</span>`:""}${x.games!=null?` <span class="sub">· ${esc(x.games)} games</span>`:""}</span><span class="sub">${x.weight}%</span></div>${myRanks()[x.key]?.last?`<div class="sub" style="margin:-2px 0 4px 92px">last seen ${esc(new Date(myRanks()[x.key].last).toLocaleDateString())} (signed out)</div>`:""}`).join("")}
     ${learned.length?`<div class="sub">Gaps tuned from people you know: ${learned.map(([k,b])=>`${esc(LABEL[k.replace(/\.c$/,"")]||k)} ${b>0?"+":""}${b.toFixed(1)} (${RK.seen[kind][k]} people)`).join(", ")}</div>`:""}</div>`;
 }
 function overallCard(){
