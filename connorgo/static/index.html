@@ -387,7 +387,7 @@ window.addEventListener("online",()=>heartbeat());
 window.addEventListener("pageshow",e=>{ if(e.persisted) heartbeat(); });
 const isCur=(m,id)=>S.game && !S.game.loading && S.game.server===m.server && S.game.id==id;
 function onEvent(m){
-  if(typeof m.ev==="string"&&(m.ev.startsWith("lan")||m.ev==="club")){ try{ lanEv(m); if(S.tab==="players"&&(m.ev==="lan"||m.ev==="club")) renderPlayers(); }catch(e){ console.error(e); } return; }
+  if(typeof m.ev==="string"&&(m.ev.startsWith("lan")||m.ev==="club")){ try{ lanEv(m); if(S.tab==="players"&&(m.ev==="lan"||m.ev==="club")) renderPlayersTab(); }catch(e){ console.error(e); } return; }
   if(m.ev==="pm"&&Object.prototype.hasOwnProperty.call(LABEL,m.server)&&typeof m.from==="string"){ try{ onPm(m); }catch(e){ console.error(e); } return; }
   // only known server names are used as keys (no "__proto__" from a stray message)
   if(m.server!==undefined && !Object.prototype.hasOwnProperty.call(LABEL,m.server)) return;
@@ -537,7 +537,7 @@ function showTab(t){
   $("#srvbar").hidden = t==="games" || t==="profile" || t==="review" || t==="local" || t==="players";
   renderSrvBar();
   if(t==="profile" && S.profiles && !S.profLoading) loadProfiles(false);   // always show fresh server numbers
-  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,review:renderReview,profile:renderProfile,local:renderLocal,players:()=>{ if(!LANS.started&&!LANS.err) lanStart(); renderPlayers(); }})[t]();
+  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,review:renderReview,profile:renderProfile,local:renderLocal,players:()=>{ if(!LANS.started&&!LANS.err) lanStart(); renderPlayersTab(); }})[t]();
 }
 
 /* ---------- profile: my account on every server ---------- */
@@ -2588,7 +2588,7 @@ function onPm(m){
   const open=$("#pmdlg")&&$("#pmdlg").dataset.k===m.server+"|"+who.toLowerCase();
   pmAdd({server:m.server,with:who,text:String(m.text||"").slice(0,1000),at:m.at||Date.now(),mine:false,read:!!open});
   if(open) pmDialog(m.server,who); else toast(`${who} on ${LABEL[m.server]||m.server}: ${m.text}`.slice(0,140),"wait",6000);
-  if(S.tab==="players") renderPlayers();
+  if(S.tab==="players") renderPlayersTab();
 }
 
 /** Everyone to show: saved people, club members, friends added by name, and who's in the Wi-Fi lobby right now. */
@@ -2614,7 +2614,7 @@ async function checkPresence(force){
     catch(e){ for(const n of names) PL.status[k+"|"+n.toLowerCase()]={online:null,error:e.message,at:Date.now()}; }
   }));
   PL.busy=false; PL.checked=Date.now();
-  if(S.tab==="players") renderPlayers();
+  if(S.tab==="players") renderPlayersTab();
 }
 function statusDot(k,u){
   const s=PL.status[k+"|"+String(u).toLowerCase()];
@@ -2622,7 +2622,7 @@ function statusDot(k,u){
   if(!s||s.online==null) return `<span class="sub" title="${s?.exists===false?"no such player":"unknown"}">${s?.exists===false?"not found":"?"}</span>`;
   return s.online?`<span style="color:var(--accent)" title="online">● ${s.playing?"playing":"online"}</span>`:`<span class="sub" title="offline">○ offline</span>`;
 }
-function renderPlayers(){
+function renderPlayersTab(){
   const el=$("#v-players"); if(!el) return;
   pmBadge();
   const list=playerList().sort((a,b)=>(b.here-a.here)||a.name.localeCompare(b.name));
@@ -2654,11 +2654,11 @@ function playerCard(p){
 }
 function bindPlayers(list){
   const el=$("#v-players");
-  el.querySelector("#plcheck").onclick=()=>{ checkPresence(true); renderPlayers(); };
+  el.querySelector("#plcheck").onclick=()=>{ checkPresence(true); renderPlayersTab(); };
   el.querySelectorAll("[data-pmopen]").forEach(b=>b.onclick=()=>{ const [k,...u]=b.dataset.pmopen.split("|"); pmDialog(k,u.join("|")); });
   el.querySelectorAll("[data-plch]").forEach(b=>b.onclick=()=>{ const [k,...u]=b.dataset.plch.split("|"); challengeDialog(k,u.join("|")); });
   el.querySelectorAll("[data-plwifi]").forEach(b=>b.onclick=()=>{ const p=list.find(x=>x.pid===b.dataset.plwifi); challengeDialog("wifi",p?.name||"",p?.pid); });
-  el.querySelectorAll("[data-plsave]").forEach(b=>b.onclick=()=>{ const p=list.find(x=>x.pid===b.dataset.plsave); if(p&&updatePerson({pid:p.pid,name:p.name,ids:p.ids,at:Date.now()},true)){ toast(`Saved ${p.name} ✓`,"ok"); renderPlayers(); } });
+  el.querySelectorAll("[data-plsave]").forEach(b=>b.onclick=()=>{ const p=list.find(x=>x.pid===b.dataset.plsave); if(p&&updatePerson({pid:p.pid,name:p.name,ids:p.ids,at:Date.now()},true)){ toast(`Saved ${p.name} ✓`,"ok"); renderPlayersTab(); } });
 }
 
 /* ---------- a challenge on one server (or on the Wi-Fi), with that server's own way of sending it ---------- */
@@ -2718,7 +2718,7 @@ function pmDialog(k,name){
   el.dataset.k=key;
   const t=el.querySelector("#pmthread"); t.scrollTop=t.scrollHeight;
   const inp=el.querySelector("#pmtext"); inp.value=draft;
-  el.querySelector("#pmx").onclick=()=>{ el.remove(); if(S.tab==="players") renderPlayers(); };
+  el.querySelector("#pmx").onclick=()=>{ el.remove(); if(S.tab==="players") renderPlayersTab(); };
   const send=()=>{ const text=(inp.value||"").trim(); if(!text) return; inp.disabled=true;
     toast("Sending…","wait",0);
     call("pm",{server:k,name,text}).then(()=>{ toast("Sent ✓","ok",1500); pmAdd({server:k,with:name,text,at:Date.now(),mine:true,read:true}); inp.value=""; pmDialog(k,name); })
