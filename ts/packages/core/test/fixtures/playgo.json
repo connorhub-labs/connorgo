@@ -243,7 +243,8 @@
     "server": "playgo",
     "game_id": "g1",
     "x": 6,
-    "y": 2
+    "y": 2,
+    "can_cancel": false
    },
    {
     "ev": "clock",

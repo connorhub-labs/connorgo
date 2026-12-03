@@ -345,7 +345,9 @@ export class PlayGo implements Adapter {
         if (k in d) g[k] = d[k];
       g._recv = now();
       g.turn = d.color === 1 ? 1 : 0;
-      await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, x: mv.x >= 0 ? mv.x : -1, y: mv.y >= 0 ? mv.y : -1 });
+      // can_cancel: otherwise the page keeps the game snapshot's value and offers cancelling all game
+      await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, x: mv.x >= 0 ? mv.x : -1, y: mv.y >= 0 ? mv.y : -1,
+                                 can_cancel: Boolean(this.peopleExtras(g).can_cancel) });
       await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.clock(gid) });
       if (d.gameEnded) { g.gameEnded = true; g._endedAt ??= now(); void this.reload(gid); }
       this.refreshOverviewSoon();

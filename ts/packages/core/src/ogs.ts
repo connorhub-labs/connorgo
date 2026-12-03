@@ -452,8 +452,9 @@ export class OGS implements Adapter {
           this.ex(gid).undo = null;
           await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
         }
+        // can_cancel: the page only learns it from the game snapshot otherwise, so "Cancel game" would stay up all game
         await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, move_number: data.move_number ?? null,
-                                   x: mv.length ? mv[0] : -1, y: mv.length > 1 ? mv[1] : -1 });
+                                   x: mv.length ? mv[0] : -1, y: mv.length > 1 ? mv[1] : -1, can_cancel: this.canCancel(g) });
       } else if (kind === "clock") {
         g.clock = data;
         await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.normClock(data) });
@@ -542,9 +543,11 @@ export class OGS implements Adapter {
     return typeof left === "number" ? left : null;
   }
 
-  /** OGS lets a game be cancelled (no result) only at the very start: before each side has played. */
+  /** OGS lets a game be cancelled (no result) only at the very start: before each side has played (with free handicap
+   *  placement, before Black's stones and White's first move), and never in tournament or ladder games. */
   canCancel(g: Json): boolean {
     if (g.phase !== "play") return false;
+    if (g.tournament_id || g.ladder_id) return false;
     const extra = g.free_handicap_placement ? Math.max(0, (g.handicap || 0) - 1) : 0;
     return (g.moves || []).length < 2 + extra;
   }

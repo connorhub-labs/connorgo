@@ -383,7 +383,8 @@ export class DGS implements Adapter {
         await this.hub.broadcast({ ev: "chat", server: this.name, game_id: gid, line });
       if (moves.length === old.moves.length + 1 && info.status === old.info.status) {
         const [x, y] = moves[moves.length - 1][1];
-        await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, x, y });
+        // can_cancel: otherwise the page keeps the game snapshot's value and offers deleting the game long after move 10
+        await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, x, y, can_cancel: this.norm(gid).can_cancel });
         await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.clock(gid) });
       } else if (!same(moves, old.moves) || info.status !== old.info.status || !same(g.score ?? null, old.score ?? null)) {
         await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });

@@ -96,6 +96,8 @@ header h1 svg{width:22px;height:22px;flex:none;display:inline-block}
 #srv::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#5fd3a1;margin-right:6px;vertical-align:0}
 #srv.bad::before{background:#a05050}
 header{padding:12px 16px;background:var(--bg);border-bottom:0}
+/* clear of the status bar / notch on iPhone (0 everywhere else; the Android app pads the WebView itself) */
+header{padding-top:calc(12px + env(safe-area-inset-top));padding-left:calc(16px + env(safe-area-inset-left));padding-right:calc(16px + env(safe-area-inset-right))}
 header h1{font-size:19px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
 #srv{font-size:12px;padding:6px 11px;border:1px solid var(--line);background:var(--panel);color:#c3cad3}
 #srv.ok{background:var(--panel);color:#c3cad3}
@@ -640,6 +642,7 @@ function onEvent(m){
         const lm=S.game.moves[S.game.moves.length-1];
         if(m.x>=0 && lm && lm[0]===m.x && lm[1]===m.y) break; // a repeat of the last stone (that point is taken) — ignore it
         S.game.moves.push([m.x,m.y]); S.sel=null; moveSound(S.game);
+        if(typeof m.can_cancel==="boolean") S.game.can_cancel=m.can_cancel; // "Cancel game" only while the server still takes it
         if(S.pending && S.pending.x===m.x && S.pending.y===m.y){ toast(m.x<0?"Pass played ✓":"Move played ✓","ok"); clearTimeout(S.pending.t); S.pending=null; }
         else if(S.view!=null) toast("New move played — ▶| for the latest","wait");
         // some servers (OGS) send the clock update — already naming who's next — before the move itself

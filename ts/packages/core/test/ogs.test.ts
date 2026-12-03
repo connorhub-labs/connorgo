@@ -58,7 +58,7 @@ test("OGS signs in with the saved login, authenticates the socket and lists game
 
     ws.push(["game/99/move", { move_number: 4, move: [16, 3, 500] }]);
     await until(() => page.got.some((m) => m.ev === "move"));
-    assert.deepEqual(page.got.find((m) => m.ev === "move"), { ev: "move", server: "ogs", game_id: 99, move_number: 4, x: 16, y: 3 });
+    assert.deepEqual(page.got.find((m) => m.ev === "move"), { ev: "move", server: "ogs", game_id: 99, move_number: 4, x: 16, y: 3, can_cancel: false });
 
     // playing a move
     await hub.handle(page, { id: 1, op: "move", server: "ogs", game_id: 99, x: 3, y: 15 });
@@ -86,6 +86,21 @@ test("OGS signs in with the saved login, authenticates the socket and lists game
   } finally {
     await ogs.stop();
   }
+});
+
+test("OGS offers cancelling only before each side has played, and never in tournament or ladder games", () => {
+  const ogs = new OGS(new Hub(ogsServer().platform));
+  const mv = (n: number) => Array.from({ length: n }, (_, i) => [i, 0, 100]);
+  assert.equal(ogs.canCancel({ phase: "play", moves: [] }), true);
+  assert.equal(ogs.canCancel({ phase: "play", moves: mv(1) }), true);
+  assert.equal(ogs.canCancel({ phase: "play", moves: mv(2) }), false);
+  assert.equal(ogs.canCancel({ phase: "play", moves: mv(13) }), false);       // Chris's game: still offered at move 13
+  // free handicap: Black's 3 stones are moves too, then White's first
+  assert.equal(ogs.canCancel({ phase: "play", free_handicap_placement: true, handicap: 3, moves: mv(3) }), true);
+  assert.equal(ogs.canCancel({ phase: "play", free_handicap_placement: true, handicap: 3, moves: mv(4) }), false);
+  assert.equal(ogs.canCancel({ phase: "play", tournament_id: 12, moves: [] }), false);
+  assert.equal(ogs.canCancel({ phase: "play", ladder_id: 3, moves: [] }), false);
+  assert.equal(ogs.canCancel({ phase: "finished", moves: [] }), false);
 });
 
 test("OGS without a login watches as a guest and says why", async () => {

@@ -366,7 +366,9 @@ class PlayGo:
             g["_recv"] = time.time()
             g["turn"] = 1 if d.get("color") == 1 else 0
             await self.hub.broadcast({"ev": "move", "server": self.name, "game_id": gid,
-                                      "x": mv["x"] if mv["x"] >= 0 else -1, "y": mv["y"] if mv["y"] >= 0 else -1})
+                                      "x": mv["x"] if mv["x"] >= 0 else -1, "y": mv["y"] if mv["y"] >= 0 else -1,
+                                      # otherwise the page keeps the game snapshot's value and offers cancelling all game
+                                      "can_cancel": bool(self.people_extras(g).get("can_cancel"))})
             await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": gid, "clock": self.clock(gid)})
             if d.get("gameEnded"):
                 g["gameEnded"] = True
