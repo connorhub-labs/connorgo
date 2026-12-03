@@ -21,8 +21,8 @@ function looksLikeText(t, plain) {
   if (/^[a-z0-9_$.-]+$/.test(t)) return false;                     // identifiers, css classes, event names
   if (/^[A-Z0-9_]+$/.test(t)) return false;                         // CONSTANTS, OGS
   if (/^[a-z]+[A-Z]\w*$/.test(t)) return false;                     // camelCase
-  if (/^[\w-]+(\s[\w-]+)*$/.test(t) && /(^|\s)(b|pri|on|row|grow|sub|card|pill|sd|ok|off|bad|danger|f|mhead|mcard|seg|actions)(\s|$)/.test(t) && !/[A-Z]/.test(t[0])) return false;
-  if (/(^|\s)(px|em|var\(|rgba?\(|calc\()/.test(t) || /:\s*[\w#-]+;/.test(t)) return false;   // inline css
+  if (plain && /^[a-z][\w-]*(\s[a-z][\w-]*){0,4}$/.test(t) && /(^|\s)(b|pri|on|row|grow|sub|card|pill|sd|ok|off|bad|danger|f|mhead|mcard|seg|actions|wait|udot|sw)(\s|$)/.test(t)) return false;   // class lists
+  if (/\d(px|em|rem|vh|vw|%)\b/.test(t) || /(var|rgba?|calc)\(/.test(t) || /:\s*[\w#-]+;/.test(t)) return false;   // inline css
   if (plain) {                                                      // a plain "string": a word with a capital, or a phrase
     if (!/\s/.test(t) && !/^[A-Z][a-z’'-]+[.!?…:]?$/.test(t) && !/^[A-Z][a-z]+(\s|$)/.test(t)) return false;
   }
@@ -49,6 +49,7 @@ function add(seg, plain, out) {
   t = t.replace(/\{(\d+)\}/g, (_, d) => `{${map[d] ?? (map[d] = k++)}}`);
   if (/^(\{\d+\}\s*)+$/.test(t)) return;
   out.add(t);
+  if (n > 0) for (const part of seg.split(HOLE)) if (part !== seg) add(part, false, out);
 }
 
 function literalsOf(src, file, pick) {
@@ -104,6 +105,7 @@ function coreKeys(out) {
         if (ts.isNewExpression(p) && /Error$/.test(p.expression.getText())) return true;
         if (ts.isCallExpression(p) && /(notice|bad|fail)$/.test(p.expression.getText())) return true;
         if (ts.isPropertyAssignment(p) && /^(text|error|note|why_not|message|reason|what)$/.test(p.name.getText())) return true;
+        if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && /\.(error|note|why_not|status_text)$/.test(p.left.getText())) return true;
         if (ts.isReturnStatement(p) || ts.isBlock(p)) break;
       }
       return false;

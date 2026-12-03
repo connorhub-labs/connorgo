@@ -212,7 +212,7 @@ function langPick(){
   }
   return "en";
 }
-const I18N_EDGE=/^([\s·•|,–—-]*)([\s\S]*?)([\s·•|,–—:-]*)$/;
+const I18N_EDGE=/^([\s·•|,–—-]*)([\s\S]*?)([\s·•|,–—:.-]*)$/;
 function trPiece(t){ const v=I18N.exact.get(t.replace(/\s+/g," ").trim()); return v===undefined?t:v; }
 /** One piece of on-screen text in the chosen language (unchanged when there's no translation). */
 function tr(t){
@@ -224,7 +224,8 @@ function tr(t){
   else{ const m=I18N_EDGE.exec(t), core=m[2].replace(/\s+/g," "); v=core&&core!==whole?trCore(core):undefined;
     if(v!==undefined) out=m[1]+v+m[3];
     else{ const c=whole.indexOf(": ");                       // "Not changed: <why>": the label, then the rest
-      if(c>0){ const h=trCore(whole.slice(0,c+1)); if(h!==undefined) out=lead+h+" "+tr(whole.slice(c+2))+trail; } } }
+      if(c>0){ const h=trCore(whole.slice(0,c+1)), rest=tr(whole.slice(c+2));
+        if(h!==undefined) out=lead+h+" "+rest+trail; else if(rest!==whole.slice(c+2)) out=lead+whole.slice(0,c+2)+rest+trail; } } }
   if(I18N.cache.size>5000) I18N.cache.clear();
   I18N.cache.set(t,out); return out;
 }
@@ -346,7 +347,7 @@ const SIGNUP={ogs:["https://online-go.com/register","Free, instant. Signed up wi
   littlegolem:["https://www.littlegolem.net/web/login","Free: sign up with your email (Little Golem emails you a PIN), then set a password under Account settings. ConnorGo signs in with your email address (Little Golem no longer takes the login name) and that password."],
   playok:["https://www.playok.com/en/register.phtml","Free. Watching works without one. New PlayOK accounts can't chat at first."],
   tygem:["http://www.tygemgo.com/emember/member.asp?pn=2","Free, on Tygem's international site (no Korean phone check). User ID and password: 10 characters or fewer each. The site is plain http, so use a password you don't use anywhere else."]};
-const signupLink=(k,txt)=>`<a href="${SIGNUP[k][0]}" target="_blank" rel="noopener" style="color:var(--accent)">${txt||"Create a free "+LABEL[k]+" account"}</a>`;
+const signupLink=(k,txt)=>`<a href="${SIGNUP[k][0]}" target="_blank" rel="noopener" style="color:var(--accent)">${txt||`Create a free ${LABEL[k]} account`}</a>`;
 /* ---------- logins ---------- */
 function openLogins(k){
   if(k) S.meOpen=k;
@@ -643,7 +644,7 @@ function renderProfileNow(){
   const srv=cat.filter(c=>c.play!==false), vis=srv.filter(c=>c.mode!=="hidden"), hid=srv.filter(c=>c.mode==="hidden");
   const signed=vis.filter(c=>srvState(c.key)[0]==="ok").length, need=vis.filter(c=>c.mode==="play"&&c.play!==false&&srvState(c.key)[0]!=="ok").length;
   const head=`<div class="row" style="justify-content:space-between;margin-bottom:2px"><h2 style="margin:0;font-size:22px">Me</h2><button class="b" id="pref">Refresh</button></div>
-    <div class="sub" style="margin-bottom:10px">${signed} signed in${need?` · ${need} need${need===1?"s":""} a login`:""}${hid.length?` · ${hid.length} hidden`:""}${S.profLoading?" · checking each server…":""}</div>`;
+    <div class="sub" style="margin-bottom:10px"><span>${signed} signed in</span>${need?` · <span>${need} need${need===1?"s":""} a login</span>`:""}${hid.length?` · <span>${hid.length} hidden</span>`:""}${S.profLoading?` · <span>checking each server…</span>`:""}</div>`;
   const main=vis.filter(c=>!c.experimental), exp=vis.filter(c=>c.experimental);
   el.innerHTML=head+activeCard()+`<div class="sect">Servers</div>`+main.map(serverCard).join("")+
     (exp.length?`<div class="sect">Experimental</div><div class="sub" style="margin:-4px 2px 8px">ConnorGo connects to these the way their own apps do. They can break when the apps update, and may suspend accounts that sign in this way. Fox and Tygem aren't encrypted: use a password you don't use anywhere else.</div>`+exp.map(serverCard).join(""):"")+
@@ -803,7 +804,7 @@ function activeCard(){
   const taking=signed.filter(c=>!acc||acc.has(c.key));
   const live=taking.filter(c=>S.status.servers?.[c.key]?.available);
   const sub=!on?"Watching everywhere: you're signed in but not taking games, and live challenges are declined."
-    :taking.length?`Taking games on ${taking.map(c=>esc(c.label)).join(", ")}${signed.length>taking.length?` · watching on ${signed.filter(c=>!taking.includes(c)).map(c=>esc(c.label)).join(", ")}`:""}${live.length<taking.length?` · ${taking.length-live.length} not signed in yet`:""}`
+    :taking.length?`<span>Taking games on ${taking.map(c=>esc(c.label)).join(", ")}</span>${signed.length>taking.length?` · <span>watching on ${signed.filter(c=>!taking.includes(c)).map(c=>esc(c.label)).join(", ")}</span>`:""}${live.length<taking.length?` · <span>${taking.length-live.length} not signed in yet</span>`:""}`
     :"No servers chosen for games: tick the ones you want below.";
   const dec=(S.status.declined||[]).filter(d=>Date.now()-d.at<86400000);
   return `<div class="card" id="activecard"><button class="b ${on?"pri":""}" data-actsw="1" style="width:100%;min-height:56px;font-size:18px;display:flex;justify-content:center;gap:10px;align-items:center">
@@ -1083,7 +1084,7 @@ function renderPlay(){
   else top=`<div class="card"><b>DGS waiting room</b><div class="sub">Turn-based game offers. Tap Join to start one. (New offers can only be posted on dragongoserver.net.)</div></div>`;
   el.innerHTML=activeCard()+srvNote(k,true)+(k==="ogs"?eventsCard():"")+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
       ${k==="igs"||k==="tygem"?igsFilterHTML():""}<div class="row" style="gap:8px;margin-bottom:8px${k==="igs"||k==="tygem"?";display:none":""}"><select id="fs"><option value="all">All sizes</option>${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select>
-      ${k==="ogs"||k==="kgs"?`<select id="fsp"><option value="all">All speeds</option><option>live</option><option>blitz</option><option>rapid</option><option>correspondence</option></select>`:""}
+      ${k==="ogs"||k==="kgs"?`<select id="fsp"><option value="all">All speeds</option><option value="live">Live</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="correspondence">Correspondence</option></select>`:""}
       ${PULL.has(k)&&k!=="igs"?`<button class="b" id="sref">Refresh</button>`:""}</div>
       <div id="seeklist"></div>`;
   if($("#fs")) $("#fs").value=playFilter.size;
