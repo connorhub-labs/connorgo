@@ -18,6 +18,10 @@ jobs:
           set -euo pipefail
           url=$(sed -n 1p .github/i18n-import.txt); sum=$(sed -n 2p .github/i18n-import.txt)
           curl -fsSL -A "Mozilla/5.0" -o /tmp/i18n.zip "$url"
+          if file /tmp/i18n.zip | grep -q HTML; then           # tmpfiles: the page holds a signed download link
+            real=$(grep -o 'https://tmpfiles.org/dl/[0-9.a-f]*/[^"]*' /tmp/i18n.zip | head -1)
+            curl -fsSL -A "Mozilla/5.0" -o /tmp/i18n.zip "$real"
+          fi
           ls -la /tmp/i18n.zip; file /tmp/i18n.zip; head -c 200 /tmp/i18n.zip | tr -cd '[:print:]\n' | head -5 || true
           echo "$sum  /tmp/i18n.zip" | sha256sum -c -
           mkdir -p /tmp/x && unzip -o -q /tmp/i18n.zip -d /tmp/x
