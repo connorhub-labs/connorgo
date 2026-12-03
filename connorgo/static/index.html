@@ -154,7 +154,7 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
   <button data-t="review"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h12v12H4z"/><path d="M4 10h12M10 4v12"/><circle cx="17" cy="17" r="3.5"/><path d="M19.5 19.5L22 22"/></svg>Study</button>
   <button data-t="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>Me</button>
 </nav>
-<div id="playseg" hidden><div class="seg" role="tablist" aria-label="Opponent"><button data-pm="people" role="tab">People</button><button data-pm="bots" role="tab">Bots</button><button data-pm="local" role="tab">Wi-Fi & clubs</button></div></div>
+<div id="playseg" hidden><div class="seg" role="tablist" aria-label="Opponent" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button data-pm="people" role="tab">People</button><button data-pm="bots" role="tab">Bots</button><button data-pm="local" role="tab">Wi-Fi & clubs</button></div></div>
 <div id="srvbar" hidden></div>
 <main>
   <section id="v-games"></section>
@@ -1938,7 +1938,7 @@ function botMove(rv,c){
 function renderLocalGame(el,chips,rv){
   const L=rv.local, pos=rvPos(rv), node=pos.node||rv.root, c=rvToPlay(rv,node);
   const est=L.over&&!L.resigned?localScore(rv):null;
-  const turn=L.over?esc(L.result):L.kind==="two"?`${c===1?"Black":"White"} to play`:c===L.me?`Your move (${c===1?"Black":"White"})`:L.kind==="bot"?"The bot is thinking…":"Your friend's move";
+  const turn=L.over?esc(L.result):L.kind==="two"?`${c===1?"Black":"White"} to play`:c===L.me?`Your move (${c===1?"Black":"White"})`:L.kind==="bot"?"The bot is thinking…":`${esc((L.me===1?rv.white:rv.black).name)}'s move`;
   el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><b>${esc(rv.black.name)} (B) – ${esc(rv.white.name)} (W)</b>
       <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":(L.club?"Club game on Wi-Fi":"Wi-Fi game")+(netLinked(rv)?" · connected":" · reconnecting…")} · komi ${esc(rv.komi)} · move ${pos.n} · captures B ${pos.caps[1]} W ${pos.caps[2]}</div>
       <div style="margin-top:6px;font-weight:600">${turn}</div></div>
