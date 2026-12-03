@@ -162,7 +162,7 @@ class AIGame:
         from tygem import login_body
         cred = self.o.read_cred(self.o.name)
         if not cred:
-            raise RuntimeError("Save your Tygem login first (My games → Manage logins)")
+            raise RuntimeError("Save your Tygem login first (Me → Manage logins)")
         self.session = aiohttp.ClientSession()
         self.ws = await self.session.ws_connect(AI_URL, headers={"Origin": "http://localhost"}, heartbeat=None, timeout=10)
         self.login_wait = asyncio.get_running_loop().create_future()

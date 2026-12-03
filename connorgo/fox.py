@@ -723,7 +723,7 @@ class Fox:
 
     def need_login(self):
         if not self.user:
-            raise RuntimeError("Save a Fox login first (My games → Manage logins)")
+            raise RuntimeError("Save a Fox login first (Me → Manage logins)")
 
     async def lookup_bsvr(self, gid):
         if gid in self.bsvr:

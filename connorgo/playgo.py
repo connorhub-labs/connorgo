@@ -434,7 +434,7 @@ class PlayGo:
             if ty == "challengeAccepted":
                 self.watching.add(gid)
                 await self.connect_game(gid)
-                await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"PlayGo: {who} accepted — the game is in My games"})
+                await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"PlayGo: {who} accepted — the game is on Home"})
                 self.refresh_overview_soon()
             else:
                 await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"PlayGo: {who} declined your challenge"})
@@ -445,7 +445,7 @@ class PlayGo:
             await self.hub.broadcast(self.seeks_msg())
             self.watching.add(gid)
             await self.connect_game(gid)
-            await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo found you a game — it's in My games"})
+            await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo found you a game — it's on Home"})
             self.refresh_overview_soon()
         elif ty == "error":
             text = err_words(d.get("message") or d.get("error"))
@@ -659,7 +659,7 @@ class PlayGo:
             raise RuntimeError(self.error or "PlayGo is not connected")
         if op in ("move", "pass", "resign", "challenge_bot", "create_seek", "cancel_seek", "accept_score", "accept_seek", "decline_invite",
                   "undo_request", "undo_accept", "undo_decline", "pause", "resume", "cancel_game", "force_count", "emote") and not self.user:
-            raise RuntimeError("Save a PlayGo login first (My games → Manage logins)")
+            raise RuntimeError("Save a PlayGo login first (Me → Manage logins)")
         gid = m.get("game_id")
         if op == "open":
             gid = str(gid)

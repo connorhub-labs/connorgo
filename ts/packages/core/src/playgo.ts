@@ -406,7 +406,7 @@ export class PlayGo implements Adapter {
       if (ty === "challengeAccepted") {
         this.watching.add(gid);
         await this.connectGame(gid);
-        await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayGo: ${who} accepted — the game is in My games` });
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayGo: ${who} accepted — the game is on Home` });
         this.refreshOverviewSoon();
       } else await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayGo: ${who} declined your challenge` });
       await this.hub.broadcast(this.seeksMsg());
@@ -416,7 +416,7 @@ export class PlayGo implements Adapter {
       await this.hub.broadcast(this.seeksMsg());
       this.watching.add(gid);
       await this.connectGame(gid);
-      await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo found you a game — it's in My games" });
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo found you a game — it's on Home" });
       this.refreshOverviewSoon();
     } else if (ty === "error") {
       const text = errWords(d.message || d.error);
@@ -594,7 +594,7 @@ export class PlayGo implements Adapter {
     if (!this.connected && op !== "watchlist") throw new Error(this.error || "PlayGo is not connected");
     if (["move", "pass", "resign", "challenge_bot", "create_seek", "cancel_seek", "accept_score", "accept_seek", "decline_invite",
          "undo_request", "undo_accept", "undo_decline", "pause", "resume", "cancel_game", "force_count", "emote"].includes(op) && !this.user)
-      throw new Error("Save a PlayGo login first (My games → Manage logins)");
+      throw new Error("Save a PlayGo login first (Me → Manage logins)");
     switch (op) {
       case "open": {
         const gid = String(m.game_id);

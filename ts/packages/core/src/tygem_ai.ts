@@ -175,7 +175,7 @@ export class AIGame {
 
   async connect() {
     const cred = await this.o.readCred();
-    if (!cred) throw new Error("Save your Tygem login first (My games → Manage logins)");
+    if (!cred) throw new Error("Save your Tygem login first (Me → Manage logins)");
     const ws = await withTimeout(this.o.hub.platform.ws.connect(AI_URL, { Origin: "http://localhost" }), 10000, "Tygem's AI server didn't answer");
     if (!ws.onBinary || !ws.sendBinary) throw new Error("this device can't send binary WebSocket messages");
     this.ws = ws;

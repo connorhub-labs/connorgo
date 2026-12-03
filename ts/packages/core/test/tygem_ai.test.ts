@@ -120,5 +120,5 @@ test("a whole game against a fake Tygem AI server: login, moves both ways, AI pa
   assert.ok(reported, "the result went to the AI server");
   assert.equal(reported![19], 10);                   // the AI level
   assert.equal(reported![20], 0);                    // result code 0: black won by points
-  assert.deepEqual(page.got.filter((m) => m.ev === "games").pop().games, []);   // finished games leave My games
+  assert.deepEqual(page.got.filter((m) => m.ev === "games").pop().games, []);   // finished games leave Home
 });

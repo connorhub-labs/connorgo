@@ -9,7 +9,7 @@
  *   kind "raw"    - adapter-level protocol traffic for the game
  *   kind "client" - warnings/errors the page itself showed (toasts)
  * Actions not tied to a game yet (posting a seek, starting a bot game) go to gamelogs/actions-<YYYYMM>.jsonl.
- * A game counts as "mine" once any adapter reports me = black/white for it, or it shows up in My games.
+ * A game counts as "mine" once any adapter reports me = black/white for it, or it shows up on Home.
  */
 import type { GameLog } from "./hub";
 import type { Logger, Storage } from "./platform";
@@ -167,8 +167,8 @@ export class StorageGameLog implements GameLog {
   // ---- hooks called by the hub ----
   onBroadcast(msg: Json) {
     const ev = msg?.ev, server = msg?.server;
-    if (ev === "games") {                          // My games list: everything in it is mine
-      for (const g of msg.games || []) this.mark(server, g?.id, "listed in My games");
+    if (ev === "games") {                          // Home list: everything in it is mine
+      for (const g of msg.games || []) this.mark(server, g?.id, "listed on Home");
       return;
     }
     if (!GAME_EVENTS.has(ev)) return;

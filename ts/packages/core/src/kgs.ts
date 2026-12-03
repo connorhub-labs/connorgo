@@ -679,7 +679,7 @@ export class KGS implements Adapter {
   }
 
   /** Our unfinished games in KGS's active list that we haven't joined (after a restart or reconnect): join them, so
-   *  they show up in My games and their clocks and moves come in. */
+   *  they show up on Home and their clocks and moves come in. */
   async rejoinMine(games: Json[]) {
     for (const g of games) {
       const cid = g.channelId;

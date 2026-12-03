@@ -8,7 +8,7 @@ Every line: {"t": unix time, "iso": local time, "kind": ..., ...}
     kind "raw"     - adapter-level protocol traffic for the game (e.g. Fox messages in/out, decoded)
     kind "client"  - warnings/errors the page itself showed (toasts)
 Actions that aren't tied to a game yet (posting a seek, starting a bot game) go to actions-<YYYYMM>.jsonl.
-A game counts as "mine" once any adapter reports me = black/white for it, or it shows up in My games.
+A game counts as "mine" once any adapter reports me = black/white for it, or it shows up on Home.
 """
 import json, logging, os, pathlib, time
 
@@ -89,9 +89,9 @@ class GameLog:
     # ---- hooks called by the hub ----
     def on_broadcast(self, msg):
         ev, server = msg.get("ev"), msg.get("server")
-        if ev == "games":                                   # My games list: everything in it is mine
+        if ev == "games":                                   # Home list: everything in it is mine
             for g in msg.get("games") or []:
-                self.mark(server, g.get("id"), "listed in My games")
+                self.mark(server, g.get("id"), "listed on Home")
             return
         if ev not in GAME_EVENTS:
             return

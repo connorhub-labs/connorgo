@@ -169,7 +169,7 @@ test("KGS clock: periodsLeft 0 during main time still shows all the byo-yomi per
   assert.deepEqual(c.black, { main: 7, periods: 3, period_time: 10 });
 });
 
-test("KGS: after signing in again, our unfinished games in the active list are joined, so they're back in My games", async () => {
+test("KGS: after signing in again, our unfinished games in the active list are joined, so they're back on Home", async () => {
   const queue: any[][] = [];
   const f = fakePlatform([
     (r) => {

@@ -562,8 +562,18 @@ async function heartbeat(){
 }
 setInterval(heartbeat, 20000);
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ heartbeat(); takeBack(); } });
-/* this device is the one being used: servers that allow one sign-in come back here (the other device steps aside) */
-function takeBack(){ call("take_back",{server:"all"}).then(r=>{ if(r?.taken?.length) toast("Signing in here: "+srvList(r.taken.map(k=>LABEL[k]||k)),"ok",4000); }).catch(()=>{}); }
+/* this device is the one being used. A server that allows one sign-in comes back here (the other device steps aside) only
+   where a live game is in progress on this device; otherwise the other device keeps it and the page offers Use it here */
+function takeBack(){ call("take_back",{server:"all",live_only:true}).then(r=>{ if(r?.taken?.length) toast("Signing in here: "+srvList(r.taken.map(k=>LABEL[k]||k)),"ok",4000); }).catch(()=>{}); }
+/* while the page stays on screen, tell ConnorGo now and then, so this device still counts as the one in use */
+setInterval(()=>{ if(!document.hidden && ws && ws.readyState===1) call("visible").catch(()=>{}); }, 120000);
+/* "in use on another device": take the account back here, on request */
+const awayCard=k=>`<div class="card"><b>${esc(LABEL[k]||k)}: in use on another device.</b><div class="sub">${esc(LABEL[k]||k)} allows one sign-in at a time, so this device stepped aside.</div><div class="actions"><button class="b pri" data-useit="${k}">Use it here</button></div></div>`;
+document.addEventListener("click",async e=>{ const b=e.target.closest?.("[data-useit]"); if(!b||b.disabled) return;
+  e.preventDefault(); const k=b.dataset.useit, l=LABEL[k]||k;
+  b.disabled=true; b.textContent="Signing in…"; toast(`Signing in to ${l} here…`,"wait",0);
+  try{ await call("take_back",{server:k}); b.textContent="Signing in ✓"; toast(`${l}: signing in here ✓ (the other device steps aside)`,"ok",5000); }
+  catch(x){ toast(`Couldn't take ${l} back: `+x.message,"bad",7000); b.disabled=false; b.textContent="Use it here"; } });
 window.addEventListener("online",()=>heartbeat());
 window.addEventListener("pageshow",e=>{ if(e.persisted) heartbeat(); });
 const isCur=(m,id)=>S.game && !S.game.loading && S.game.server===m.server && S.game.id==id;
@@ -597,7 +607,7 @@ function onEvent(m){
         const g=fresh[0], already=g && S.game && S.game.server===m.server && S.game.id==g.id;
         if(!first && g && !already){
           const busy=S.game && S.game.phase==="play" && S.game.me && !S.game.archived;
-          if(busy) toast(`New game on ${LABEL[m.server]} vs ${g.opponent||"?"} — it's in My games`,"wait",8000);
+          if(busy) toast(`New game on ${LABEL[m.server]} vs ${g.opponent||"?"} — it's on Home`,"wait",8000);
           else { toast(`Game found on ${LABEL[m.server]} — opening it`,"ok"); openGame(m.server,g.id); }
         }
       } break;
@@ -697,6 +707,7 @@ function renderSrvBar(){
 function srvNote(k, need){
   const [s,txt]=srvState(k), l=LABEL[k];
   if(s==="ok") return "";
+  if(S.status?.servers?.[k]?.elsewhere) return awayCard(k);
   if(s==="guest" && !need) return `<div class="card sub">${esc(l)}: ${esc(txt)}.</div>`;
   return `<div class="card"><b>${esc(l)}: ${s==="guest"?"signed in as guest":"not connected"}.</b><div class="sub">${esc(txt)}</div><div class="sub" style="margin-top:6px"><span>No account yet?</span> ${signupLink(k)}. <span>Already have one?</span> <a href="#" onclick="openLogins('${k}');return false" style="color:var(--accent)">Add your login</a>.</div></div>`;
 }
@@ -979,10 +990,6 @@ function bindCopy(){
 }
 function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   const m=$("#manage"); if(m) m.onclick=openLogins;
-  document.querySelectorAll("[data-useit]").forEach(b=>b.onclick=async()=>{ const k=b.dataset.useit, l=LABEL[k]||k;
-    b.disabled=true; b.textContent="Signing in…"; toast(`Signing in to ${l} here…`,"wait",0);
-    try{ await call("take_back",{server:k}); toast(`${l}: signing in here ✓ (the other device steps aside)`,"ok",5000); }
-    catch(x){ toast(`Couldn't take ${l} back: `+x.message,"bad",7000); b.disabled=false; b.textContent="Use it here"; } });
   bindCopy(); bindReport(); bindUpdate();
   if(S.updChecks===undefined){ S.updChecks=null; fetch("/api/settings",{cache:"no-store"}).then(r=>r.json()).then(d=>{ S.updChecks=d.update_check!==false; const a=$("#uAuto"); if(a){ a.classList.toggle("on",S.updChecks); a.setAttribute("aria-checked",S.updChecks); } }).catch(()=>{}); }
   bindServers();
@@ -1051,6 +1058,7 @@ function renderGames(){
       <div class="sub">${esc(LABEL[g.server])} · ${esc(g.size)}${g.speed?" · "+esc(SPEED_WORD[g.speed]||g.speed):""} · ${`move ${g.moves}`}</div></div>
       ${g.my_turn?`<button class="b pri">Play</button>`:`<span class="sub">${esc(g.phase==="stone removal"?"Scoring":"Waiting")}</span>`}</div>`;
   const mine=gs.filter(g=>g.my_turn), theirs=gs.filter(g=>!g.my_turn);
+  for(const k of Object.keys(S.status?.servers||{})) if(S.status.servers[k].elsewhere && LABEL[k] && CAT.get(k)?.mode!=="hidden") h+=awayCard(k);
   if(!gs.length) h+=`<div class="empty">No active games yet.</div>`;
   if(mine.length) h+=`<div class="sect">Your move · ${mine.length}</div>`+mine.map(card).join("");
   if(theirs.length) h+=`<div class="sect">Their move · ${theirs.length}</div>`+theirs.map(card).join("");
@@ -1184,14 +1192,14 @@ function renderPlay(){
       <div id="seeklist"></div>`;
   if($("#fs")) $("#fs").value=playFilter.size;
   if($("#post")) $("#post").onclick=()=>(k==="playgo"||k==="fox")
-      ? submit("Starting search","create_seek",{size:+$("#s_size").value,time:$("#s_time").value},`Searching ✓ — the game opens in My games when ${LABEL[k]} finds someone`).catch(()=>{})
+      ? submit("Starting search","create_seek",{size:+$("#s_size").value,time:$("#s_time").value},`Searching ✓ — the game opens on Home when ${LABEL[k]} finds someone`).catch(()=>{})
       : (()=>{ const v=formVals("s_");
           return submit(k==="igs"?"Marking you as looking":v.opponent?"Sending invitation":"Posting game","create_seek",v,
             k==="igs"?"You're up ✓ — challenges will show at the top":v.opponent?`Invitation sent ✓ — the game starts when ${v.opponent} accepts`:"Game posted ✓ — waiting for an opponent"); })()
           .then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{});
   if($("#lginv")) $("#lginv").onclick=()=>{ const opp=$("#lg_opp").value.trim(); if(!opp){ toast("Enter their Little Golem name","bad",4000); return; }
       submit(`Inviting ${opp}`,"create_seek",{opponent:opp,size:+$("#lg_size").value,color:$("#lg_color").value,rated:$("#lg_rated").checked,message:$("#lg_msg").value.trim()},
-        `Invitation sent ✓ — the game appears in My games once ${opp} accepts`).catch(()=>{}); };
+        `Invitation sent ✓ — the game appears on Home once ${opp} accepts`).catch(()=>{}); };
   if($("#pkopen")) $("#pkopen").onclick=()=>{ const opp=$("#pk_opp").value.trim();
       submit(opp?`Opening a table and inviting ${opp}`:"Opening a table","create_seek",{size:+$("#pk_size").value,main_time:+$("#pk_main").value*60,byo_minutes:+$("#pk_byo").value,rated:$("#pk_rated").checked,opponent:opp||undefined},
         opp?`Table open ✓ — ${opp} is invited; the game opens when they sit down`:"Table open ✓ — waiting for an opponent").catch(()=>{}); };
@@ -1199,7 +1207,7 @@ function renderPlay(){
       const v={opponent:opp,size:+$("#fi_size").value,main_time:Math.round(+($("#fi_main").value||5)*60),color:$("#fi_color").value,handicap:+$("#fi_hc").value};
       if($("#fi_inc")) v.increment=+($("#fi_inc").value||0); else { v.byo_time=+($("#fi_byo").value||30); v.byo_periods=+($("#fi_per").value||3); }
       submit(k==="playgo"?"Sending challenge":"Sending invitation","create_seek",v,
-        `${k==="playgo"?"Challenge":"Invitation"} sent ✓ — the game opens in My games if ${opp} accepts`).then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{}); };
+        `${k==="playgo"?"Challenge":"Invitation"} sent ✓ — the game opens on Home if ${opp} accepts`).then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{}); };
   $("#fs").onchange=e=>{playFilter.size=e.target.value; renderSeeks()};
   if($("#fsp")){ $("#fsp").value=playFilter.speed; $("#fsp").onchange=e=>{playFilter.speed=e.target.value; renderSeeks()}; }
   if($("#sref")) $("#sref").onclick=()=>pullSeeks(true);

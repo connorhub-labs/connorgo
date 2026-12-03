@@ -499,7 +499,7 @@ export class PlayOK implements Adapter {
     };
   }
 
-  /** Our game for My games, once it has started. */
+  /** Our game for Home, once it has started. */
   refreshOverview() {
     const m = this.my;
     let games: Json[] = [];

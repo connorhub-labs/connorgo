@@ -495,7 +495,7 @@ class PlaySession:
         cred = self.o.read_cred(self.o.name)
         try:
             if not cred:
-                raise RuntimeError("Save your Tygem login first (My games → Manage logins)")
+                raise RuntimeError("Save your Tygem login first (Me → Manage logins)")
             async with aiohttp.ClientSession() as s:
                 async with s.ws_connect(PLAY_URL, headers={"Origin": "http://localhost"}, heartbeat=None, timeout=10) as ws:
                     self.ws, self.key = ws, 0

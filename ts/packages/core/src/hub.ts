@@ -155,9 +155,16 @@ export class Hub {
     return this.modes[name] === "watch" ? null : this.store.readCred(name);
   }
   update: UpdateInfo;
-  /** When a page on this device was last on screen (take_back): the device in use doesn't step aside for another. */
+  /** When a page on this device was last on screen (take_back, and the page's "visible" beat while it stays on screen):
+   *  the device in use doesn't step aside for another. */
   foregroundAt = 0;
   inUse(): boolean { return Date.now() - this.foregroundAt < 600_000; }
+  /** Does this device have a live game in progress on this server (being played or counted, not correspondence)? */
+  liveGameOn(name: string): boolean {
+    const a = this.adapters.get(name);
+    return Boolean(a?.overview?.some((g) => (g?.phase === "play" || g?.phase === "stone removal")
+      && g?.speed !== "correspondence" && !CORRESPONDENCE_ONLY.has(name)));
+  }
   private watchCache = new Map<string, [number, Json[], Json, Json]>();
 
   /** Wi-Fi lobbies and games (lan.ts), made the first time the page asks. */
@@ -271,12 +278,18 @@ export class Hub {
         res = { bias, seen, results: Object.fromEntries(list.map((p) => [p.key, overall(p.ranks, bias)])) };
       } else if (op === "ogs_public") {
         res = await ogsPublic(this, req.path);
+      } else if (op === "visible") {
+        // the page is still on screen: this device stays the one in use (IGS doesn't step aside while it is)
+        this.foregroundAt = Date.now();
       } else if (op === "take_back") {
-        // the page is on screen: this device is the one in use, so it takes back accounts another device had
+        // the page is on screen: this device is the one in use. It takes back accounts another device had: the one the
+        // person asked for, or with live_only (the page coming to the front) only where a live game is in progress here;
+        // elsewhere the other device keeps it and the page shows "in use on another device" with Use it here
         this.foregroundAt = Date.now();
         const taken: string[] = [];
         for (const [n, a] of this.adapters) {
-          if ((req.server === "all" || req.server === n) && a.takeBack && a.status().elsewhere) { await a.takeBack(); taken.push(n); }
+          if ((req.server === "all" || req.server === n) && a.takeBack && a.status().elsewhere
+              && (!req.live_only || this.liveGameOn(n))) { await a.takeBack(); taken.push(n); }
         }
         res = { taken };
       } else if (op === "history") {
@@ -317,7 +330,7 @@ export class Hub {
       this.platform.log.info(`op ${op} failed: ${err}`);
     }
     const out = err === null ? { re: rid, ok: true, data: res ?? null } : { re: rid, ok: false, error: err };
-    if (!["status", "clientlog", "history", "history_game", "profiles", "take_back"].includes(op) && !/^(lan|club)_/.test(String(op)) && op !== "pm" && op !== "presence") {
+    if (!["status", "clientlog", "history", "history_game", "profiles", "take_back", "visible"].includes(op) && !/^(lan|club)_/.test(String(op)) && op !== "pm" && op !== "presence") {
       try {
         this.gamelog.onAction({ ...req, server: req.server || "ogs" }, err === null, res, err, Date.now() - t0);
       } catch (e) { this.platform.log.error("game log action", e); }

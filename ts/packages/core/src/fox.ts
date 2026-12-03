@@ -947,7 +947,7 @@ export class Fox implements Adapter {
   }
 
   needLogin() {
-    if (!this.user) throw new Error("Save a Fox login first (My games → Manage logins)");
+    if (!this.user) throw new Error("Save a Fox login first (Me → Manage logins)");
   }
 
   async lookupBsvr(gid: string): Promise<[number, number]> {
@@ -1083,7 +1083,7 @@ export class Fox implements Adapter {
     if (op === "accept_seek" && m.challenge_id && this.invites.has(String(m.challenge_id))) {
       this.needLogin();
       await this.answerInvite(String(m.challenge_id), true);
-      return null;                       // the game arrives as a room notice (100140) and opens in My games
+      return null;                       // the game arrives as a room notice (100140) and opens on Home
     }
     if (op === "decline_invite") {
       const cid = String(m.challenge_id ?? "");

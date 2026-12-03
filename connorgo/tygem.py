@@ -695,7 +695,7 @@ class Tygem:
 
     async def challenge_ai(self, m):
         if not self.read_cred(self.name):
-            raise RuntimeError("Save your Tygem login first (My games → Manage logins)")
+            raise RuntimeError("Save your Tygem login first (Me → Manage logins)")
         level = int(m.get("bot_id", 10))
         if level not in tygem_ai.LEVELS:
             raise RuntimeError("Pick a strength from 18k to 1k")
