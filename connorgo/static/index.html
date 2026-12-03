@@ -508,7 +508,7 @@ function renderSrvBar(){
   const watch=S.tab==="watch", cnt=k=>{const c=W.counts[k]; return watch&&c&&c.total!=null?` <span class="sub">${c.total.toLocaleString()}</span>`:""};
   bar.innerHTML=(watch?`<div class="seg" role="tablist" aria-label="Kind of game" id="wkind" style="grid-template-columns:repeat(2,minmax(0,1fr));width:100%;margin-bottom:4px">${[["live","Live"],["corr","Correspondence"]].map(([v,l])=>`<button data-k="${v}" role="tab" aria-selected="${W.kind===v}" class="${W.kind===v?"on":""}">${l}</button>`).join("")}</div>`:"")+
     (watch&&W.kind==="live"?`<button data-s="all" class="${S.srv==="all"?"on":""}">All live</button>`:"")+
-    tabServers().map(([k,l])=>{const [s]=srvState(k); return `<button data-s="${k}" class="${k===S.srv?"on":""}"><span class="sd ${s}"></span>${l}${S.status?.servers?.[k]?.experimental?'<span class="sub" title="Experimental"> β</span>':""}${cnt(k)}</button>`}).join("");
+    tabServers().map(([k,l])=>{const [s]=srvState(k); return `<button data-s="${k}" class="${k===S.srv?"on":""}"><span class="sd ${s}"></span>${l}${CAT.get(k)?.play===false?" pros":""}${S.status?.servers?.[k]?.experimental?'<span class="sub" title="Experimental"> β</span>':""}${cnt(k)}</button>`}).join("");
   bar.querySelectorAll("#wkind button").forEach(b=>b.onclick=()=>{ if(W.kind===b.dataset.k) return; W.kind=W.list=b.dataset.k; try{localStorage.setItem("cg_wkind",W.kind)}catch(e){}
     W.srv=null; W.from=0; const list=tabServers(); if(S.srv==="all"&&W.kind==="corr"||S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=W.kind==="live"?"all":(list[0]?.[0]||"ogs"); renderSrvBar(); showTab("watch"); });
   bar.querySelectorAll("button[data-s]").forEach(b=>b.onclick=()=>{ S.srv=b.dataset.s; if(S.srv!=="all"){ W.lastReal=S.srv; try{localStorage.setItem("cg_srv",S.srv)}catch(e){} } renderSrvBar(); showTab(S.tab); });
@@ -552,19 +552,31 @@ function renderProfileNow(){
   if(S.saved===undefined){ S.saved=null; loadSaved(); }
   if(!S.profiles && !S.profLoading && !S.profFailed) loadProfiles(false);
   const cat=CAT.size?[...CAT.values()]:ALL_SERVERS.map(([k,l])=>({key:k,label:l,kinds:["live"],play:true,watch:true,guest:true,experimental:EXP.has(k),mode:"play"}));
-  const vis=cat.filter(c=>c.mode!=="hidden"), hid=cat.filter(c=>c.mode==="hidden");
+  const srv=cat.filter(c=>c.play!==false), vis=srv.filter(c=>c.mode!=="hidden"), hid=srv.filter(c=>c.mode==="hidden");
   const signed=vis.filter(c=>srvState(c.key)[0]==="ok").length, need=vis.filter(c=>c.mode==="play"&&c.play!==false&&srvState(c.key)[0]!=="ok").length;
   const head=`<div class="row" style="justify-content:space-between;margin-bottom:2px"><h2 style="margin:0;font-size:22px">Me</h2><button class="b" id="pref">Refresh</button></div>
     <div class="sub" style="margin-bottom:10px">${signed} signed in${need?` · ${need} need${need===1?"s":""} a login`:""}${hid.length?` · ${hid.length} hidden`:""}${S.profLoading?" · checking each server…":""}</div>`;
   const main=vis.filter(c=>!c.experimental), exp=vis.filter(c=>c.experimental);
   el.innerHTML=head+`<div class="sect">Servers</div>`+main.map(serverCard).join("")+
     (exp.length?`<div class="sect">Experimental</div><div class="sub" style="margin:-4px 2px 8px">ConnorGo connects to these the way their own apps do. They can break when the apps update, and may suspend accounts that sign in this way. Fox and Tygem aren't encrypted: use a password you don't use anywhere else.</div>`+exp.map(serverCard).join(""):"")+
+    proCard(cat)+
     (hid.length?`<button class="b" id="mehid" style="width:100%;justify-content:space-between;display:flex;border-style:dashed;margin-bottom:10px"><span>Hidden: ${hid.map(c=>esc(c.label)).join(", ")}</span><span class="sub">${S.meHidden?"Close":"Show"}</span></button>`+(S.meHidden?hid.map(serverCard).join(""):""):"")+
     meExtras();
   bindProf();
 }
 /* someone is typing a login on Me: status updates mustn't redraw it away */
 const meTyping=()=>!!document.querySelector("#v-profile input:focus")||[...document.querySelectorAll('#v-profile input[type=password]')].some(i=>i.value);
+/* pro games broadcast live: Yike (watch only) and Fox's featured broadcasts. Turning one on only watches, as a guest:
+   no account is used, so it's kept apart from the servers you play on */
+function proCard(cat){
+  const row=(k,what)=>{ const c=cat.find(x=>x.key===k); if(!c) return "";
+    const on=c.mode!=="hidden", playing=c.mode==="play";
+    const btn=playing?`<span class="sub">On (you also play on ${esc(c.label)})</span>`
+      :`<button class="b${on?"":" pri"}" data-smode="${k}" data-m="${on?"hidden":"watch"}" style="min-height:34px">${on?"Turn off":"Turn on"}</button>`;
+    return `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line);gap:10px"><div class="grow"><b>${esc(c.label)}</b><div class="sub">${what}</div></div>${btn}</div>`; };
+  const rows=row("yike","Top Chinese and Korean pro games as they're played, often with commentary")+row("fox","Fox's featured pro broadcasts");
+  return rows?`<div class="sect">Pro broadcasts</div><div class="card"><div class="sub" style="margin-bottom:4px">Watch only: you can't play here, and no account is used. They show in Watch → Live.</div>${rows}</div>`:"";
+}
 function serverCard(c){
   const k=c.key, [st,txt]=srvState(k), o=S.status?.servers?.[k]||{}, p=(S.profiles||[]).find(x=>x.server===k), open=S.meOpen===k;
   const guest=c.guest!==false&&c.watch, can={play:c.play,watch:guest,hidden:true}, away=!!o.elsewhere;
@@ -694,7 +706,7 @@ function bindServers(){
   document.querySelectorAll("[data-smode]").forEach(b=>b.onclick=async()=>{
     const k=b.dataset.smode, md=b.dataset.m, c=CAT.get(k); if(!c||c.mode===md||b.disabled) return;
     const l=c.label;
-    if(c.experimental && c.mode==="hidden" && !confirm(`Turn on ${l}? ConnorGo connects to ${l} the unofficial way. It can break without notice, and ${l} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${l}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
+    if(c.experimental && c.mode==="hidden" && md==="play" && !confirm(`Turn on ${l}? ConnorGo connects to ${l} the unofficial way. It can break without notice, and ${l} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${l}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
     const btns=document.querySelectorAll(`[data-smode="${k}"]`); btns.forEach(x=>x.disabled=true);
     S.srvBusy=true; toast(`${l}: ${md==="hidden"?"hiding":"switching to "+MODE_LABEL[md]}…`,"wait",0);
     try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({server_modes:{[k]:md}})})).json();
@@ -2140,7 +2152,7 @@ function libraryHtml(){
   return `<div class="card" style="padding:10px 12px"><b>Pro games</b><div class="sub">These collections live on their own sites (ConnorGo doesn't copy them). Download a game's SGF there, then open it here to replay or study it.</div>
     <div class="actions"><button class="b pri" id="libopen">Open an SGF file</button></div></div>
     ${PRO_LIBS.map(([n,u,d])=>`<a class="card" href="${esc(u)}" target="_blank" rel="noopener" style="display:block;color:inherit;text-decoration:none"><b>${esc(n)}</b> <span class="sub">›</span><div class="sub">${esc(d)}</div></a>`).join("")}
-    <div class="card" style="padding:10px 12px"><b>Live pro games</b><div class="sub">Yike and Fox broadcast pro games as they're played: turn them on under Me → Servers, then look in Watch.</div></div>`;
+    <div class="card" style="padding:10px 12px"><b>Live pro games</b><div class="sub">Yike and Fox broadcast pro games as they're played: turn them on under Me → Pro broadcasts, then look in Watch.</div></div>`;
 }
 
 /* ---------- the Study tab: reviews, problems, joseki ---------- */
@@ -2324,7 +2336,7 @@ const savePeople=v=>{ try{ localStorage.setItem("cg_people",JSON.stringify(v.sli
 function cleanPerson(p){
   if(!p||typeof p!=="object"||!/^[0-9a-f]{12}$/.test(String(p.pid||""))) return null;
   const ids={}; for(const [k,v] of Object.entries(p.ids||{}).slice(0,20)) if(Object.prototype.hasOwnProperty.call(LABEL,k)&&v&&!String(v).includes("@")) ids[k]=String(v).slice(0,40);
-  const ranks={}; for(const [k,v] of Object.entries(p.ranks||{}).slice(0,20)) if(Object.prototype.hasOwnProperty.call(LABEL,k.replace(/\.c$/,""))&&/^\d{1,2}[kdp]\??(\/\d{1,6})?$/.test(String(v))) ranks[k]=String(v);
+  const ranks={}; for(const [k,v] of Object.entries(p.ranks||{}).slice(0,20)) if(Object.prototype.hasOwnProperty.call(LABEL,k.replace(/\.c$/,""))&&/^(\d{1,2}[kdp]\??|\d{3,4})(\/\d{1,6})?$/.test(String(v))) ranks[k]=String(v);
   return {pid:p.pid,name:String(p.name||"").slice(0,24)||"Player",ids,ranks,at:Number(p.at)||Date.now()};
 }
 /** Someone's newer profile (met again, or a newer code) replaces the old one; returns true if it changed. */
@@ -2602,7 +2614,9 @@ function doPost(e) {
 /* ================= overall rank: all of someone's server ranks on one scale, weighted by how settled each is; live and correspondence apart ================= */
 const RK={live:null,corr:null,bias:{live:{},corr:{}},seen:{live:{},corr:{}},t:null,err:null};
 const CORR_ONLY=new Set(["dgs","littlegolem"]);
-const rankOk=r=>/^\s*\d{1,2}\s*[kdp]/i.test(String(r||""));
+// Little Golem and PlayOK show a number rating instead of kyu/dan; ranks.ts converts those roughly
+const RATED_SRV=new Set(["littlegolem","playok"]);
+const rankOk=(r,k)=>/^\s*\d{1,2}\s*[kdp]/i.test(String(r||""))||(RATED_SRV.has(k)&&/^\s*\d{3,4}\s*$/.test(String(r||"")));
 const ogsRankFromRating=r=>{ const v=Math.log(r/525)*23.15-30; return v>=-0.5?`${Math.round(v)+1}d`:`${Math.round(-v)}k`; };
 /** OGS keeps separate live and correspondence ratings: read each from the public rating history (newest game first). */
 const OGSSPEED=new Map();
@@ -2626,7 +2640,7 @@ async function ogsIdOf(name){
 /** This person's own ranks, from their signed-in servers (with games played when the server says). */
 function myRanks(){
   const out={};
-  for(const p of S.profiles||[]){ if(!p||!p.signed_in||!rankOk(p.rank)) continue;
+  for(const p of S.profiles||[]){ if(!p||!p.signed_in||!rankOk(p.rank,p.server)) continue;
     const games=(p.wins!=null||p.losses!=null)?(+p.wins||0)+(+p.losses||0):p.recent?.games??null;
     out[p.server]={rank:String(p.rank).trim().split(/\s/)[0],games}; }
   const id=(/\/player\/(\d+)/.exec((S.profiles||[]).find(p=>p.server==="ogs"&&p.signed_in)?.url||"")||[])[1];
@@ -2634,12 +2648,12 @@ function myRanks(){
   if(sp){ if(sp.live) out.ogs=sp.live; else if(sp.corr) delete out.ogs; if(sp.corr) out["ogs.c"]=sp.corr; }
   return out;
 }
-function shareRanks(){ const out={}; for(const [k,r] of Object.entries(myRanks())) if(PROF.share[k.replace(/\.c$/,"")]!==false){ const m=/^(\d{1,2}[kdp]\??)/i.exec(r.rank); if(m) out[k]=m[1].toLowerCase()+(r.games!=null?"/"+Math.min(999999,r.games):""); } return out; }
+function shareRanks(){ const out={}; for(const [k,r] of Object.entries(myRanks())) if(PROF.share[k.replace(/\.c$/,"")]!==false){ const m=/^(\d{1,2}[kdp]\??)/i.exec(r.rank)||(RATED_SRV.has(k.replace(/\.c$/,""))&&/^(\d{3,4})$/.exec(String(r.rank).trim())); if(m) out[k]=m[1].toLowerCase()+(r.games!=null?"/"+Math.min(999999,r.games):""); } return out; }
 function sharedToRanks(sh){ const out={}; for(const [k,v] of Object.entries(sh||{})){ const [rank,g]=String(v).split("/"); out[k]={rank,games:g!=null?+g:null}; } return out; }
 /** A person's ranks: what they shared, plus what the servers say now (OGS: live and correspondence apart). */
 function personRanks(p){
   const out=sharedToRanks(p.ranks);
-  for(const [k,u] of Object.entries(p.ids||{})){ const st=PL.status[k+"|"+String(u).toLowerCase()]; if(st&&rankOk(st.rank)&&!out[k]) out[k]={rank:String(st.rank),rating:st.rating,deviation:st.deviation}; }
+  for(const [k,u] of Object.entries(p.ids||{})){ const st=PL.status[k+"|"+String(u).toLowerCase()]; if(st&&rankOk(st.rank,k)&&!out[k]) out[k]={rank:String(st.rank),rating:st.rating,deviation:st.deviation}; }
   const oid=p.ids?.ogs&&OGSID.get(String(p.ids.ogs).toLowerCase()), sp=oid&&OGSSPEED.get(oid)?.v;
   if(sp){ if(sp.live) out.ogs=sp.live; else if(sp.corr&&out.ogs&&!p.ranks?.ogs) delete out.ogs; if(sp.corr) out["ogs.c"]=sp.corr; }
   return out;

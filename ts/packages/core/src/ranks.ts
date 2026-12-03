@@ -11,6 +11,9 @@
  * 4. Disparity: the survey is a few years old and populations drift, so the gap per server is corrected by what the
  *    people you know show: whenever someone has ranks on two or more servers, each server's leftover difference from
  *    their overall rank is averaged across people (shrunk toward zero when there are few), and applied.
+ * 5. Little Golem and PlayOK show a number rating, not kyu/dan, and the survey didn't cover them: the number is read on
+ *    the European (EGF) rating scale, 2100 = 1d and 100 points a stone, with a wide margin (a guess, not a measurement).
+ *    Step 4 corrects it once people you know have ranks there and elsewhere.
  * Rank values: 1d = 0, 2d = 1, ..., 1k = -1, 2k = -2, ... (one stone per step).
  */
 import type { Json } from "./util";
@@ -26,7 +29,17 @@ const TABLE: Record<string, string[]> = {
 };
 /** How loosely each server tracks OGS in the survey, in stones (OGS itself is the scale). */
 const CONV_SD: Record<string, number> = { ogs: 0, kgs: 1.0, igs: 1.0, fox: 1.2, tygem: 1.5, dgs: 1.5 };
-const UNKNOWN_SD = 2.5;          // a server the survey didn't cover: taken at face value, with little weight
+const UNKNOWN_SD = 2.5;
+/** Servers that show a number rating: read on the EGF scale (rough), and how loosely, in stones. */
+const RATED: Record<string, { base: number; per: number; sd: number }> = {
+  littlegolem: { base: 2100, per: 100, sd: 2.5 },
+  playok:      { base: 2100, per: 100, sd: 2.5 },
+};
+/** A number rating on a rated server -> OGS rank value, else null. */
+export function ratedValue(server: string, s: unknown): number | null {
+  const R = RATED[server], m = /^\s*(\d{3,4})\s*$/.exec(String(s ?? ""));
+  return R && m ? (Number(m[1]) - R.base) / R.per : null;
+}          // a server the survey didn't cover: taken at face value, with little weight
 
 export function rankValue(s: unknown): number | null {
   const m = /^\s*(\d{1,2})\s*([kdp])/i.exec(String(s ?? ""));
@@ -81,12 +94,12 @@ export interface Overall { value: number; rank: string; sd: number; parts: Json[
 export function overall(ranks: Record<string, ServerRank>, bias: Record<string, number> = {}): Overall | null {
   const parts: Json[] = [];
   for (const [key, r] of Object.entries(ranks || {})) {
-    const v = rankValue(r?.rank);
-    if (v === null) continue;
     // "ogs.c" = a server's correspondence rank, converted like that server's
     const k = key.replace(/\.c$/, ""), corr = key.endsWith(".c");
-    const conv = toOgs(k, v) + (bias[key] || 0);
-    const sd = Math.hypot(k in CONV_SD ? CONV_SD[k] : UNKNOWN_SD, settledSd(k, r));
+    const rated = ratedValue(k, r?.rank), v = rated === null ? rankValue(r?.rank) : null;
+    if (rated === null && v === null) continue;
+    const conv = (rated ?? toOgs(k, v!)) + (bias[key] || 0);
+    const sd = Math.hypot(rated !== null ? RATED[k].sd : k in CONV_SD ? CONV_SD[k] : UNKNOWN_SD, settledSd(k, r));
     parts.push({ server: k, key, correspondence: corr, rank: r.rank, games: r.games ?? null, value: conv, as_ogs: rankText(conv), sd });
   }
   if (!parts.length) return null;

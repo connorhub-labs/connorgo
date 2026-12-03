@@ -98,6 +98,11 @@ install sees it within a day.
   each server counted. The gaps between servers are also tuned to the people you know who have ranks on several
   servers. **Live and correspondence are ranked apart**: OGS's separate live and correspondence ratings are used,
   and DGS counts as correspondence. Ranks you share travel with your profile (only for servers you share).
+  Little Golem (correspondence) and PlayOK (live) show number ratings, which the survey didn't cover: they're read
+  roughly on the European rating scale (2100 = 1d) with a wide margin, so they matter mostly for people who play
+  nowhere else.
+- **Pro broadcasts** (Me): Yike's live pro games and Fox's featured broadcasts have their own on/off card, apart from
+  the servers you play on. Turning one on only watches as a guest; Yike no longer sits in the server list.
 - **Pro games** (Study): links to the big pro game collections (Go4Go, GoBase, GoGoD, Andries Brouwer's database,
   Waltheri's pattern search, GoKifu); download a game there and open it here.
 - **"Your move" alerts** when it's your turn in a game you don't have open (Me → Settings).

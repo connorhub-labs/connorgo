@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rankValue, rankText, toOgs, overall, learnBias } from "../src/ranks";
+import { rankValue, rankText, toOgs, overall, learnBias, ratedValue } from "../src/ranks";
+import { cleanRanks } from "../src/clubs";
 
 test("rank text and values", () => {
   assert.equal(rankValue("5k"), -5); assert.equal(rankValue("1d"), 0); assert.equal(rankValue("3d?"), 2); assert.equal(rankValue("NR"), null);
@@ -40,4 +41,16 @@ test("the gap per server is tuned by people with ranks on several servers", () =
   assert.equal(bias.ogs, undefined);
   // one person alone moves it only a little
   assert.ok(Math.abs(learnBias(people.slice(0, 1)).bias.fox) < 0.6);
+});
+
+test("Little Golem and PlayOK number ratings count, roughly and with little weight", () => {
+  assert.equal(ratedValue("littlegolem", "2100"), 0);              // 1d
+  assert.equal(ratedValue("playok", "1600"), -5);                  // 5k
+  assert.equal(ratedValue("ogs", "1600"), null);                   // only for servers that show numbers
+  const alone = overall({ littlegolem: { rank: "1800", games: 200 } })!;
+  assert.equal(alone.rank, "3k");
+  assert.ok(alone.sd >= 2.5);
+  const mixed = overall({ ogs: { rank: "5k", deviation: 60, rating: 1600 }, playok: { rank: "2300", games: 300 } })!;
+  assert.ok(mixed.value < -3.5, "a settled OGS rank outweighs a rough PlayOK conversion");
+  assert.deepEqual(cleanRanks({ littlegolem: "1650/40", kgs: "3k", bad: "12345" }), { littlegolem: "1650/40", kgs: "3k" });
 });
