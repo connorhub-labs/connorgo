@@ -7,6 +7,10 @@ install sees it within a day.
 
 ## 1.0.0
 
+- **Players → People has an Add contact button**: open the profile file someone sent you, scan their code, paste
+  their message, add a friend by username, or meet them in a Wi-Fi lobby or club. The Android app also accepts
+  profile cards shared to it (Share → ConnorGo). Every install now has its own id from the first launch, so profiles
+  shared by people who never opened a Wi-Fi lobby or club can be added too.
 - **Languages:** Me → Settings → Language. ConnorGo is translated into Simplified and Traditional Chinese,
   Korean, Japanese, Russian, Ukrainian, German, French, Polish, Czech, Vietnamese, Thai, Spanish and Brazilian
   Portuguese, with the Go terms players of each language actually use. Messages from the Go servers themselves,

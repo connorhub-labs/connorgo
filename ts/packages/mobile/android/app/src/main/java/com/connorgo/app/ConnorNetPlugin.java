@@ -336,6 +336,59 @@ public class ConnorNetPlugin extends Plugin {
         }
     }
 
+    // ---------- Share → ConnorGo: something another app shared (a profile message, or a file with it in) ----------
+    private Intent shared;
+
+    private static boolean isShare(Intent i) { return i != null && Intent.ACTION_SEND.equals(i.getAction()); }
+
+    @Override
+    public void load() {
+        if (getActivity() != null && isShare(getActivity().getIntent())) shared = getActivity().getIntent();
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        if (!isShare(intent)) return;
+        shared = intent;
+        notifyListeners("shared", new JSObject(), true);
+    }
+
+    /** What was shared, once: {text} (with file: true if it came as a file), {error} if it couldn't be read, {} if nothing. */
+    @PluginMethod
+    public void takeShared(final PluginCall call) {
+        final Intent i = shared;
+        shared = null;
+        if (i == null) { call.resolve(new JSObject()); return; }
+        if (getActivity() != null && getActivity().getIntent() == i) getActivity().setIntent(new Intent(Intent.ACTION_MAIN));
+        pool.execute(() -> {
+            JSObject out = new JSObject();
+            CharSequence text = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            @SuppressWarnings("deprecation") android.net.Uri uri = i.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (text != null && text.length() > 0) {
+                out.put("text", text.toString());
+            } else if (uri != null) {
+                try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new IOException("the file didn't open");
+                    java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) >= 0) {
+                        b.write(buf, 0, n);
+                        if (b.size() > 1000000) throw new IOException("it's too big to be a ConnorGo profile");
+                    }
+                    out.put("text", new String(b.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+                    out.put("file", true);
+                } catch (Exception e) {
+                    out.put("error", e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                }
+            } else {
+                out.put("error", "there was nothing in it");
+            }
+            call.resolve(out);
+        });
+    }
+
     // ---------- Wi-Fi lobbies: a TCP listener and a broadcast UDP socket (the core speaks the protocol) ----------
     private final Map<String, java.net.ServerSocket> listeners = new ConcurrentHashMap<>();
     private final Map<String, Socket> accepted = new ConcurrentHashMap<>();

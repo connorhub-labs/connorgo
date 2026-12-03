@@ -36,6 +36,10 @@ export interface ConnorNetPlugin {
   udpClose(o: { id: string }): Promise<void>;
   /** Android: a "your move" notification. Rejects with code NO_PERMISSION (and asks) if notifications are off. */
   notify(o: { id: number; title: string; text: string }): Promise<void>;
+  /** Android: what another app shared to ConnorGo (once): {text, file?}, {error}, or {} if nothing. A "shared" event
+   *  says something new arrived while the app was open. */
+  takeShared(): Promise<{ text?: string; file?: boolean; error?: string }>;
+  addListener(ev: "shared", fn: () => void): Promise<PluginListenerHandle>;
   addListener(ev: "ws" | "tcp", fn: (e: NetEvent) => void): Promise<PluginListenerHandle>;
   addListener(ev: "lan", fn: (e: LanEvent) => void): Promise<PluginListenerHandle>;
 }

@@ -25,6 +25,18 @@ declare const __CONNORGO_VERSION__: string;
 (window as any).ConnorGoShareText = (text: string, subject?: string): Promise<void> => ConnorNet.shareText({ text, subject });
 (window as any).ConnorGoShareFile = (name: string, text: string, mime?: string, b64?: string): Promise<void> => ConnorNet.shareFile({ name, text, mime, b64 });
 
+// Android: Share → ConnorGo from another app (a profile message, or a file with it in): the page adds them on Players
+async function takeShared(): Promise<void> {
+  try {
+    const r = await ConnorNet.takeShared();
+    if (!r || (!r.text && !r.error)) return;
+    const w = window as any;
+    if (typeof w.ConnorGoReceive === "function") w.ConnorGoReceive(r); else w.__cgShared = r;
+  } catch { /* not on this platform */ }
+}
+void ConnorNet.addListener("shared", () => void takeShared()).catch(() => {});
+void takeShared();
+
 const log = memoryLogger();
 const hubReady: Promise<Hub> = startCore(capacitorPlatform(__CONNORGO_VERSION__, log));
 installBridge(hubReady);
