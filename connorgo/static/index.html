@@ -1183,9 +1183,16 @@ function renderWatch(){
     $("#wref").onclick=()=>{W.from=0; loadWatch(true)};
     if($("#wgo")) $("#wgo").onclick=()=>{ if(k==="playgo"){ const pm=$("#wid").value.trim().match(/([0-9a-f]{8,})\/?$/i); if(!pm){toast("Paste a PlayGo game link or ID","bad");return} openGame(k,pm[1].toLowerCase()); return; }
       const m=$("#wid").value.match(/(\d{1,})/); if(!m){toast("Enter a game number"+(k==="ogs"?" or an OGS game link":""),"bad");return} openGame(k,+m[1]); };
-    if(!all && srvState(k)[0]==="off"){ $("#wl").innerHTML=`<div class="empty">${LABEL[k]} isn't connected.</div>`; return; }
+    if(!all && srvState(k)[0]==="off"){ $("#wl").innerHTML=k==="kgs"&&!(S.saved||{}).kgs?.username?kgsWatchCard():`<div class="empty">${LABEL[k]} isn't connected.</div>`;
+      if($("#kgswl")) $("#kgswl").onclick=()=>openLogins("kgs"); return; }
     loadWatch(true);
   } else drawWatch();
+}
+/* KGS lets only its own apps (CGoban, KGS for Android) watch as a guest: the connection other apps get always asks for an account */
+function kgsWatchCard(){
+  return `<div class="card"><b>Watching KGS needs a free KGS account here</b>
+    <div class="sub" style="margin-top:6px">KGS's own apps can watch as a guest, but the way other apps connect to KGS always asks for an account. One takes a minute to make, and ConnorGo only uses it to watch until you choose to play.</div>
+    <div class="actions">${signupLink("kgs","Make a free KGS account")}<button class="b pri" id="kgswl">I have one: save it</button></div></div>`;
 }
 async function loadWatch(fresh){
   const k=S.srv;
