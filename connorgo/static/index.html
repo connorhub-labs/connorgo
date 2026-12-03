@@ -2412,27 +2412,64 @@ function profileCard(){
     <label class="f">Lobby name<input id="pfname" maxlength="24" autocomplete="nickname" value="${esc(PROF.name)}" placeholder="How you show up in Wi-Fi lobbies and clubs"></label>
     <div class="sub" style="margin:8px 0 4px">Usernames you share (from your saved logins; emails are never shared)</div>
     ${servers.length?servers.map(([k,v])=>`<label class="f" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" data-pfs="${esc(k)}" ${PROF.share[k]!==false?"checked":""} style="width:auto"> ${esc(LABEL[k]||k)}: <b>${esc(v.username)}</b></label>`).join(""):`<div class="sub">Save a login under Servers to share it.</div>`}
-    <div class="actions"><button class="b pri" id="pfsave">Save</button><button class="b" id="pfshare"${PROF.name?"":" disabled"}>Share my profile</button><button class="b" id="pfadd">Add a shared profile</button></div>
-    <div class="sub">Sharing gives someone your usernames on every server. When you meet again in a Wi-Fi lobby or club, their copy updates by itself.</div></div>
+    <div class="actions"><button class="b pri" id="pfsave">Save</button><button class="b" id="pfshare"${PROF.name?"":" disabled"}>Share my profile</button></div>
+    <div class="sub">${PROF.name?"":"Give yourself a lobby name first. "}Sharing sends someone your usernames on every server and your ranks, so they can add you to their contacts. When you meet again in a Wi-Fi lobby or club, their copy updates by itself.</div></div>
     ${overallCard()}${peopleCard()}`;
 }
 function peopleCard(){
   const ps=people().sort((a,b)=>a.name.localeCompare(b.name));
-  return `<div class="sect">People</div><div class="card">${ps.length?ps.map(p=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(p.name)}</b>
+  return `<div class="row" style="justify-content:space-between;align-items:center"><div class="sect">Contacts</div><button class="b" id="pfadd" style="min-height:34px;padding:2px 12px">Add a contact</button></div><div class="card">${ps.length?ps.map(p=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(p.name)}</b>
       <button class="b" data-pdel="${esc(p.pid)}" style="min-height:32px;padding:2px 10px">Remove</button></div><div style="margin-top:4px">${idChips(p.ids)}</div></div>`).join("")
-    :`<div class="sub">Profiles people share with you, and members of your clubs, show here with their usernames on every server. Their games come first in Watch with a ★.</div>`}</div>`;
+    :`<div class="sub">No contacts yet. Tap Add a contact and paste the profile someone sent you${window.CONNORGO_APP?", or scan the code on their screen":""}. Members of your clubs show here too. Contacts' games come first in Watch with a ★.</div>`}</div>`;
+}
+/* share my profile: a code on screen to scan in person, or a message to send */
+async function shareProfileDialog(){
+  if(!PROF.name) return toast("Give yourself a lobby name first, then Save","bad",4000);
+  const code=myProfileCode();
+  const msg=`${PROF.name} on ConnorGo: add me as a contact. In ConnorGo open Me → Contacts → Add a contact and paste this whole message.\n\n${code}`;
+  const el=sheet("pfsh","Share my profile",`<b>Share my profile</b>
+    <div class="sub" style="margin:4px 0 8px">They get your name, your usernames on ${Object.keys(myIds()).map(k=>esc(LABEL[k]||k)).join(", ")||"no servers yet (save a login first)"} and your ranks.</div>
+    <div id="pfqr" class="qr"><div class="sub">Making a code to scan…</div></div>
+    <div class="actions"><button class="b pri" id="pfsend">Send it…</button><button class="b" id="pfcopy">Copy</button><button class="b" id="pfx">Close</button></div>`);
+  el.querySelector("#pfx").onclick=()=>el.remove();
+  el.querySelector("#pfcopy").onclick=async()=>{ try{ await navigator.clipboard.writeText(msg); toast("Copied: paste it into a message ✓","ok",4000); }catch(e){ prompt("Copy this and send it:",msg); } };
+  el.querySelector("#pfsend").onclick=async()=>{
+    try{ if(window.ConnorGoShareText){ await window.ConnorGoShareText(msg,"My ConnorGo profile"); return; }
+      if(navigator.share){ await navigator.share({title:"My ConnorGo profile",text:msg}); toast("Shared ✓","ok"); return; } }
+    catch(e){ if(e&&e.name==="AbortError") return; }
+    try{ await navigator.clipboard.writeText(msg); toast("This browser can't open a share menu: copied instead, paste it into a message ✓","ok",6000); }catch(e){ prompt("Copy this and send it:",msg); } };
+  try{ const r=await (await fetch("/api/qr",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:code})})).json();
+    if(!r.ok) throw new Error(r.error||"no code");
+    const q=el.querySelector("#pfqr"); if(q) q.innerHTML=`<div style="width:200px;height:200px;flex:none;background:#fff;border-radius:8px;overflow:hidden">${r.svg.replace("<svg",'<svg width="200" height="200"')}</div>
+      <div class="sub">In person: they open ConnorGo on their phone, Me → Contacts → Add a contact → Scan their code.</div>`; }
+  catch(e){ const q=el.querySelector("#pfqr"); if(q) q.innerHTML=`<div class="sub">Send it as a message instead (no code to scan here).</div>`; }
+}
+/* someone else's profile into Contacts: scan their code, or paste what they sent */
+function addContactDialog(){
+  const app=!!window.CONNORGO_APP&&!!window.ConnorGoScan;
+  const el=sheet("pfaddd","Add a contact",`<b>Add a contact</b>
+    <div class="sub" style="margin:4px 0 8px">${app?"Scan the code on their screen (Me → Share my profile), or paste":"Paste"} the profile message they sent you.</div>
+    ${app?`<div class="actions" style="margin-top:0"><button class="b pri" id="acscan">Scan their code</button></div>`:""}
+    <label class="f">Their profile<textarea id="actext" rows="3" placeholder="connorgo-profile:…" spellcheck="false" autocapitalize="off"></textarea></label>
+    <div class="actions"><button class="b" id="acpaste">Paste</button><button class="b${app?"":" pri"}" id="acgo">Add</button><button class="b" id="acx">Cancel</button></div><div class="sub" id="acres"></div>`);
+  const add=t=>{ const p=readProfileCode(t);
+    if(!p){ el.querySelector("#acres").textContent="That doesn't contain a ConnorGo profile. Ask them to send it again with Me → Share my profile."; return; }
+    if(p.pid===(LANS.st?.me?.pid||LANS.clubs?.me)){ el.querySelector("#acres").textContent="That's your own profile."; return; }
+    const had=people().some(x=>x.pid===p.pid); updatePerson(p,true); el.remove();
+    toast(had?`Updated ${p.name} ✓`:`Added ${p.name} to your contacts ✓`,"ok"); renderProfile(); if(S.tab==="players") renderPlayersTab(); };
+  el.querySelector("#acx").onclick=()=>el.remove();
+  el.querySelector("#acgo").onclick=()=>add(el.querySelector("#actext").value);
+  el.querySelector("#acpaste").onclick=async()=>{ try{ const t=await navigator.clipboard.readText(); el.querySelector("#actext").value=t; if(readProfileCode(t)) add(t); }
+    catch(e){ el.querySelector("#acres").textContent="Couldn't read the clipboard here: long-press the box and choose Paste."; } };
+  const sc=el.querySelector("#acscan"); if(sc) sc.onclick=async()=>{ try{ const t=await window.ConnorGoScan("Point at the profile code on their screen"); if(t){ el.querySelector("#actext").value=t; add(t); } }
+    catch(e){ el.querySelector("#acres").textContent="Couldn't scan: "+(e.message||e); } };
 }
 function bindProfile(){
   const sv=$("#pfsave"); if(!sv) return;
   sv.onclick=()=>{ const n=($("#pfname").value||"").trim().slice(0,24); PROF.name=n;
     document.querySelectorAll("[data-pfs]").forEach(c=>PROF.share[c.dataset.pfs]=c.checked); saveProf(); toast("Profile saved ✓","ok"); renderProfile(); };
-  $("#pfshare").onclick=async()=>{ const code=myProfileCode();
-    try{ if(navigator.share){ await navigator.share({title:"My ConnorGo profile",text:`${PROF.name} on ConnorGo. Add me: Me → Add a shared profile, then paste this:\n${code}`}); toast("Shared ✓","ok"); return; } }catch(e){ if(e&&e.name==="AbortError") return; }
-    try{ await navigator.clipboard.writeText(code); toast("Copied your profile code: paste it to a friend ✓","ok",5000); }catch(e){ prompt("Copy your profile code:",code); } };
-  $("#pfadd").onclick=()=>{ const t=prompt("Paste the profile code someone shared with you:"); if(!t) return; const p=readProfileCode(t);
-    if(!p) return toast("That isn't a ConnorGo profile code","bad",4000);
-    if(p.pid===(LANS.st?.me?.pid||LANS.clubs?.me)) return toast("That's your own profile","wait",3000);
-    const had=people().some(x=>x.pid===p.pid); updatePerson(p,true); toast(had?`Updated ${p.name} ✓`:`Added ${p.name} ✓`,"ok"); renderProfile(); };
+  $("#pfshare").onclick=()=>shareProfileDialog();
+  $("#pfadd").onclick=()=>addContactDialog();
   document.querySelectorAll("[data-pdel]").forEach(b=>b.onclick=()=>{ const ps=people(), p=ps.find(x=>x.pid===b.dataset.pdel); if(!p||!confirm(`Remove ${p.name}?`)) return;
     savePeople(ps.filter(x=>x!==p)); toast("Removed","ok"); renderProfile(); });
 }

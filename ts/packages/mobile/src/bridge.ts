@@ -4,6 +4,7 @@
  * is the very same file the desktop serves.
  */
 import { api, copy, report, update as upd, type Hub, type Client } from "@connorgo/core";
+import qrcode from "qrcode-generator";
 
 const realFetch = window.fetch.bind(window);
 const RealWebSocket = window.WebSocket;
@@ -30,6 +31,14 @@ async function apiRoute(hub: Hub, path: string, method: string, body: unknown): 
   if (path === "/api/report/preview" && post) return reply(await report.reportPreview(hub, body));
   if (path === "/api/report/send" && post) return reply(await report.reportSend(hub, body));
   if (path === "/api/copy/receive" && post) return reply(await copy.receive(hub, (body as any)?.code));
+  if (path === "/api/qr" && post) {
+    const text = typeof (body as any)?.text === "string" ? (body as any).text : "";
+    if (!text || text.length > 2000) return jsonResponse({ ok: false, error: "text: 1 to 2000 characters" }, 400);
+    const qr = qrcode(0, "L");
+    qr.addData(text);
+    qr.make();
+    return jsonResponse({ ok: true, svg: qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }) });
+  }
   if (path === "/api/copy/start" && post)
     return jsonResponse({ ok: false, error: "copy from a computer: open ConnorGo there, then Me → Copy to another device" });
   return jsonResponse({ ok: false, error: "not available in the app" }, 404);

@@ -103,8 +103,11 @@ install sees it within a day.
   nowhere else.
 - **Active / Watching** (Me and Play): one big switch. Active takes games on the servers you tick and watches on the
   rest; Watching takes games nowhere. Watching means signed in but unavailable: IGS's own "open" flag is turned off,
-  Tygem answers "doesn't take challenges", and elsewhere live challenges are declined (listed under the switch).
+  Tygem answers "doesn't take challenges", PlayOK's own "ignore invitations" setting is switched on, and elsewhere live challenges are declined (listed under the switch).
   Correspondence invitations always come through, and going unavailable withdraws your live open games and automatch.
+- **Share my profile / Contacts** (Me): Share my profile shows a code to scan in person and sends a message through
+  the phone's share menu (messages, email, chat). Contacts (was People) has Add a contact: scan their code in the app,
+  or paste the message they sent.
 - **Signed in / Signed out per server** (Me, replacing Play / Watch): signed out uses no login (a guest where the
   server has guests). Your last rank on a server you've signed out of still counts in the overall rank, marked with
   when it was last seen.

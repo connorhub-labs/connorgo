@@ -19,6 +19,8 @@ export interface ConnorNetPlugin {
   keepAlive(o: { on: boolean; text?: string }): Promise<void>;
   /** Android: a text file (a game record) to the share sheet. */
   shareFile(o: { name: string; text: string; mime?: string; b64?: string }): Promise<void>;
+  /** Android: a short text (a profile code) to the share sheet: messages, email, chat apps. */
+  shareText(o: { text: string; subject?: string }): Promise<void>;
   /** Android: save a text file where the person picks (file picker). Rejects with code CANCELLED if they back out. */
   saveFile(o: { name: string; text: string; b64?: string; mime?: string }): Promise<{ uri: string }>;
   /** Android: say a short phrase with the phone's text-to-speech. */

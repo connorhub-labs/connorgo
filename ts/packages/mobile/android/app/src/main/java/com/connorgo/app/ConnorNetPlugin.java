@@ -291,6 +291,25 @@ public class ConnorNetPlugin extends Plugin {
         call.resolve();
     }
 
+    /** A short text (a profile code) to Android's share sheet: messages, email, chat apps. */
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        String text = call.getString("text", "");
+        String subject = call.getString("subject", "");
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, text);
+            if (!subject.isEmpty()) send.putExtra(Intent.EXTRA_SUBJECT, subject);
+            Intent chooser = Intent.createChooser(send, subject.isEmpty() ? "Send" : subject);
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("couldn't share: " + e.getMessage());
+        }
+    }
+
     /** Hand a small text file (a game record) to Android's share sheet: Drive, Files, email, a Go app... */
     @PluginMethod
     public void shareFile(PluginCall call) {

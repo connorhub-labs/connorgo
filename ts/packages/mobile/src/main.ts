@@ -11,9 +11,9 @@ import { ConnorNet } from "./connornet";
 declare const __CONNORGO_VERSION__: string;
 (window as any).CONNORGO_APP = true;          // the page shows the app's own parts (Scan code, no copy sending)
 // Me → Receive from another device → Scan code
-(window as any).ConnorGoScan = async (): Promise<string> => {
+(window as any).ConnorGoScan = async (instructions?: string): Promise<string> => {
   const r = await CapacitorBarcodeScanner.scanBarcode({ hint: CapacitorBarcodeScannerTypeHint.QR_CODE,
-    scanInstructions: "Point at the copy code on the other device's screen", scanButton: false });
+    scanInstructions: instructions || "Point at the copy code on the other device's screen", scanButton: false });
   return r.ScanResult || "";
 };
 
@@ -22,6 +22,7 @@ declare const __CONNORGO_VERSION__: string;
 (window as any).ConnorGoSpeak = (text: string): void => { ConnorNet.speak({ text }).catch(() => {}); };
 // Correspondence games: "your move" notifications
 (window as any).ConnorGoNotify = (id: number, title: string, text: string): Promise<void> => ConnorNet.notify({ id, title, text });
+(window as any).ConnorGoShareText = (text: string, subject?: string): Promise<void> => ConnorNet.shareText({ text, subject });
 (window as any).ConnorGoShareFile = (name: string, text: string, mime?: string, b64?: string): Promise<void> => ConnorNet.shareFile({ name, text, mime, b64 });
 
 const log = memoryLogger();

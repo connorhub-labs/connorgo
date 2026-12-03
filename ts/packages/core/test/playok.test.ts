@@ -149,3 +149,28 @@ test("PlayOK play: an invitation, sitting at someone's table, and the tables wai
   assert.deepEqual(ws.sent.at(-1), { i: [74, 170], s: ["someone"] });
   await a.stop();
 });
+
+test("PlayOK: 'ignore invitations' follows whether the person is taking games, other preferences unchanged", async () => {
+  const f = fakePlatform([(r) => r.url.endsWith("/en/go/") ? { text: "<script>window.ge = 1;\nwindow.ap = 2;</script>" }
+    : r.url.includes("login.phtml?js=1") ? { text: '{ "ksession": "s3ss" }' } : undefined]);
+  const hub = new Hub(f.platform);
+  await hub.store.saveCred("playok", "aoeui1", "secret");
+  const a = new PlayOK(hub);
+  hub.adapters.set("playok", a);
+  await a.start();
+  await until(() => f.sockets.length === 1 && a.connected);
+  const ws = f.sockets[0];
+  ws.push({ i: [18, 0, 0], s: ["aoeui1", "en", "", "go"] });
+  await until(() => a.status().signed_in === true);
+  const prefsSent = () => (ws.sent as any[]).filter((m) => m.i?.[0] === 52).map((m) => m.s[0]);
+  ws.push({ i: [23], s: ["noi=0&nop=1&prb=0&snd=1&_bd=3"] });       // available: nothing to change
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(prefsSent(), []);
+  hub.active = false;                                              // the big switch: watching
+  await hub.applyAvailable("playok", false);
+  assert.deepEqual(prefsSent(), ["noi=1&nop=1&prb=0&snd=1&_bd=3"]);
+  hub.active = true;
+  await hub.applyAvailable("playok", true);
+  assert.deepEqual(prefsSent().at(-1), "noi=0&nop=1&prb=0&snd=1&_bd=3");
+  await a.stop();
+});

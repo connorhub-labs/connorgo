@@ -84,6 +84,15 @@ export function makeServer(o: ServerOptions): Server {
     if (path === "/api/ogs-oauth/remove" && post) return reply(await api.ogsOauthRemove(hub));
     if (path === "/oauth/ogs/callback" && method === "GET")
       return reply(await api.ogsOauthCallback(hub, Object.fromEntries(url.searchParams)));
+    if (path === "/api/qr" && post) {             // a QR code for a short text (a profile to share in person)
+      const b = (await body()) as { text?: unknown };
+      const text = typeof b?.text === "string" ? b.text : "";
+      if (!text || text.length > 2000) return json(res, 400, { ok: false, error: "text: 1 to 2000 characters" });
+      const qr = qrcode(0, "L");
+      qr.addData(text);
+      qr.make();
+      return json(res, 200, { ok: true, svg: qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }) });
+    }
     if (path === "/api/copy/start" && post) {
       let base: string;
       try { base = openedRemotely(req) ? publicBase(req) : await lanBase(hub, Number(env.CONNORGO_COPY_PORT || o.port + 2)); }

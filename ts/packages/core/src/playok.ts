@@ -164,6 +164,9 @@ export class PlayOK implements Adapter {
   rating: number | null = null;
   my: MyTable | null = null;
   invites = new Map<number, { from: string; text: string }>();
+  /** PlayOK's saved preferences for this account, as the page's settings dialog keeps them: noi = ignore invitations,
+   *  nop = ignore private messages, prb = private messages from buddies only, snd = sounds (go.js, Settings). */
+  prefs: string | null = null;
   private opened: ((t: number) => void)[] = [];
   private kicked = false;
   private kick = new Signal();
@@ -267,6 +270,9 @@ export class PlayOK implements Adapter {
         break;
       case 33: if (i.length >= 2) { this.rating = i[1]; if (this.user) this.user.rank = String(i[1]); } break;
       case 75: if (i.length >= 2 && s.length >= 2) void this.onInvite(i[1], s[0], s[1]); break;
+      case 23:                                            // our saved preferences ("noi=1&nop=0&prb=0&snd=1&…")
+        if (typeof s[0] === "string") { this.prefs = s[0]; void this.syncInvites(); }
+        break;
       case -1:                                            // signed in from somewhere else: this connection is over
         if (s[0] === "login-1") { this.kicked = true; this.ws?.close(); }
         break;
@@ -531,6 +537,21 @@ export class PlayOK implements Adapter {
     }
     return { ev: "seeks", server: this.name, seeks };
   }
+
+  /** PlayOK's own "ignore invitations" preference follows whether the person is taking games here. The other saved
+   *  preferences are sent back unchanged (the page always sends the whole set: [52] + [prefs]). */
+  async syncInvites() {
+    if (this.prefs === null || !this.user) return;
+    const want = this.hub.available?.(this.name) === false ? "1" : "0";
+    const pairs = this.prefs.split("&").filter(Boolean).map((p) => { const j = p.indexOf("="); return j < 0 ? [p, ""] : [p.slice(0, j), p.slice(j + 1)]; });
+    const cur = pairs.find(([k]) => k === "noi");
+    if ((cur?.[1] === "1" || cur?.[1] === "true" ? "1" : "0") === want) return;
+    if (cur) cur[1] = want; else pairs.unshift(["noi", want]);
+    this.prefs = pairs.map(([k, v]) => `${k}=${v}`).join("&");
+    this.send([52], [this.prefs]);
+    this.hub.platform.log.info(`PlayOK: ignore invitations ${want === "1" ? "on" : "off"}`);
+  }
+  async setAvailable() { await this.syncInvites(); }
 
   private send(i: number[], s?: string[]) {
     if (!this.ws || !this.connected) throw new Error(this.error || "PlayOK is not connected");
