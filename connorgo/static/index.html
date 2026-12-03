@@ -544,7 +544,7 @@ function connect(){
     onEvent(m);};
   const me=ws;
   ws.onclose=()=>{ if(ws!==me) return; $("#srv").textContent="ConnorGo offline – retrying"; $("#srv").className="pill bad"; clearTimeout(S.reT); S.reT=setTimeout(connect,2500)};
-  ws.onopen=()=>{ if(S.game && !S.game.archived) gcall("open").catch(()=>{}); if(!document.hidden) takeBack(); };
+  ws.onopen=()=>{ if(S.game && !S.game.archived) gcall("open").catch(()=>{}); if(!document.hidden) takeBack(); loadMyPid(); };
 }
 /* phones can leave a socket half-dead after sleep or a network change (no close event): check it, and redial if it doesn't answer */
 async function heartbeat(){
@@ -2601,8 +2601,27 @@ function updatePerson(p,add){
   if(ps[i].name===p.name&&JSON.stringify(ps[i].ids)===JSON.stringify(p.ids)&&JSON.stringify(ps[i].ranks||{})===JSON.stringify(p.ranks)) return false;
   ps[i]={...ps[i],...p,at:Math.max(ps[i].at||0,p.at)}; savePeople(ps); return true;
 }
+/** This install's id in shared profiles, there from the first launch: the device's own id (the hash of its signing key,
+ *  the same one Wi-Fi lobbies and clubs use), kept here once known. Only if the device can't say (an old local server)
+ *  is one made up here, once. */
+const PID_RE=/^[0-9a-f]{12}$/;
+function myPid(){
+  let kept=""; try{ kept=localStorage.getItem("cg_pid")||""; }catch(e){}
+  const dev=LANS.st?.me?.pid||LANS.clubs?.me||"";
+  if(PID_RE.test(dev)){ if(kept!==dev) try{ localStorage.setItem("cg_pid",dev); }catch(e){} return dev; }
+  if(PID_RE.test(kept)) return kept;
+  const b=new Uint8Array(6); crypto.getRandomValues(b); kept=[...b].map(x=>x.toString(16).padStart(2,"0")).join("");
+  try{ localStorage.setItem("cg_pid",kept); }catch(e){}
+  return kept;
+}
+let pidAsk=null;
+/** Ask the device for its id (made and kept the first time it's asked). */
+function loadMyPid(){
+  if(PID_RE.test(LANS.clubs?.me||"")) return Promise.resolve();
+  return pidAsk||(pidAsk=call("club_list").then(r=>{ if(r&&PID_RE.test(r.me||"")){ LANS.clubs=r; myPid(); } },()=>{}).finally(()=>{ pidAsk=null; }));
+}
 function myProfileCode(){
-  const pid=LANS.st?.me?.pid||LANS.clubs?.me||"";
+  const pid=myPid();
   const j=JSON.stringify({v:1,pid,name:PROF.name,ids:myIds(),ranks:shareRanks(),at:Date.now()});
   return "connorgo-profile:"+btoa(unescape(encodeURIComponent(j))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
@@ -2610,6 +2629,44 @@ function readProfileCode(t){
   const m=/connorgo-profile:([A-Za-z0-9_-]{10,4000})/.exec(String(t||"")); if(!m) return null;
   try{ return cleanPerson(JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,"+").replace(/_/g,"/")))))); }catch(e){ return null; }
 }
+/** A code from before every install had an id (shared by someone who never opened a Wi-Fi lobby or club): readable, but no id. */
+function oldProfileCode(t){
+  const m=/connorgo-profile:([A-Za-z0-9_-]{10,4000})/.exec(String(t||"")); if(!m) return false;
+  try{ const j=JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g,"+").replace(/_/g,"/"))))); return !!j&&typeof j==="object"&&!j.pid; }catch(e){ return false; }
+}
+/** Add someone from text that has their profile code in it (a pasted message, an opened file, something shared to the
+ *  app). Shows Adding… then Added / Updated, or why not, in `say` (the dialog's line) and as a toast. */
+function addProfileFrom(t,say,fromFile){
+  const show=(msg,kind)=>{ if(say) say(msg,kind); toast(msg,kind,kind==="bad"?7000:kind==="wait"?0:3500); };
+  show("Adding…","wait");
+  const p=readProfileCode(t);
+  if(!p){ show(oldProfileCode(t)?"That profile came from an older ConnorGo and has no id. Ask them to update ConnorGo and share it again."
+      :fromFile?"That file doesn't contain a ConnorGo profile. Ask them to send it again with Me → Share my profile."
+      :"That doesn't contain a ConnorGo profile. Ask them to send it again with Me → Share my profile.","bad"); return false; }
+  let kept=""; try{ kept=localStorage.getItem("cg_pid")||""; }catch(e){}
+  if(p.pid===(LANS.st?.me?.pid||LANS.clubs?.me||kept)){ show("That's your own profile.","bad"); return false; }
+  const had=people().some(x=>x.pid===p.pid); updatePerson(p,true);
+  show(had?`Updated ${p.name} ✓`:`Added ${p.name} to your contacts ✓`,"ok");
+  if(S.tab==="profile") renderProfile(); if(S.tab==="players") renderPlayersTab();
+  return true;
+}
+/** Read a file someone sent (the profile message saved as .txt, or whatever a chat app renamed it to) and add them. */
+async function addProfileFile(f,say){
+  const show=(msg,kind)=>{ if(say) say(msg,kind); toast(msg,kind,kind==="bad"?7000:0); };
+  if(!f) return false;
+  if(f.size>1000000){ show("That file is too big to be a ConnorGo profile.","bad"); return false; }
+  show("Reading the file…","wait");
+  let t; try{ t=await f.text(); }catch(e){ show(`Couldn't read that file: ${e.message||e}`,"bad"); return false; }
+  return addProfileFrom(t,say,true);
+}
+/* Android: a profile shared to ConnorGo from another app (Share → ConnorGo) opens Players → People and is added */
+window.ConnorGoReceive=r=>{
+  if(!r||(!r.text&&!r.error)) return;
+  if(S.tab!=="players") showTab("players");
+  if(r.error) return toast(`Couldn't read what was shared: ${r.error}`,"bad",7000);
+  addProfileFrom(r.text,null,!!r.file);
+};
+if(window.__cgShared){ const r=window.__cgShared; window.__cgShared=null; setTimeout(()=>window.ConnorGoReceive(r),0); }
 const PROFILE_URL={ogs:u=>`https://online-go.com/user/view?username=${encodeURIComponent(u)}`,kgs:u=>`https://www.gokgs.com/graphPage.jsp?user=${encodeURIComponent(u)}`,
   dgs:u=>`https://www.dragongoserver.net/userinfo.php?user=${encodeURIComponent(u)}`};
 function idChips(ids){ return Object.entries(ids||{}).map(([k,u])=>{ const url=PROFILE_URL[k]?.(u);
@@ -2630,15 +2687,16 @@ function profileCard(){
 }
 function peopleCard(){
   const ps=people().sort((a,b)=>a.name.localeCompare(b.name));
-  return `<div class="row" style="justify-content:space-between;align-items:center"><div class="sect">Contacts</div><button class="b" id="pfadd" style="min-height:34px;padding:2px 12px">Add a contact</button></div><div class="card">${ps.length?ps.map(p=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(p.name)}</b>
+  return `<div class="row" style="justify-content:space-between;align-items:center"><div class="sect">Contacts</div><button class="b" id="pfadd" style="min-height:34px;padding:2px 12px">Add contact</button></div><div class="card">${ps.length?ps.map(p=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(p.name)}</b>
       <button class="b" data-pdel="${esc(p.pid)}" style="min-height:32px;padding:2px 10px">Remove</button></div><div style="margin-top:4px">${idChips(p.ids)}</div></div>`).join("")
-    :`<div class="sub">No contacts yet. Tap Add a contact and paste the profile someone sent you${window.CONNORGO_APP?", or scan the code on their screen":""}. Members of your clubs show here too. Contacts' games come first in Watch with a ★.</div>`}</div>`;
+    :`<div class="sub">No contacts yet. Tap Add contact to open the profile file someone sent you, scan their code or paste their message. Members of your clubs show here too. Contacts' games come first in Watch with a ★.</div>`}</div>`;
 }
 /* share my profile: a code on screen to scan in person, or a message to send */
 async function shareProfileDialog(){
   if(!PROF.name) return toast("Give yourself a lobby name first, then Save","bad",4000);
+  await loadMyPid();
   const code=myProfileCode();
-  const msg=`${PROF.name} on ConnorGo: add me as a contact. In ConnorGo open Me → Contacts → Add a contact and paste this whole message.\n\n${code}`;
+  const msg=`${PROF.name} on ConnorGo: add me as a contact. In ConnorGo open Players → Add contact and paste this whole message (or save it as a file and choose Open a file).\n\n${code}`;
   const el=sheet("pfsh","Share my profile",`<b>Share my profile</b>
     <div class="sub" style="margin:4px 0 8px">They get your name, your usernames on ${esc(srvList(Object.keys(myIds()).map(k=>LABEL[k]||k)))||"no servers yet (save a login first)"} and your ranks.</div>
     <div id="pfqr" class="qr"><div class="sub">Making a code to scan…</div></div>
@@ -2653,28 +2711,43 @@ async function shareProfileDialog(){
   try{ const r=await (await fetch("/api/qr",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:code})})).json();
     if(!r.ok) throw new Error(r.error||"no code");
     const q=el.querySelector("#pfqr"); if(q) q.innerHTML=`<div style="width:200px;height:200px;flex:none;background:#fff;border-radius:8px;overflow:hidden">${r.svg.replace("<svg",'<svg width="200" height="200"')}</div>
-      <div class="sub">In person: they open ConnorGo on their phone, Me → Contacts → Add a contact → Scan their code.</div>`; }
+      <div class="sub">In person: they open ConnorGo on their phone, Players → Add contact → Scan their code.</div>`; }
   catch(e){ const q=el.querySelector("#pfqr"); if(q) q.innerHTML=`<div class="sub">Send it as a message instead (no code to scan here).</div>`; }
 }
 /* someone else's profile into Contacts: scan their code, or paste what they sent */
+/* every way to add someone: a file they sent, their code on screen, their message, a username, a Wi-Fi lobby or club */
 function addContactDialog(){
   const app=!!window.CONNORGO_APP&&!!window.ConnorGoScan;
+  const opt=(id,label,note,extra="")=>`<div style="padding:8px 0;border-top:1px solid var(--line)"><button class="b${id==="acfile"?" pri":""}" id="${id}" style="width:100%"${extra}>${label}</button><div class="sub" style="margin-top:4px">${note}</div></div>`;
   const el=sheet("pfaddd","Add a contact",`<b>Add a contact</b>
-    <div class="sub" style="margin:4px 0 8px">${app?"Scan the code on their screen (Me → Share my profile), or paste":"Paste"} the profile message they sent you.</div>
-    ${app?`<div class="actions" style="margin-top:0"><button class="b pri" id="acscan">Scan their code</button></div>`:""}
-    <label class="f">Their profile<textarea id="actext" rows="3" placeholder="connorgo-profile:…" spellcheck="false" autocapitalize="off"></textarea></label>
-    <div class="actions"><button class="b" id="acpaste">Paste</button><button class="b${app?"":" pri"}" id="acgo">Add</button><button class="b" id="acx">Cancel</button></div><div class="sub" id="acres"></div>`);
-  const add=t=>{ const p=readProfileCode(t);
-    if(!p){ el.querySelector("#acres").textContent="That doesn't contain a ConnorGo profile. Ask them to send it again with Me → Share my profile."; return; }
-    if(p.pid===(LANS.st?.me?.pid||LANS.clubs?.me)){ el.querySelector("#acres").textContent="That's your own profile."; return; }
-    const had=people().some(x=>x.pid===p.pid); updatePerson(p,true); el.remove();
-    toast(had?`Updated ${p.name} ✓`:`Added ${p.name} to your contacts ✓`,"ok"); renderProfile(); if(S.tab==="players") renderPlayersTab(); };
+    <div class="sub" style="margin:4px 0 8px">Pick how they sent you their profile.</div>
+    <div class="sub" id="acres" role="status" aria-live="polite" style="margin-bottom:6px"></div>
+    ${opt("acfile","Open a file","The profile they sent you, saved from email or a chat (a .txt file or any file with their code in it).")}
+    <input type="file" id="acfin" accept="text/plain,*/*" hidden>
+    ${app?opt("acscan","Scan their code","The code on their screen: Me → Share my profile.")
+      :opt("acscan","Scan their code","Scanning needs the ConnorGo app on a phone or tablet. Here, open a file or paste their message instead."," disabled")}
+    ${opt("acpastego","Paste their message","The message with their profile code in it.")}
+    <div id="acpastebox" hidden><label class="f">Their profile<textarea id="actext" rows="3" placeholder="connorgo-profile:…" spellcheck="false" autocapitalize="off"></textarea></label>
+      <div class="actions" style="margin-top:4px"><button class="b" id="acpaste">Paste</button><button class="b pri" id="acgo">Add</button></div></div>
+    ${opt("acfriend","Add a friend by username","Their name on a Go server, in Me → Friends.")}
+    ${opt("acwifi","Meet in a Wi-Fi lobby or club","People in the same lobby or club show up in Players by themselves.")}
+    <div class="actions"><button class="b" id="acx">Cancel</button></div>`);
+  const res=el.querySelector("#acres");
+  const say=(msg,kind)=>{ res.textContent=msg; res.style.color=kind==="bad"?"var(--bad)":kind==="ok"?"var(--accent)":""; };
+  const done=ok=>{ if(ok) el.remove(); };
   el.querySelector("#acx").onclick=()=>el.remove();
-  el.querySelector("#acgo").onclick=()=>add(el.querySelector("#actext").value);
-  el.querySelector("#acpaste").onclick=async()=>{ try{ const t=await navigator.clipboard.readText(); el.querySelector("#actext").value=t; if(readProfileCode(t)) add(t); }
-    catch(e){ el.querySelector("#acres").textContent="Couldn't read the clipboard here: long-press the box and choose Paste."; } };
-  const sc=el.querySelector("#acscan"); if(sc) sc.onclick=async()=>{ try{ const t=await window.ConnorGoScan("Point at the profile code on their screen"); if(t){ el.querySelector("#actext").value=t; add(t); } }
-    catch(e){ el.querySelector("#acres").textContent="Couldn't scan: "+(e.message||e); } };
+  const fin=el.querySelector("#acfin");
+  el.querySelector("#acfile").onclick=()=>{ fin.value=""; fin.click(); };
+  fin.onchange=async()=>done(await addProfileFile(fin.files&&fin.files[0],say));
+  el.querySelector("#acpastego").onclick=()=>{ const b=el.querySelector("#acpastebox"); b.hidden=false; el.querySelector("#actext").focus(); };
+  el.querySelector("#acgo").onclick=()=>done(addProfileFrom(el.querySelector("#actext").value,say));
+  el.querySelector("#acpaste").onclick=async()=>{ try{ const t=await navigator.clipboard.readText(); el.querySelector("#actext").value=t; done(addProfileFrom(t,say)); }
+    catch(e){ say("Couldn't read the clipboard here: long-press the box and choose Paste.","bad"); } };
+  const sc=el.querySelector("#acscan"); if(app) sc.onclick=async()=>{ try{ const t=await window.ConnorGoScan("Point at the profile code on their screen"); if(t) done(addProfileFrom(t,say)); }
+    catch(e){ say(`Couldn't scan: ${e.message||e}`,"bad"); } };
+  el.querySelector("#acfriend").onclick=()=>{ el.remove(); showTab("profile");
+    setTimeout(()=>{ const f=$("#fname"); if(f){ f.scrollIntoView({block:"center",behavior:"smooth"}); f.focus(); } },50); };
+  el.querySelector("#acwifi").onclick=()=>{ el.remove(); S.playMode="local"; try{ localStorage.setItem("cg_pm","local"); }catch(e){} showTab("local"); };
 }
 function bindProfile(){
   const sv=$("#pfsave"); if(!sv) return;
@@ -3063,8 +3136,8 @@ function renderPlayersTab(){
       ${PL.checked?`<div class="sub" style="margin-top:4px">Checked ${new Date(PL.checked).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}. OGS, IGS and Tygem say who's online; the others don't.</div>`:""}</div>
     ${conv.length?`<div class="sect">Messages</div><div class="card" style="padding:4px 12px">${conv.map(m=>{ const unread=pms().filter(x=>x.server===m.server&&x.with.toLowerCase()===m.with.toLowerCase()&&!x.mine&&!x.read).length;
       return `<button class="b" data-pmopen="${esc(m.server)}|${esc(m.with)}" style="display:block;width:100%;text-align:left;margin:6px 0;${unread?"border-color:var(--accent)":""}"><b>${esc(m.with)}</b> <span class="sub">${esc(LABEL[m.server]||m.server)} · ${new Date(m.at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}${unread?` · ${unread} new`:""}</span><div class="sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.mine?"You: ":""}${esc(m.text)}</div></button>`; }).join("")}</div>`:""}
-    <div class="sect">People</div>
-    ${list.length?list.map(playerCard).join(""):`<div class="card"><div class="sub">Nobody yet. Save profiles people share with you (Me → Add a shared profile), meet people in a Wi-Fi lobby or club, or add friends by name in Me → Friends.</div></div>`}`;
+    <div class="row" style="justify-content:space-between;align-items:center"><div class="sect">People</div><button class="b" id="pladd" style="min-height:34px;padding:2px 12px">Add contact</button></div>
+    ${list.length?list.map(playerCard).join(""):`<div class="card"><div class="sub">Nobody yet. Tap Add contact to open the profile file someone sent you, scan or paste their code, or add a friend by username. People you meet in a Wi-Fi lobby or club show up here too.</div></div>`}`;
   bindPlayers(list);
   checkPresence(false);
 }
@@ -3082,6 +3155,7 @@ function playerCard(p){
 function bindPlayers(list){
   const el=$("#v-players");
   el.querySelector("#plcheck").onclick=()=>{ checkPresence(true); renderPlayersTab(); };
+  el.querySelector("#pladd").onclick=()=>addContactDialog();
   el.querySelectorAll("[data-pmopen]").forEach(b=>b.onclick=()=>{ const [k,...u]=b.dataset.pmopen.split("|"); pmDialog(k,u.join("|")); });
   el.querySelectorAll("[data-plch]").forEach(b=>b.onclick=()=>{ const [k,...u]=b.dataset.plch.split("|"); challengeDialog(k,u.join("|")); });
   el.querySelectorAll("[data-plwifi]").forEach(b=>b.onclick=()=>{ const p=list.find(x=>x.pid===b.dataset.plwifi); challengeDialog("wifi",p?.name||"",p?.pid); });

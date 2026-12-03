@@ -35,6 +35,18 @@
                 <data android:scheme="com.connorgo.app" android:host="oauth" />
             </intent-filter>
 
+            <!-- Share → ConnorGo: a profile someone sent (the message, or a file with it in), added on Players → People -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+
         </activity>
 
         <service
