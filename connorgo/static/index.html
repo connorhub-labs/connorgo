@@ -2229,7 +2229,7 @@ function ratingBox(k,p){
 }
 async function loadRating(id){
   if(RH[id]){ const b=$("#rhist"); if(b) b.innerHTML=ratingSvg(RH[id]); return; }
-  try{ const d=await ogsGet(`/termination-api/player/${id}/v5-rating-history?speed=overall&size=0`); RH[id]=(d.rows||[]).filter(r=>!r.annulled).reverse(); }
+  try{ const d=await ogsGet(`/termination-api/player/${id}/v5-rating-history?speed=overall&size=0`); RH[id]=(d.rows||[]).filter(r=>!r.annulled&&r.game_id>0).reverse(); }
   catch(e){ RH[id]=null; const b=$("#rhist"); if(b) b.innerHTML=`<div class="sub">Couldn't load the rating history: ${esc(e.message||e)}</div>`; return; }
   const b=$("#rhist"); if(b) b.innerHTML=ratingSvg(RH[id]);
 }
@@ -2583,7 +2583,7 @@ async function ogsSpeeds(id){
   const hit=OGSSPEED.get(id); if(hit&&Date.now()-hit.at<30*60000) return hit.v;
   const v={};
   for(const [speed,key] of [["live","live"],["blitz","blitz"],["correspondence","corr"]]){
-    try{ const d=await call("ogs_public",{path:`/termination-api/player/${id}/v5-rating-history?speed=${speed}&size=0`}); const rows=(d.rows||[]).filter(r=>!r.annulled);
+    try{ const d=await call("ogs_public",{path:`/termination-api/player/${id}/v5-rating-history?speed=${speed}&size=0`}); const rows=(d.rows||[]).filter(r=>!r.annulled&&r.game_id>0);   // the first row is OGS's starting rating, not a game
       if(rows.length) v[key]={rank:ogsRankFromRating(rows[0].rating),rating:rows[0].rating,deviation:rows[0].deviation,games:rows.length}; }catch(e){}
   }
   // blitz counts as live when there's no live rating, and adds its games otherwise
