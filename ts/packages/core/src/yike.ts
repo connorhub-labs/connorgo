@@ -118,6 +118,10 @@ export class Yike implements Adapter {
     const snap = toSnapshot(live.Content, this.name, id, null, `https://home.yikeweiqi.com/#/live/new-room/${id}/0/0`);
     const status = Number(live.Status);
     snap.name = live.GameName || null;
+    // the record often has no player names: Yike sends them alongside
+    const nm = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim().slice(0, 40) : null);
+    if (nm(live.BlackPlayer) && (!snap.black?.name || snap.black.name === "Black")) snap.black = { ...(snap.black || {}), id: nm(live.BlackPlayer), name: nm(live.BlackPlayer) };
+    if (nm(live.WhitePlayer) && (!snap.white?.name || snap.white.name === "White")) snap.white = { ...(snap.white || {}), id: nm(live.WhitePlayer), name: nm(live.WhitePlayer) };
     snap.speed = "live";
     snap.me = null;
     snap.can_mark = false;
@@ -137,7 +141,7 @@ export class Yike implements Adapter {
           try {
             const d = await this.detail(id);
             if (!this.watching.has(id)) continue;
-            if (d.moves !== w.moves || d.status !== w.status) {
+            if (d.moves !== w.moves || d.status !== w.status || JSON.stringify(d.snap.moves?.[0]) !== JSON.stringify(w.snap.moves?.[0])) {
               this.watching.set(id, d);
               await this.hub.broadcast({ ev: "game", server: this.name, game: d.snap });
             }

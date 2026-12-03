@@ -445,7 +445,7 @@ function onEvent(m){
         S.autoOpened=S.autoOpened||{}; const key=m.server+":"+m.game.id;
         if(!S.autoOpened[key]){ S.autoOpened[key]=1; play("start"); toast("Your game is starting ✓","ok"); openGame(m.server,m.game.id); }
       } break;
-    case "move": if(isCur(m,m.game_id)){
+    case "move": rvOnMove(m); if(isCur(m,m.game_id)){
         const lm=S.game.moves[S.game.moves.length-1];
         if(m.x>=0 && lm && lm[0]===m.x && lm[1]===m.y) break; // a repeat of the last stone (that point is taken) — ignore it
         S.game.moves.push([m.x,m.y]); S.sel=null; moveSound(S.game);
@@ -456,7 +456,7 @@ function onEvent(m){
         S.clockT=0;
         renderGame(); } break;
     case "clock": if(isCur(m,m.game_id)){ S.game.clock=m.clock; S.clockT=Date.now(); renderPlayers(); renderActions(); } break;
-    case "phase": if(m.phase==="finished") markHistStale(); if(isCur(m,m.game_id)){ if(m.phase==="finished"&&S.game.phase!=="finished") play("end"); S.game.phase=m.phase; renderGame(); gcall("open").catch(()=>{}); } break;
+    case "phase": rvOnPhase(m); if(m.phase==="finished") markHistStale(); if(isCur(m,m.game_id)){ if(m.phase==="finished"&&S.game.phase!=="finished") play("end"); S.game.phase=m.phase; renderGame(); gcall("open").catch(()=>{}); } break;
     case "removed": if(isCur(m,m.game_id)){ S.game.removed=m.removed; renderGame(); } break;
     case "chat": if(isCur(m,m.game_id)){ const c=S.game.chat||(S.game.chat=[]);
         // our own line comes back from the server: replace the one shown as "sending"
@@ -1631,12 +1631,20 @@ function rvAdd(rv){
 }
 /* the game's moves as the main line; new moves of a live game are added as they come */
 function rvSync(rv,g){
-  let n=rv.root, k=0;
-  while(true){ const i=n.ch.findIndex(c=>c.main); if(i<0) break; n=n.ch[i]; k++; }
-  let c=k? (n.c===2?1:2) : (g.initial_player==="white"?2:1);
-  for(const m of (g.moves||[]).slice(k)){ const node={m:[m[0],m[1]],c,ch:[],mk:{},cm:"",main:true}; n.ch.push(node); n=node; c=3-c; }
-  rv.src=Object.assign(rv.src||{}, {n:(g.moves||[]).length, phase:g.phase, outcome:g.outcome||"", winner:g.winner||null, mine:!!g.me,
-    live:!rv.src?.archived && g.phase!=="finished"});
+  // the game's moves must carry on this review's main line. A broadcast room that moved on to its next game (Yike rooms
+  // do), or a server that sent something else, doesn't: then the review keeps what it has and stops following.
+  const gm=g.moves||[], path=[]; let n=rv.root;
+  while(true){ const i=n.ch.findIndex(c=>c.main); if(i<0) break; n=n.ch[i]; path.push(i);
+    const want=gm[path.length-1];
+    if(!want||want[0]!==n.m[0]||want[1]!==n.m[1]){ rv.src=Object.assign(rv.src||{},{live:false,moved_on:true}); return false; } }
+  let c=path.length? (n.c===2?1:2) : (g.initial_player==="white"?2:1);
+  for(const m of gm.slice(path.length)){
+    const x=+m[0], y=+m[1];
+    if(x>=0&&y>=0){ const pos=rvPos(rv,path); if(!pos.b[y]||pos.b[y][x]){ rv.src=Object.assign(rv.src||{},{live:false,moved_on:true}); return false; } }
+    const node={m:[x,y],c,ch:[],mk:{},cm:"",main:true}; n.ch.push(node); path.push(n.ch.length-1); n=node; c=3-c; }
+  rv.src=Object.assign(rv.src||{}, {n:gm.length, phase:g.phase, outcome:g.outcome||"", winner:g.winner||null, mine:!!g.me,
+    live:!rv.src?.archived && !rv.src?.moved_on && g.phase!=="finished"});
+  return true;
 }
 function openReviewFromGame(g){
   if(!g||g.loading) return;
@@ -1661,6 +1669,25 @@ function rvLiveSub(rv){
 function rvOnGame(m){
   let hit=false;
   for(const rv of RV.list) if(rv.src&&rv.src.server===m.server&&String(rv.src.id)===String(m.game?.id)){ rvSync(rv,m.game); hit=true; }
+  if(hit){ rvSave(); if(S.tab==="review"&&!S.game) renderReview(); }
+}
+/* a live game's single moves and phase changes (the full game only comes on opening it): keep open reviews current */
+function rvMain(rv){ const out=[]; let n=rv.root; while(true){ const i=n.ch.findIndex(c=>c.main); if(i<0) return out; n=n.ch[i]; out.push(n.m); } }
+function rvOnMove(m){
+  let hit=false;
+  for(const rv of RV.list){ if(!rv.src||!rv.src.live||rv.src.server!==m.server||String(rv.src.id)!==String(m.game_id)) continue;
+    const main=rvMain(rv), last=main[main.length-1];
+    if(m.x>=0&&last&&last[0]===m.x&&last[1]===m.y) continue;            // a repeat of the last stone
+    const phase=rv.src.phase||"play";
+    if(rvSync(rv,{moves:main.concat([[m.x,m.y]]),phase,outcome:rv.src.outcome,winner:rv.src.winner,me:rv.src.mine?"x":null})) hit=true; }
+  if(hit){ rvSave(); if(S.tab==="review"&&!S.game) renderReview(); }
+}
+function rvOnPhase(m){
+  let hit=false;
+  for(const rv of RV.list){ if(!rv.src||rv.src.server!==m.server||String(rv.src.id)!==String(m.game_id)) continue;
+    if(m.phase) rv.src.phase=m.phase;
+    if(m.phase==="finished"){ rv.src.live=false; if(m.outcome) rv.src.outcome=m.outcome; if(m.winner) rv.src.winner=m.winner; }
+    hit=true; }
   if(hit){ rvSave(); if(S.tab==="review"&&!S.game) renderReview(); }
 }
 /* SGF in: variations, setup stones, marks and comments */
@@ -2836,7 +2863,7 @@ function renderReviewInner(head){
   const pos=rvPos(rv), node=pos.node||rv.root, toPlay=node===rv.root?rv.firstColor:(node.c===2?1:2);
   const est=RV.est?estimateScore(pos.b,rv.W,rv.H,pos.caps,rv.komi,rv.rules):null;
   const src=rv.src||{}, mainLen=(()=>{ let n=rv.root,k=0; while(true){ const i=n.ch.findIndex(c=>c.main); if(i<0) return k; n=n.ch[i]; k++; } })();
-  const live=src.server?(src.live?`<b style="color:var(--accent)">Live</b> · the game is at move ${src.n??mainLen}`:src.phase==="finished"||src.archived?`Game over${src.outcome||src.winner?": "+esc([src.winner?(src.winner==="black"?"Black":"White")+" won":"",src.outcome].filter(Boolean).join(", ")):""} · ${src.n??mainLen} moves`:`${src.n??mainLen} moves`):
+  const live=src.moved_on?`The game moved on to something else (a broadcast room's next game?), so this review stopped following it and keeps its own moves`:src.server?(src.live?`<b style="color:var(--accent)">Live</b> · the game is at move ${src.n??mainLen}`:src.phase==="finished"||src.archived?`Game over${src.outcome||src.winner?": "+esc([src.winner?(src.winner==="black"?"Black":"White")+" won":"",src.outcome].filter(Boolean).join(", ")):""} · ${src.n??mainLen} moves`:`${src.n??mainLen} moves`):
     src.file?`From ${esc(src.file)}${src.sgfRE?" · result "+esc(src.sgfRE):""}`:"Your own board";
   const inMain=(()=>{ let n=rv.root; for(const i of rv.path){ n=n.ch[i]; if(!n||!n.main) return false; } return true; })();
   const kids=node.ch.length>1?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><span class="sub">Next:</span>${node.ch.map((c,i)=>`<button class="b" data-rvk="${i}" style="min-height:36px;padding:3px 10px">${String.fromCharCode(65+i)}${c.main?" · game":""}</button>`).join("")}</div>`:"";
