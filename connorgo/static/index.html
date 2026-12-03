@@ -212,7 +212,7 @@ function langPick(){
   }
   return "en";
 }
-const I18N_EDGE=/^([\s·•|,–—-]*)([\s\S]*?)([\s·•|,–—:.-]*)$/;
+const I18N_EDGE=/^([\s·•|,.–—-]*)([\s\S]*?)([\s·•|,–—:.-]*)$/;
 function trPiece(t){ const v=I18N.exact.get(t.replace(/\s+/g," ").trim()); return v===undefined?t:v; }
 /** One piece of on-screen text in the chosen language (unchanged when there's no translation). */
 function tr(t){
@@ -221,8 +221,10 @@ function tr(t){
   const lead=/^\s*/.exec(t)[0], trail=/\s*$/.exec(t)[0], whole=t.trim().replace(/\s+/g," ");
   let out=t, v=trCore(whole);
   if(v!==undefined) out=lead+v+trail;
-  else{ const m=I18N_EDGE.exec(t), core=m[2].replace(/\s+/g," "); v=core&&core!==whole?trCore(core):undefined;
-    if(v!==undefined) out=m[1]+v+m[3];
+  else{ const m=I18N_EDGE.exec(t), core=m[2].replace(/\s+/g," "), tail=m[3].trim();
+    let rest=m[3]; v=undefined;
+    if(core&&core!==whole){ if(tail&&(v=trCore(core+tail))!==undefined) rest=m[3].slice(m[3].lastIndexOf(tail)+tail.length); else v=trCore(core); }
+    if(v!==undefined) out=m[1]+v+rest;
     else{ const c=whole.indexOf(": ");                       // "Not changed: <why>": the label, then the rest
       if(c>0){ const h=trCore(whole.slice(0,c+1)), rest=tr(whole.slice(c+2));
         if(h!==undefined) out=lead+h+" "+rest+trail; else if(rest!==whole.slice(c+2)) out=lead+whole.slice(0,c+2)+rest+trail; } } }
@@ -597,7 +599,7 @@ function renderSrvBar(){
   const watch=S.tab==="watch", cnt=k=>{const c=W.counts[k]; return watch&&c&&c.total!=null?` <span class="sub">${c.total.toLocaleString()}</span>`:""};
   bar.innerHTML=(watch?`<div class="seg" role="tablist" aria-label="Kind of game" id="wkind" style="grid-template-columns:repeat(2,minmax(0,1fr));width:100%;margin-bottom:4px">${[["live","Live"],["corr","Correspondence"]].map(([v,l])=>`<button data-k="${v}" role="tab" aria-selected="${W.kind===v}" class="${W.kind===v?"on":""}">${l}</button>`).join("")}</div>`:"")+
     (watch&&W.kind==="live"?`<button data-s="all" class="${S.srv==="all"?"on":""}">All live</button>`:"")+
-    tabServers().map(([k,l])=>{const [s]=srvState(k); return `<button data-s="${k}" class="${k===S.srv?"on":""}"><span class="sd ${s}"></span>${l}${CAT.get(k)?.play===false?" pros":""}${S.status?.servers?.[k]?.experimental?'<span class="sub" title="Experimental"> β</span>':""}${cnt(k)}</button>`}).join("");
+    tabServers().map(([k,l])=>{const [s]=srvState(k); return `<button data-s="${k}" class="${k===S.srv?"on":""}"><span class="sd ${s}"></span>${CAT.get(k)?.play===false?`${l} pros`:l}${S.status?.servers?.[k]?.experimental?'<span class="sub" title="Experimental"> β</span>':""}${cnt(k)}</button>`}).join("");
   bar.querySelectorAll("#wkind button").forEach(b=>b.onclick=()=>{ if(W.kind===b.dataset.k) return; W.kind=W.list=b.dataset.k; try{localStorage.setItem("cg_wkind",W.kind)}catch(e){}
     W.srv=null; W.from=0; const list=tabServers(); if(S.srv==="all"&&W.kind==="corr"||S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=W.kind==="live"?"all":(list[0]?.[0]||"ogs"); renderSrvBar(); showTab("watch"); });
   bar.querySelectorAll("button[data-s]").forEach(b=>b.onclick=()=>{ S.srv=b.dataset.s; if(S.srv!=="all"){ W.lastReal=S.srv; try{localStorage.setItem("cg_srv",S.srv)}catch(e){} } renderSrvBar(); showTab(S.tab); });
@@ -606,7 +608,7 @@ function srvNote(k, need){
   const [s,txt]=srvState(k), l=LABEL[k];
   if(s==="ok") return "";
   if(s==="guest" && !need) return `<div class="card sub">${esc(l)}: ${esc(txt)}.</div>`;
-  return `<div class="card"><b>${esc(l)}: ${s==="guest"?"signed in as guest":"not connected"}.</b><div class="sub">${esc(txt)}</div><div class="sub" style="margin-top:6px">No account yet? ${signupLink(k)}. Already have one? <a href="#" onclick="openLogins('${k}');return false" style="color:var(--accent)">Add your login</a>.</div></div>`;
+  return `<div class="card"><b>${esc(l)}: ${s==="guest"?"signed in as guest":"not connected"}.</b><div class="sub">${esc(txt)}</div><div class="sub" style="margin-top:6px"><span>No account yet?</span> ${signupLink(k)}. <span>Already have one?</span> <a href="#" onclick="openLogins('${k}');return false" style="color:var(--accent)">Add your login</a>.</div></div>`;
 }
 
 /* ---------- tabs ---------- */
@@ -1216,8 +1218,8 @@ function renderSeeks(){
     else if(s.request) btn=`<button class="b pri" data-acc="${esc(s.id)}">Accept</button><button class="b" data-cancel="${esc(s.id)}">Decline</button>`;
     else if(s.player) btn=`<button class="b pri" data-acc="${esc(s.id)}">Challenge</button>`;
     else btn=`<button class="b pri" data-acc="${esc(s.id)}" ${can?"":"disabled"}>${k==="dgs"?"Join":k==="playok"?"Sit down":"Accept"}</button>`;
-    const sub = (s.player||s.id==="looking") ? `${esc(s.time)}` : s.request ? `${esc(s.size)}` : `${esc(s.size)} · ${esc(s.speed)} · ${esc(s.time)}${s.rules?" · "+esc(s.rules):""}${s.handicap>0?" · H"+s.handicap:""}${s.name?" · "+esc(s.name):""}`;
-    return `<div class="card row"><div class="grow"><div><b>${esc(s.user)}</b> <span class="sub">${esc(s.rank)}</span>${s.ranked&&!s.player&&!s.request?' <span class="pill">ranked</span>':""}${s.request?(s.offer?' <span class="pill ok">game settings — accept?</span>':' <span class="pill ok">wants to play you</span>'):""}</div>
+    const sub = (s.player||s.id==="looking") ? `${esc(s.time)}` : s.request ? `${esc(s.size)}` : `${esc(s.size)} · ${esc(SPEED_WORD[s.speed]||s.speed)} · ${esc(s.time==="none"?"No time limit":s.time)}${s.rules?" · "+esc(RULES_WORD[s.rules]||s.rules):""}${s.handicap>0?" · H"+s.handicap:""}${s.name?" · "+esc(s.name):""}`;
+    return `<div class="card row"><div class="grow"><div><b>${esc(s.user)}</b> <span class="sub">${esc(s.rank)}</span>${s.ranked&&!s.player&&!s.request?' <span class="pill">Ranked</span>':""}${s.request?(s.offer?' <span class="pill ok">game settings — accept?</span>':' <span class="pill ok">wants to play you</span>'):""}</div>
       <div class="sub">${sub}</div></div><div class="row" style="gap:6px">${btn}</div></div>`}).join("");
   box.querySelectorAll("[data-acc]").forEach(b=>b.onclick=async()=>{
     const id=b.dataset.acc, s=ss.find(x=>String(x.id)===id)||{}; const lbl=b.textContent;
@@ -1289,6 +1291,9 @@ function renderBots(){
 const W={kind:"live",list:"live",size:"all",hide_bots:true,phase:"all",from:0,data:null,srv:null,st:null,counts:{},lastReal:null};
 try{ if(localStorage.getItem("cg_wkind")==="corr") W.kind=W.list="corr"; }catch(e){}
 const PHASE_SHORT={all:"All games",opening:"Opening",early:"Early middle",late:"Late middle",end:"Endgame",finished:"Finished"};
+const SPEED_WORD={live:"Live",correspondence:"Correspondence",blitz:"Blitz",rapid:"Rapid"};
+const RULES_WORD={japanese:"Japanese",chinese:"Chinese",korean:"Korean",aga:"AGA",nz:"New Zealand",ing:"Ing"};
+const STAGE_WORD={opening:"Opening","middle game":"Middle game",endgame:"Endgame"};
 const PHASE_LABEL={all:"All games",opening:"Opening (under 20 moves)",early:"Early middle game (20–69 moves)",late:"Late middle game (70–119 moves)",end:"Endgame (120+ moves)",finished:"Finished"};
 function renderWatch(){
   const el=$("#v-watch"), k=S.srv;
@@ -1301,7 +1306,7 @@ function renderWatch(){
         <select id="wsize"><option value="all">All sizes</option><option value="19x19">19×19</option><option value="13x13">13×13</option><option value="9x9">9×9</option><option value="other">Other</option></select>
         ${k==="ogs"||k==="kgs"||k==="littlegolem"||all?`<select id="wbots"><option value="1">No bot games</option><option value="0">Include bots</option></select>`:""}
         <button class="b" id="wref">Refresh</button></div>
-      ${k==="fox"||all?"":`<div class="row" style="gap:8px;margin-top:8px"><input id="wid" class="grow" placeholder="${LABEL[k]} game ${k==="playgo"?"link or ID":"number"}${k==="ogs"?" or link":""}" inputmode="url"><button class="b" id="wgo">Open</button></div>`}</div>
+      ${k==="fox"||all?"":`<div class="row" style="gap:8px;margin-top:8px"><input id="wid" class="grow" placeholder="${k==="playgo"?`${LABEL[k]} game link or ID`:k==="ogs"?`${LABEL[k]} game number or link`:`${LABEL[k]} game number`}" inputmode="url"><button class="b" id="wgo">Open</button></div>`}</div>
       <div class="sub" id="wcount" style="margin:0 2px 6px"></div><div class="sub" id="wsrvs" style="margin:0 2px 8px"></div><div id="wl"></div><div id="wmore"></div>`;
     const phSel=()=>document.querySelectorAll("#wphase button").forEach(b=>{const on=b.dataset.ph===W.phase; b.classList.toggle("on",on); b.setAttribute("aria-selected",on);});
     phSel(); $("#wphase").onclick=e=>{const b=e.target.closest("button"); if(!b||b.dataset.ph===W.phase) return; W.phase=b.dataset.ph; phSel(); W.from=0; loadWatch(true)};
@@ -1348,8 +1353,8 @@ function drawWatch(){
   if(!d.games.length){ $("#wl").innerHTML=`<div class="empty">No games match.</div>`; $("#wmore").innerHTML=""; return; }
   $("#wl").innerHTML=friendsFirst(d.games,k).map(g=>`<div class="card" data-w="${esc(g.id)}" data-ws="${esc(g.server||k)}">
       <div class="row"><div class="grow"><span class="dot k"></span>${fstar(g.server||k,g.black.name)}<b>${esc(g.black.name)}</b> <span class="sub">${esc(g.black.rank)}</span></div><div class="sub">${all?`<span class="pill">${esc(LABEL[g.server]||g.server)}</span> `:""}${esc(g.size)}</div></div>
-      <div class="row"><div class="grow"><span class="dot w"></span>${fstar(g.server||k,g.white.name)}<b>${esc(g.white.name)}</b> <span class="sub">${esc(g.white.rank)}</span></div><div class="sub">${g.finished?"finished":g.moves!=null?"move "+esc(g.moves):""}</div></div>
-      <div class="sub">${[...new Set([g.stage,g.ranked?"ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean))].join(" · ")}</div></div>`).join("");
+      <div class="row"><div class="grow"><span class="dot w"></span>${fstar(g.server||k,g.white.name)}<b>${esc(g.white.name)}</b> <span class="sub">${esc(g.white.rank)}</span></div><div class="sub">${g.finished?"Finished":g.moves!=null?`move ${esc(g.moves)}`:""}</div></div>
+      <div class="sub">${[...new Set([STAGE_WORD[g.stage]||g.stage,g.ranked?"Ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean))].join(" · ")}</div></div>`).join("");
   $("#wl").querySelectorAll("[data-w]").forEach(c=>c.onclick=()=>openGame(c.dataset.ws,c.dataset.w));
   $("#wmore").innerHTML = d.games.length<d.total ? `<div class="actions"><button class="b" id="wm">Show more</button></div>` : "";
   if($("#wm")) $("#wm").onclick=e=>{ if(W.loadingMore) return; W.loadingMore=true; e.target.disabled=true; e.target.textContent="Loading…";
@@ -1429,7 +1434,7 @@ function stars(n){ if(n===19)return[3,9,15]; if(n===13)return[3,6,9]; if(n===9)r
 
 function renderGame(){
   const g=S.game; if(!g||g.loading) return;
-  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""}${myActive(g)?"":` · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""} · <a href="#" id="gai" style="color:var(--accent)">Analyze with AI</a> · <a href="#" id="gpic" style="color:var(--accent)">Picture</a>`}`;
+  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(RULES_WORD[g.rules]||g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""}${myActive(g)?"":` · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""} · <a href="#" id="gai" style="color:var(--accent)">Analyze with AI</a> · <a href="#" id="gpic" style="color:var(--accent)">Picture</a>`}`;
   $("#grev").hidden=myActive(g);
   if($("#gai")) $("#gai").onclick=e=>{ e.preventDefault(); if(S.game&&!S.game.loading&&!myActive(S.game)) aiAnalyze(gameAiSrc(S.game)); };
   if($("#gpic")) $("#gpic").onclick=e=>{ e.preventDefault(); const sv=document.querySelector("#boardwrap svg"); saveBoardPicture(sv,`${(LABEL[g.server]||g.server).replace(/[^A-Za-z0-9]+/g,"")}-${g.id}-move${(g.moves||[]).length}.png`,"save"); };
@@ -2927,7 +2932,7 @@ async function checkPresence(force){
 function statusDot(k,u){
   const s=PL.status[k+"|"+String(u).toLowerCase()];
   if(!PRESENCE.has(k)) return `<span class="sub" title="${esc(LABEL[k]||k)} doesn't say who's online">·</span>`;
-  if(!s||s.online==null) return `<span class="sub" title="${s?.exists===false?"no such player":"unknown"}">${s?.exists===false?"not found":"?"}</span>`;
+  if(!s||s.online==null) return `<span class="sub" title="${s?.exists===false?"no such player":"Status unknown"}">${s?.exists===false?"not found":"?"}</span>`;
   return s.online?`<span style="color:var(--accent)" title="online">● ${s.playing?"playing":"online"}</span>`:`<span class="sub" title="offline">○ offline</span>`;
 }
 function renderPlayersTab(){
