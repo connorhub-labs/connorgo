@@ -79,15 +79,26 @@ function pageKeys(out) {
   // static HTML outside scripts
   pieces(html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<style[\s\S]*?<\/style>/g, ""), false, out);
   for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
-    for (const [text, plain] of literalsOf(m[1], "page.js", (node) => {
+    const js = m[1];
+    for (const [text, plain] of literalsOf(js, "page.js", (node) => {
       const p = node.parent;
+      // tables that are already per language (marked "no-i18n" in the comment above them)
+      for (let q = p; q; q = q.parent) {
+        if (ts.isVariableStatement(q)) { if (/no-i18n/.test(js.slice(q.getFullStart(), q.getStart()))) return false; break; }
+        if (ts.isFunctionLike(q) || ts.isSourceFile(q)) break;
+      }
+      // trT("{0} left", …): the page looks the key up itself, so it's a key exactly as written ("(B)", "{0} cap")
+      if (p && ts.isCallExpression(p) && p.expression.getText() === "trT" && p.arguments[0] === node) {
+        if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) out.add(node.text);
+        return false;
+      }
       // not: keys of objects / imports / comparisons with codes / querySelector / event names / fetch paths
       if (p && ts.isBinaryExpression(p) && /^(===|!==|==|!=)$/.test(p.operatorToken.getText())) return false;
       if (p && ts.isElementAccessExpression(p) && p.argumentExpression === node) return false;
       if (p && ts.isPropertyAssignment(p) && p.name === node) return false;
       if (p && ts.isCallExpression(p)) {
         const f = p.expression.getText();
-        if (/(querySelector|querySelectorAll|getElementById|\$|addEventListener|removeEventListener|setAttribute|getAttribute|getItem|setItem|removeItem|fetch|call|gcall|submit|startsWith|endsWith|includes|split|replace|indexOf|match|test|toggle|contains|add|remove|createElement|has|get|set|delete|play|matchMedia|closest)$/.test(f)
+        if (/(querySelector|querySelectorAll|getElementById|\$|addEventListener|removeEventListener|setAttribute|getAttribute|getItem|setItem|removeItem|fetch|call|gcall|startsWith|endsWith|includes|split|replace|indexOf|match|test|toggle|contains|add|remove|createElement|has|get|set|delete|play|matchMedia|closest)$/.test(f)
             && p.arguments[0] === node && !/toast|confirm|prompt|alert/.test(f)) return false;
       }
       return true;
@@ -101,6 +112,11 @@ function coreKeys(out) {
     const src = fs.readFileSync(path.join(CORE, f), "utf8");
     for (const [text] of literalsOf(src, f, (node) => {
       // what reaches the page: errors, notices, and the text/error/note/why_not fields it shows
+      // tables of text the page shows, marked with an "i18n" comment above the declaration
+      for (let p = node.parent; p; p = p.parent) {
+        if (ts.isVariableStatement(p) && /i18n/.test(src.slice(p.getFullStart(), p.getStart()))) return true;
+        if (ts.isFunctionLike(p) || ts.isSourceFile(p)) break;
+      }
       for (let p = node.parent, depth = 0; p && depth < 4; p = p.parent, depth++) {
         if (ts.isNewExpression(p) && /Error$/.test(p.expression.getText())) return true;
         if (ts.isCallExpression(p) && /(notice|bad|fail)$/.test(p.expression.getText())) return true;

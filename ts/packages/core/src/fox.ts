@@ -710,6 +710,7 @@ export class Fox implements Adapter {
       }
     } else if (msgId === 109) {                // the clock runs again: a request ended without agreement
       const why = pn(d, 1);
+      // i18n: shown on the page as "<this> — play goes on"
       const what: Json = { 2: "The request to count timed out", 3: "The request to count was declined", 6: "Nobody accepted Fox's count in time",
                            7: "Fox's count wasn't accepted", 21: "The draw offer timed out", 25: "The undo request timed out" };
       // only say so if the request was still open here (a "no" already said it)

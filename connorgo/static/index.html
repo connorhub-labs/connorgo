@@ -173,9 +173,9 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
       <button class="b" id="grev" style="margin-left:6px">Review</button>
       <div class="grow sub" id="ginfo" style="text-align:right"></div>
     </div>
-    <div class="pl" id="ptop"><div class="n"></div><div class="c"></div></div>
+    <div class="pl" id="ptop"><div class="n"></div><div class="c" data-noi18n></div></div>
     <div id="boardwrap"></div>
-    <div class="pl" id="pbtm"><div class="n"></div><div class="c"></div></div>
+    <div class="pl" id="pbtm"><div class="n"></div><div class="c" data-noi18n></div></div>
     <div class="gnav" id="gnav"></div>
     <div id="gstatus" class="sub"></div>
     <div class="actions" id="gactions"></div>
@@ -267,6 +267,49 @@ function trTree(root){
 /** Server names players of a language actually use (see ts/tools/i18n-guide.md); the others stay as they are. */
 const SERVER_NAMES={ja:{Fox:"野狐囲碁",Tygem:"タイゼム",Yike:"弈客",IGS:"パンダネット"},
   "zh-Hans":{Fox:"野狐围棋",Tygem:"弈城",Yike:"弈客"},"zh-Hant":{Fox:"野狐圍棋",Tygem:"弈城",Yike:"弈客"},ko:{Tygem:"타이젬"}};
+/** A server's name as players of the page's language say it ("Fox" → 野狐囲碁 in Japanese). */
+const srvName=l=>(SERVER_NAMES[I18N.lang]||{})[l]||l;
+/** A list joined the way the page's language writes lists (OGS、KGS in Japanese and Chinese). */
+const listJoin=a=>a.join(/^(ja|zh)/.test(I18N.lang)?"、":", ");
+const srvList=labels=>listJoin(labels.map(srvName));
+/** A catalog piece with values put in, for text the page builds already translated (keys are found by the extractor). */
+function trT(key,...vals){ const v=I18N.lang==="en"?undefined:trExact(key); return (v??key).replace(/\{(\d+)\}/g,(_,i)=>vals[+i]??""); }
+/* Times: units and the Fischer / byo-yomi / Canadian prefixes servers write ("F: 29d 19h (+ 1d)", "10m + 5x30s"), per
+   language. Numbers and units are put together here, so clock and time-setting text never shows English units.
+   no-i18n: the table is already per language, so the extractor leaves it out of en.json. */
+const TIME_UNITS={en:{d:"d",h:"h",m:"m",s:"s",sp:"",F:"Fischer",J:"Byo-yomi",C:"Canadian"},
+  ja:{d:"日",h:"時間",m:"分",s:"秒",sp:"",F:"フィッシャー",J:"秒読み",C:"カナダ式"},
+  ko:{d:"일",h:"시간",m:"분",s:"초",sp:"",F:"피셔",J:"초읽기",C:"캐나다식"},
+  "zh-Hans":{d:"天",h:"小时",m:"分",s:"秒",sp:"",F:"费舍尔（加秒）",J:"读秒",C:"加拿大读秒"},
+  "zh-Hant":{d:"天",h:"小時",m:"分",s:"秒",sp:"",F:"費雪（加秒）",J:"讀秒",C:"加拿大讀秒"},
+  ru:{d:"д",h:"ч",m:"мин",s:"с",sp:" ",F:"Фишер",J:"Бёёми",C:"Канадское"},
+  uk:{d:"д",h:"год",m:"хв",s:"с",sp:" ",F:"Фішер",J:"Бьойомі",C:"Канадське"},
+  de:{d:"T",h:"Std",m:"Min",s:"s",sp:" ",F:"Fischer",J:"Byo-Yomi",C:"Kanadisch"},
+  fr:{d:"j",h:"h",m:"min",s:"s",sp:" ",F:"Fischer",J:"Byo-yomi",C:"Canadien"},
+  pl:{d:"d",h:"godz.",m:"min",s:"s",sp:" ",F:"Fischer",J:"Byo-yomi",C:"Kanadyjski"},
+  cs:{d:"d",h:"h",m:"min",s:"s",sp:" ",F:"Fischer",J:"Byojomi",C:"Kanadský"},
+  vi:{d:"ngày",h:"giờ",m:"phút",s:"giây",sp:" ",F:"Fischer",J:"Byo-yomi",C:"Canada"},
+  th:{d:"วัน",h:"ชม.",m:"นาที",s:"วินาที",sp:" ",F:"ฟิชเชอร์",J:"เบียวโยมิ",C:"แคนาดา"},
+  es:{d:"d",h:"h",m:"min",s:"s",sp:" ",F:"Fischer",J:"Byo-yomi",C:"Canadiense"},
+  "pt-BR":{d:"d",h:"h",m:"min",s:"s",sp:" ",F:"Fischer",J:"Byo-yomi",C:"Canadense"}};
+const tu=()=>TIME_UNITS[I18N.lang]||TIME_UNITS.en;
+/** n of a unit (d/h/m/s) in the page's language: "30d", "30日", "30 Min". */
+const tUnit=(n,u)=>{ const U=tu(); return n+U.sp+U[u]; };
+/** A time setting or remaining time as a server writes it, in the page's language. */
+function tTime(s){
+  s=String(s??""); if(I18N.lang==="en"||!s) return s;
+  const whole=trExact(s.trim()); if(whole!==undefined) return whole;        // "days per move", "No time limit"
+  if(/^(no clock|none)$/i.test(s.trim())) return trT("No time limit");
+  const bank=/^(\d+)m \+ one (\d+)s bank \(doesn't reset\)$/.exec(s.trim());   // Fox's time bank
+  if(bank) return trT("{0} + one {1} bank (doesn't reset)",tUnit(bank[1],"m"),tUnit(bank[2],"s"));
+  const U=tu();
+  let out=s.replace(/^\s*([FJC]):\s*/,(_,p)=>U[p]+" ").replace(/(\d+)\s*min\b/g,(_,n)=>tUnit(n,"m"))
+    .replace(/(\d+)\s*([dhms])\s*\/\s*move\b/g,(_,n,u)=>trT("{0}/move",tUnit(n,u)))
+    .replace(/(\d+(?:\.\d+)?)\s*([dhms])(?![A-Za-z])/g,(_,n,u)=>tUnit(n,u))
+    .replace(/(\d)\s*[x*]\s*(?=\d)/g,"$1×");
+  out=out.replace(/\((\d+) stones\)/,(_,n)=>trT("({0} stones)",n));
+  return /[A-Za-z]{2,}/.test(out.replace(/Fischer|Byo-?[Yy]omi|Byojomi/g,""))?tr(out):out;
+}
 function i18nBuild(d){
   I18N.exact=new Map(); I18N.pats=new Map(); I18N.loose=[]; I18N.cache=new Map();
   for(const [k,v] of Object.entries(d||{})){
@@ -411,23 +454,23 @@ async function saveLogin(k,remove,btn){
   const body={server:k};
   if(remove) body.remove=true;
   else { body.username=$("#u_"+k).value.trim(); body.password=$("#p_"+k).value;
-    if(!body.username||!body.password){ toast("Enter the "+LABEL[k]+" username and password","bad",5000); return; } }
+    if(!body.username||!body.password){ toast(`Enter the ${LABEL[k]} username and password`,"bad",5000); return; } }
   const lbl=btn.textContent; btn.disabled=true; btn.textContent="Sending…";
-  toast((remove?"Removing ":"Saving ")+LABEL[k]+" login…","wait",0);
+  toast(remove?`Removing ${LABEL[k]} login…`:`Saving ${LABEL[k]} login…`,"wait",0);
   try{
     const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const d=await r.json().catch(()=>({}));
     if(!r.ok||!d.ok) throw new Error(d.error||("HTTP "+r.status));
     $("#p_"+k) && ($("#p_"+k).value="");
     const back=()=>loadSaved();                                // redraws Me if the person is still on it
-    if(remove){ toast(LABEL[k]+" login removed ✓","ok"); setTimeout(back,1500); return; }
-    if(SOON.has(k)){ toast(LABEL[k]+" login saved ✓ — ConnorGo will use it once the "+LABEL[k]+" connection is ready","ok",7000); back(); return; }
-    toast("Saved ✓ — "+(d.mode==="play"?LABEL[k]+" switched from Watch to Play, ":"")+"signing in to "+LABEL[k]+"…","wait",0);
+    if(remove){ toast(`${LABEL[k]} login removed ✓`,"ok"); setTimeout(back,1500); return; }
+    if(SOON.has(k)){ toast(`${LABEL[k]} login saved ✓ — ConnorGo will use it once the ${LABEL[k]} connection is ready`,"ok",7000); back(); return; }
+    toast(d.mode==="play"?`Saved ✓ — ${LABEL[k]} switched from Watch to Play, signing in to ${LABEL[k]}…`:`Saved ✓ — signing in to ${LABEL[k]}…`,"wait",0);
     const ok=await waitSignIn(k,25000);
-    if(ok) toast("Signed in to "+LABEL[k]+" as "+srvState(k)[1]+" ✓","ok",5000);
-    else toast(LABEL[k]+" didn't sign in: "+(S.status?.servers?.[k]?.error||"no answer yet — check the username and password"),"bad",9000);
+    if(ok) toast(`Signed in to ${LABEL[k]} as ${srvState(k)[1]} ✓`,"ok",5000);
+    else toast(`${LABEL[k]} didn't sign in: ${tr(S.status?.servers?.[k]?.error||"no answer yet — check the username and password")}`,"bad",9000);
     back();
-  }catch(e){ toast((remove?"Removing":"Saving")+" failed: "+e.message,"bad",7000); btn.disabled=false; btn.textContent=lbl; }
+  }catch(e){ toast(remove?`Removing failed: ${e.message}`:`Saving failed: ${e.message}`,"bad",7000); btn.disabled=false; btn.textContent=lbl; }
 }
 async function waitSignIn(k,ms){
   const end=Date.now()+ms;
@@ -451,9 +494,10 @@ function toast(msg, kind="ok", ms=2600){
 }
 /* every submission: Sending… -> Done / Failed */
 async function submit(label, op, args={}, okMsg){
-  toast(label+"…","wait",0);
-  try{ const d = await call(op,args); toast(okMsg || (label+" — done ✓"),"ok"); return d; }
-  catch(e){ toast(label+" failed: "+e.message,"bad",7000); throw e; }
+  const L=tr(label);                                   // "Playing D4" → its own piece, then put in the sentences below
+  toast(L+"…","wait",0);
+  try{ const d = await call(op,args); toast(okMsg || trT("{0} — done ✓",L),"ok"); return d; }
+  catch(e){ toast(trT("{0} failed: {1}",L,tr(e.message)),"bad",7000); throw e; }
 }
 function call(op,args={}){
   return new Promise((res,rej)=>{
@@ -488,7 +532,7 @@ async function heartbeat(){
 setInterval(heartbeat, 20000);
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ heartbeat(); takeBack(); } });
 /* this device is the one being used: servers that allow one sign-in come back here (the other device steps aside) */
-function takeBack(){ call("take_back",{server:"all"}).then(r=>{ if(r?.taken?.length) toast("Signing in here: "+r.taken.map(k=>LABEL[k]||k).join(", "),"ok",4000); }).catch(()=>{}); }
+function takeBack(){ call("take_back",{server:"all"}).then(r=>{ if(r?.taken?.length) toast("Signing in here: "+srvList(r.taken.map(k=>LABEL[k]||k)),"ok",4000); }).catch(()=>{}); }
 window.addEventListener("online",()=>heartbeat());
 window.addEventListener("pageshow",e=>{ if(e.persisted) heartbeat(); });
 const isCur=(m,id)=>S.game && !S.game.loading && S.game.server===m.server && S.game.id==id;
@@ -666,7 +710,7 @@ function renderProfileNow(){
   el.innerHTML=head+activeCard()+`<div class="sect">Servers</div>`+main.map(serverCard).join("")+
     (exp.length?`<div class="sect">Experimental</div><div class="sub" style="margin:-4px 2px 8px">ConnorGo connects to these the way their own apps do. They can break when the apps update, and may suspend accounts that sign in this way. Fox and Tygem aren't encrypted: use a password you don't use anywhere else.</div>`+exp.map(serverCard).join(""):"")+
     proCard(cat)+
-    (hid.length?`<button class="b" id="mehid" style="width:100%;justify-content:space-between;display:flex;border-style:dashed;margin-bottom:10px"><span>Hidden: ${hid.map(c=>esc(c.label)).join(", ")}</span><span class="sub">${S.meHidden?"Close":"Show"}</span></button>`+(S.meHidden?hid.map(serverCard).join(""):""):"")+
+    (hid.length?`<button class="b" id="mehid" style="width:100%;justify-content:space-between;display:flex;border-style:dashed;margin-bottom:10px"><span>Hidden: ${esc(srvList(hid.map(c=>c.label)))}</span><span class="sub">${S.meHidden?"Close":"Show"}</span></button>`+(S.meHidden?hid.map(serverCard).join(""):""):"")+
     meExtras();
   bindProf();
 }
@@ -703,7 +747,7 @@ function serverCard(c){
       (p.error?`<div class="sub" style="color:var(--bad)">Couldn't read everything: ${esc(p.error)}</div>`:"")+(p.url?`<div class="sub"><a href="${esc(p.url)}" target="_blank" style="color:var(--dim)">open on ${esc(c.label)}</a></div>`:"")+ratingBox(k,p):"";
     const awayBox=away?`<div class="sub">${esc(c.label)} allows one sign-in at a time, so this device stepped aside. <button class="b" data-useit="${k}" style="min-height:36px;padding:3px 12px;margin-left:4px">Use it here</button></div>`:"";
     const modes=`<div><div class="sub" style="margin-bottom:4px">Connection</div><div class="seg" role="radiogroup" aria-label="${esc(c.label)}" style="grid-template-columns:repeat(3,minmax(0,1fr))">${["play","watch","hidden"].map(md=>
-        `<button data-smode="${esc(k)}" data-m="${md}" role="radio" aria-checked="${c.mode===md}" class="${c.mode===md?"on":""}"${can[md]?"":` disabled title="${md==="watch"?esc(c.label)+" needs an account even to watch":"ConnorGo only watches on "+esc(c.label)}"`}>${MODE_LABEL[md]}</button>`).join("")}</div>
+        `<button data-smode="${esc(k)}" data-m="${md}" role="radio" aria-checked="${c.mode===md}" class="${c.mode===md?"on":""}"${can[md]?"":` disabled title="${md==="watch"?`${esc(c.label)} needs an account even to watch`:`ConnorGo only watches on ${esc(c.label)}`}"`}>${MODE_LABEL[md]}</button>`).join("")}</div>
       <div class="sub" style="margin-top:4px">${c.mode==="play"?"Signed in with your login: your games, and taking new ones while you're Active (see the switch at the top).":c.mode==="watch"?(guest?"Signed out: you watch as a guest and nobody can challenge you here.":`Signed out. ${esc(c.label)} has no guests, so nothing shows until you sign in.`):"ConnorGo doesn't connect to it."}</div></div>`;
     const login=c.play===false||c.mode==="hidden"?"":`<div><div class="sub" style="margin-bottom:4px"><span>Login</span> · ${sv.saved?`<span>Saved:</span> <b>${esc(sv.username)}</b>`:"<span>None saved</span>"} · <span>Kept only on this device; the password is never shown again</span></div>
       <div class="grid2"><label class="f">${k==="playgo"?"Email or username":k==="littlegolem"?"Email":"Username"}<input id="u_${k}" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(sv.username||"")}"></label>
@@ -821,7 +865,7 @@ function activeCard(){
   const taking=signed.filter(c=>!acc||acc.has(c.key));
   const live=taking.filter(c=>S.status.servers?.[c.key]?.available);
   const sub=!on?"Watching everywhere: you're signed in but not taking games, and live challenges are declined."
-    :taking.length?`<span>Taking games on ${taking.map(c=>esc(c.label)).join(", ")}</span>${signed.length>taking.length?` · <span>watching on ${signed.filter(c=>!taking.includes(c)).map(c=>esc(c.label)).join(", ")}</span>`:""}${live.length<taking.length?` · <span>${taking.length-live.length} not signed in yet</span>`:""}`
+    :taking.length?`<span>Taking games on ${esc(srvList(taking.map(c=>c.label)))}</span>${signed.length>taking.length?` · <span>watching on ${esc(srvList(signed.filter(c=>!taking.includes(c)).map(c=>c.label)))}</span>`:""}${live.length<taking.length?` · <span>${taking.length-live.length} not signed in yet</span>`:""}`
     :"No servers chosen for games: tick the ones you want below.";
   const dec=(S.status.declined||[]).filter(d=>Date.now()-d.at<86400000);
   return `<div class="card" id="activecard"><button class="b ${on?"pri":""}" data-actsw="1" style="width:100%;min-height:56px;font-size:18px;display:flex;justify-content:center;gap:10px;align-items:center">
@@ -830,7 +874,7 @@ function activeCard(){
     <details style="margin-top:6px"${S.accOpen?" open":""} ontoggle="S.accOpen=this.open"><summary class="sub" style="cursor:pointer">Take games on…</summary>
       <div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:6px">${srvs.map(c=>`<label class="f" style="flex-direction:row;gap:6px;align-items:center;margin:0"><input type="checkbox" data-acc="${esc(c.key)}" ${!acc||acc.has(c.key)?"checked":""} style="width:auto"> ${esc(c.label)}${c.mode==="watch"?' <span class="sub">(signed out)</span>':""}</label>`).join("")}</div>
       <div class="sub" style="margin-top:4px">Active takes games on the ticked servers and watches on the rest. Correspondence invitations always come through.</div></details>
-    ${dec.length?`<div class="sub" style="margin-top:6px">Declined while watching: ${dec.slice(0,3).map(d=>`${esc(d.from)} on ${esc(LABEL[d.server]||d.server)}`).join(", ")}${dec.length>3?` and ${dec.length-3} more`:""}</div>`:""}</div>`;
+    ${dec.length?`<div class="sub" style="margin-top:6px"><span>Declined while watching:</span> ${listJoin(dec.slice(0,3).map(d=>`<span>${esc(d.from)} on ${esc(LABEL[d.server]||d.server)}</span>`))}${dec.length>3?` <span>and ${dec.length-3} more</span>`:""}</div>`:""}</div>`;
 }
 async function setTaking(body,msg){
   toast(msg+"…","wait",0);
@@ -871,12 +915,14 @@ function copyCard(){
     <label class="f" style="margin-top:6px">Copy code<input id="cpcode" autocomplete="off" spellcheck="false" placeholder="https://…/api/copy/…#k=…"></label>
     <div class="actions">${app?`<button class="b pri" id="cpscan">Scan code</button>`:""}<button class="b${app?"":" pri"}" id="cprecv">Receive</button></div><div class="sub" id="cpres"></div></div></div>`;
 }
+/** What a copy code holds or brought ("OGS、KGS、OGS sign-in"), in the page's language. */
+const copiedList=r=>listJoin([...(r.servers||[]).map(s=>srvName(LABEL[s]||s.toUpperCase())),...(r.ogs_oauth?[tr("OGS sign-in")]:[])])||tr("no logins");
 function bindCopy(){
   const st=$("#cpstart"), rv=$("#cprecv"), sc=$("#cpscan");
   if(st) st.onclick=async()=>{ st.disabled=true; st.textContent="Making the code…"; toast("Making a copy code…","wait",0);
     try{ const r=await (await fetch("/api/copy/start",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
       if(!r.ok) throw new Error(r.error||"failed");
-      const what=(r.servers.length?r.servers.map(s=>s.toUpperCase()).join(", "):"no logins")+(r.ogs_oauth?" + OGS sign-in":"");
+      const what=copiedList(r);
       $("#cpout").innerHTML=`<div class="qr"><div style="width:180px;height:180px;flex:none;background:#fff;border-radius:8px;overflow:hidden">${r.svg.replace("<svg",'<svg width="180" height="180"')}</div>
         <div class="sub">Scan it in the ConnorGo app. Contains: ${esc(what)} and settings. <b>Only scan it with your own device.</b><br><span id="cptime"></span></div></div>
         <div class="actions"><button class="b" id="cpcopy">Copy code as text</button></div>`;
@@ -893,7 +939,7 @@ function bindCopy(){
     try{ const r=await (await fetch("/api/copy/receive",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})})).json();
       if(!r.ok) throw new Error(r.error||"failed");
       $("#cpcode").value=""; toast(`Copied ✓ ${r.servers.length} login${r.servers.length===1?"":"s"}`,"ok",5000);
-      $("#cpres").textContent=`Copied: ${r.servers.map(s=>s.toUpperCase()).join(", ")||"no logins"}${r.ogs_oauth?" + OGS sign-in":""}${r.settings?" and settings":""}. Signing in now.`; }
+      $("#cpres").textContent=r.settings?`Copied: ${copiedList(r)} and settings. Signing in now.`:`Copied: ${copiedList(r)}. Signing in now.`; }
     catch(x){ toast("Not copied: "+x.message,"bad",9000); $("#cpres").textContent="Not copied: "+x.message; }
     rv.disabled=false; rv.textContent="Receive"; };
   if(rv) rv.onclick=()=>receive($("#cpcode").value);
@@ -913,7 +959,7 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   const mai=$("#maich"); if(mai) mai.onclick=()=>aiChooser(null);
   const mh=$("#mehid"); if(mh) mh.onclick=()=>{ S.meHidden=!S.meHidden; renderProfile(); };
   document.querySelectorAll("#v-profile [data-save]").forEach(b=>b.onclick=()=>saveLogin(b.dataset.save,false,b));
-  document.querySelectorAll("#v-profile [data-del]").forEach(b=>b.onclick=()=>{ if(confirm("Remove the saved "+LABEL[b.dataset.del]+" login?")) saveLogin(b.dataset.del,true,b); });
+  document.querySelectorAll("#v-profile [data-del]").forEach(b=>b.onclick=()=>{ if(confirm(`Remove the saved ${LABEL[b.dataset.del]} login?`)) saveLogin(b.dataset.del,true,b); });
   bindAltLogins();
   bindLook(); bindNotify(); bindFriends(); bindProfile();
   const s=$("#msnd"); if(s) s.onclick=()=>{ SND.on=!SND.on; try{localStorage.setItem("cg_snd",SND.on?"1":"0")}catch(e){} sndButton(); s.classList.toggle("on",SND.on); s.setAttribute("aria-checked",SND.on); if(SND.on){ sndCtx(); play("stone"); } };
@@ -933,8 +979,9 @@ function gamesTabs(){
 }
 function bindGamesTabs(el){ el.querySelectorAll("[data-gt]").forEach(b=>b.onclick=()=>{ S.gtab=b.dataset.gt; if(S.gtab==="done") S.histStale=true; renderGames(); }); }
 function fmtWhen(s){ if(!s) return ""; const d=new Date(s.replace(" ","T")); if(isNaN(d)) return s;
-  const today=new Date(); const same=d.toDateString()===today.toDateString();
-  return same? "today "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}) : d.toLocaleDateString([], {month:"short",day:"numeric",year:d.getFullYear()===today.getFullYear()?undefined:"numeric"})+" "+d.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}); }
+  const today=new Date(); const same=d.toDateString()===today.toDateString(), loc=I18N.lang==="en"?[]:I18N.lang;
+  const tm=d.toLocaleTimeString(loc, {hour:"numeric",minute:"2-digit"});
+  return same? `today ${tm}` : d.toLocaleDateString(loc, {month:"short",day:"numeric",year:d.getFullYear()===today.getFullYear()?undefined:"numeric"})+" "+tm; }
 async function loadHistory(loud){
   S.histLoading=true; if(S.gtab==="done"&&S.tab==="games"&&!S.game) renderGames();
   try{ const d = loud ? await submit("Loading finished games","history",{},"Finished games loaded ✓") : await call("history"); S.hist=d; S.histFailed=null; }
@@ -943,14 +990,14 @@ async function loadHistory(loud){
 }
 function renderHistory(el){
   const d=S.hist; let h=gamesTabs();
-  h+=`<div class="row" style="margin-bottom:6px"><div class="grow sub">${d?d.games.length+" finished game"+(d.games.length===1?"":"s"):S.histLoading?"Loading…":""}</div><button class="b" id="hrefresh">Refresh</button></div>`;
-  if(d && Object.keys(d.errors||{}).length) h+=`<div class="card sub">Couldn't reach ${Object.keys(d.errors).map(k=>LABEL[k]||k).join(", ")} — showing what ConnorGo logged instead.</div>`;
-  if(!d){ h+=`<div class="empty">${S.histLoading?"Loading your finished games…":S.histFailed?"Couldn't load your finished games ("+esc(S.histFailed)+"). Tap Refresh to try again.":"No finished games loaded."}</div>`; }
+  h+=`<div class="row" style="margin-bottom:6px"><div class="grow sub">${d?(d.games.length===1?"1 finished game":`${d.games.length} finished games`):S.histLoading?"Loading…":""}</div><button class="b" id="hrefresh">Refresh</button></div>`;
+  if(d && Object.keys(d.errors||{}).length) h+=`<div class="card sub">Couldn't reach ${esc(srvList(Object.keys(d.errors).map(k=>LABEL[k]||k)))} — showing what ConnorGo logged instead.</div>`;
+  if(!d){ h+=`<div class="empty">${S.histLoading?"Loading your finished games…":S.histFailed?`Couldn't load your finished games (${esc(tr(S.histFailed))}). Tap Refresh to try again.`:"No finished games loaded."}</div>`; }
   else if(!d.games.length) h+=`<div class="empty">No finished games yet.</div>`;
   else for(const g of d.games){
     const pill = g.result==="won"?`<span class="pill ok">Won</span>`:g.result==="lost"?`<span class="pill bad">Lost</span>`:`<span class="pill">Ended</span>`;
     h+=`<div class="card row" data-hs="${g.server}" data-hg="${esc(g.id)}"><div class="grow"><div><span class="dot ${g.color==="white"?"w":"k"}"></span><b>${esc(g.opponent||"?")}</b> <span class="sub">${esc(g.opponent_rank||"")}</span></div>
-      <div class="sub">${esc(LABEL[g.server]||g.server)} · ${esc(g.size||"")}${g.outcome?" · "+esc(g.outcome):""}${g.ranked?" · ranked":""} · ${esc(fmtWhen(g.ended))}</div></div>${pill}</div>`;
+      <div class="sub">${esc(LABEL[g.server]||g.server)} · ${esc(g.size||"")}${g.outcome?" · "+esc(outcomeWord(g.outcome)):""}${g.ranked?" · ranked":""} · ${esc(fmtWhen(g.ended))}</div></div>${pill}</div>`;
   }
   el.innerHTML=h; bindGamesTabs(el);
   $("#hrefresh").onclick=()=>loadHistory(true);
@@ -995,7 +1042,7 @@ function playCaps(k){ return S.status?.servers?.[k]?.play_caps||null; }
 function formHTML(prefix,k){
   const c=k?playCaps(k):null;
   const more=c?`<details class="more" id="${prefix}more"><summary>More options</summary><div class="grid2">
-    ${c.handicap?`<label class="f">Handicap<select id="${prefix}handicap">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?n+" stones":"None"}</option>`).join("")}</select></label>`:""}
+    ${c.handicap?`<label class="f">Handicap<select id="${prefix}handicap">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?`${n} stones`:"None"}</option>`).join("")}</select></label>`:""}
     ${c.komi?`<label class="f">Komi<input id="${prefix}komi" type="number" step="0.5" min="-100" max="100" placeholder="6.5"></label>`:""}
     ${c.rules?`<label class="f">Rules<select id="${prefix}rules">${c.rules.map(r=>`<option value="${r}">${({japanese:"Japanese",chinese:"Chinese",aga:"AGA",new_zealand:"New Zealand"})[r]||r}</option>`).join("")}</select></label>`:""}
     ${c.custom_time?`<label class="f">Main time (min)<input id="${prefix}main" type="number" min="0" max="600" placeholder="as Time"></label>
@@ -1005,7 +1052,7 @@ function formHTML(prefix,k){
     ${c.private?`<label class="sub"><input type="checkbox" id="${prefix}private"> Private (not listed; private games can't be ranked)</label>`:""}
     ${c.choose?`<label class="sub"><input type="checkbox" id="${prefix}choose"> Let me choose who plays (otherwise the first to answer starts)</label>`:""}
     ${c.ranked_19_only?`<div class="sub">Ranked needs 19×19 and at most 6 handicap stones; otherwise the game is posted as free.</div>`:""}
-    ${c.ranked_sizes?`<div class="sub">Ranked needs ${c.ranked_sizes.map(n=>n+"×"+n).join(", ")} and isn't possible for private games; otherwise the game is free.</div>`:""}
+    ${c.ranked_sizes?`<div class="sub">Ranked needs ${listJoin(c.ranked_sizes.map(n=>n+"×"+n))} and isn't possible for private games; otherwise the game is free.</div>`:""}
     </details>`:"";
   return `<div class="grid2">
     <label class="f">Board<select id="${prefix}size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
@@ -1055,7 +1102,7 @@ const PULL=new Set(["igs","dgs","tygem"]);   // servers whose open-game list is 
 function renderPlay(){
   const el=$("#v-play"), k=S.srv, l=LABEL[k];
   let top="";
-  if(k==="ogs"||k==="kgs") top=`<div id="invites"></div><div id="answers"></div><div class="card" id="np"><b>Post an open game</b><div class="sub" style="margin-bottom:8px">Anyone on ${l} can accept it${playCaps(k)?.invite?", or invite one player under More options":""}.${k==="kgs"?" Your KGS games are live: keep this page open while you wait.":""}</div>${formHTML("s_",k)}
+  if(k==="ogs"||k==="kgs") top=`<div id="invites"></div><div id="answers"></div><div class="card" id="np"><b>Post an open game</b><div class="sub" style="margin-bottom:8px"><span>${playCaps(k)?.invite?`Anyone on ${l} can accept it, or invite one player under More options.`:`Anyone on ${l} can accept it.`}</span>${k==="kgs"?" <span>Your KGS games are live: keep this page open while you wait.</span>":""}</div>${formHTML("s_",k)}
       <div class="actions"><button class="b pri" id="post">Post game</button></div></div>${playCaps(k)?.automatch?automatchHTML(k):""}`;
   else if(k==="fox") top=`<div class="card"><b>Automatch on Fox</b><div class="sub" style="margin-bottom:8px">Fox pairs you with someone near your rank (Chinese rules). The match is accepted automatically. Keep this page open while it searches — and don't have the Fox app open at the same time, or Fox will sign one of them out.</div>
       <div class="grid2"><label class="f">Board<select id="s_size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
@@ -1067,7 +1114,7 @@ function renderPlay(){
       <label class="f">Main time (min)<input id="fi_main" type="number" min="0" max="120" value="5"></label>
       <label class="f">Byo-yomi (s × periods)<span class="row" style="gap:4px"><input id="fi_byo" type="number" min="10" max="120" value="30" style="width:50%"><input id="fi_per" type="number" min="1" max="10" value="3" style="width:50%"></span></label>
       <label class="f">Your colour<select id="fi_color"><option value="automatic">Random</option><option value="black">Black</option><option value="white">White</option></select></label>
-      <label class="f">Handicap<select id="fi_hc">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?n+" stones":"None"}</option>`).join("")}</select></label></div>
+      <label class="f">Handicap<select id="fi_hc">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?`${n} stones`:"None"}</option>`).join("")}</select></label></div>
       <div class="actions"><button class="b pri" id="finv">Send invitation</button></div></div>`;
   else if(k==="playgo") top=`<div class="card"><b>Automatch on PlayGo</b><div class="sub" style="margin-bottom:8px">PlayGo pairs you with someone near your rank. Keep this page open while it searches.</div>
       <div class="grid2"><label class="f">Board<select id="s_size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
@@ -1079,7 +1126,7 @@ function renderPlay(){
       <label class="f">Main time (min)<input id="fi_main" type="number" min="1" max="120" value="5"></label>
       <label class="f">Added per move (s)<input id="fi_inc" type="number" min="0" max="120" value="20"></label>
       <label class="f">Your colour<select id="fi_color"><option value="automatic">Random</option><option value="black">Black</option><option value="white">White</option></select></label>
-      <label class="f">Handicap<select id="fi_hc">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?n+" stones":"None"}</option>`).join("")}</select></label></div>
+      <label class="f">Handicap<select id="fi_hc">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?`${n} stones`:"None"}</option>`).join("")}</select></label></div>
       <div class="actions"><button class="b pri" id="finv">Send challenge</button></div></div>`;
   else if(k==="littlegolem") top=`<div id="invites"></div><div class="card"><b>Invite a player on Little Golem</b><div class="sub" style="margin-bottom:8px">Turn-based: each move has days, not minutes. Little Golem counts the game itself after two passes, with every stone on the board counted as alive, so capture dead stones before you pass.</div>
       <div class="grid2"><label class="f">Their Little Golem name<input id="lg_opp" autocomplete="off" autocapitalize="off"></label>
@@ -1106,16 +1153,16 @@ function renderPlay(){
       <div id="seeklist"></div>`;
   if($("#fs")) $("#fs").value=playFilter.size;
   if($("#post")) $("#post").onclick=()=>(k==="playgo"||k==="fox")
-      ? submit("Starting search","create_seek",{size:+$("#s_size").value,time:$("#s_time").value},"Searching ✓ — the game opens in My games when "+l+" finds someone").catch(()=>{})
+      ? submit("Starting search","create_seek",{size:+$("#s_size").value,time:$("#s_time").value},`Searching ✓ — the game opens in My games when ${LABEL[k]} finds someone`).catch(()=>{})
       : (()=>{ const v=formVals("s_");
           return submit(k==="igs"?"Marking you as looking":v.opponent?"Sending invitation":"Posting game","create_seek",v,
             k==="igs"?"You're up ✓ — challenges will show at the top":v.opponent?`Invitation sent ✓ — the game starts when ${v.opponent} accepts`:"Game posted ✓ — waiting for an opponent"); })()
           .then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{});
   if($("#lginv")) $("#lginv").onclick=()=>{ const opp=$("#lg_opp").value.trim(); if(!opp){ toast("Enter their Little Golem name","bad",4000); return; }
-      submit("Inviting "+opp,"create_seek",{opponent:opp,size:+$("#lg_size").value,color:$("#lg_color").value,rated:$("#lg_rated").checked,message:$("#lg_msg").value.trim()},
+      submit(`Inviting ${opp}`,"create_seek",{opponent:opp,size:+$("#lg_size").value,color:$("#lg_color").value,rated:$("#lg_rated").checked,message:$("#lg_msg").value.trim()},
         `Invitation sent ✓ — the game appears in My games once ${opp} accepts`).catch(()=>{}); };
   if($("#pkopen")) $("#pkopen").onclick=()=>{ const opp=$("#pk_opp").value.trim();
-      submit(opp?"Opening a table and inviting "+opp:"Opening a table","create_seek",{size:+$("#pk_size").value,main_time:+$("#pk_main").value*60,byo_minutes:+$("#pk_byo").value,rated:$("#pk_rated").checked,opponent:opp||undefined},
+      submit(opp?`Opening a table and inviting ${opp}`:"Opening a table","create_seek",{size:+$("#pk_size").value,main_time:+$("#pk_main").value*60,byo_minutes:+$("#pk_byo").value,rated:$("#pk_rated").checked,opponent:opp||undefined},
         opp?`Table open ✓ — ${opp} is invited; the game opens when they sit down`:"Table open ✓ — waiting for an opponent").catch(()=>{}); };
   if($("#finv")) $("#finv").onclick=()=>{ const opp=$("#fi_opp").value.trim(); if(!opp){ toast(`Enter their ${l} name`,"bad",4000); return; }
       const v={opponent:opp,size:+$("#fi_size").value,main_time:Math.round(+($("#fi_main").value||5)*60),color:$("#fi_color").value,handicap:+$("#fi_hc").value};
@@ -1150,11 +1197,16 @@ function renderAnswers(){
   box.querySelectorAll("[data-dec]").forEach(b=>b.onclick=()=>{ b.disabled=true; submit("Declining","answer_decline",{name:b.dataset.dec},"Declined ✓").catch(()=>{ b.disabled=false; }); });
 }
 /* game invitations from other players */
+/** A server's "19x19 game, ranked, 10m + 5x30s" line: each comma-separated part as its own piece (times through tTime). */
+function partsText(t){
+  t=String(t||""); const all=tr(t); if(all!==t||I18N.lang==="en") return all;
+  return listJoin(t.split(", ").map(p=>{ const v=tr(p); return v!==p?v:tTime(p); }));
+}
 function renderInvites(){
   const box=$("#invites"); if(!box) return; const k=S.srv;
   const list=(S.invites||[]).filter(i=>i.server===k);
   if(!list.length){ box.innerHTML=""; return; }
-  box.innerHTML=list.map((i,n)=>`<div class="card"><b>${esc(i.from)} invites you to play</b><div class="sub">${esc(i.text||"")}</div>
+  box.innerHTML=list.map((i,n)=>`<div class="card"><b>${esc(i.from)} invites you to play</b><div class="sub">${esc(partsText(i.text))}</div>
     <div class="actions"><button class="b pri" data-inv="${n}">Accept</button><button class="b" data-ign="${n}">Ignore</button></div></div>`).join("");
   const drop=i=>{ S.invites=S.invites.filter(x=>x!==i); renderInvites(); };
   box.querySelectorAll("[data-inv]").forEach(b=>b.onclick=async()=>{ const i=list[+b.dataset.inv]; b.disabled=true;
@@ -1194,7 +1246,7 @@ function wireAutomatch(k){
     const o = k==="ogs" ? {sizes:[...document.querySelectorAll(".am_sz:checked")].map(x=>x.value),speeds:sp,rank_range:+$("#am_rr").value,handicap:$("#am_hc").value==="1"}
       : {rank:$("#am_rank").value,max_handicap:+$("#am_hc").value,speeds:sp,ranked:$("#am_rk").checked,free:$("#am_fr").checked,robots:$("#am_bot").checked};
     try{ localStorage.setItem("cg_am_"+k,JSON.stringify(o)); }catch(e){}
-    submit("Starting automatch","automatch_start",o,"Searching ✓ — the game opens here when "+LABEL[k]+" finds someone").catch(()=>{});
+    submit("Starting automatch","automatch_start",o,`Searching ✓ — the game opens here when ${LABEL[k]} finds someone`).catch(()=>{});
   };
 }
 async function pullSeeks(loud){
@@ -1233,7 +1285,7 @@ function renderSeeks(){
     else if(s.request) btn=`<button class="b pri" data-acc="${esc(s.id)}">Accept</button><button class="b" data-cancel="${esc(s.id)}">Decline</button>`;
     else if(s.player) btn=`<button class="b pri" data-acc="${esc(s.id)}">Challenge</button>`;
     else btn=`<button class="b pri" data-acc="${esc(s.id)}" ${can?"":"disabled"}>${k==="dgs"?"Join":k==="playok"?"Sit down":"Accept"}</button>`;
-    const sub = (s.player||s.id==="looking") ? `${esc(s.time)}` : s.request ? `${esc(s.size)}` : `${esc(s.size)} · ${esc(SPEED_WORD[s.speed]||s.speed)} · ${esc(s.time==="none"?"No time limit":s.time)}${s.rules?" · "+esc(RULES_WORD[String(s.rules).toLowerCase()]||s.rules):""}${s.handicap>0?" · H"+s.handicap:""}${s.name?" · "+esc(s.name):""}`;
+    const sub = (s.player||s.id==="looking") ? `${esc(s.time)}` : s.request ? `${esc(s.size)}` : `${esc(s.size)} · ${esc(SPEED_WORD[s.speed]||s.speed)} · ${esc(s.time==="none"?"No time limit":tTime(s.time))}${s.rules?" · "+esc(RULES_WORD[String(s.rules).toLowerCase()]||s.rules):""}${s.handicap>0?" · H"+s.handicap:""}${s.name?" · "+esc(s.name):""}`;
     return `<div class="card row"><div class="grow"><div><b>${esc(s.user)}</b> <span class="sub">${esc(s.rank)}</span>${s.ranked&&!s.player&&!s.request?' <span class="pill">Ranked</span>':""}${s.request?(s.offer?' <span class="pill ok">game settings — accept?</span>':' <span class="pill ok">wants to play you</span>'):""}</div>
       <div class="sub">${sub}</div></div><div class="row" style="gap:6px">${btn}</div></div>`}).join("");
   box.querySelectorAll("[data-acc]").forEach(b=>b.onclick=async()=>{
@@ -1241,7 +1293,7 @@ function renderSeeks(){
     b.disabled=true; b.textContent="Sending…";
     const args=Object.assign(s.player&&$("#s_size")?formVals("s_"):{}, {challenge_id: isNaN(+id)?id:+id});
     try{ const d=await submit(s.player?"Sending challenge":s.request?"Accepting":"Joining game","accept_seek",args,
-          s.player?"Challenge sent ✓ — waiting for "+s.user:"Game accepted ✓");
+          s.player?`Challenge sent ✓ — waiting for ${s.user}`:"Game accepted ✓");
          if(d&&d.game_id) openGame(k,d.game_id); else b.textContent=s.player?"Sent ✓":"Done ✓"; }
     catch(e){ b.disabled=false; b.textContent=lbl; }
   });
@@ -1293,7 +1345,7 @@ function renderBots(){
     <label class="f" style="margin-bottom:8px">Bot<select id="bot">${opts}</select></label>${formHTML("b_")}
     <div class="actions"><button class="b pri" id="chal" ${bots.length?"":"disabled"}>Challenge</button></div><div class="sub" id="botinfo"></div></div>`;
   if(prev) $("#bot").value=prev;
-  const info=()=>{const b=bots.find(x=>x.id==$("#bot").value); $("#botinfo").textContent=b&&b.sizes?("Board sizes: "+b.sizes.join(", ")):""};
+  const info=()=>{const b=bots.find(x=>x.id==$("#bot").value); $("#botinfo").textContent=b&&b.sizes?("Board sizes: "+listJoin(b.sizes)):""};
   $("#bot").onchange=info; info();
   $("#chal").onclick=async()=>{
     const v=formVals("b_"); v.bot_id=+$("#bot").value;
@@ -1333,7 +1385,7 @@ function renderWatch(){
     if($("#wbots")){ $("#wbots").value=W.hide_bots?"1":"0"; $("#wbots").onchange=e=>{W.hide_bots=e.target.value==="1"; W.from=0; loadWatch(true)}; }
     $("#wref").onclick=()=>{W.from=0; loadWatch(true)};
     if($("#wgo")) $("#wgo").onclick=()=>{ if(k==="playgo"){ const pm=$("#wid").value.trim().match(/([0-9a-f]{8,})\/?$/i); if(!pm){toast("Paste a PlayGo game link or ID","bad");return} openGame(k,pm[1].toLowerCase()); return; }
-      const m=$("#wid").value.match(/(\d{1,})/); if(!m){toast("Enter a game number"+(k==="ogs"?" or an OGS game link":""),"bad");return} openGame(k,+m[1]); };
+      const m=$("#wid").value.match(/(\d{1,})/); if(!m){toast(k==="ogs"?"Enter a game number or an OGS game link":"Enter a game number","bad");return} openGame(k,+m[1]); };
     if(!all && srvState(k)[0]==="off"){ $("#wl").innerHTML=k==="kgs"&&!(S.saved||{}).kgs?.username?kgsWatchCard():`<div class="empty">${LABEL[k]} isn't connected.</div>`; return; }
     loadWatch(true);
   } else drawWatch();
@@ -1454,7 +1506,7 @@ function stars(n){ if(n===19)return[3,9,15]; if(n===13)return[3,6,9]; if(n===9)r
 
 function renderGame(){
   const g=S.game; if(!g||g.loading) return;
-  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(RULES_WORD[String(g.rules).toLowerCase()]||g.rules):""}${g.komi!=null?" · komi "+esc(g.komi):""}${g.time?" · "+esc(g.time):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""}${myActive(g)?"":` · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""} · <a href="#" id="gai" style="color:var(--accent)">Analyze with AI</a> · <a href="#" id="gpic" style="color:var(--accent)">Picture</a>`}`;
+  $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(RULES_WORD[String(g.rules).toLowerCase()]||g.rules):""}${g.komi!=null?" · "+esc(trT("komi {0}",g.komi)):""}${g.time?" · "+esc(tTime(g.time)):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""}${myActive(g)?"":` · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""} · <a href="#" id="gai" style="color:var(--accent)">Analyze with AI</a> · <a href="#" id="gpic" style="color:var(--accent)">Picture</a>`}`;
   $("#grev").hidden=myActive(g);
   if($("#gai")) $("#gai").onclick=e=>{ e.preventDefault(); if(S.game&&!S.game.loading&&!myActive(S.game)) aiAnalyze(gameAiSrc(S.game)); };
   if($("#gpic")) $("#gpic").onclick=e=>{ e.preventDefault(); const sv=document.querySelector("#boardwrap svg"); saveBoardPicture(sv,`${(LABEL[g.server]||g.server).replace(/[^A-Za-z0-9]+/g,"")}-${g.id}-move${(g.moves||[]).length}.png`,"save"); };
@@ -1525,7 +1577,7 @@ function boardTap(ev,pad,c){
   if(x<0||y<0||x>=g.width||y>=g.height) return;
   if(g.phase==="stone removal" && g.me && g.can_mark){
     if(!g._st.b[y][x]){ toast("Tap a stone to mark it dead or alive","wait"); return; }
-    gsubmit("Marking "+coord(g,x,y),"mark_dead",{x,y},"Marked "+coord(g,x,y)+" ✓").catch(()=>{}); return;
+    gsubmit(`Marking ${coord(g,x,y)}`,"mark_dead",{x,y},`Marked ${coord(g,x,y)} ✓`).catch(()=>{}); return;
   }
   if(g.setup_handicap && g.me==="black"){
     const hs=S.hsel=(S.hsel&&S.hsel.gid===g.id)?S.hsel:Object.assign([], {gid:g.id});
@@ -1539,11 +1591,11 @@ function boardTap(ev,pad,c){
   S.sel=[x,y]; renderGame();
 }
 async function playMove(x,y){
-  const g=S.game; const label = x<0?"Passing":"Playing "+coord(g,x,y);
+  const g=S.game; const label = x<0?"Passing":`Playing ${coord(g,x,y)}`;
   if(S.pending) clearTimeout(S.pending.t);
   const mine={x,y}; S.pending=mine;
-  mine.t=setTimeout(()=>{ if(S.pending===mine){ toast("No confirmation from "+LABEL[g.server]+" yet — check the board","bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000);
-  try{ await gsubmit(label,"move",{x,y}, label+" — sent, waiting for "+LABEL[g.server]+"…"); }
+  mine.t=setTimeout(()=>{ if(S.pending===mine){ toast(`No confirmation from ${LABEL[g.server]} yet — check the board`,"bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000);
+  try{ await gsubmit(label,"move",{x,y}, x<0?`Pass sent, waiting for ${LABEL[g.server]}…`:`Playing ${coord(g,x,y)} — sent, waiting for ${LABEL[g.server]}…`); }
   catch(e){ if(S.pending===mine){clearTimeout(mine.t);S.pending=null;} }
 }
 function renderActions(){
@@ -1574,7 +1626,7 @@ function renderActions(){
           : `<button class="b" id="a-pause" ${cl.pauses_left===0?"disabled":""}>Pause${cl.pauses_left!=null?` (${cl.pauses_left} left)`:""}</button>`; }
       if(caps.cancel && g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
       h+=`<button class="b quiet" id="a-res" style="grid-column:1/-1">Resign…</button>`;
-    } else stt.innerHTML=`Watching live · move ${g.moves.length}`+(g.clock&&g.clock.to_move?` · ${g.clock.to_move==="black"?esc(g.black.name):esc(g.white.name)} to play`:"");
+    } else stt.innerHTML=`<span>Watching live</span> · <span>move ${g.moves.length}</span>`+(g.clock&&g.clock.to_move?` · <span>${g.clock.to_move==="black"?esc(g.black.name):esc(g.white.name)} to play</span>`:"");
   } else if(g.phase==="stone removal" && g.server==="playok"){
     const pc=g.pok_count;
     stt.innerHTML=`<b>Counting.</b> Dead stones are marked ✕. `+(!g.me?"":pc==="mark"?`Your turn: tap your opponent's dead groups, then <b>Done</b>. <b>Keep playing</b> goes back to the game.`
@@ -1606,7 +1658,7 @@ function renderActions(){
   on("a-pause",()=>gsubmit("Pausing the clock","pause",{},"Clock paused ✓").catch(()=>{}));
   on("a-resume",()=>gsubmit("Resuming the clock","resume",{},"Clock running again ✓").catch(()=>{}));
   on("a-cancel",()=>{ if(confirm("Cancel this game? It ends with no result (only possible near the start).")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
-  on("a-fc",()=>{ if(confirm("Force a count? "+LABEL[g.server]+" has judged the game decided: it ends now and the board is scored automatically.")) gsubmit("Forcing a count","force_count",{},"Count forced ✓").catch(()=>{}); });
+  on("a-fc",()=>{ if(confirm(`Force a count? ${LABEL[g.server]} has judged the game decided: it ends now and the board is scored automatically.`)) gsubmit("Forcing a count","force_count",{},"Count forced ✓").catch(()=>{}); });
   on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
   renderUndo(); renderDraw(); renderCount(); renderEmotes(); renderChat();
 }
@@ -1645,7 +1697,7 @@ function gameSgf(g){
 /* ---------- saving a game record: a file where you pick, or the share sheet ---------- */
 async function saveText(name, text, how){
   const mime="application/x-go-sgf";
-  toast(how==="share"?"Getting it ready to share…":"Saving "+name+"…","wait",0);
+  toast(how==="share"?"Getting it ready to share…":`Saving ${name}…`,"wait",0);
   try{
     if(how==="share"){
       if(window.ConnorGoShareFile){ await window.ConnorGoShareFile(name,text,mime); toast("Pick where to send it ✓","ok"); return; }
@@ -1653,9 +1705,9 @@ async function saveText(name, text, how){
       if(navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file],title:name}); toast("Shared ✓","ok"); return; }
       how="save";
     }
-    if(window.ConnorGoSaveFile){ await window.ConnorGoSaveFile(name,text); toast("Saved "+name+" ✓","ok",5000); return; }
+    if(window.ConnorGoSaveFile){ await window.ConnorGoSaveFile(name,text); toast(`Saved ${name} ✓`,"ok",5000); return; }
     const blob=new Blob([text],{type:mime}), a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); toast("Saved "+name+" (your downloads) ✓","ok",5000);
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); toast(`Saved ${name} (your downloads) ✓`,"ok",5000);
   }catch(e){
     if(e&&(e.name==="AbortError"||e.code==="CANCELLED"||/not saved|cancel/i.test(e.message||""))){ toast("Not saved","wait",3000); return; }
     try{ await navigator.clipboard.writeText(text); toast("Couldn't save a file, so the SGF is copied: paste it anywhere ✓","ok",7000); }
@@ -1715,7 +1767,8 @@ function estimateScore(b0,W,H,caps,komi,rules){
   const B=area?stones[1]+terr[1]:terr[1]+deadOf[2]+(caps[1]||0), Wt=(area?stones[2]+terr[2]:terr[2]+deadOf[1]+(caps[2]||0))+k;
   return {own,dead,B,W:Wt,lead:B-Wt,area,komi:k,terr,deadOf};
 }
-const scoreText=e=>`${e.lead>0?"Black":"White"} ahead by ${Math.abs(e.lead).toFixed(1)} (estimate, ${e.area?"area":"territory"} scoring: ${e.B.toFixed(1)} to ${e.W.toFixed(1)} with komi ${e.komi})`;
+const scoreText=e=>e.area?`${e.lead>0?"Black":"White"} ahead by ${Math.abs(e.lead).toFixed(1)} (estimate, area scoring: ${e.B.toFixed(1)} to ${e.W.toFixed(1)} with komi ${e.komi})`
+  :`${e.lead>0?"Black":"White"} ahead by ${Math.abs(e.lead).toFixed(1)} (estimate, territory scoring: ${e.B.toFixed(1)} to ${e.W.toFixed(1)} with komi ${e.komi})`;
 
 /* ---------- AI analysis: hand the game to whatever the person uses (their choice, remembered on this device) ---------- */
 const AI_SITES={
@@ -1791,7 +1844,10 @@ function newReview(o){
     black:{name:"Black",rank:""}, white:{name:"White",rank:""}, initial:{black:[],white:[]}, firstColor:1,
     root:{ch:[],mk:{},cm:""}, path:[], src:null},o);
 }
-function rvTitle(rv){ const s=x=>String(x||"?").slice(0,12); return rv.title||`${s(rv.black.name)} – ${s(rv.white.name)}`; }
+/** A player's name in a review; the stand-ins the page writes itself ("Black", "You") show in the page's language. */
+const PNAMES=new Set(["Black","White","You","Friend","Practice bot"]);
+const pName=n=>PNAMES.has(n)?tr(n):n;
+function rvTitle(rv){ const s=x=>String(pName(x)||"?").slice(0,12); return rv.title||`${s(rv.black.name)} – ${s(rv.white.name)}`; }
 function rvAdd(rv){
   RV.list.push(rv); RV.cur=rv.id;
   while(RV.list.length>12){ const old=RV.list.shift(); toast(`Closed the oldest review (${rvTitle(old)}) to make room`,"wait",5000); }
@@ -2031,12 +2087,12 @@ async function saveBoardPicture(svg,name,how){
 async function saveBinary(name,b64,mime,how){
   try{
     if(how==="share"&&window.ConnorGoShareFile){ await window.ConnorGoShareFile(name,"",mime,b64); toast("Pick where to send it ✓","ok"); return; }
-    if(window.ConnorGoSaveFile){ await window.ConnorGoSaveFile(name,"",b64,mime); toast("Saved "+name+" ✓","ok",5000); return; }
+    if(window.ConnorGoSaveFile){ await window.ConnorGoSaveFile(name,"",b64,mime); toast(`Saved ${name} ✓`,"ok",5000); return; }
     const bin=atob(b64), arr=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
     const file=new File([arr],name,{type:mime});
     if(how==="share"&&navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file],title:name}); toast("Shared ✓","ok"); return; }
     const a=document.createElement("a"); a.href=URL.createObjectURL(file); a.download=name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(()=>URL.revokeObjectURL(a.href),5000); toast("Saved "+name+" ✓","ok",5000);
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000); toast(`Saved ${name} ✓`,"ok",5000);
   }catch(e){ if(e&&(e.name==="AbortError"||e.code==="CANCELLED"||/not saved|cancel/i.test(e.message||""))) toast("Not saved","wait",3000); else toast("Couldn't save it: "+(e.message||e),"bad",6000); }
 }
 
@@ -2141,8 +2197,8 @@ function renderLocalGame(el,chips,rv){
   const L=rv.local, pos=rvPos(rv), node=pos.node||rv.root, c=rvToPlay(rv,node);
   const est=L.over&&!L.resigned?localScore(rv):null;
   const turn=L.over?esc(L.result):L.kind==="two"?`${c===1?"Black":"White"} to play`:c===L.me?`Your move (${c===1?"Black":"White"})`:L.kind==="bot"?"The bot is thinking…":`${esc((L.me===1?rv.white:rv.black).name)}'s move`;
-  el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><b>${esc(rv.black.name)} (B) – ${esc(rv.white.name)} (W)</b>
-      <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":(L.club?"Club game on Wi-Fi":"Wi-Fi game")+(netLinked(rv)?" · connected":" · reconnecting…")} · komi ${esc(rv.komi)} · move ${pos.n} · captures B ${pos.caps[1]} W ${pos.caps[2]}</div>
+  el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><b>${esc(pName(rv.black.name))} ${trT("(B)")} – ${esc(pName(rv.white.name))} ${trT("(W)")}</b>
+      <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":(L.club?"Club game on Wi-Fi":"Wi-Fi game")+(netLinked(rv)?" · connected":" · reconnecting…")} · <span>komi ${esc(rv.komi)}</span> · <span>move ${pos.n}</span> · <span>captures B ${pos.caps[1]} W ${pos.caps[2]}</span></div>
       <div style="margin-top:6px;font-weight:600">${turn}</div></div>
     <div id="rvboard">${rvBoardSvg(rv,pos,est)}</div>
     ${L.over&&L.club&&!L.reported?`<div class="card" style="padding:10px 12px;border-color:var(--accent)"><b>Who won?</b><div class="sub">For the club ladder: it counts once your opponent's app says the same.</div>
@@ -2546,7 +2602,7 @@ async function shareProfileDialog(){
   const code=myProfileCode();
   const msg=`${PROF.name} on ConnorGo: add me as a contact. In ConnorGo open Me → Contacts → Add a contact and paste this whole message.\n\n${code}`;
   const el=sheet("pfsh","Share my profile",`<b>Share my profile</b>
-    <div class="sub" style="margin:4px 0 8px">They get your name, your usernames on ${Object.keys(myIds()).map(k=>esc(LABEL[k]||k)).join(", ")||"no servers yet (save a login first)"} and your ranks.</div>
+    <div class="sub" style="margin:4px 0 8px">They get your name, your usernames on ${esc(srvList(Object.keys(myIds()).map(k=>LABEL[k]||k)))||"no servers yet (save a login first)"} and your ranks.</div>
     <div id="pfqr" class="qr"><div class="sub">Making a code to scan…</div></div>
     <div class="actions"><button class="b pri" id="pfsend">Send it…</button><button class="b" id="pfcopy">Copy</button><button class="b" id="pfx">Close</button></div>`);
   el.querySelector("#pfx").onclick=()=>el.remove();
@@ -2623,7 +2679,7 @@ function lobbyHtml(st,L){
   const me=st.me?.pid, host=L.role==="host", mem=L.members||[], mine=L.seeks.find(s=>s.pid===me), queued=L.queue.find(q=>q.pid===me);
   const games=(st.games||[]).filter(g=>!g.ended);
   return `<div class="card"><div class="row" style="gap:8px"><div class="grow"><b>${esc(L.title)}</b>${L.club?` <span class="pill">club: ${esc(L.club.name)}</span>`:""}
-      <div class="sub">${host?"You're hosting":"Hosted by "+esc(mem.find(m=>m.pid===L.host)?.name||"?")} · ${mem.length} here${host&&st.ip?` · address <b>${esc(st.ip)}:${esc(st.port)}</b>`:""}</div></div>
+      <div class="sub">${host?"You're hosting":`Hosted by ${esc(mem.find(m=>m.pid===L.host)?.name||"?")}`} · ${mem.length} here${host&&st.ip?` · address <b>${esc(st.ip)}:${esc(st.port)}</b>`:""}</div></div>
       <button class="b" id="lleave">Leave</button></div>
     ${games.length?games.map(g=>`<div class="sub" style="margin-top:6px">Your game: ${esc(g.blackName)} (B) vs ${esc(g.whiteName)} (W) · ${g.connected?"connected":"connecting…"} <button class="b" data-lopen="${esc(g.gid)}" style="min-height:32px;padding:2px 10px">Open</button></div>`).join(""):""}
     <div class="sect" style="margin-top:10px">Play</div>
@@ -2634,7 +2690,7 @@ function lobbyHtml(st,L){
     ${L.seeks.filter(s=>s.pid!==me).map(s=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="grow"><b>${esc(s.name)}</b> <span class="sub">${s.size}×${s.size} · ${s.color==="auto"?"either colour":"they play "+s.color}</span></div><button class="b" data-lacc="${esc(s.id)}" style="min-height:34px;padding:2px 12px">Accept</button></div>`).join("")}
     ${L.queue.length?`<div class="sub" style="margin-top:4px">${L.queue.length} looking for a match</div>`:""}
     <div class="sect" style="margin-top:10px">Chat</div>
-    <div id="lchat" data-noi18n style="max-height:220px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 8px">${(L.chat||[]).map(c=>`<div><b>${esc(c.name)}</b> <span class="sub">${new Date(c.at).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}</span><div style="white-space:pre-wrap;word-break:break-word">${esc(c.text)}</div></div>`).join("")||`<div class="sub">No messages yet.</div>`}</div>
+    <div id="lchat" data-noi18n style="max-height:220px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 8px">${(L.chat||[]).map(c=>`<div><b>${esc(c.name)}</b> <span class="sub">${new Date(c.at).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}</span><div style="white-space:pre-wrap;word-break:break-word">${esc(c.text)}</div></div>`).join("")||`<div class="sub">${esc(tr("No messages yet."))}</div>`}</div>
     <div class="row" style="gap:6px;margin-top:6px"><input id="lmsg" maxlength="300" placeholder="Message" style="flex:1" autocomplete="off"><button class="b pri" id="lsend">Send</button></div>
     <div class="sect" style="margin-top:10px">Here now</div>
     ${mem.map(m=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(m.name)} ${rkBadge(m.pid)}${m.pid===L.host?' <span class="sub">host</span>':""}${m.pid===me?' <span class="sub">you</span>':""}</b>
@@ -3006,7 +3062,7 @@ function sheet(id,label,html){
 function challengeDialog(k,name,pid){
   const corr=k==="littlegolem"||k==="dgs", times=k==="ogs"||k==="kgs"?[["live","Live (about 10 min each)"],["blitz","Blitz"],["correspondence","Correspondence"]]:k==="igs"||k==="tygem"?[["live","Live (10 min)"],["live_fast","Faster (5 min)"],["blitz","Blitz (1 min)"]]:[];
   const el=sheet("chdlg","Challenge",`<b>Challenge ${esc(name)} ${k==="wifi"?"on this Wi-Fi":"on "+esc(LABEL[k]||k)}</b>
-    <div class="sub" style="margin:4px 0 8px">${k==="wifi"?"They get it in ConnorGo straight away.":corr?"A turn-based game: days per move.":"A friendly (unrated) game. They get it in "+esc(LABEL[k]||k)+" and choose whether to accept."}</div>
+    <div class="sub" style="margin:4px 0 8px">${k==="wifi"?"They get it in ConnorGo straight away.":corr?"A turn-based game: days per move.":`A friendly (unrated) game. They get it in ${esc(LABEL[k]||k)} and choose whether to accept.`}</div>
     <div class="grid2"><label class="f">Board<select id="chsize">${[19,13,9].map(n=>`<option value="${n}">${n}×${n}</option>`).join("")}</select></label>
       <label class="f">You play<select id="chcolor">${k==="littlegolem"?"":`<option value="automatic">Either</option>`}<option value="black">Black</option><option value="white">White</option></select></label>
       ${times.length?`<label class="f">Time<select id="chtime">${times.map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select></label>`:""}</div>
@@ -3074,7 +3130,7 @@ function renderReviewInner(head){
   }
   rvLiveSub(rv);
   if(rv.src&&rv.src.mine&&rv.src.live){
-    el.innerHTML=chips+`<div class="card"><b>${esc(rv.black.name)} – ${esc(rv.white.name)}</b><div class="sub" style="margin:6px 0 10px">This is your own game and it's still going (move ${esc(rv.src.n??"")}). Its review, game record and AI analysis open when the game is over.</div>
+    el.innerHTML=chips+`<div class="card"><b>${esc(pName(rv.black.name))} – ${esc(pName(rv.white.name))}</b><div class="sub" style="margin:6px 0 10px">This is your own game and it's still going (move ${esc(rv.src.n??"")}). Its review, game record and AI analysis open when the game is over.</div>
       <div class="actions"><button class="b pri" id="rvback">Return to game</button></div></div>`;
     rvBind(null);
     $("#rvback").onclick=()=>{ rvUnsub(); const {server,id}=rv.src; openGame(server,id); };
@@ -3087,11 +3143,11 @@ function renderReviewInner(head){
     src.file?`From ${esc(src.file)}${src.sgfRE?" · result "+esc(src.sgfRE):""}`:"Your own board";
   const inMain=(()=>{ let n=rv.root; for(const i of rv.path){ n=n.ch[i]; if(!n||!n.main) return false; } return true; })();
   const kids=node.ch.length>1?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><span class="sub">Next:</span>${node.ch.map((c,i)=>`<button class="b" data-rvk="${i}" style="min-height:36px;padding:3px 10px">${String.fromCharCode(65+i)}${c.main?" · game":""}</button>`).join("")}</div>`:"";
-  el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><div class="row" style="gap:8px;align-items:flex-start"><div class="grow"><b>${esc(rv.black.name)}${rv.black.rank?` <span class="sub">${esc(rv.black.rank)}</span>`:""} (B) – ${esc(rv.white.name)}${rv.white.rank?` <span class="sub">${esc(rv.white.rank)}</span>`:""} (W)</b>
-      <div class="sub">${src.server?esc(LABEL[src.server]||src.server)+" · ":""}${live}${rv.komi!=null?" · komi "+esc(rv.komi):""}</div></div>
+  el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><div class="row" style="gap:8px;align-items:flex-start"><div class="grow"><b>${esc(pName(rv.black.name))}${rv.black.rank?` <span class="sub">${esc(rv.black.rank)}</span>`:""} ${trT("(B)")} – ${esc(pName(rv.white.name))}${rv.white.rank?` <span class="sub">${esc(rv.white.rank)}</span>`:""} ${trT("(W)")}</b>
+      <div class="sub">${src.server?esc(LABEL[src.server]||src.server)+" · ":""}${live}${rv.komi!=null?" · "+esc(trT("komi {0}",rv.komi)):""}</div></div>
       ${src.server?`<button class="b pri" id="rvback">Return to game</button>`:""}</div></div>
     <div id="rvboard">${rvBoardSvg(rv,pos,est)}</div>
-    <div class="sub" style="margin:6px 2px">Move ${pos.n}${inMain?"":" (variation)"} · ${toPlay===1?"Black":"White"} to play · captures B ${pos.caps[1]} W ${pos.caps[2]}${est?`<br><b style="color:var(--text)">${esc(scoreText(est))}</b>`:""}</div>
+    <div class="sub" style="margin:6px 2px"><span>Move ${pos.n}</span>${inMain?"":" "+trT("(variation)")} ·<span>${toPlay===1?"Black":"White"} to play</span> · <span>captures B ${pos.caps[1]} W ${pos.caps[2]}</span>${est?`<br><b style="color:var(--text)">${esc(scoreText(est))}</b>`:""}</div>
     <div class="gnav"><button class="b" id="rv0" aria-label="Start">|◀</button><button class="b" id="rvp" aria-label="Back">◀</button><button class="b" id="rvup" aria-label="Previous variation">▲</button><button class="b" id="rvdn" aria-label="Next variation">▼</button><button class="b" id="rvn" aria-label="Forward">▶</button><button class="b" id="rvl" aria-label="End of this line">▶|</button>${!inMain?`<button class="b" id="rvmain" style="padding:8px 10px">Back to game line</button>`:""}</div>
     ${kids}
     <div class="seg" role="radiogroup" aria-label="Tool" style="grid-template-columns:repeat(8,minmax(0,1fr));margin-top:10px">${RV_TOOLS.map(([k,l])=>`<button data-rvt="${k}" role="radio" aria-checked="${RV.tool===k}" class="${RV.tool===k?"on":""}" style="padding:8px 0">${l}</button>`).join("")}</div>
@@ -3100,7 +3156,7 @@ function renderReviewInner(head){
     <div class="sub" style="margin-top:10px">Moves and variations (tap to jump)</div><div id="rvtree" style="overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px">${rvTreeSvg(rv)}</div>
     <div class="actions"><button class="b pri" id="rvai">Analyze with AI</button><button class="b" id="rvsave">Save SGF</button>${canShare()?`<button class="b" id="rvshare">Share</button>`:""}<button class="b" id="rvopen">Open SGF</button><button class="b" id="rvpic">Picture</button></div><input type="file" id="rvfile" accept=".sgf,application/x-go-sgf,text/plain" hidden>`;
   rvBind(rv,pos);
-  $("#rvpic").onclick=()=>saveBoardPicture($("#rsvg"),`${rvTitle(rv).replace(/[^A-Za-z0-9]+/g,"-")}-move${pos.n}.png`,"save");
+  $("#rvpic").onclick=()=>saveBoardPicture($("#rsvg"),`${(rv.title||`${rv.black.name} ${rv.white.name}`).replace(/[^A-Za-z0-9]+/g,"-")}-move${pos.n}.png`,"save");
   const cur=$("#rtree [stroke-width='3']"), box=$("#rvtree"); if(cur&&box){ const cx=+cur.getAttribute("cx"); if(cx<box.scrollLeft+20||cx>box.scrollLeft+box.clientWidth-20) box.scrollLeft=Math.max(0,cx-box.clientWidth/2); }
 }
 function rvGo(rv,path){ rv.path=path; rvSave(); renderReview(); }
@@ -3111,8 +3167,8 @@ function rvBind(rv,pos){
   const nw=$("#rvnew"); if(nw) nw.onclick=()=>{ RV.cur="__new"; RV.est=false; renderReview(); };
   document.querySelectorAll("[data-rvb]").forEach(b=>b.onclick=()=>{ const n=+b.dataset.rvb; rvAdd(newReview({W:n,H:n,komi:n===19?6.5:n===13?6.5:5.5,title:`Empty ${n}×${n}`})); renderReview(); });
   const op=$("#rvopen"), fi=$("#rvfile");
-  if(op&&fi){ op.onclick=()=>fi.click(); fi.onchange=async()=>{ const f=fi.files[0]; if(!f) return; toast("Opening "+f.name+"…","wait",0);
-    try{ if(f.size>2e6) throw new Error("that file is too big for a game record"); rvAdd(sgfToReview(await f.text(),f.name)); toast("Opened "+f.name+" ✓","ok"); renderReview(); }
+  if(op&&fi){ op.onclick=()=>fi.click(); fi.onchange=async()=>{ const f=fi.files[0]; if(!f) return; toast(`Opening ${f.name}…`,"wait",0);
+    try{ if(f.size>2e6) throw new Error("that file is too big for a game record"); rvAdd(sgfToReview(await f.text(),f.name)); toast(`Opened ${f.name} ✓`,"ok"); renderReview(); }
     catch(e){ toast("Couldn't open it: "+e.message,"bad",7000); } fi.value=""; }; }
   if(!rv) return;
   const node=pos.node||rv.root;
@@ -3221,8 +3277,9 @@ function renderChat(){
   box.hidden=!on; if(!on) return;
   const log=$("#gchatlog"), atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-8;
   const lines=g.chat||[];
-  log.innerHTML=lines.length?lines.map(l=>`<div class="cl${l.mine?" mine":""}"><b>${esc(l.user||"")}</b> ${esc(l.text)}${l.pending?`<span class="st">${l.failed?"failed — not sent":l.queued?"goes with your next move":"sending…"}</span>`:""}</div>`).join("")
-    :`<div class="sub">${(g.caps||{}).chat_send_only?"Messages you send go to this game's chat on "+LABEL[g.server]+"; your opponent's replies show there, not here.":g.me?"No messages yet. Say hello, or gg at the end.":"No messages yet."}</div>`;
+  log.innerHTML=lines.length?lines.map(l=>`<div class="cl${l.mine?" mine":""}"><b>${esc(l.user||"")}</b> ${esc(l.text)}${l.pending?`<span class="st">${esc(tr(l.failed?"failed — not sent":l.queued?"goes with your next move":"sending…"))}</span>`:""}</div>`).join("")
+    // the log is left alone by the DOM layer (people's messages), so its own lines are translated here
+    :`<div class="sub">${esc(tr((g.caps||{}).chat_send_only?`Messages you send go to this game's chat on ${LABEL[g.server]}; your opponent's replies show there, not here.`:g.me?"No messages yet. Say hello, or gg at the end.":"No messages yet."))}</div>`;
   if(atEnd) log.scrollTop=log.scrollHeight;
   $("#gchatin").placeholder=(g.caps||{}).chat_with_move?"Message (sent with your next move)":g.me?"Message your opponent":"Message the players and watchers";
   $("#gchatform").hidden=!!(g.server==="dgs"&&!((g.caps||{}).chat_with_move));
@@ -3238,15 +3295,17 @@ $("#gchatform").onsubmit=async e=>{ e.preventDefault();
 };
 async function passMove(){
   const g=S.game;
-  S.pending={x:-1,y:-1,t:setTimeout(()=>{ if(S.pending){ toast("No confirmation from "+LABEL[g.server]+" yet","bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000)};
-  try{ await gsubmit("Passing","pass",{},"Pass sent, waiting for "+LABEL[g.server]+"…"); }catch(e){ if(S.pending){clearTimeout(S.pending.t);S.pending=null;} }
+  S.pending={x:-1,y:-1,t:setTimeout(()=>{ if(S.pending){ toast(`No confirmation from ${LABEL[g.server]} yet`,"bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000)};
+  try{ await gsubmit("Passing","pass",{},`Pass sent, waiting for ${LABEL[g.server]}…`); }catch(e){ if(S.pending){clearTimeout(S.pending.t);S.pending=null;} }
 }
-function fmt(s){ s=Math.max(0,Math.floor(s)); if(s>=86400) return Math.floor(s/86400)+"d "+Math.floor(s%86400/3600)+"h"; if(s>=3600) return Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m"; return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); }
+/** Seconds as a clock shows them, in the page's language: "7d 0h", "2h 5m", "4:05". */
+function fmt(s){ s=Math.max(0,Math.floor(s)); if(s>=86400) return tUnit(Math.floor(s/86400),"d")+" "+tUnit(Math.floor(s%86400/3600),"h"); if(s>=3600) return tUnit(Math.floor(s/3600),"h")+" "+tUnit(Math.floor(s%3600/60),"m"); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); }
+/** [text, low]: a player's clock, already in the page's language (the clock element is left alone by the DOM layer). */
 function clockText(cl,color){
   if(!cl) return ["",false];
   const t=cl[color]; if(!t) return ["",false];
-  if(t.text!=null) return [t.text,false];
-  if(!t.main && !t.periods && !t.period_time && !t.moves_left && !t.bank) return ["No time limit",false];
+  if(t.text!=null) return [tTime(t.text),false];
+  if(!t.main && !t.periods && !t.period_time && !t.moves_left && !t.bank) return [trT("No time limit"),false];
   let main=t.main, periods=t.periods, pt=t.period_time;
   if(cl.to_move===color && !cl.paused && cl.last_move){
     if(!cl._recv) cl._recv=Date.now();
@@ -3254,8 +3313,8 @@ function clockText(cl,color){
     main-=el;
     while(main<0 && periods>0 && pt){ main+=pt; periods--; if(main<0 && periods===0){main=0;break} }
   }
-  const txt = t.bank ? (periods ? `${fmt(main)} + ${fmt(pt)} bank` : `${fmt(main)} left`)
-    : fmt(main) + (t.periods?` +${periods}×${fmt(pt)}`:"") + (t.moves_left?` (${t.moves_left} stones)`:"");
+  const txt = t.bank ? (periods ? trT("{0} + {1} bank",fmt(main),fmt(pt)) : trT("{0} left",fmt(main)))
+    : fmt(main) + (t.periods?` +${periods}×${fmt(pt)}`:"") + (t.moves_left?" "+trT("({0} stones)",t.moves_left):"");
   return [txt, main<30 && (!t.periods || periods<=1)];
 }
 function renderPlayers(){
@@ -3268,7 +3327,7 @@ function renderPlayers(){
     el.classList.toggle("me", g.me===color);
     el.querySelector(".n").innerHTML=`<span class="dot ${dot}"></span>${esc(p.name)} <span class="sub">${esc(p.rank)}</span>${g.me===color?` <span class="sub">· ${"you"}</span>`:""}`;
     const [txt,low]=clockText(cl,color); const c=el.querySelector(".c");
-    c.textContent=txt+(st.caps[ci]?`  · ${st.caps[ci]} cap`:""); c.classList.toggle("low",low);
+    c.textContent=txt+(st.caps[ci]?"  · "+trT("{0} cap",st.caps[ci]):""); c.classList.toggle("low",low);
   }
 }
 setInterval(()=>{ if(S.game && !S.game.loading && S.game.phase==="play") renderPlayers(); },1000);

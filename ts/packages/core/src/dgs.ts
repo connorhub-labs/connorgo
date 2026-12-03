@@ -154,6 +154,7 @@ export function parseAllGames(html: string): [Json[], number] {
   return [rows, last];
 }
 
+// i18n: profile row labels shown on the page
 const LABELS: Record<string, string> = { games_running: "Games running", games_finished: "Games finished",
   games_rated: "Rated games", elo9: "9×9 rating", elo13: "13×13 rating", elo19: "19×19 rating", rating_status: "Rating status" };
 const SKIP = new Set(["hero_games_next", "diff_opps_games_all", "games_mpg", "elogamepuzzleprovisional"]);

@@ -364,6 +364,7 @@ export class LittleGolem implements Adapter {
     }
     const toMove = over ? null : g.onmove === black.id ? "black" : g.onmove === white.id ? "white" : null;
     const deadline = g.expire_time ? new Date(g.expire_time) : null;
+    // i18n: the clock line on the page
     const due = deadline ? `move by ${deadline.toISOString().slice(0, 16).replace("T", " ")} UTC` : "";
     const side = (c: string) => ({ main: 0, periods: 0, period_time: 0, text: toMove === c ? due : "" });
     return {
