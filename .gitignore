@@ -10,3 +10,4 @@ venv/
 settings.json
 gamelogs/
 ci-logs/
+node_modules/
