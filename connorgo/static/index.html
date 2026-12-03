@@ -213,36 +213,45 @@ function langPick(){
   return "en";
 }
 const I18N_EDGE=/^([\s·•|,.–—-]*)([\s\S]*?)([\s·•|,–—:.-]*)$/;
-function trPiece(t){ const v=I18N.exact.get(t.replace(/\s+/g," ").trim()); return v===undefined?t:v; }
+function trPiece(t){ const v=trExact(t.replace(/\s+/g," ").trim()); return v===undefined?t:v; }
 /** One piece of on-screen text in the chosen language (unchanged when there's no translation). */
 function tr(t){
   if(I18N.lang==="en"||!t||!/[A-Za-z]/.test(t)) return t;
   const hit=I18N.cache.get(t); if(hit!==undefined) return hit;
   const lead=/^\s*/.exec(t)[0], trail=/\s*$/.exec(t)[0], whole=t.trim().replace(/\s+/g," ");
-  let out=t, v=trCore(whole);
-  if(v!==undefined) out=lead+v+trail;
-  else{ const m=I18N_EDGE.exec(t), core=m[2].replace(/\s+/g," "), tail=m[3].trim();
-    let rest=m[3]; v=undefined;
-    if(core&&core!==whole){ if(tail&&(v=trCore(core+tail))!==undefined) rest=m[3].slice(m[3].lastIndexOf(tail)+tail.length); else v=trCore(core); }
-    if(v!==undefined) out=m[1]+v+rest;
-    else{ const c=whole.indexOf(": ");                       // "Not changed: <why>": the label, then the rest
+  const m=I18N_EDGE.exec(t), core=m[2].replace(/\s+/g," "), tail=m[3].trim();
+  const edged=v=>m[1]+v+(tail?m[3].slice(m[3].lastIndexOf(tail)+tail.length):m[3]);
+  let out=t, v;
+  // 1. the whole text, or its core without edge punctuation, as one piece
+  if((v=trExact(whole))!==undefined) out=lead+v+trail;
+  else if(core&&core!==whole&&tail&&(v=trExact(core+tail))!==undefined) out=edged(v);
+  else if(core&&core!==whole&&(v=trExact(core))!==undefined) out=m[1]+v+m[3];
+  else{
+    // 2. lines joined with " · " ("Endgame · Ranked · H1"): each part on its own, before any pattern can swallow the rest
+    if(whole.includes(" · ")){ const parts=whole.split(" · "), tp=parts.map(tr); if(tp.some((x,i)=>x!==parts[i])) out=lead+tp.join(" · ")+trail; }
+    // 3. patterns with values ("{0} live games on {1}")
+    if(out===t){ if((v=trPattern(whole))!==undefined) out=lead+v+trail; else if(core&&core!==whole&&(v=trPattern(core))!==undefined) out=m[1]+v+m[3]; }
+    // 4. "Not changed: <why>": the label, then the rest
+    if(out===t){ const c=whole.indexOf(": ");
       if(c>0){ const h=trCore(whole.slice(0,c+1)), rest=tr(whole.slice(c+2));
-        if(h!==undefined) out=lead+h+" "+rest+trail; else if(rest!==whole.slice(c+2)) out=lead+whole.slice(0,c+2)+rest+trail; }
-      if(out===t&&whole.includes(" · ")){ const parts=whole.split(" · "), tp=parts.map(tr);   // "Endgame · Ranked · H1": each part on its own
-        if(tp.some((x,i)=>x!==parts[i])) out=lead+tp.join(" · ")+trail; } } }
+        if(h!==undefined) out=lead+h+" "+rest+trail; else if(rest!==whole.slice(c+2)) out=lead+whole.slice(0,c+2)+rest+trail; } } }
   if(I18N.cache.size>5000) I18N.cache.clear();
   I18N.cache.set(t,out); return out;
 }
-function trCore(core){
+function trExact(core){
   let v=I18N.exact.get(core); if(v!==undefined) return v;
-  if(/^[a-z]/.test(core)){ v=I18N.exact.get(core[0].toUpperCase()+core.slice(1)); if(v!==undefined) return /^[A-ZÀ-Þ]/.test(v)&&/^[a-z]/.test(core)?v[0].toLowerCase()+v.slice(1):v; }
+  if(/^[a-z]/.test(core)){ v=I18N.exact.get(core[0].toUpperCase()+core.slice(1)); if(v!==undefined) return /^[A-ZÀ-Þ]/.test(v)?v[0].toLowerCase()+v.slice(1):v; }
+  return undefined;
+}
+function trPattern(core){
   const words=new Set(core.toLowerCase().match(/[a-z’']{2,}/g)||[]);
-  const tryP=p=>{ const g=p.re.exec(core); return g?p.to.replace(/\{(\d+)\}/g,(_,i)=>trPiece(g[+i+1]??"")):undefined; };
   let best=null, bestN=-1;
   for(const w of words) for(const p of I18N.pats.get(w)||[]) if(p.n>bestN&&p.re.test(core)){ best=p; bestN=p.n; }
   for(const p of I18N.loose) if(p.n>bestN&&p.re.test(core)){ best=p; bestN=p.n; }
-  return best?tryP(best):undefined;
+  if(!best) return undefined;
+  const g=best.re.exec(core); return g?best.to.replace(/\{(\d+)\}/g,(_,i)=>trPiece(g[+i+1]??"")):undefined;
 }
+function trCore(core){ const v=trExact(core); return v!==undefined?v:trPattern(core); }
 /** A message that may have several lines (confirm / prompt / alert). */
 function trMsg(t){ t=String(t??""); const all=tr(t); return all!==t?all:t.split("\n").map(tr).join("\n"); }
 const I18N_ATTRS=["placeholder","title","aria-label","alt"];
