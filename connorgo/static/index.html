@@ -197,7 +197,7 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
    (chat, names). */
 const LANGS=[["en","English"],["zh-Hans","简体中文"],["zh-Hant","繁體中文"],["ko","한국어"],["ja","日本語"],["ru","Русский"],["uk","Українська"],
   ["de","Deutsch"],["fr","Français"],["pl","Polski"],["cs","Čeština"],["vi","Tiếng Việt"],["th","ไทย"],["es","Español"],["pt-BR","Português (Brasil)"]];
-const I18N={lang:"en",exact:new Map(),pats:new Map(),loose:[],cache:new Map(),obs:null};
+const I18N={lang:"en",exact:new Map(),keys:new Map(),pats:new Map(),loose:[],cache:new Map(),obs:null};
 function langPick(){
   let s="auto"; try{ s=localStorage.getItem("cg_lang")||"auto"; }catch(e){}
   const q=/[?&]lang=([A-Za-z-]+)/.exec(location.search);               // ?lang=ja picks a language (and keeps it)
@@ -269,51 +269,77 @@ const SERVER_NAMES={ja:{Fox:"野狐囲碁",Tygem:"タイゼム",Yike:"弈客",IG
   "zh-Hans":{Fox:"野狐围棋",Tygem:"弈城",Yike:"弈客"},"zh-Hant":{Fox:"野狐圍棋",Tygem:"弈城",Yike:"弈客"},ko:{Tygem:"타이젬"}};
 /** A server's name as players of the page's language say it ("Fox" → 野狐囲碁 in Japanese). */
 const srvName=l=>(SERVER_NAMES[I18N.lang]||{})[l]||l;
+/* Ranks in the units Go players of the language use: 5급/5단, 5級/5段, 5级/5段, pros 프로 9단 / プロ9段 / 职业9段 / 職業9段.
+   Display only: stored ranks, sharing codes, sorting and comparisons keep "5k" / "3d" / "9p". Other languages keep 5k/5d/9p.
+   no-i18n: the table is already per language. */
+const RANK_WORDS={ko:{k:"급",d:"단",pro:"프로",sp:" "},ja:{k:"級",d:"段",pro:"プロ",sp:""},
+  "zh-Hans":{k:"级",d:"段",pro:"职业",sp:""},"zh-Hant":{k:"級",d:"段",pro:"職業",sp:""}};
+/** A rank as shown ("5k*" → 5급* in Korean); anything that isn't a kyu/dan/pro rank (ratings, "?") is left as it is. */
+function rankShow(r){
+  if(r==null) return ""; r=String(r); const W=RANK_WORDS[I18N.lang]; if(!W) return r;
+  if(/^\s*pro\s*$/i.test(r)) return W.pro;
+  return r.replace(/(^|[^\w.])(\d{1,2})\s?(kyu|dan|pro|k|d|p)(?![a-z])/gi,(_,pre,n,u)=>{ u=u[0].toLowerCase(); return pre+(u==="p"?W.pro+W.sp+n+W.d:n+W[u]); });
+}
 /** A list joined the way the page's language writes lists (OGS、KGS in Japanese and Chinese). */
 const listJoin=a=>a.join(/^(ja|zh)/.test(I18N.lang)?"、":", ");
 const srvList=labels=>listJoin(labels.map(srvName));
 /** A catalog piece with values put in, for text the page builds already translated (keys are found by the extractor). */
-function trT(key,...vals){ const v=I18N.lang==="en"?undefined:trExact(key); return (v??key).replace(/\{(\d+)\}/g,(_,i)=>vals[+i]??""); }
-/* Times: units and the Fischer / byo-yomi / Canadian prefixes servers write ("F: 29d 19h (+ 1d)", "10m + 5x30s"), per
-   language. Numbers and units are put together here, so clock and time-setting text never shows English units.
+function trT(key,...vals){ const v=I18N.lang==="en"?undefined:(I18N.keys.get(key)??trExact(key)); return (v??key).replace(/\{(\d+)\}/g,(_,i)=>vals[+i]??""); }
+/* Times: units and the byo-yomi word per language, and the shapes servers write ("F: 29d 19h (+ 1d)", "3d +1d",
+   "10m + 5x30s", "5 min byo-yomi"). Numbers and units are put together here, so clock and time-setting text never shows
+   English units. A main time plus an increment per move is said plainly ("30d, +1d per move"), never "Fischer".
    no-i18n: the table is already per language, so the extractor leaves it out of en.json. */
-const TIME_UNITS={en:{d:"d",h:"h",m:"m",s:"s",sp:"",F:"Fischer",J:"Byo-yomi",C:"Canadian"},
-  ja:{d:"日",h:"時間",m:"分",s:"秒",sp:"",F:"フィッシャー",J:"秒読み",C:"カナダ式"},
-  ko:{d:"일",h:"시간",m:"분",s:"초",sp:"",F:"피셔",J:"초읽기",C:"캐나다식"},
-  "zh-Hans":{d:"天",h:"小时",m:"分",s:"秒",sp:"",F:"费舍尔（加秒）",J:"读秒",C:"加拿大读秒"},
-  "zh-Hant":{d:"天",h:"小時",m:"分",s:"秒",sp:"",F:"費雪（加秒）",J:"讀秒",C:"加拿大讀秒"},
-  ru:{d:"д",h:"ч",m:"мин",s:"с",sp:" ",F:"Фишер",J:"Бёёми",C:"Канадское"},
-  uk:{d:"д",h:"год",m:"хв",s:"с",sp:" ",F:"Фішер",J:"Бьойомі",C:"Канадське"},
-  de:{d:"T",h:"Std",m:"Min",s:"s",sp:" ",F:"Fischer",J:"Byo-Yomi",C:"Kanadisch"},
-  fr:{d:"j",h:"h",m:"min",s:"s",sp:" ",F:"Fischer",J:"Byo-yomi",C:"Canadien"},
-  pl:{d:"d",h:"godz.",m:"min",s:"s",sp:" ",F:"Fischer",J:"Byo-yomi",C:"Kanadyjski"},
-  cs:{d:"d",h:"h",m:"min",s:"s",sp:" ",F:"Fischer",J:"Byojomi",C:"Kanadský"},
-  vi:{d:"ngày",h:"giờ",m:"phút",s:"giây",sp:" ",F:"Fischer",J:"Byo-yomi",C:"Canada"},
-  th:{d:"วัน",h:"ชม.",m:"นาที",s:"วินาที",sp:" ",F:"ฟิชเชอร์",J:"เบียวโยมิ",C:"แคนาดา"},
-  es:{d:"d",h:"h",m:"min",s:"s",sp:" ",F:"Fischer",J:"Byo-yomi",C:"Canadiense"},
-  "pt-BR":{d:"d",h:"h",m:"min",s:"s",sp:" ",F:"Fischer",J:"Byo-yomi",C:"Canadense"}};
+const TIME_UNITS={en:{d:"d",h:"h",m:"m",s:"s",sp:"",J:"byo-yomi"},
+  ja:{d:"日",h:"時間",m:"分",s:"秒",sp:"",J:"秒読み"},
+  ko:{d:"일",h:"시간",m:"분",s:"초",sp:"",J:"초읽기"},
+  "zh-Hans":{d:"天",h:"小时",m:"分",s:"秒",sp:"",J:"读秒"},
+  "zh-Hant":{d:"天",h:"小時",m:"分",s:"秒",sp:"",J:"讀秒"},
+  ru:{d:"д",h:"ч",m:"мин",s:"с",sp:" ",J:"бёёми"},
+  uk:{d:"д",h:"год",m:"хв",s:"с",sp:" ",J:"бйойомі"},
+  de:{d:"T",h:"Std",m:"Min",s:"s",sp:" ",J:"Byo-Yomi"},
+  fr:{d:"j",h:"h",m:"min",s:"s",sp:" ",J:"byo-yomi"},
+  pl:{d:"d",h:"godz.",m:"min",s:"s",sp:" ",J:"byo-yomi"},
+  cs:{d:"d",h:"h",m:"min",s:"s",sp:" ",J:"byojomi"},
+  vi:{d:"ngày",h:"giờ",m:"phút",s:"giây",sp:" ",J:"byo-yomi"},
+  th:{d:"วัน",h:"ชม.",m:"นาที",s:"วินาที",sp:" ",J:"เบียวโยมิ"},
+  es:{d:"d",h:"h",m:"min",s:"s",sp:" ",J:"byo-yomi"},
+  "pt-BR":{d:"d",h:"h",m:"min",s:"s",sp:" ",J:"byo-yomi"}};
 const tu=()=>TIME_UNITS[I18N.lang]||TIME_UNITS.en;
 /** n of a unit (d/h/m/s) in the page's language: "30d", "30日", "30 Min". */
 const tUnit=(n,u)=>{ const U=tu(); return n+U.sp+U[u]; };
-/** A time setting or remaining time as a server writes it, in the page's language. */
-function tTime(s){
-  s=String(s??""); if(I18N.lang==="en"||!s) return s;
-  const whole=trExact(s.trim()); if(whole!==undefined) return whole;        // "days per move", "No time limit"
-  if(/^(no clock|none)$/i.test(s.trim())) return trT("No time limit");
-  const bank=/^(\d+)m \+ one (\d+)s bank \(doesn't reset\)$/.exec(s.trim());   // Fox's time bank
-  if(bank) return trT("{0} + one {1} bank (doesn't reset)",tUnit(bank[1],"m"),tUnit(bank[2],"s"));
-  const U=tu();
-  let out=s.replace(/^\s*([FJC]):\s*/,(_,p)=>U[p]+" ").replace(/(\d+)\s*min\b/g,(_,n)=>tUnit(n,"m"))
+/** Numbers with units inside a server's time text ("29d 19h", "5 min", "1d/move", "5x30s") in the page's language. */
+function tUnits(s){
+  return String(s).replace(/(\d+)\s*min\b/g,(_,n)=>tUnit(n,"m"))
     .replace(/(\d+)\s*([dhms])\s*\/\s*move\b/g,(_,n,u)=>trT("{0}/move",tUnit(n,u)))
     .replace(/(\d+(?:\.\d+)?)\s*([dhms])(?![A-Za-z])/g,(_,n,u)=>tUnit(n,u))
     .replace(/(\d)\s*[x*]\s*(?=\d)/g,"$1×");
-  out=out.replace(/\((\d+) stones\)/,(_,n)=>trT("({0} stones)",n));
-  return /[A-Za-z]{2,}/.test(out.replace(/Fischer|Byo-?[Yy]omi|Byojomi/g,""))?tr(out):out;
+}
+/** A time setting or remaining time as a server writes it, in the page's language. */
+function tTime(s){
+  s=String(s??"").trim(); if(!s) return s;
+  let m;
+  // main time + an increment each move: DGS "F: 30d + 1d" / left "F: 29d 19h (+ 1d)", OGS "3d +1d"
+  if((m=/^F:\s*([^(+]+?)\s*\(\s*\+\s*([^)]+?)\s*\)$/.exec(s))) return trT("{0} (+{1} per move)",tUnits(m[1]),tUnits(m[2]));
+  if((m=/^F:\s*([^+]+?)\s*\+\s*(\d[^+]*)$/.exec(s))||(m=/^(\d+(?:\.\d+)?[dhms])\s\+(\d+(?:\.\d+)?[dhms])$/.exec(s))) return trT("{0}, +{1} per move",tUnits(m[1]),tUnits(m[2]));
+  if(/^F:\s*/.test(s)) return tTime(s.replace(/^F:\s*/,""));
+  // DGS's other prefixes (J: byo-yomi, C: Canadian, A: absolute) add nothing the numbers don't already say
+  s=s.replace(/^[JCA-]:\s*/,"");
+  if((m=/^([^+]+?)\s*\+\s*(\d+(?:\.\d+)?\s*[dhms])\s*\*\s*(\d+)$/.exec(s))) return tUnits(m[1])+" + "+m[3]+"×"+tUnits(m[2]);   // DGS "30d + 1d * 5": 5 periods of 1d
+  if(I18N.lang==="en") return s;
+  const whole=trExact(s); if(whole!==undefined) return whole;        // "days per move", "No time limit"
+  if(/^(no clock|none)$/i.test(s)) return trT("No time limit");
+  const bank=/^(\d+)m \+ one (\d+)s bank \(doesn't reset\)$/.exec(s);   // Fox's time bank
+  if(bank) return trT("{0} + one {1} bank (doesn't reset)",tUnit(bank[1],"m"),tUnit(bank[2],"s"));
+  const byo=/^(\d+) min byo-yomi$/i.exec(s);                          // IGS: "5 min byo-yomi"
+  if(byo) return trT("{0} min byo-yomi",byo[1]);
+  const out=tUnits(s).replace(/\((\d+) stones\)/,(_,n)=>trT("({0} stones)",n)).replace(/\bbyo-?yomi\b/gi,tu().J);
+  return /[A-Za-z]{2,}/.test(out.replace(/byo-?yomi|byojomi/gi,""))?tr(out):out;
 }
 function i18nBuild(d){
-  I18N.exact=new Map(); I18N.pats=new Map(); I18N.loose=[]; I18N.cache=new Map();
+  I18N.exact=new Map(); I18N.keys=new Map(); I18N.pats=new Map(); I18N.loose=[]; I18N.cache=new Map();
   for(const [k,v] of Object.entries(d||{})){
     if(typeof v!=="string"||!v) continue;
+    I18N.keys.set(k,v);                       // every key as written, for trT("{0} cap", n)
     if(!/\{\d+\}/.test(k)){ I18N.exact.set(k,v); continue; }
     const re=new RegExp("^"+k.replace(/[.*+?^$()|[\]\\]/g,"\\$&").replace(/\{(\d+)\}/g,"(.*?)").replace(/\{|\}/g,m=>"\\"+m)+"$");
     // index by the longest whole literal word (not glued to a value, as in "game{1}"); patterns with none are checked always
@@ -731,7 +757,7 @@ function serverCard(c){
   const k=c.key, [st,txt]=srvState(k), o=S.status?.servers?.[k]||{}, p=(S.profiles||[]).find(x=>x.server===k), open=S.meOpen===k;
   const guest=c.guest!==false&&c.watch, can={play:c.play,watch:guest||c.play,hidden:true}, away=!!o.elsewhere;
   const status=c.mode==="hidden"?"hidden":away?"in use on another device":c.mode==="watch"?(guest?"signed out · watching as a guest":"signed out"):c.play===false?"watch only":st==="ok"?(o.available?"taking games":"signed in · watching"):st==="guest"?"guest":"not connected";
-  const rec=p&&p.signed_in?[p.rank,p.wins!=null||p.losses!=null?`${p.wins??0}–${p.losses??0}`:p.recent?`${p.recent.won}–${p.recent.lost} recently`:""].filter(Boolean).join(" · "):"";
+  const rec=p&&p.signed_in?[rankShow(p.rank),p.wins!=null||p.losses!=null?`${p.wins??0}–${p.losses??0}`:p.recent?`${p.recent.won}–${p.recent.lost} recently`:""].filter(Boolean).join(" · "):"";
   const sv=(S.saved||{})[k]||{};
   const line=c.mode==="hidden"?"ConnorGo doesn't connect to it":c.play===false?"Watch games, no account needed":c.mode==="watch"?(guest?"Your saved login isn't used":"Not connected until you sign in"):
     st==="ok"?(rec||"Signed in"):sv.saved?(o.error?"Saved login isn't working: "+o.error:"Signing in…"):"Save a login to play";
@@ -739,7 +765,7 @@ function serverCard(c){
   let body="";
   if(open){
     const rows=[];
-    if(p&&p.signed_in){ if(p.rank) rows.push(["Rank",p.rank]); if(p.rating) rows.push(["Rating",p.rating]);
+    if(p&&p.signed_in){ if(p.rank) rows.push(["Rank",rankShow(p.rank)]); if(p.rating) rows.push(["Rating",p.rating]);
       if(p.wins!=null||p.losses!=null) rows.push(["Record",`${p.wins??0} wins · ${p.losses??0} losses`]);
       else if(p.recent) rows.push([p.recent.source==="log"?"Played through ConnorGo":"Recent games",`${p.recent.won}–${p.recent.lost} (${p.recent.games} game${p.recent.games===1?"":"s"})`]);
       (p.extra||[]).forEach(x=>rows.push(x)); }
@@ -970,7 +996,7 @@ async function loadProfiles(loud){
   catch(e){ S.profFailed=e.message||"failed"; if(!loud) toast("Couldn't load profiles: "+e.message,"bad",6000); }
   S.profLoading=false; rkSoon(); lanProfile(); if(S.tab==="profile"&&!S.game) renderProfile();
   if(S.tab==="play"&&!S.game&&$("#myrank")){ $("#myrank").outerHTML=myRankCard(S.srv);
-    const nb=$("#if_near"); if(nb){ const n=rankNum(myRankFor(S.srv)); nb.disabled=n==null; if(n!=null) nb.parentNode.lastChild.textContent=` Within 2 ranks of me (${rankName(n-2)}–${rankName(n+2)})`; }
+    const nb=$("#if_near"); if(nb){ const n=rankNum(myRankFor(S.srv)); nb.disabled=n==null; if(n!=null) nb.parentNode.lastChild.textContent=` Within 2 ranks of me (${rankShow(rankName(n-2))}–${rankShow(rankName(n+2))})`; }
     renderSeeks(); }
 }
 
@@ -996,7 +1022,7 @@ function renderHistory(el){
   else if(!d.games.length) h+=`<div class="empty">No finished games yet.</div>`;
   else for(const g of d.games){
     const pill = g.result==="won"?`<span class="pill ok">Won</span>`:g.result==="lost"?`<span class="pill bad">Lost</span>`:`<span class="pill">Ended</span>`;
-    h+=`<div class="card row" data-hs="${g.server}" data-hg="${esc(g.id)}"><div class="grow"><div><span class="dot ${g.color==="white"?"w":"k"}"></span><b>${esc(g.opponent||"?")}</b> <span class="sub">${esc(g.opponent_rank||"")}</span></div>
+    h+=`<div class="card row" data-hs="${g.server}" data-hg="${esc(g.id)}"><div class="grow"><div><span class="dot ${g.color==="white"?"w":"k"}"></span><b>${esc(g.opponent||"?")}</b> <span class="sub">${esc(rankShow(g.opponent_rank))}</span></div>
       <div class="sub">${esc(LABEL[g.server]||g.server)} · ${esc(g.size||"")}${g.outcome?" · "+esc(outcomeWord(g.outcome)):""}${g.ranked?" · ranked":""} · ${esc(fmtWhen(g.ended))}</div></div>${pill}</div>`;
   }
   el.innerHTML=h; bindGamesTabs(el);
@@ -1016,7 +1042,7 @@ function renderGames(){
   const gs=[...S.games.values()].flat().sort((a,b)=>(b.my_turn-a.my_turn)||(a.speed==="correspondence")-(b.speed==="correspondence"));
   let h=gamesTabs()+`<div class="row" style="margin-bottom:2px"><div class="grow sub">${gs.length} active game${gs.length===1?"":"s"}</div><button class="b" id="refresh">Refresh</button></div>`;
   const card=g=>`<div class="card gc${g.my_turn?" mine":""}" data-g="${esc(g.id)}" data-s="${g.server}"><span class="dot ${g.color==="white"?"w":"k"}" style="width:16px;height:16px"></span>
-      <div class="grow"><div><b>vs ${esc(g.opponent)}</b> <span class="sub">${esc(g.opponent_rank)}</span></div>
+      <div class="grow"><div><b>vs ${esc(g.opponent)}</b> <span class="sub">${esc(rankShow(g.opponent_rank))}</span></div>
       <div class="sub">${esc(LABEL[g.server])} · ${esc(g.size)}${g.speed?" · "+esc(SPEED_WORD[g.speed]||g.speed):""} · ${`move ${g.moves}`}</div></div>
       ${g.my_turn?`<button class="b pri">Play</button>`:`<span class="sub">${esc(g.phase==="stone removal"?"Scoring":"Waiting")}</span>`}</div>`;
   const mine=gs.filter(g=>g.my_turn), theirs=gs.filter(g=>!g.my_turn);
@@ -1080,7 +1106,7 @@ function rankNum(r){ const m=/^(\d+)([kdp])/.exec(String(r||"")); if(!m) return 
 function idleSecs(t){ const m=/idle (\d+)([smh])/.exec(t||""); return m?(+m[1])*({s:1,m:60,h:3600}[m[2]]):0; }
 function igsFilterHTML(){
   const mr=myRankFor(S.srv), n=rankNum(mr);
-  const span=n==null?"":` (${rankName(n-2)}–${rankName(n+2)})`;
+  const span=n==null?"":` (${rankShow(rankName(n-2))}–${rankShow(rankName(n+2))})`;
   return `<div class="row" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
     <label class="sub"><input type="checkbox" id="if_near" ${n==null?"disabled":""}> Within 2 ranks of me${span}</label>
     <label class="sub"><input type="checkbox" id="if_look"> Looking for a game</label>
@@ -1191,7 +1217,7 @@ function renderAnswers(){
   const list=(my&&my.answers)||[];
   if(!list.length){ box.innerHTML=""; return; }
   box.innerHTML=`<div class="card"><b>Who wants to play your game</b><div class="sub" style="margin-bottom:6px">Pick one to start; declining tells them no.</div>
-    ${list.map(a=>`<div class="row" style="gap:6px;margin-top:6px"><div class="grow"><b>${esc(a.name)}</b> <span class="sub">${esc(a.rank||"")}</span></div>
+    ${list.map(a=>`<div class="row" style="gap:6px;margin-top:6px"><div class="grow"><b>${esc(a.name)}</b> <span class="sub">${esc(rankShow(a.rank))}</span></div>
       <button class="b pri" data-ans="${esc(a.name)}">Play</button><button class="b" data-dec="${esc(a.name)}">Decline</button></div>`).join("")}</div>`;
   box.querySelectorAll("[data-ans]").forEach(b=>b.onclick=()=>{ b.disabled=true; submit("Starting the game","answer_accept",{name:b.dataset.ans},"Starting ✓ — the game opens in a moment").catch(()=>{ b.disabled=false; }); });
   box.querySelectorAll("[data-dec]").forEach(b=>b.onclick=()=>{ b.disabled=true; submit("Declining","answer_decline",{name:b.dataset.dec},"Declined ✓").catch(()=>{ b.disabled=false; }); });
@@ -1228,7 +1254,7 @@ function automatchHTML(k){
   const rk=saved.rank||"20k";
   return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
     <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near the rank you give. The game opens here when it starts; keep this page open.</div>
-    <div class="grid2"><label class="f">Your rank<select id="am_rank">${[...Array(30)].map((_,i)=>(30-i)+"k").map(r=>`<option${r===rk?" selected":""}>${r}</option>`).join("")}</select></label>
+    <div class="grid2"><label class="f">Your rank<select id="am_rank">${[...Array(30)].map((_,i)=>(30-i)+"k").map(r=>`<option value="${r}"${r===rk?" selected":""}>${esc(rankShow(r))}</option>`).join("")}</select></label>
     <label class="f">Most handicap<select id="am_hc">${[0,1,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}"${n===(saved.max_handicap??3)?" selected":""}>${n}</option>`).join("")}</select></label></div>
     <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">
     ${[["blitz","Blitz"],["fast","Fast"],["medium","Medium"]].map(([v,l])=>`<label class="sub"><input type="checkbox" class="am_sp" value="${v}" ${(saved.speeds||["fast","medium"]).includes(v)?"checked":""}> ${l}</label>`).join("")}
@@ -1265,7 +1291,7 @@ function myRankFor(k){
 function rankName(n){ return n>=40?(n-39)+"p":n>=30?(n-29)+"d":(30-n)+"k"; }
 function myRankCard(k){
   const r=myRankFor(k), p=(S.profiles||[]).find(x=>x.server===k);
-  const txt = r ? r : !S.profiles ? "…" : p && p.signed_in ? "no rank yet" : "not signed in";
+  const txt = r ? rankShow(r) : !S.profiles ? "…" : p && p.signed_in ? "no rank yet" : "not signed in";
   return `<div class="card myrank" id="myrank"><div class="grow"><div class="sub">Your rank on ${esc(LABEL[k])}</div>${p&&p.username?`<div class="sub">${esc(p.username)}</div>`:""}</div><span class="rk">${esc(txt)}</span></div>`;
 }
 function myRank(){ const r=S.status?.servers?.ogs?.user?.ranking; return r==null?null:r; }
@@ -1286,7 +1312,7 @@ function renderSeeks(){
     else if(s.player) btn=`<button class="b pri" data-acc="${esc(s.id)}">Challenge</button>`;
     else btn=`<button class="b pri" data-acc="${esc(s.id)}" ${can?"":"disabled"}>${k==="dgs"?"Join":k==="playok"?"Sit down":"Accept"}</button>`;
     const sub = (s.player||s.id==="looking") ? `${esc(s.time)}` : s.request ? `${esc(s.size)}` : `${esc(s.size)} · ${esc(SPEED_WORD[s.speed]||s.speed)} · ${esc(s.time==="none"?"No time limit":tTime(s.time))}${s.rules?" · "+esc(RULES_WORD[String(s.rules).toLowerCase()]||s.rules):""}${s.handicap>0?" · H"+s.handicap:""}${s.name?" · "+esc(s.name):""}`;
-    return `<div class="card row"><div class="grow"><div><b>${esc(s.user)}</b> <span class="sub">${esc(s.rank)}</span>${s.ranked&&!s.player&&!s.request?' <span class="pill">Ranked</span>':""}${s.request?(s.offer?' <span class="pill ok">game settings — accept?</span>':' <span class="pill ok">wants to play you</span>'):""}</div>
+    return `<div class="card row"><div class="grow"><div><b>${esc(s.user)}</b> <span class="sub">${esc(rankShow(s.rank))}</span>${s.ranked&&!s.player&&!s.request?' <span class="pill">Ranked</span>':""}${s.request?(s.offer?' <span class="pill ok">game settings — accept?</span>':' <span class="pill ok">wants to play you</span>'):""}</div>
       <div class="sub">${sub}</div></div><div class="row" style="gap:6px">${btn}</div></div>`}).join("");
   box.querySelectorAll("[data-acc]").forEach(b=>b.onclick=async()=>{
     const id=b.dataset.acc, s=ss.find(x=>String(x.id)===id)||{}; const lbl=b.textContent;
@@ -1304,7 +1330,7 @@ function renderBots(){
   if(k==="tygem"){
     const prev=$("#pbot")?.value||"10";
     el.innerHTML=srvNote(k,true)+`<div class="card"><b>Play Tygem's KataGo AI</b><div class="sub" style="margin-bottom:8px">Strengths 18k to 1k, on 9×9 or 19×19, Korean rules, komi 6.5. Only your clock runs — the AI has none. When the AI passes, the game goes to counting: tap dead stones, then Accept. Tygem limits free AI games; if your account has none left, Tygem says “item is none”.</div>
-      <div class="grid2"><label class="f">Strength<select id="pbot">${bots.map(b=>`<option value="${b.id}">${esc(b.rank)}</option>`).join("")}</select></label>
+      <div class="grid2"><label class="f">Strength<select id="pbot">${bots.map(b=>`<option value="${b.id}">${esc(rankShow(b.rank))}</option>`).join("")}</select></label>
       <label class="f">Board<select id="pb_size"><option value="19">19×19</option><option value="9">9×9</option></select></label>
       <label class="f">Your colour<select id="pb_color"><option value="automatic">Automatic</option><option value="black">Black</option><option value="white">White</option></select></label>
       <label class="f">Your time<select id="pb_time"><option value="10m">10 min + 3×30s</option><option value="5m">5 min + 3×30s</option><option value="20m">20 min + 3×30s</option><option value="30m">30 min + 3×60s</option><option value="byo">3×10s byo-yomi only</option></select></label></div>
@@ -1320,7 +1346,7 @@ function renderBots(){
   if(k==="playgo"||k==="fox"){
     const prev=$("#pbot")?.value||(k==="fox"?"10":"10k");
     el.innerHTML=srvNote(k,true)+`<div class="card"><b>Play ${k==="fox"?"Fox's":"PlayGo's"} AI</b><div class="sub" style="margin-bottom:8px">${k==="fox"?"Pick a strength from 18k to 9d (9×9 goes up to 1d, 13×13 up to 3d). Fox gives free accounts about 2 AI games a day.":"Pick a strength from 30k to 9d."} The game starts right away.</div>
-      <div class="grid2"><label class="f">Strength<select id="pbot">${bots.map(b=>`<option value="${b.id}">${esc(b.rank)}</option>`).join("")}</select></label>
+      <div class="grid2"><label class="f">Strength<select id="pbot">${bots.map(b=>`<option value="${b.id}">${esc(rankShow(b.rank))}</option>`).join("")}</select></label>
       <label class="f">Board<select id="pb_size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
       <label class="f">Your colour<select id="pb_color"><option value="automatic">Automatic</option><option value="black">Black</option><option value="white">White</option></select></label></div>
       <div class="actions"><button class="b pri" id="pchal" ${bots.length?"":"disabled"}>Play</button></div></div>`;
@@ -1333,13 +1359,13 @@ function renderBots(){
   }
   if(k==="kgs"){
     el.innerHTML=srvNote(k,true)+`<div class="card"><b>Bots with open games on KGS</b><div class="sub">Each bot offers a game with set rules. Tap Play to take it — the game starts right away.</div></div>`+
-      (bots.length?bots.map(b=>`<div class="card row"><div class="grow"><b>${esc(b.name)}</b> <span class="sub">${esc(b.rank)}</span><div class="sub">${esc(b.detail||"")}</div></div><button class="b pri" data-bot="${b.id}">Play</button></div>`).join(""):`<div class="empty">No bots are offering games right now.</div>`);
+      (bots.length?bots.map(b=>`<div class="card row"><div class="grow"><b>${esc(b.name)}</b> <span class="sub">${esc(rankShow(b.rank))}</span><div class="sub">${esc(b.detail||"")}</div></div><button class="b pri" data-bot="${b.id}">Play</button></div>`).join(""):`<div class="empty">No bots are offering games right now.</div>`);
     el.querySelectorAll("[data-bot]").forEach(b=>b.onclick=async()=>{ b.disabled=true; b.textContent="Sending…";
       try{ const d=await submit("Starting bot game","accept_seek",{challenge_id:+b.dataset.bot},"Game started ✓"); if(d&&d.game_id) openGame("kgs",d.game_id); }
       catch(e){ b.disabled=false; b.textContent="Play"; } });
     return;
   }
-  const opts=bots.map(b=>`<option value="${b.id}">${esc(b.name)} (${esc(b.rank)})</option>`).join("");
+  const opts=bots.map(b=>`<option value="${b.id}">${esc(b.name)} (${esc(rankShow(b.rank))})</option>`).join("");
   const prev=$("#bot")?.value;
   el.innerHTML=srvNote(k,true)+`<div class="card"><b>Play a bot on OGS</b><div class="sub" style="margin-bottom:8px">${bots.length} bots online now. Stronger bots are at the top.</div>
     <label class="f" style="margin-bottom:8px">Bot<select id="bot">${opts}</select></label>${formHTML("b_")}
@@ -1365,6 +1391,18 @@ function outcomeWord(o){ o=String(o||"").trim(); let m=/^(?:by\s+)?([\d.]+)\s*po
 const SPEED_WORD={live:"Live",correspondence:"Correspondence",blitz:"Blitz",rapid:"Rapid"};
 const RULES_WORD={japanese:"Japanese",chinese:"Chinese",korean:"Korean",aga:"AGA",nz:"New Zealand",ing:"Ing"};
 const STAGE_WORD={opening:"Opening","middle game":"Middle game",endgame:"Endgame"};
+/** A watch-list game's stage line from the server ("Title · 6 watching · endgame", "last move 3 Dec"), part by part. */
+function stageText(st){
+  if(!st) return "";
+  return String(st).split(" · ").map(p=>{ let m;
+    if(STAGE_WORD[p]) return tr(STAGE_WORD[p]);
+    if((m=/^(\d+) watching$/.exec(p))) return trT("{0} watching",Number(m[1]).toLocaleString());
+    if((m=/^last move (.+)$/.exec(p))) return trT("last move {0}",m[1]);
+    if((m=/^(.+) server$/.exec(p))) return trT("{0} server",tr(m[1]));
+    if(p==="being watched") return trT("being watched");
+    if(p==="finished"||p==="review") return trT(p==="finished"?"Finished":"Review");
+    return p; }).join(" · ");
+}
 const PHASE_LABEL={all:"All games",opening:"Opening (under 20 moves)",early:"Early middle game (20–69 moves)",late:"Late middle game (70–119 moves)",end:"Endgame (120+ moves)",finished:"Finished"};
 function renderWatch(){
   const el=$("#v-watch"), k=S.srv;
@@ -1419,14 +1457,14 @@ function drawWatch(){
   $("#wsrvs").innerHTML=Object.keys(cs).length||d.errors&&Object.keys(d.errors).length?
     "Going on now: "+WATCHERS.filter(([s])=>cs[s]||(d.errors||{})[s]).map(([s,l])=>{const c=cs[s];
       if(!c) return `${esc(l)} <span style="color:var(--bad,#e66)">unavailable</span>`;
-      let t=`<b>${esc(l)}</b> ${c.total.toLocaleString()}`;
-      if(ph) t+= (W.phase!=="finished"&&!c.moves_known)?" (no move counts)":` · ${c.match}${c.fetched<c.total?` of the first ${c.fetched}`:""} match`;
+      let t=`<b>${esc(srvName(l))}</b> ${c.total.toLocaleString()}`;
+      if(ph) t+= (W.phase!=="finished"&&!c.moves_known)?" "+trT("(no move counts)"):" · "+esc(c.fetched<c.total?trT("{0} of the first {1} match",c.match,c.fetched):trT("{0} match",c.match));
       return t;}).join(" &nbsp;·&nbsp; "):"";
   if(!d.games.length){ $("#wl").innerHTML=`<div class="empty">No games match.</div>`; $("#wmore").innerHTML=""; return; }
   $("#wl").innerHTML=friendsFirst(d.games,k).map(g=>`<div class="card" data-w="${esc(g.id)}" data-ws="${esc(g.server||k)}">
-      <div class="row"><div class="grow"><span class="dot k"></span>${fstar(g.server||k,g.black.name)}<b>${esc(g.black.name)}</b> <span class="sub">${esc(g.black.rank)}</span></div><div class="sub">${all?`<span class="pill">${esc(LABEL[g.server]||g.server)}</span> `:""}${esc(g.size)}</div></div>
-      <div class="row"><div class="grow"><span class="dot w"></span>${fstar(g.server||k,g.white.name)}<b>${esc(g.white.name)}</b> <span class="sub">${esc(g.white.rank)}</span></div><div class="sub">${g.finished?"Finished":g.moves!=null?`move ${esc(g.moves)}`:""}</div></div>
-      <div class="sub">${[...new Set([STAGE_WORD[g.stage]||g.stage,g.ranked?"Ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean))].join(" · ")}</div></div>`).join("");
+      <div class="row"><div class="grow"><span class="dot k"></span>${fstar(g.server||k,g.black.name)}<b>${esc(g.black.name)}</b> <span class="sub">${esc(rankShow(g.black.rank))}</span></div><div class="sub">${all?`<span class="pill">${esc(LABEL[g.server]||g.server)}</span> `:""}${esc(g.size)}</div></div>
+      <div class="row"><div class="grow"><span class="dot w"></span>${fstar(g.server||k,g.white.name)}<b>${esc(g.white.name)}</b> <span class="sub">${esc(rankShow(g.white.rank))}</span></div><div class="sub">${g.finished?"Finished":g.moves!=null?`move ${esc(g.moves)}`:""}</div></div>
+      <div class="sub">${[...new Set([esc(stageText(g.stage)),g.ranked?"Ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean))].join(" · ")}</div></div>`).join("");
   $("#wl").querySelectorAll("[data-w]").forEach(c=>c.onclick=()=>openGame(c.dataset.ws,c.dataset.w));
   $("#wmore").innerHTML = d.games.length<d.total ? `<div class="actions"><button class="b" id="wm">Show more</button></div>` : "";
   if($("#wm")) $("#wm").onclick=e=>{ if(W.loadingMore) return; W.loadingMore=true; e.target.disabled=true; e.target.textContent="Loading…";
@@ -2251,7 +2289,7 @@ async function renderProblems(el,head){
       <button class="b pri" id="pzdaily">Today's problem</button></div>
       <div class="seg" role="radiogroup" aria-label="Level" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px">${[["all","All"],["beginner","Beginner"],["intermediate","Middle"],["advanced","Strong"]].map(([k,l])=>`<button data-pzl="${k}" role="radio" aria-checked="${PZ.level===k}" class="${PZ.level===k?"on":""}">${l}</button>`).join("")}</div>
       <div class="sub" style="margin-top:6px">Collections made by OGS players, best rated first. Problems are played on ConnorGo; nothing is sent to OGS.</div></div>
-    ${list.slice(0,60).map(c=>`<div class="card game" data-pzc="${c.id}" style="cursor:pointer"><b>${esc(c.name)}</b><div class="sub">${esc(c.puzzle_count)} problems · ${esc(pzRank(c.min_rank))}${c.max_rank!==c.min_rank?"–"+esc(pzRank(c.max_rank)):""} · ★ ${Number(c.rating||0).toFixed(1)} · by ${esc(c.owner?.username||"")}</div></div>`).join("")||`<div class="empty">No collections at this level.</div>`}`;
+    ${list.slice(0,60).map(c=>`<div class="card game" data-pzc="${c.id}" style="cursor:pointer"><b>${esc(c.name)}</b><div class="sub">${esc(c.puzzle_count)} problems · ${esc(rankShow(pzRank(c.min_rank)))}${c.max_rank!==c.min_rank?"–"+esc(rankShow(pzRank(c.max_rank))):""} · ★ ${Number(c.rating||0).toFixed(1)} · by ${esc(c.owner?.username||"")}</div></div>`).join("")||`<div class="empty">No collections at this level.</div>`}`;
   el.querySelectorAll("[data-pzl]").forEach(b=>b.onclick=()=>{ PZ.level=b.dataset.pzl; renderStudy(); });
   el.querySelectorAll("[data-pzc]").forEach(b=>b.onclick=()=>pzOpenCollection(+b.dataset.pzc));
   $("#pzdaily").onclick=()=>{ const pool=list.length?list:PZ.list, day=Math.floor(Date.now()/864e5), c=pool[day%pool.length]; pzOpenCollection(c.id,day); };
@@ -2305,7 +2343,7 @@ function renderPuzzle(el,head){
   const rv=PZ.rv, pos=rvPos(rv), cr=PZ.crop, ids=PZ.coll?.ids||[], i=ids.indexOf(PZ.puz.id), toPlay=rvToPlay(rv,pos.node||rv.root);
   let svg=rvBoardSvg(rv,pos,null).replace(/viewBox="[^"]*"/,`viewBox="${cr.x0*30} ${cr.y0*30} ${(cr.x1-cr.x0)*30+60} ${(cr.y1-cr.y0)*30+60}"`);
   el.innerHTML=head+`<div class="card" style="padding:10px 12px"><div class="row" style="justify-content:space-between;gap:8px"><div class="grow"><b>${esc(PZ.puz.name)}</b>
-      <div class="sub">${esc(PZ.coll?.name||"")}${i>=0?` · ${i+1} of ${ids.length}`:""}${PZ.puz.rank!=null?" · "+esc(pzRank(PZ.puz.rank)):""}${pzStore().solved?.[PZ.puz.id]?" · solved before ✓":""}</div></div>
+      <div class="sub">${esc(PZ.coll?.name||"")}${i>=0?` · ${i+1} of ${ids.length}`:""}${PZ.puz.rank!=null?" · "+esc(rankShow(pzRank(PZ.puz.rank))):""}${pzStore().solved?.[PZ.puz.id]?" · solved before ✓":""}</div></div>
       <button class="b" id="pzlist">All collections</button></div>
       ${PZ.puz.desc&&!rv.path.length?`<div class="sub" style="margin-top:6px;white-space:pre-line;max-height:7.5em;overflow:auto">${esc(PZ.puz.desc.slice(0,800))}</div>`:""}</div>
     <div id="rvboard">${svg}</div>
@@ -2495,7 +2533,7 @@ function ratingSvg(rows){
   const X=t=>p+(W-p-6)*(t1===t0?1:(t-t0)/(t1-t0)), Y=r=>6+(H-24)*(1-(r-lo)/(hi-lo));
   const pts=rows.map(r=>`${X(r.t).toFixed(1)},${Y(r.rating).toFixed(1)}`).join(" "), last=rows[rows.length-1], first=rows[0];
   const d=s=>new Date(s*1000).toLocaleDateString(undefined,{month:"short",year:"2-digit"});
-  return `<div class="sub">Rating · ${rows.length} rated games · now ${Math.round(last.rating)} (${ogsRankOf(last.rating)}), ${last.rating>=first.rating?"up":"down"} ${Math.abs(Math.round(last.rating-first.rating))} since ${d(first.t)}</div>
+  return `<div class="sub">Rating · ${rows.length} rated games · now ${Math.round(last.rating)} (${rankShow(ogsRankOf(last.rating))}), ${last.rating>=first.rating?"up":"down"} ${Math.abs(Math.round(last.rating-first.rating))} since ${d(first.t)}</div>
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:520px;display:block" role="img" aria-label="Rating over time">
       <line x1="${p}" y1="${H-18}" x2="${W-6}" y2="${H-18}" stroke="var(--line)"/>
       <text x="2" y="${Y(hi-20)+4}" font-size="9" fill="currentColor" opacity=".7">${Math.round(hi-20)}</text><text x="2" y="${Y(lo+20)+4}" font-size="9" fill="currentColor" opacity=".7">${Math.round(lo+20)}</text>
@@ -2942,14 +2980,14 @@ async function rkCompute(){
   if(S.tab==="players") renderPlayersTab(); else if(S.tab==="profile"&&!meTyping()) renderProfile(); else if(S.tab==="local") renderLocal();
 }
 const rkOf=(key,kind="live")=>RK[kind]&&RK[kind][key];
-const rkBadge=key=>{ const one=(kind,label)=>{ const o=rkOf(key,kind); return o?`<span class="pill" title="${label} rank from ${o.parts.length} rating${o.parts.length===1?"":"s"}, give or take ${o.sd} stones">${kind==="corr"?"✉ ":"≈ "}${esc(o.rank)}${o.sd>1?` ±${o.sd}`:""}</span>`:""; };
+const rkBadge=key=>{ const one=(kind,label)=>{ const o=rkOf(key,kind); return o?`<span class="pill" title="${label} rank from ${o.parts.length} rating${o.parts.length===1?"":"s"}, give or take ${o.sd} stones">${kind==="corr"?"✉ ":"≈ "}${esc(rankShow(o.rank))}${o.sd>1?` ±${o.sd}`:""}</span>`:""; };
   return one("live","Live")+" "+one("corr","Correspondence"); };
 function overallBlock(kind){
   const o=rkOf("me",kind), title=kind==="live"?"Live":"Correspondence";
   if(!o) return `<div style="margin-top:10px"><b>${title}</b> <span class="sub">${kind==="live"?"no live rank yet":"no correspondence rank yet (OGS correspondence or DGS games)"}</span></div>`;
   const learned=Object.entries(RK.bias[kind]||{}).filter(([,b])=>Math.abs(b)>=0.25);
-  return `<div style="margin-top:10px"><div class="row" style="gap:10px;align-items:baseline"><b>${title}</b><b style="font-size:26px">${esc(o.rank)}</b><span class="sub">give or take ${o.sd} stone${o.sd===1?"":"s"}</span></div>
-    ${o.parts.sort((a,b)=>b.weight-a.weight).map(x=>`<div class="row" style="gap:8px;padding:4px 0;border-top:1px solid var(--line)"><b style="min-width:84px">${esc(LABEL[x.server]||x.server)}</b><span class="grow">${esc(x.rank)}${x.server!=="ogs"?` <span class="sub">≈ ${esc(x.as_ogs)} on OGS</span>`:""}${x.games!=null?` <span class="sub">· ${esc(x.games)} games</span>`:""}</span><span class="sub">${x.weight}%</span></div>${myRanks()[x.key]?.last?`<div class="sub" style="margin:-2px 0 4px 92px">last seen ${esc(new Date(myRanks()[x.key].last).toLocaleDateString())} (signed out)</div>`:""}`).join("")}
+  return `<div style="margin-top:10px"><div class="row" style="gap:10px;align-items:baseline"><b>${title}</b><b style="font-size:26px">${esc(rankShow(o.rank))}</b><span class="sub">give or take ${o.sd} stone${o.sd===1?"":"s"}</span></div>
+    ${o.parts.sort((a,b)=>b.weight-a.weight).map(x=>`<div class="row" style="gap:8px;padding:4px 0;border-top:1px solid var(--line)"><b style="min-width:84px">${esc(LABEL[x.server]||x.server)}</b><span class="grow">${esc(rankShow(x.rank))}${x.server!=="ogs"?` <span class="sub">≈ ${esc(rankShow(x.as_ogs))} on OGS</span>`:""}${x.games!=null?` <span class="sub">· ${esc(x.games)} games</span>`:""}</span><span class="sub">${x.weight}%</span></div>${myRanks()[x.key]?.last?`<div class="sub" style="margin:-2px 0 4px 92px">last seen ${esc(new Date(myRanks()[x.key].last).toLocaleDateString())} (signed out)</div>`:""}`).join("")}
     ${learned.length?`<div class="sub">Gaps tuned from people you know: ${learned.map(([k,b])=>`${esc(LABEL[k.replace(/\.c$/,"")]||k)} ${b>0?"+":""}${b.toFixed(1)} (${RK.seen[kind][k]} people)`).join(", ")}</div>`:""}</div>`;
 }
 function overallCard(){
@@ -3033,7 +3071,7 @@ function renderPlayersTab(){
 function playerCard(p){
   const rows=Object.entries(p.ids).filter(([k])=>LABEL[k]).map(([k,u])=>{
     const can=signedIn(k), url=PROFILE_URL[k]?.(u);
-    return `<div class="row" style="gap:6px;padding:6px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div class="grow" style="min-width:140px"><b>${esc(LABEL[k])}</b> ${url?`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:inherit">${esc(u)}</a>`:esc(u)} ${(()=>{ const pr=personRanks(p), rr=pr[k], rc=pr[k+".c"]; return (rr?` <span class="sub">${esc(rr.rank)}</span>`:"")+(rc?` <span class="sub">· ✉ ${esc(rc.rank)}</span>`:""); })()}<span style="margin-left:6px">${statusDot(k,u)}</span></div>
+    return `<div class="row" style="gap:6px;padding:6px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div class="grow" style="min-width:140px"><b>${esc(LABEL[k])}</b> ${url?`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:inherit">${esc(u)}</a>`:esc(u)} ${(()=>{ const pr=personRanks(p), rr=pr[k], rc=pr[k+".c"]; return (rr?` <span class="sub">${esc(rankShow(rr.rank))}</span>`:"")+(rc?` <span class="sub">· ✉ ${esc(rankShow(rc.rank))}</span>`:""); })()}<span style="margin-left:6px">${statusDot(k,u)}</span></div>
       ${CHALLENGE_SERVERS.has(k)?`<button class="b" data-plch="${esc(k)}|${esc(u)}" style="min-height:34px;padding:2px 12px"${can?"":` disabled title="Sign in to ${esc(LABEL[k])} first"`}>Challenge</button>`:""}
       ${PM_SERVERS.has(k)?`<button class="b" data-pmopen="${esc(k)}|${esc(u)}" style="min-height:34px;padding:2px 12px"${can?"":` disabled title="Sign in to ${esc(LABEL[k])} first"`}>Message</button>`:""}</div>`; }).join("");
   return `<div class="card"><div class="row" style="gap:8px"><b class="grow" style="font-size:16px">${esc(p.name)} ${rkBadge(p.pid||p.name)}</b>${p.tags.filter(t=>t!=="saved").map(t=>`<span class="pill">${esc(t)}</span>`).join(" ")}
@@ -3143,7 +3181,7 @@ function renderReviewInner(head){
     src.file?`From ${esc(src.file)}${src.sgfRE?" · result "+esc(src.sgfRE):""}`:"Your own board";
   const inMain=(()=>{ let n=rv.root; for(const i of rv.path){ n=n.ch[i]; if(!n||!n.main) return false; } return true; })();
   const kids=node.ch.length>1?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><span class="sub">Next:</span>${node.ch.map((c,i)=>`<button class="b" data-rvk="${i}" style="min-height:36px;padding:3px 10px">${String.fromCharCode(65+i)}${c.main?" · game":""}</button>`).join("")}</div>`:"";
-  el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><div class="row" style="gap:8px;align-items:flex-start"><div class="grow"><b>${esc(pName(rv.black.name))}${rv.black.rank?` <span class="sub">${esc(rv.black.rank)}</span>`:""} ${trT("(B)")} – ${esc(pName(rv.white.name))}${rv.white.rank?` <span class="sub">${esc(rv.white.rank)}</span>`:""} ${trT("(W)")}</b>
+  el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><div class="row" style="gap:8px;align-items:flex-start"><div class="grow"><b>${esc(pName(rv.black.name))}${rv.black.rank?` <span class="sub">${esc(rankShow(rv.black.rank))}</span>`:""} ${trT("(B)")} – ${esc(pName(rv.white.name))}${rv.white.rank?` <span class="sub">${esc(rankShow(rv.white.rank))}</span>`:""} ${trT("(W)")}</b>
       <div class="sub">${src.server?esc(LABEL[src.server]||src.server)+" · ":""}${live}${rv.komi!=null?" · "+esc(trT("komi {0}",rv.komi)):""}</div></div>
       ${src.server?`<button class="b pri" id="rvback">Return to game</button>`:""}</div></div>
     <div id="rvboard">${rvBoardSvg(rv,pos,est)}</div>
@@ -3325,7 +3363,7 @@ function renderPlayers(){
     const el=$("#"+id), p=g[color]||{};
     el.classList.toggle("active", g.phase==="play" && cl && cl.to_move===color);
     el.classList.toggle("me", g.me===color);
-    el.querySelector(".n").innerHTML=`<span class="dot ${dot}"></span>${esc(p.name)} <span class="sub">${esc(p.rank)}</span>${g.me===color?` <span class="sub">· ${"you"}</span>`:""}`;
+    el.querySelector(".n").innerHTML=`<span class="dot ${dot}"></span>${esc(p.name)} <span class="sub">${esc(rankShow(p.rank))}</span>${g.me===color?` <span class="sub">· ${"you"}</span>`:""}`;
     const [txt,low]=clockText(cl,color); const c=el.querySelector(".c");
     c.textContent=txt+(st.caps[ci]?"  · "+trT("{0} cap",st.caps[ci]):""); c.classList.toggle("low",low);
   }
