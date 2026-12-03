@@ -183,13 +183,99 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
     <div id="gdraw"></div>
     <div id="gcount"></div>
     <div id="gemote"></div>
-    <div id="gchat" hidden><div id="gchatlog" aria-live="polite"></div>
+    <div id="gchat" hidden><div id="gchatlog" aria-live="polite" data-noi18n></div>
       <form id="gchatform" autocomplete="off"><input id="gchatin" maxlength="1000" placeholder="Message your opponent" aria-label="Chat message"><button class="b" id="gchatsend">Send</button></form></div>
   </section>
 </main>
 <div id="toast"></div>
 <script>
 "use strict";
+/* ---------- languages: the page is written in English and translated as it appears on screen ----------
+   Each language is /static/i18n/<lang>.json: {English piece: translation}, a piece being the text of one text node
+   with {0}, {1}… where the code puts a value in ("{0} games on {1}"). ts/tools/i18n-extract.js lists every piece
+   (en.json); anything without a translation shows in English. Mark an element data-noi18n to leave its text alone
+   (chat, names). */
+const LANGS=[["en","English"],["zh-Hans","简体中文"],["zh-Hant","繁體中文"],["ko","한국어"],["ja","日本語"],["ru","Русский"],["uk","Українська"],
+  ["de","Deutsch"],["fr","Français"],["pl","Polski"],["cs","Čeština"],["vi","Tiếng Việt"],["th","ไทย"],["es","Español"],["pt-BR","Português (Brasil)"]];
+const I18N={lang:"en",exact:new Map(),pats:new Map(),loose:[],cache:new Map(),obs:null};
+function langPick(){
+  let s="auto"; try{ s=localStorage.getItem("cg_lang")||"auto"; }catch(e){}
+  if(s!=="auto"&&LANGS.some(([k])=>k===s)) return s;
+  for(const l of (navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||"en"])){
+    const L=String(l).toLowerCase();
+    if(/^zh-(tw|hk|mo|hant)/.test(L)) return "zh-Hant";
+    if(L.startsWith("zh")) return "zh-Hans";
+    if(L.startsWith("pt")) return "pt-BR";
+    const b=L.split("-")[0], hit=LANGS.find(([k])=>k===b); if(hit) return hit[0];
+  }
+  return "en";
+}
+const I18N_EDGE=/^([\s·•|,–—-]*)([\s\S]*?)([\s·•|,–—:-]*)$/;
+function trPiece(t){ const v=I18N.exact.get(t.replace(/\s+/g," ").trim()); return v===undefined?t:v; }
+/** One piece of on-screen text in the chosen language (unchanged when there's no translation). */
+function tr(t){
+  if(I18N.lang==="en"||!t||!/[A-Za-z]/.test(t)) return t;
+  const hit=I18N.cache.get(t); if(hit!==undefined) return hit;
+  const lead=/^\s*/.exec(t)[0], trail=/\s*$/.exec(t)[0], whole=t.trim().replace(/\s+/g," ");
+  let out=t, v=trCore(whole);
+  if(v!==undefined) out=lead+v+trail;
+  else{ const m=I18N_EDGE.exec(t), core=m[2].replace(/\s+/g," "); v=core&&core!==whole?trCore(core):undefined;
+    if(v!==undefined) out=m[1]+v+m[3];
+    else{ const c=whole.indexOf(": ");                       // "Not changed: <why>": the label, then the rest
+      if(c>0){ const h=trCore(whole.slice(0,c+1)); if(h!==undefined) out=lead+h+" "+tr(whole.slice(c+2))+trail; } } }
+  if(I18N.cache.size>5000) I18N.cache.clear();
+  I18N.cache.set(t,out); return out;
+}
+function trCore(core){
+  let v=I18N.exact.get(core); if(v!==undefined) return v;
+  const words=new Set(core.toLowerCase().match(/[a-z’']{2,}/g)||[]);
+  const tryP=p=>{ const g=p.re.exec(core); return g?p.to.replace(/\{(\d+)\}/g,(_,i)=>trPiece(g[+i+1]??"")):undefined; };
+  let best=null, bestN=-1;
+  for(const w of words) for(const p of I18N.pats.get(w)||[]) if(p.n>bestN&&p.re.test(core)){ best=p; bestN=p.n; }
+  for(const p of I18N.loose) if(p.n>bestN&&p.re.test(core)){ best=p; bestN=p.n; }
+  return best?tryP(best):undefined;
+}
+/** A message that may have several lines (confirm / prompt / alert). */
+function trMsg(t){ t=String(t??""); const all=tr(t); return all!==t?all:t.split("\n").map(tr).join("\n"); }
+const I18N_ATTRS=["placeholder","title","aria-label","alt"];
+function trTree(root){
+  if(I18N.lang==="en"||!root) return;
+  if(root.nodeType===3){ const p=root.parentElement; if(p&&!p.closest("script,style,textarea,[data-noi18n],[contenteditable]")){ const v=tr(root.nodeValue); if(v!==root.nodeValue) root.nodeValue=v; } return; }
+  if(root.nodeType!==1||root.closest("script,style,textarea,[data-noi18n],[contenteditable]")) return;
+  const doEl=el=>{ for(const a of I18N_ATTRS){ const x=el.getAttribute(a); if(x){ const v=tr(x); if(v!==x) el.setAttribute(a,v); } } };
+  doEl(root); root.querySelectorAll("[placeholder],[title],[aria-label],[alt]").forEach(el=>{ if(!el.closest("[data-noi18n]")) doEl(el); });
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement&&n.parentElement.closest("script,style,textarea,[data-noi18n],[contenteditable]")?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
+  for(let n=w.nextNode();n;n=w.nextNode()){ const v=tr(n.nodeValue); if(v!==n.nodeValue) n.nodeValue=v; }
+}
+function i18nBuild(d){
+  I18N.exact=new Map(); I18N.pats=new Map(); I18N.loose=[]; I18N.cache=new Map();
+  for(const [k,v] of Object.entries(d||{})){
+    if(typeof v!=="string"||!v) continue;
+    if(!/\{\d+\}/.test(k)){ I18N.exact.set(k,v); continue; }
+    const re=new RegExp("^"+k.replace(/[.*+?^$()|[\]\\]/g,"\\$&").replace(/\{(\d+)\}/g,"(.*?)").replace(/\{|\}/g,m=>"\\"+m)+"$");
+    // index by the longest whole literal word (not glued to a value, as in "game{1}"); patterns with none are checked always
+    const words=[...k.toLowerCase().matchAll(/(?<![a-z’'}])[a-z’']{2,}(?![a-z’'{])/g)].map(x=>x[0]);
+    const p={re,to:v,n:k.replace(/\{\d+\}/g,"").length};
+    if(!words.length){ if(/[A-Za-z]{2,}/.test(k)) I18N.loose.push(p); continue; }
+    const w=words.reduce((a,b)=>b.length>a.length?b:a);
+    (I18N.pats.get(w)||I18N.pats.set(w,[]).get(w)).push(p);
+  }
+}
+async function i18nStart(){
+  const lang=langPick(); I18N.lang=lang; document.documentElement.lang=lang;
+  if(lang==="en"){ if(I18N.obs){ I18N.obs.disconnect(); I18N.obs=null; } return; }
+  try{ const r=await fetch(`/static/i18n/${lang}.json`,{cache:"no-cache"}); if(!r.ok) throw new Error(r.status); i18nBuild(await r.json()); }
+  catch(e){ console.warn("translation not loaded",e); I18N.lang="en"; return; }
+  trTree(document.body); document.title=tr(document.title);
+  if(!I18N.obs){
+    I18N.obs=new MutationObserver(list=>{ if(I18N.lang==="en") return;
+      for(const m of list){ if(m.type==="characterData") trTree(m.target); else if(m.type==="attributes") trTree(m.target); else m.addedNodes.forEach(trTree); } });
+    I18N.obs.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:I18N_ATTRS});
+  }
+}
+{ const oc=window.confirm.bind(window), op=window.prompt.bind(window), oa=window.alert.bind(window);
+  window.confirm=m=>oc(trMsg(m)); window.prompt=(m,d)=>op(trMsg(m),d); window.alert=m=>oa(trMsg(m)); }
+function setLang(v){ try{ localStorage.setItem("cg_lang",v); }catch(e){} location.reload(); }
 /* ---------- sounds (made with Web Audio, no files): stone, pass, game start, game end ---------- */
 const SND={on:(()=>{try{return localStorage.getItem("cg_snd")!=="0"}catch(e){return true}})(),ctx:null,last:0};
 function sndCtx(){ if(!SND.ctx){ const C=window.AudioContext||window.webkitAudioContext; if(!C) return null; SND.ctx=new C(); }
@@ -1854,7 +1940,10 @@ function applyLook(){
 function setLook(k,v){ LOOK[k]=v; try{ localStorage.setItem("cg_look",JSON.stringify(LOOK)); }catch(e){} applyLook(); }
 applyLook();
 function lookCard(){
-  return `<div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><div class="grow"><b>Board</b><div class="sub">How boards look everywhere</div></div>
+  let cur="auto"; try{ cur=localStorage.getItem("cg_lang")||"auto"; }catch(e){}
+  return `<div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><div class="grow"><b>Language</b><div class="sub">Automatic follows your phone or browser</div></div>
+    <select id="lklang" aria-label="Language" data-noi18n><option value="auto"${cur==="auto"?" selected":""}>Automatic · ${esc((LANGS.find(([k])=>k===langPick())||LANGS[0])[1])}</option>${LANGS.map(([k,l])=>`<option value="${k}"${cur===k?" selected":""}>${esc(l)}</option>`).join("")}</select></div>
+    <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><div class="grow"><b>Board</b><div class="sub">How boards look everywhere</div></div>
     <select id="lkboard" aria-label="Board colour">${Object.entries(BOARDS).map(([k,[l]])=>`<option value="${k}"${LOOK.board===k?" selected":""}>${l}</option>`).join("")}</select>
     <select id="lkstones" aria-label="Stones"><option value="shell"${LOOK.stones!=="flat"?" selected":""}>Shell and slate</option><option value="flat"${LOOK.stones==="flat"?" selected":""}>Flat stones</option></select></div>
     <div class="row" style="margin-top:12px"><div class="grow"><b>Coordinates</b><div class="sub">Letters and numbers round the board</div></div>
@@ -1864,6 +1953,7 @@ function lookCard(){
 }
 function bindLook(){
   const b=$("#lkboard"); if(!b) return;
+  const lg=$("#lklang"); if(lg) lg.onchange=e=>setLang(e.target.value);
   b.onchange=e=>{ setLook("board",e.target.value); toast("Board look saved ✓","ok"); };
   $("#lkstones").onchange=e=>{ setLook("stones",e.target.value); toast("Stones saved ✓","ok"); };
   $("#lkcoords").onclick=()=>{ setLook("coords",!LOOK.coords); renderProfile(); };
@@ -2516,7 +2606,7 @@ function lobbyHtml(st,L){
     ${L.seeks.filter(s=>s.pid!==me).map(s=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="grow"><b>${esc(s.name)}</b> <span class="sub">${s.size}×${s.size} · ${s.color==="auto"?"either colour":"they play "+s.color}</span></div><button class="b" data-lacc="${esc(s.id)}" style="min-height:34px;padding:2px 12px">Accept</button></div>`).join("")}
     ${L.queue.length?`<div class="sub" style="margin-top:4px">${L.queue.length} looking for a match</div>`:""}
     <div class="sect" style="margin-top:10px">Chat</div>
-    <div id="lchat" style="max-height:220px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 8px">${(L.chat||[]).map(c=>`<div><b>${esc(c.name)}</b> <span class="sub">${new Date(c.at).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}</span><div style="white-space:pre-wrap;word-break:break-word">${esc(c.text)}</div></div>`).join("")||`<div class="sub">No messages yet.</div>`}</div>
+    <div id="lchat" data-noi18n style="max-height:220px;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 8px">${(L.chat||[]).map(c=>`<div><b>${esc(c.name)}</b> <span class="sub">${new Date(c.at).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}</span><div style="white-space:pre-wrap;word-break:break-word">${esc(c.text)}</div></div>`).join("")||`<div class="sub">No messages yet.</div>`}</div>
     <div class="row" style="gap:6px;margin-top:6px"><input id="lmsg" maxlength="300" placeholder="Message" style="flex:1" autocomplete="off"><button class="b pri" id="lsend">Send</button></div>
     <div class="sect" style="margin-top:10px">Here now</div>
     ${mem.map(m=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(m.name)} ${rkBadge(m.pid)}${m.pid===L.host?' <span class="sub">host</span>':""}${m.pid===me?' <span class="sub">you</span>':""}</b>
@@ -3155,7 +3245,7 @@ function renderPlayers(){
 }
 setInterval(()=>{ if(S.game && !S.game.loading && S.game.phase==="play") renderPlayers(); },1000);
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.tab==="games" && !S.game) for(const [k] of LOGINS) if(srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games.get(k)?.length)) call("games",{server:k}).catch(()=>{}); });
-connect(); showTab("games");
+i18nStart(); connect(); showTab("games");
 { const o=location.hash.match(/^#ogs-oauth=(\w+)/); if(o){ history.replaceState(null,"",location.pathname);
     setTimeout(()=>{ toast({ok:"Connected to OGS ✓ — signing in…",denied:"OGS sign-in was cancelled",expired:"That OGS sign-in took too long — try again",failed:"OGS didn't accept the sign-in — check the Client ID and Redirect URI"}[o[1]]||"OGS: "+o[1], o[1]==="ok"?"ok":"bad", 8000); showTab("profile"); },400); } }
 { const h=location.hash.match(/^#(ogs|kgs|igs|dgs|playgo|fox|tygem|playok|littlegolem)\/([0-9a-z-]+)$/i);
