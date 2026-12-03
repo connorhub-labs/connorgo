@@ -7,6 +7,11 @@ install sees it within a day.
 
 ## 1.0.0
 
+- **Languages:** Me → Settings → Language. ConnorGo is translated into Simplified and Traditional Chinese,
+  Korean, Japanese, Russian, Ukrainian, German, French, Polish, Czech, Vietnamese, Thai, Spanish and Brazilian
+  Portuguese, with the Go terms players of each language actually use. Messages from the Go servers themselves,
+  player names and chat stay as sent. Mistakes in a translation can be reported from
+  Me → Report a problem.
 - Me → Servers: choose **Play**, **Watch** or **Hidden** for each server, and see whether it has live or
   correspondence games. Play signs in with your login; Watch watches as a guest (your login isn't used) and shows the
   server only under Watch; Hidden disconnects it. KGS and DGS need an account even to watch. Saving a login for a
