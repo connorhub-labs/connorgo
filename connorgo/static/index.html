@@ -99,7 +99,7 @@ header{padding:12px 16px;background:var(--bg);border-bottom:0}
 header h1{font-size:19px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
 #srv{font-size:12px;padding:6px 11px;border:1px solid var(--line);background:var(--panel);color:#c3cad3}
 #srv.ok{background:var(--panel);color:#c3cad3}
-nav#tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(5,1fr);background:#1a1e24;border-top:1px solid #2a3039;border-bottom:0;padding:4px 6px calc(6px + env(safe-area-inset-bottom))}
+nav#tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(6,1fr);background:#1a1e24;border-top:1px solid #2a3039;border-bottom:0;padding:4px 6px calc(6px + env(safe-area-inset-bottom))}
 nav#tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:500;padding:6px 0;border:0;min-height:52px;color:var(--dim)}
 nav#tabs button.on{color:#7fd0bd;font-weight:600;border:0}
 nav#tabs svg{width:22px;height:22px;pointer-events:none}
@@ -152,6 +152,7 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
   <button data-t="play"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="12" r="5"/><circle cx="16" cy="12" r="5"/></svg>Play</button>
   <button data-t="watch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Watch</button>
   <button data-t="review"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h12v12H4z"/><path d="M4 10h12M10 4v12"/><circle cx="17" cy="17" r="3.5"/><path d="M19.5 19.5L22 22"/></svg>Study</button>
+  <button data-t="players"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 13.6c3.2-.5 6 1.9 6 5.4"/></svg>Players</button>
   <button data-t="profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>Me</button>
 </nav>
 <div id="playseg" hidden><div class="seg" role="tablist" aria-label="Opponent" style="grid-template-columns:repeat(3,minmax(0,1fr))"><button data-pm="people" role="tab">People</button><button data-pm="bots" role="tab">Bots</button><button data-pm="local" role="tab">Wi-Fi & clubs</button></div></div>
@@ -163,6 +164,7 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
   <section id="v-watch" hidden></section>
   <section id="v-review" hidden></section>
   <section id="v-local" hidden></section>
+  <section id="v-players" hidden></section>
   <section id="v-profile" hidden></section>
   <section id="game">
     <div class="row" style="margin-bottom:8px">
@@ -385,7 +387,8 @@ window.addEventListener("online",()=>heartbeat());
 window.addEventListener("pageshow",e=>{ if(e.persisted) heartbeat(); });
 const isCur=(m,id)=>S.game && !S.game.loading && S.game.server===m.server && S.game.id==id;
 function onEvent(m){
-  if(typeof m.ev==="string"&&(m.ev.startsWith("lan")||m.ev==="club")){ try{ lanEv(m); }catch(e){ console.error(e); } return; }
+  if(typeof m.ev==="string"&&(m.ev.startsWith("lan")||m.ev==="club")){ try{ lanEv(m); if(S.tab==="players"&&(m.ev==="lan"||m.ev==="club")) renderPlayers(); }catch(e){ console.error(e); } return; }
+  if(m.ev==="pm"&&Object.prototype.hasOwnProperty.call(LABEL,m.server)&&typeof m.from==="string"){ try{ onPm(m); }catch(e){ console.error(e); } return; }
   // only known server names are used as keys (no "__proto__" from a stray message)
   if(m.server!==undefined && !Object.prototype.hasOwnProperty.call(LABEL,m.server)) return;
   switch(m.ev){
@@ -530,11 +533,11 @@ function showTab(t){
   $("#playseg").hidden = nav!=="play";
   document.querySelectorAll("#playseg button").forEach(b=>{ const on=b.dataset.pm===(t==="bots"?"bots":t==="local"?"local":"people"); b.classList.toggle("on",on); b.setAttribute("aria-selected",on); });
   if(t!=="review") rvUnsub();
-  for(const v of ["games","play","bots","watch","review","profile","local"]) $("#v-"+v).hidden = v!==t;
-  $("#srvbar").hidden = t==="games" || t==="profile" || t==="review" || t==="local";
+  for(const v of ["games","play","bots","watch","review","profile","local","players"]) $("#v-"+v).hidden = v!==t;
+  $("#srvbar").hidden = t==="games" || t==="profile" || t==="review" || t==="local" || t==="players";
   renderSrvBar();
   if(t==="profile" && S.profiles && !S.profLoading) loadProfiles(false);   // always show fresh server numbers
-  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,review:renderReview,profile:renderProfile,local:renderLocal})[t]();
+  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,review:renderReview,profile:renderProfile,local:renderLocal,players:()=>{ if(!LANS.started&&!LANS.err) lanStart(); renderPlayers(); }})[t]();
 }
 
 /* ---------- profile: my account on every server ---------- */
@@ -2398,6 +2401,7 @@ function lobbyHtml(st,L){
     <div class="row" style="gap:6px;margin-top:6px"><input id="lmsg" maxlength="300" placeholder="Message" style="flex:1" autocomplete="off"><button class="b pri" id="lsend">Send</button></div>
     <div class="sect" style="margin-top:10px">Here now</div>
     ${mem.map(m=>`<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="row" style="gap:8px"><b class="grow">${esc(m.name)}${m.pid===L.host?' <span class="sub">host</span>':""}${m.pid===me?' <span class="sub">you</span>':""}</b>
+        ${m.pid!==me?`<button class="b" data-lch="${esc(m.pid)}" style="min-height:32px;padding:2px 10px">Challenge</button>`:""}
         ${m.pid!==me?(people().some(p=>p.pid===m.pid)?`<span class="sub">saved</span>`:`<button class="b" data-lsave="${esc(m.pid)}" style="min-height:32px;padding:2px 10px">Save profile</button>`):""}</div><div style="margin-top:2px">${idChips(m.ids)}</div></div>`).join("")}</div>`;
 }
 function clubsHtml(){
@@ -2451,6 +2455,7 @@ function bindLocal(){
   qa("[data-lopen]",b=>{ const rv=RV.list.find(r=>r.local?.gid===b.dataset.lopen); if(rv){ RV.cur=rv.id; RV.mode="reviews"; showTab("review"); } });
   const send=()=>{ const i=$("#lmsg"), t=(i.value||"").trim(); if(!t) return; i.value=""; call("lan_chat",{text:t}).catch(e=>{ i.value=t; toast("Couldn't send: "+e.message,"bad",4000); }); };
   on("lsend",send); const mi=$("#lmsg"); if(mi) mi.onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); send(); } };
+  qa("[data-lch]",b=>{ const m=(LANS.st?.lobby?.members||[]).find(x=>x.pid===b.dataset.lch); if(m) challengeDialog("wifi",m.name,m.pid); });
   qa("[data-lsave]",b=>{ const m=(LANS.st?.lobby?.members||[]).find(x=>x.pid===b.dataset.lsave); if(m&&updatePerson({...m,at:Date.now()},true)){ toast(`Saved ${m.name} ✓`,"ok"); renderLocal(); } });
   // clubs
   on("cmake",()=>{ const name=($("#cname").value||"").trim(); if(!name) return toast("Give the club a name","wait",2500);
@@ -2487,6 +2492,7 @@ function lanEv(m){
     return; }
   if(m.ev==="lan_chat"){ if(S.tab!=="local") toast(`${m.msg.name}: ${m.msg.text}`.slice(0,120),"wait",4000); return; }
   if(m.ev==="lan_notice"){ toast(m.text,"wait",5000); return; }
+  if(m.ev==="lan_challenge"){ wifiChallenged(m.challenge); return; }
   if(m.ev==="club"){ const cl=LANS.clubs?.clubs; if(cl){ const i=cl.findIndex(c=>c.id===m.club.id); if(i>=0) cl[i]=m.club; else cl.push(m.club); }
     for(const mem of m.club.members||[]) updatePerson(mem,false);
     if(S.tab==="local") renderLocal(); return; }
@@ -2563,6 +2569,163 @@ function doPost(e) {
   return ContentService.createTextOutput("{\\"ok\\":true}").setMimeType(ContentService.MimeType.JSON);
 }
 `;
+
+/* ================= Players: everyone you follow, where they're on now, challenge or message them on any server ================= */
+const PL={status:{},checked:0,busy:false,openPerson:null};
+const PRESENCE=new Set(["ogs","igs","tygem"]);          // servers that can say who's online
+const PM_SERVERS=new Set(["ogs","kgs","igs"]);           // servers that carry private messages
+const CHALLENGE_SERVERS=new Set(["ogs","kgs","igs","fox","playgo","playok","littlegolem","tygem"]);
+const signedIn=k=>srvState(k)[0]==="ok";
+const pms=()=>{ try{ const v=JSON.parse(localStorage.getItem("cg_pms")||"[]"); return Array.isArray(v)?v:[]; }catch(e){ return []; } };
+const savePms=v=>{ try{ localStorage.setItem("cg_pms",JSON.stringify(v.slice(-400))); }catch(e){} };
+function pmUnread(){ return pms().filter(m=>!m.mine&&!m.read).length; }
+function pmBadge(){ const b=document.querySelector('nav button[data-t="players"]'); if(!b) return; const n=pmUnread(); let d=b.querySelector(".udot");
+  if(n&&!d){ d=document.createElement("span"); d.className="udot"; b.appendChild(d); } if(d){ if(n) d.setAttribute("aria-label",n+" unread messages"); else d.remove(); } }
+function pmAdd(m){ const all=pms(); all.push(m); savePms(all); pmBadge(); }
+function onPm(m){
+  if(m.mine) return;                                          // our own message coming back: already listed
+  const who=m.from;
+  const open=$("#pmdlg")&&$("#pmdlg").dataset.k===m.server+"|"+who.toLowerCase();
+  pmAdd({server:m.server,with:who,text:String(m.text||"").slice(0,1000),at:m.at||Date.now(),mine:false,read:!!open});
+  if(open) pmDialog(m.server,who); else toast(`${who} on ${LABEL[m.server]||m.server}: ${m.text}`.slice(0,140),"wait",6000);
+  if(S.tab==="players") renderPlayers();
+}
+
+/** Everyone to show: saved people, club members, friends added by name, and who's in the Wi-Fi lobby right now. */
+function playerList(){
+  const out=new Map(); const add=(key,p)=>{ const cur=out.get(key); if(cur){ cur.ids={...p.ids,...cur.ids}; cur.tags=[...new Set([...cur.tags,...p.tags])]; if(p.pid&&!cur.pid) cur.pid=p.pid; } else out.set(key,{...p,tags:[...p.tags]}); };
+  for(const p of people()) add(p.pid,{pid:p.pid,name:p.name,ids:p.ids||{},tags:["saved"],saved:true});
+  for(const c of LANS.clubs?.clubs||[]) for(const m of c.members||[]) if(m.pid!==(LANS.clubs?.me)) add(m.pid,{pid:m.pid,name:m.name,ids:m.ids||{},tags:[c.name]});
+  const lob=LANS.st?.lobby; for(const m of lob?.members||[]) if(m.pid!==LANS.st.me?.pid) add(m.pid,{pid:m.pid,name:m.name,ids:m.ids||{},tags:["here on Wi-Fi"],here:true});
+  for(const f of friends()){
+    const hit=[...out.values()].find(p=>Object.entries(p.ids).some(([k,u])=>(f.server==="any"||f.server===k)&&String(u).toLowerCase()===f.name.toLowerCase()));
+    if(hit) continue;
+    const ids=f.server==="any"?Object.fromEntries([...CHALLENGE_SERVERS].filter(k=>CAT.get(k)).map(k=>[k,f.name])):{[f.server]:f.name};
+    add("f:"+f.server+":"+f.name.toLowerCase(),{name:f.name,ids,tags:["friend"],friend:true});
+  }
+  return [...out.values()].map(p=>({...p,here:p.here||!!lob?.members?.some(m=>m.pid===p.pid)}));
+}
+async function checkPresence(force){
+  if(PL.busy||(!force&&Date.now()-PL.checked<45000)) return;
+  PL.busy=true;
+  const want={}; for(const p of playerList()) for(const [k,u] of Object.entries(p.ids)) if(PRESENCE.has(k)&&srvState(k)[0]!=="off"&&CAT.get(k)?.mode!=="hidden") (want[k]=want[k]||new Set()).add(u);
+  await Promise.all(Object.entries(want).map(async([k,names])=>{
+    try{ const r=await call("presence",{server:k,names:[...names]}); for(const [n,v] of Object.entries(r||{})) PL.status[k+"|"+n.toLowerCase()]={...v,at:Date.now()}; }
+    catch(e){ for(const n of names) PL.status[k+"|"+n.toLowerCase()]={online:null,error:e.message,at:Date.now()}; }
+  }));
+  PL.busy=false; PL.checked=Date.now();
+  if(S.tab==="players") renderPlayers();
+}
+function statusDot(k,u){
+  const s=PL.status[k+"|"+String(u).toLowerCase()];
+  if(!PRESENCE.has(k)) return `<span class="sub" title="${esc(LABEL[k]||k)} doesn't say who's online">·</span>`;
+  if(!s||s.online==null) return `<span class="sub" title="${s?.exists===false?"no such player":"unknown"}">${s?.exists===false?"not found":"?"}</span>`;
+  return s.online?`<span style="color:var(--accent)" title="online">● ${s.playing?"playing":"online"}</span>`:`<span class="sub" title="offline">○ offline</span>`;
+}
+function renderPlayers(){
+  const el=$("#v-players"); if(!el) return;
+  pmBadge();
+  const list=playerList().sort((a,b)=>(b.here-a.here)||a.name.localeCompare(b.name));
+  const onlineFirst=p=>Object.entries(p.ids).some(([k,u])=>PL.status[k+"|"+String(u).toLowerCase()]?.online);
+  list.sort((a,b)=>(b.here-a.here)||(onlineFirst(b)-onlineFirst(a))||a.name.localeCompare(b.name));
+  // conversations, newest first
+  const convs=new Map(); for(const m of pms()){ const key=m.server+"|"+m.with.toLowerCase(); convs.set(key,m); }
+  const conv=[...convs.values()].sort((a,b)=>b.at-a.at).slice(0,8);
+  el.innerHTML=`<div class="card" style="padding:10px 12px"><div class="row" style="gap:8px"><div class="grow"><b>Players</b><div class="sub">People you've saved, your clubs' members and friends: where they're on now, and challenge or message them on any server you both use.</div></div>
+      <button class="b" id="plcheck">${PL.busy?"Checking…":"Check who's on"}</button></div>
+      ${PL.checked?`<div class="sub" style="margin-top:4px">Checked ${new Date(PL.checked).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}. OGS, IGS and Tygem say who's online; the others don't.</div>`:""}</div>
+    ${conv.length?`<div class="sect">Messages</div><div class="card" style="padding:4px 12px">${conv.map(m=>{ const unread=pms().filter(x=>x.server===m.server&&x.with.toLowerCase()===m.with.toLowerCase()&&!x.mine&&!x.read).length;
+      return `<button class="b" data-pmopen="${esc(m.server)}|${esc(m.with)}" style="display:block;width:100%;text-align:left;margin:6px 0;${unread?"border-color:var(--accent)":""}"><b>${esc(m.with)}</b> <span class="sub">${esc(LABEL[m.server]||m.server)} · ${new Date(m.at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}${unread?` · ${unread} new`:""}</span><div class="sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.mine?"You: ":""}${esc(m.text)}</div></button>`; }).join("")}</div>`:""}
+    <div class="sect">People</div>
+    ${list.length?list.map(playerCard).join(""):`<div class="card"><div class="sub">Nobody yet. Save profiles people share with you (Me → Add a shared profile), meet people in a Wi-Fi lobby or club, or add friends by name in Me → Friends.</div></div>`}`;
+  bindPlayers(list);
+  checkPresence(false);
+}
+function playerCard(p){
+  const rows=Object.entries(p.ids).filter(([k])=>LABEL[k]).map(([k,u])=>{
+    const can=signedIn(k), url=PROFILE_URL[k]?.(u);
+    return `<div class="row" style="gap:6px;padding:6px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div class="grow" style="min-width:140px"><b>${esc(LABEL[k])}</b> ${url?`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:inherit">${esc(u)}</a>`:esc(u)} <span style="margin-left:6px">${statusDot(k,u)}</span></div>
+      ${CHALLENGE_SERVERS.has(k)?`<button class="b" data-plch="${esc(k)}|${esc(u)}" style="min-height:34px;padding:2px 12px"${can?"":` disabled title="Sign in to ${esc(LABEL[k])} first"`}>Challenge</button>`:""}
+      ${PM_SERVERS.has(k)?`<button class="b" data-pmopen="${esc(k)}|${esc(u)}" style="min-height:34px;padding:2px 12px"${can?"":` disabled title="Sign in to ${esc(LABEL[k])} first"`}>Message</button>`:""}</div>`; }).join("");
+  return `<div class="card"><div class="row" style="gap:8px"><b class="grow" style="font-size:16px">${esc(p.name)}</b>${p.tags.filter(t=>t!=="saved").map(t=>`<span class="pill">${esc(t)}</span>`).join(" ")}
+      ${p.pid&&!p.saved?`<button class="b" data-plsave="${esc(p.pid)}" style="min-height:32px;padding:2px 10px">Save</button>`:""}</div>
+    ${p.here?`<div class="row" style="gap:6px;padding:6px 0"><div class="grow"><b>Wi-Fi</b> <span style="color:var(--accent)">● in your lobby</span></div><button class="b pri" data-plwifi="${esc(p.pid)}" style="min-height:34px;padding:2px 12px">Challenge on Wi-Fi</button></div>`:""}
+    ${rows||`<div class="sub" style="margin-top:4px">No server usernames shared.</div>`}</div>`;
+}
+function bindPlayers(list){
+  const el=$("#v-players");
+  el.querySelector("#plcheck").onclick=()=>{ checkPresence(true); renderPlayers(); };
+  el.querySelectorAll("[data-pmopen]").forEach(b=>b.onclick=()=>{ const [k,...u]=b.dataset.pmopen.split("|"); pmDialog(k,u.join("|")); });
+  el.querySelectorAll("[data-plch]").forEach(b=>b.onclick=()=>{ const [k,...u]=b.dataset.plch.split("|"); challengeDialog(k,u.join("|")); });
+  el.querySelectorAll("[data-plwifi]").forEach(b=>b.onclick=()=>{ const p=list.find(x=>x.pid===b.dataset.plwifi); challengeDialog("wifi",p?.name||"",p?.pid); });
+  el.querySelectorAll("[data-plsave]").forEach(b=>b.onclick=()=>{ const p=list.find(x=>x.pid===b.dataset.plsave); if(p&&updatePerson({pid:p.pid,name:p.name,ids:p.ids,at:Date.now()},true)){ toast(`Saved ${p.name} ✓`,"ok"); renderPlayers(); } });
+}
+
+/* ---------- a challenge on one server (or on the Wi-Fi), with that server's own way of sending it ---------- */
+function sheet(id,label,html){
+  const old=$("#"+id); if(old) old.remove();
+  const el=document.createElement("div"); el.id=id; el.setAttribute("role","dialog"); el.setAttribute("aria-label",label);
+  el.style.cssText="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center";
+  el.innerHTML=`<div class="card" style="width:100%;max-width:520px;max-height:88vh;overflow:auto;margin:0 0 calc(env(safe-area-inset-bottom) + 8px);border-radius:14px 14px 0 0">${html}</div>`;
+  el.addEventListener("click",e=>{ if(e.target===el) el.remove(); });
+  document.body.appendChild(el); return el;
+}
+function challengeDialog(k,name,pid){
+  const corr=k==="littlegolem"||k==="dgs", times=k==="ogs"||k==="kgs"?[["live","Live (about 10 min each)"],["blitz","Blitz"],["correspondence","Correspondence"]]:k==="igs"||k==="tygem"?[["live","Live (10 min)"],["live_fast","Faster (5 min)"],["blitz","Blitz (1 min)"]]:[];
+  const el=sheet("chdlg","Challenge",`<b>Challenge ${esc(name)} ${k==="wifi"?"on this Wi-Fi":"on "+esc(LABEL[k]||k)}</b>
+    <div class="sub" style="margin:4px 0 8px">${k==="wifi"?"They get it in ConnorGo straight away.":corr?"A turn-based game: days per move.":"A friendly (unrated) game. They get it in "+esc(LABEL[k]||k)+" and choose whether to accept."}</div>
+    <div class="grid2"><label class="f">Board<select id="chsize">${[19,13,9].map(n=>`<option value="${n}">${n}×${n}</option>`).join("")}</select></label>
+      <label class="f">You play<select id="chcolor">${k==="littlegolem"?"":`<option value="automatic">Either</option>`}<option value="black">Black</option><option value="white">White</option></select></label>
+      ${times.length?`<label class="f">Time<select id="chtime">${times.map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select></label>`:""}</div>
+    ${k==="littlegolem"?`<label class="f">Message (optional)<input id="chmsg" maxlength="200"></label>`:""}
+    <div class="actions"><button class="b pri" id="chgo">Send challenge</button><button class="b" id="chx">Cancel</button></div>`);
+  el.querySelector("#chx").onclick=()=>el.remove();
+  el.querySelector("#chgo").onclick=()=>{
+    const size=+$("#chsize").value, color=$("#chcolor").value, time=$("#chtime")?.value||"live";
+    let op="create_seek", args={opponent:name,size}, ok=`Challenge sent ✓ The game opens in Home if ${name} accepts`;
+    if(k==="wifi"){ op="lan_challenge"; args={to:pid,size,color:color==="automatic"?"auto":color}; ok=`Challenge sent to ${name} ✓`; }
+    else if(k==="ogs"||k==="kgs") Object.assign(args,{time,color,ranked:false,private:true});
+    else if(k==="fox") Object.assign(args,{main_time:300,color,handicap:0,byo_time:30,byo_periods:3});
+    else if(k==="playgo") Object.assign(args,{main_time:300,color,handicap:0,increment:20});
+    else if(k==="playok") Object.assign(args,{main_time:900,byo_minutes:5,rated:false});
+    else if(k==="littlegolem") Object.assign(args,{color,rated:false,message:($("#chmsg").value||"").trim()});
+    else if(k==="igs"){ op="accept_seek"; args={challenge_id:"player:"+name,size,time,color}; }
+    else if(k==="tygem"){ op="accept_seek"; args={challenge_id:name,size,time,color,ranked:false}; }
+    el.remove();
+    submit(`Challenging ${name}`,op,k==="wifi"?args:{server:k,...args},ok).catch(()=>{});
+  };
+}
+/** A challenge from someone in the Wi-Fi lobby. */
+function wifiChallenged(c){
+  const el=sheet("chin","Challenge",`<b>${esc(c.name)} challenges you</b><div class="sub" style="margin:4px 0 8px">${c.size}×${c.size} on this Wi-Fi · ${c.color==="auto"?"either colour":`they play ${c.color}`}</div>
+    <div class="actions"><button class="b pri" id="chyes">Play</button><button class="b" id="chno">No thanks</button></div>`);
+  el.querySelector("#chyes").onclick=()=>{ el.remove(); submit("Accepting","lan_answer",{id:c.id,yes:true},"Accepted ✓ Starting the game").catch(()=>{}); };
+  el.querySelector("#chno").onclick=()=>{ el.remove(); call("lan_answer",{id:c.id,yes:false}).catch(()=>{}); };
+}
+
+setInterval(()=>{ if(S.tab==="players"&&!document.hidden) checkPresence(false); },60000);
+setTimeout(pmBadge,500);
+
+/* ---------- private messages on a server ---------- */
+function pmDialog(k,name){
+  const key=k+"|"+name.toLowerCase();
+  const all=pms(); let changed=false; for(const m of all) if(m.server===k&&m.with.toLowerCase()===name.toLowerCase()&&!m.read&&!m.mine){ m.read=true; changed=true; } if(changed){ savePms(all); pmBadge(); }
+  const thread=all.filter(m=>m.server===k&&m.with.toLowerCase()===name.toLowerCase()).slice(-80);
+  const draft=$("#pmtext")?.value||"";
+  const el=sheet("pmdlg","Messages",`<div class="row" style="gap:8px"><b class="grow">${esc(name)} <span class="sub">on ${esc(LABEL[k]||k)}</span></b><button class="b" id="pmx">Close</button></div>
+    <div id="pmthread" style="max-height:50vh;overflow:auto;margin:8px 0;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:10px">${thread.map(m=>`<div style="margin:4px 0;text-align:${m.mine?"right":"left"}"><div style="display:inline-block;max-width:85%;padding:6px 10px;border-radius:12px;background:${m.mine?"var(--accent)":"#2a3039"};color:${m.mine?"#0c1a17":"inherit"};white-space:pre-wrap;word-break:break-word;text-align:left">${esc(m.text)}</div><div class="sub" style="font-size:11px">${new Date(m.at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</div></div>`).join("")||`<div class="sub">No messages yet. ${k==="igs"?"IGS delivers messages only while they're online.":k==="kgs"?"KGS delivers messages only while they're online.":"OGS keeps messages for them if they're away."}</div>`}</div>
+    <div class="row" style="gap:6px"><input id="pmtext" maxlength="${k==="igs"?240:500}" placeholder="Message" style="flex:1" autocomplete="off"><button class="b pri" id="pmsend">Send</button></div>`);
+  el.dataset.k=key;
+  const t=el.querySelector("#pmthread"); t.scrollTop=t.scrollHeight;
+  const inp=el.querySelector("#pmtext"); inp.value=draft;
+  el.querySelector("#pmx").onclick=()=>{ el.remove(); if(S.tab==="players") renderPlayers(); };
+  const send=()=>{ const text=(inp.value||"").trim(); if(!text) return; inp.disabled=true;
+    toast("Sending…","wait",0);
+    call("pm",{server:k,name,text}).then(()=>{ toast("Sent ✓","ok",1500); pmAdd({server:k,with:name,text,at:Date.now(),mine:true,read:true}); inp.value=""; pmDialog(k,name); })
+      .catch(e=>{ inp.disabled=false; toast("Couldn't send: "+(e.message||e),"bad",6000); }); };
+  el.querySelector("#pmsend").onclick=send; inp.onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); send(); } };
+  setTimeout(()=>inp.focus(),50);
+}
 
 function renderReview(){ renderStudy(); }
 function renderReviewInner(head){

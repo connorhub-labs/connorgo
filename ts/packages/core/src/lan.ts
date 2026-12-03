@@ -98,6 +98,8 @@ export class LanLobby {
   private migrating = false;
   private joinedAt = 0;
   private lastChat = new Map<string, number>();
+  /** host: direct challenges between members, waiting for an answer */
+  private challenges = new Map<string, { from: string; to: string; size: number; color: "black" | "white" | "auto"; at: number }>();
   /** games: gid -> the peer and the connection */
   games = new Map<string, { info: GameInfo; peer: string; line: Line | null; ended: boolean; tries: number }>();
   private pushT: ReturnType<typeof setTimeout> | null = null;
@@ -328,6 +330,33 @@ export class LanLobby {
       }
       case "unmatch": L.queue = L.queue.filter((q) => q.pid !== pid); this.sendState(); return;
       case "club": void this.clubIn(x.doc, pid); return;
+      case "challenge": {
+        const size = sizeOk(x.size), to = String(x.to ?? "");
+        if (!size || to === pid || !L.members.some((mm) => mm.pid === to)) return;
+        const color = x.color === "black" || x.color === "white" ? x.color : "auto";
+        const id = rid(8);
+        this.challenges.set(id, { from: pid, to, size, color, at: Date.now() });
+        for (const [k, c] of this.challenges) if (Date.now() - c.at > 120000) this.challenges.delete(k);
+        const msg = { id, from: pid, name: mem.name, size, color };
+        if (to === this.me.pid) this.emit({ ev: "lan_challenge", challenge: msg });
+        else this.members.get(to)?.send({ t: "challenged", challenge: msg });
+        return;
+      }
+      case "answer": {
+        const c = this.challenges.get(String(x.id));
+        if (!c || c.to !== pid) return;
+        this.challenges.delete(String(x.id));
+        if (!x.yes) {
+          const no = { ev: "lan_notice", text: `${mem.name} said no to your game` };
+          if (c.from === this.me.pid) this.emit(no); else this.members.get(c.from)?.send({ t: "notice", text: no.text });
+          return;
+        }
+        const fromBlack = c.color === "black" || (c.color === "auto" && Math.random() < 0.5);
+        L.seeks = L.seeks.filter((k) => k.pid !== c.from && k.pid !== c.to);
+        L.queue = L.queue.filter((q) => q.pid !== c.from && q.pid !== c.to);
+        this.makeMatch(c.size, fromBlack ? c.from : c.to, fromBlack ? c.to : c.from);
+        return;
+      }
       case "leave": { const l = this.members.get(pid); if (l) { l.onClose = () => {}; l.close("left"); } this.memberGone(pid); return; }
     }
   }
@@ -403,6 +432,10 @@ export class LanLobby {
   private fromHost(x: Json): void {
     if (x.t === "state" && x.state) { this.lobby = this.readState(x.state); this.push(); }
     else if (x.t === "club") void this.clubIn(x.doc, null);
+    else if (x.t === "challenged" && x.challenge) {
+      const c = x.challenge, size = sizeOk(c.size);
+      if (size) this.emit({ ev: "lan_challenge", challenge: { id: clean(c.id, 12), from: clean(c.from, 12), name: clean(c.name, 24), size, color: c.color === "black" || c.color === "white" ? c.color : "auto" } });
+    } else if (x.t === "notice") this.emit({ ev: "lan_notice", text: clean(x.text, 200) });
     else if (x.t === "chat") { const msg = this.readChat(x.msg); if (msg) { this.chat.push(msg); if (this.chat.length > CHAT_KEEP) this.chat.shift(); this.emit({ ev: "lan_chat", msg }); this.push(); } }
     else if (x.t === "match" && x.game) {
       const g = x.game, size = sizeOk(g.size);
@@ -634,6 +667,8 @@ export class LanLobby {
       case "lan_accept": this.act({ t: "accept", id: r.seek }); return null;
       case "lan_match": this.act({ t: "match", size: r.size }); return null;
       case "lan_unmatch": this.act({ t: "unmatch" }); return null;
+      case "lan_challenge": this.act({ t: "challenge", to: r.to, size: r.size, color: r.color }); return null;
+      case "lan_answer": this.act({ t: "answer", id: r.id, yes: !!r.yes }); return null;
       case "lan_game_send": this.gameSend(r.gid, r.msg); return null;
       case "lan_game_end": this.gameEnd(r.gid); return null;
     }

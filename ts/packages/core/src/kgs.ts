@@ -603,7 +603,7 @@ export class KGS implements Adapter {
         const inv = /\(KGS challenge (\d+) in room (\d+)\)/.exec(String(m.text ?? ""));
         if (inv) await this.hub.broadcast({ ev: "invite", server: this.name, from: who, challenge_id: Number(inv[1]),
                                              room_id: Number(inv[2]), text: String(m.text).replace(inv[0], "").trim() });
-        else await this.hub.broadcast({ ev: "notice", server: this.name, text: `KGS message from ${who}: ${pyStr(m.text)}` });
+        else await this.hub.broadcast({ ev: "pm", server: this.name, from: who, text: pyStr(m.text).slice(0, 1000), at: Date.now() });
       }
     } else if (ty === "CHALLENGE_CREATED" && m.callbackKey === this.createKey) {
       this.myChallenge = (m.game || {}).channelId ?? null;
@@ -942,6 +942,14 @@ export class KGS implements Adapter {
         g.undo = null;
         await this.post({ type: "CHAT", channelId: gid, text: "(declined the undo request)" });
         await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
+        return null;
+      }
+      case "pm": {
+        const name = String(m.name ?? "").trim(), text = String(m.text ?? "").trim();
+        if (!/^[A-Za-z0-9]{1,12}$/.test(name)) throw new Error("That isn't a KGS username");
+        if (!text) throw new Error("Nothing to send");
+        if (!this.user) throw new Error("Sign in to KGS first");
+        await this.message(name, text);
         return null;
       }
       case "chat": {

@@ -203,3 +203,32 @@ test("OGS: undo, chat, pause and challenges in a game", async () => {
   assert.deepEqual([inv.from, inv.challenge_id, inv.direct, inv.text], ["ann", 77, true, "9x9 game, free"]);
   assert.deepEqual(await ogs.act("accept_seek", { challenge_id: 77 }), { game_id: 88 });
 });
+
+test("OGS players: who's online (user/monitor -> user/state), private messages both ways", async () => {
+  const f = ogsServer({ password: "pw" });
+  f.files.set("logins/ogs.cred", "chris\npw\n");
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  hub.adapters.set("ogs", ogs);
+  const page = fakeClient();
+  await hub.connect(page);
+  // player search
+  (f.platform.http as any).request = ((orig) => async (r: any) => r.url.includes("/api/v1/players/?username=")
+    ? { status: 200, url: r.url, headers: {}, setCookies: [], text: JSON.stringify({ results: decodeURIComponent(r.url.split("=").pop()) === "bo" ? [{ id: 55, username: "Bo" }] : [] }) }
+    : orig(r))(f.platform.http.request.bind(f.platform.http));
+  await ogs.start();
+  try {
+    await until(() => f.sockets.length === 1 && ogs.status().connected === true);
+    const ws = f.sockets[0];
+    const p = ogs.act("presence", { names: ["bo", "nobody"] });
+    await until(() => ws.sent.some((m: any) => m[0] === "user/monitor"));
+    assert.deepEqual(ws.sent.find((m: any) => m[0] === "user/monitor"), ["user/monitor", [55]]);
+    ws.push(["user/state", { "55": 1 }]);
+    assert.deepEqual(await p, { bo: { online: true, exists: true }, nobody: { online: null, exists: false } });
+    await ogs.act("pm", { name: "bo", text: "fancy a game?" });
+    const pm: any = ws.sent.find((m: any) => m[0] === "chat/pm");
+    assert.equal(pm[1].player_id, 55); assert.equal(pm[1].message, "fancy a game?");
+    ws.push(["private-message", { from: { id: 55, username: "Bo" }, to: { id: 7, username: "chris" }, message: { i: "x", t: 1, m: "sure!" } }]);
+    await until(() => page.got.some((m) => m.ev === "pm" && m.text === "sure!" && m.from === "Bo" && !m.mine));
+  } finally { await ogs.stop(); }
+});

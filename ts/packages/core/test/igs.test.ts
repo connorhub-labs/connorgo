@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { IGS, coordToXy, igsRankVal, handicapPoints, matchRequest } from "../src/igs";
+import { IGS, coordToXy, igsRankVal, handicapPoints, matchRequest, igsTell } from "../src/igs";
 import { latin1 } from "../src/util";
 import type { SocketConn } from "../src/platform";
 import { fakePlatform, fakeClient, until } from "./fake";
@@ -201,4 +201,10 @@ test("IGS: undo (ask, allow, decline), say and add time from the telnet lines", 
   // rematch asks for the other colour with the same settings
   await g.act("rematch", { game_id: 16 });
   assert.equal(sent.at(-1), "match xeno W 9 1 10");
+});
+
+test("IGS tells are private messages; the system's lines aren't", () => {
+  assert.deepEqual(igsTell("24 *bo*: hi there"), ["bo", "hi there"]);
+  assert.equal(igsTell("24 *SYSTEM*: bo requests undo."), null);
+  assert.equal(igsTell("19 *bo*: in game"), null);
 });

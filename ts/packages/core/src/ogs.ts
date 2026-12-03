@@ -62,6 +62,9 @@ export class OGS implements Adapter {
   extra = new Map<number, { chat: Json[]; undo: Json | null }>();
   /** direct challenges sent to us, waiting for an answer */
   invites = new Map<number, Json>();
+  /** players we asked about (user/monitor) -> online now; and username -> player id */
+  private onlineIds = new Map<number, boolean>();
+  private idOf = new Map<string, number>();
   /** automatch search: its uuid and settings, while searching */
   automatch: Json | null = null;
   private reqId = 0;
@@ -313,6 +316,20 @@ export class OGS implements Adapter {
     }
     if (typeof head !== "string") return;
     const ev = head, data = msg.length > 1 ? msg[1] : null;
+    if (ev === "user/state" && isObj(data)) {
+      for (const [k, v] of Object.entries(data)) if (/^\d+$/.test(k)) this.onlineIds.set(Number(k), Boolean(v));
+      return;
+    }
+    if (ev === "private-message" && isObj(data)) {
+      const from = isObj(data.from) ? data.from : {}, to = isObj(data.to) ? data.to : {};
+      const text = isObj(data.message) ? String(data.message.m ?? "") : String(data.message ?? "");
+      if (text && from.username) {
+        const mine = this.user && Number(from.id) === Number(this.user.id);
+        await this.hub.broadcast({ ev: "pm", server: this.name, from: String(from.username), to: String(to.username ?? ""), mine: Boolean(mine),
+                                   text: text.slice(0, 1000), at: Date.now() });
+      }
+      return;
+    }
     if (ev === "seekgraph/global") {
       let changed = false;
       for (const s of data || []) {
@@ -505,9 +522,11 @@ export class OGS implements Adapter {
 
   /** A player's id from their name. */
   async playerId(name: string): Promise<number> {
+    const known = this.idOf.get(name.toLowerCase()); if (known) return known;
     const r = await this.rest("GET", `/api/v1/players/?username=${encodeURIComponent(name)}`);
     const hit = (r.results || []).find((p: Json) => String(p.username).toLowerCase() === name.toLowerCase());
     if (!hit) throw new Error(`There's no OGS player called ${name}`);
+    this.idOf.set(name.toLowerCase(), Number(hit.id));
     return hit.id;
   }
 
@@ -618,6 +637,30 @@ export class OGS implements Adapter {
       case "resign":
         await this.send("game/resign", { game_id: pyInt(gidRaw) });
         return null;
+      case "presence": {
+        // who's online: OGS answers user/monitor with user/state {id: 1|0}
+        const names = (Array.isArray(m.names) ? m.names : []).map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 40);
+        const ids: Record<string, number | null> = {};
+        for (const n of names) ids[n] = await this.playerId(n).catch(() => null);
+        const want = Object.values(ids).filter((x): x is number => typeof x === "number");
+        if (want.length && this.connected) {
+          for (const i of want) this.onlineIds.delete(i);
+          await this.send("user/monitor", want);
+          const t0 = Date.now();
+          while (Date.now() - t0 < 3000 && want.some((i) => !this.onlineIds.has(i))) await sleep(100);
+        }
+        const out: Json = {};
+        for (const n of names) { const i = ids[n]; out[n] = { online: i == null ? null : this.onlineIds.has(i) ? this.onlineIds.get(i) : null, exists: i != null }; }
+        return out;
+      }
+      case "pm": {
+        if (!this.user) throw new Error("Sign in to OGS first");
+        const name = String(m.name ?? "").trim(), text = String(m.text ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+        if (!text) throw new Error("Nothing to send");
+        const id = await this.playerId(name);
+        await this.send("chat/pm", { player_id: id, username: name, uid: Math.random().toString(36).slice(2, 10), message: text });
+        return null;
+      }
       case "conditional_moves": {
         // "if they play A, I play B; then if they play C, I play D": OGS plays the replies for you, a line at a time
         const gid = pyInt(gidRaw), g = this.games.get(gid), me = this.meIn(gid);

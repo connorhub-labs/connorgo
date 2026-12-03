@@ -265,7 +265,7 @@ export class Hub {
       this.platform.log.info(`op ${op} failed: ${err}`);
     }
     const out = err === null ? { re: rid, ok: true, data: res ?? null } : { re: rid, ok: false, error: err };
-    if (!["status", "clientlog", "history", "history_game", "profiles", "take_back"].includes(op) && !/^(lan|club)_/.test(String(op))) {
+    if (!["status", "clientlog", "history", "history_game", "profiles", "take_back"].includes(op) && !/^(lan|club)_/.test(String(op)) && op !== "pm" && op !== "presence") {
       try {
         this.gamelog.onAction({ ...req, server: req.server || "ogs" }, err === null, res, err, Date.now() - t0);
       } catch (e) { this.platform.log.error("game log action", e); }

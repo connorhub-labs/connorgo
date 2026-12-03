@@ -447,6 +447,12 @@ export class IGS implements Adapter {
       if (gid !== null && this.games.has(gid)) await this.addChat(gid, say[1], say[2]);
       return;
     }
+    // a private message ("tell"): 24 *name*: text
+    const tell = igsTell(line);
+    if (tell) {
+      await this.hub.broadcast({ ev: "pm", server: this.name, from: tell[0], text: tell[1].slice(0, 1000), at: Date.now() });
+      return;
+    }
     m = /^24 \*SYSTEM\*: (\S+) requests undo\./.exec(line);
     if (m) {
       const gid = this.gameOf(m[1]);
@@ -861,6 +867,30 @@ export class IGS implements Adapter {
         }
         return null;
       }
+      case "presence": {
+        // everyone online, from 'who' (playing or not)
+        const names = (Array.isArray(m.names) ? m.names : []).map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 60);
+        const on = new Map<string, Json>();
+        for (const line of await this.cmd("who", 20000)) {
+          if (!line.startsWith("27 ") || line.includes("Name") || line.includes("Players")) continue;
+          for (const half of line.slice(3).split("|")) {
+            const parts = half.split(/\s+/).filter(Boolean);
+            if (parts.length < 5) continue;
+            const rank = parts[parts.length - 1], name = parts[parts.length - 3], playing = parts[parts.length - 4];
+            on.set(name.toLowerCase(), { online: true, playing: playing !== "--", rank });
+          }
+        }
+        const out: Json = {};
+        for (const n of names) out[n] = on.get(n.toLowerCase()) ?? { online: false };
+        return out;
+      }
+      case "pm": {
+        const name = String(m.name ?? "").trim(), text = String(m.text ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
+        if (!/^[A-Za-z0-9_.-]{1,20}$/.test(name)) throw new Error("That isn't a valid IGS player name");
+        if (!text) throw new Error("Nothing to send");
+        fail(await this.cmd(`tell ${name} ${text}`));
+        return null;
+      }
       case "create_seek":
         // IGS has no open-game board: 'looking' puts a ! by your name so others know to challenge you
         await this.setLooking(true);
@@ -888,6 +918,16 @@ export class IGS implements Adapter {
     const start = pyInt(m.from, 0);
     return { total: rows.length, games: rows.slice(start, start + pyInt(m.limit, 50)) };
   }
+}
+
+/** "24 *name*: text" (someone's tell, not the system's) -> [name, text]. */
+export function igsTell(line: string): [string, string] | null {
+  if (!line.startsWith("24 *")) return null;
+  const end = line.indexOf("*:", 4);
+  if (end <= 4) return null;
+  const name = line.slice(4, end);
+  if (/\s/.test(name) || name === "SYSTEM") return null;
+  return [name, line.slice(end + 2).replace(/^ /, "")];
 }
 
 /** "19 *name*: text" -> [line, name, text] (indexOf, no backtracking regex). */

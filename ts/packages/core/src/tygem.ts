@@ -706,6 +706,15 @@ export class Tygem implements Adapter {
       return { status: "sent" };
     }
     if (op === "find") { await this.play.ensure(); return this.play.find(String(m.uid || "")); }
+    if (op === "presence") {
+      await this.play.ensure();
+      const out: Json = {};
+      for (const n of (Array.isArray(m.names) ? m.names : []).map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 20)) {
+        try { const r = await this.play.find(n); out[n] = { online: Boolean(r?.nick), rank: r?.nick ? r.rank : undefined }; }
+        catch { out[n] = { online: null }; }
+      }
+      return out;
+    }
     if (op === "bots") return this.bots();
     if (op === "challenge_bot") return this.challengeAi(m);
     if (!this.connected) throw new Error(this.error || "Tygem is not connected");

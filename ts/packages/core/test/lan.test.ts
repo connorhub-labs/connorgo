@@ -111,11 +111,21 @@ test("Wi-Fi lobby: find, join, chat, match, play, and the host handing over when
     await blackDev.call("lan_game_send", { gid, msg: { t: "move", m: [2, 2], n: 1 } });
     await until(() => whiteDev.events.some((e) => e.ev === "lan_game" && e.msg?.n === 1));
 
+    // a direct challenge: C challenges B, B says no, then yes
+    await C.call("lan_challenge", { to: B.hub.lan!.me.pid, size: 13, color: "white" });
+    await until(() => B.events.some((e) => e.ev === "lan_challenge"));
+    const ch = B.events.filter((e) => e.ev === "lan_challenge").pop().challenge;
+    assert.equal(ch.name, "Cy"); assert.equal(ch.size, 13);
+    await B.call("lan_answer", { id: ch.id, yes: true });
+    await until(() => [...C.hub.lan!.games.values()].some((x) => x.info.size === 13));
+    const g13 = [...C.hub.lan!.games.values()].find((x) => x.info.size === 13)!.info;
+    assert.equal(g13.white, C.hub.lan!.me.pid);
+
     // offers: A offers 19x19 as Black, C accepts
     await A.call("lan_seek", { size: 19, color: "black" });
     await until(() => C.hub.lan!.lobby!.seeks.length === 1);
     await C.call("lan_accept", { seek: C.hub.lan!.lobby!.seeks[0].id });
-    await until(() => A.hub.lan!.games.size === 1 && C.hub.lan!.games.size === 2);
+    await until(() => A.hub.lan!.games.size === 1 && C.hub.lan!.games.size === 3);
     const g2 = [...A.hub.lan!.games.values()][0].info;
     assert.equal(g2.black, A.hub.lan!.me.pid);
     await until(() => !!A.hub.lan!.games.get(g2.gid)!.line);

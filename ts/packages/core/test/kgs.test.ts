@@ -351,5 +351,5 @@ test("KGS: inviting one player (private game + access + a private message), and 
   assert.deepEqual(page.got.filter((e: any) => e.ev === "invite").at(-1),
     { ev: "invite", server: "kgs", from: "ann", challenge_id: 99, room_id: 7, text: "ann invites you to a 9x9 free game, komi 6.5" });
   await k.onMessage({ type: "CHAT", channelId: 501, user: { name: "ann" }, text: "hi there" });
-  assert.equal(page.got.at(-1).text, "KGS message from ann: hi there");
+  assert.equal(page.got.at(-1).ev, "pm"); assert.equal(page.got.at(-1).from, "ann"); assert.equal(page.got.at(-1).text, "hi there");
 });
