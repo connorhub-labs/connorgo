@@ -1,0 +1,31 @@
+# Temporary: applies a patch made on a home computer to this branch (removes itself afterwards).
+name: patch import
+on:
+  push:
+    branches: [feature/ts-core]
+    paths: [".github/patch-import.txt"]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/ts-core
+          fetch-depth: 5
+      - name: Download, check and apply
+        run: |
+          set -euo pipefail
+          url=$(sed -n 1p .github/patch-import.txt); sum=$(sed -n 2p .github/patch-import.txt)
+          curl -fsSL -A "Mozilla/5.0" -o /tmp/p.patch "$url"
+          if head -c 200 /tmp/p.patch | grep -qi '<html'; then
+            real=$(grep -o 'https://tmpfiles.org/dl/[0-9.a-zA-Z]*/[^"]*' /tmp/p.patch | head -1)
+            curl -fsSL -A "Mozilla/5.0" -o /tmp/p.patch "$real"
+          fi
+          echo "$sum  /tmp/p.patch" | sha256sum -c -
+          git config user.name "github-actions[bot]"; git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git rm -q .github/patch-import.txt .github/workflows/patch-import.yml
+          git commit -q -m "Remove the temporary patch import"
+          git am --committer-date-is-author-date /tmp/p.patch
+          git push origin HEAD:feature/ts-core
