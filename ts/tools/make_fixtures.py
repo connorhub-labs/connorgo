@@ -874,7 +874,7 @@ REDACT_CASES = [
     "signed in as chrisc, token=abc123 and password: hunter22 then user=bob; uid 12345",
     "mail me at chris.connor+go@example.co.uk or x@y.io",
     "path /home/tester/.connorgo/connorgo.log and C:\\Users\\tester\\x",
-    "ip 192.168.1.175 local 127.0.0.1 v6 fe80::1%eth0 and ::1 and 2001:db8::8a2e:370:7334 time 12:30:45 abcd:ef",
+    "ip 192.168.1.50 local 127.0.0.1 v6 fe80::1%eth0 and ::1 and 2001:db8::8a2e:370:7334 time 12:30:45 abcd:ef",
     "jwt eyJhbGciOi.eyJzdWIiOjF9.sig_part-1 long " + "A" * 45 + " tail",
     "the saved one: s3cretPW and myname appear; (user Some Body) login: 'x'",
     "@chris please look, mail@ x, `@code`, @-not",

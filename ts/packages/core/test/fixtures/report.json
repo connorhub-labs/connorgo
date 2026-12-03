@@ -17,7 +17,7 @@
 "path ~/.connorgo/connorgo.log and C:\\Users\\<user>\\x"
 ],
 [
-"ip 192.168.1.175 local 127.0.0.1 v6 fe80::1%eth0 and ::1 and 2001:db8::8a2e:370:7334 time 12:30:45 abcd:ef",
+"ip 192.168.1.50 local 127.0.0.1 v6 fe80::1%eth0 and ::1 and 2001:db8::8a2e:370:7334 time 12:30:45 abcd:ef",
 "ip <ip> local 127.0.0.1 v6 <ip> and ::1 and <ip> time 12:30:45 abcd:ef"
 ],
 [

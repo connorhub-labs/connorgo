@@ -25,7 +25,7 @@ buildSync({
   define: { __CONNORGO_VERSION__: JSON.stringify(version) },
   alias: { "@connorgo/core": path.join(ts, "packages", "core", "src", "index.ts") },   // from source: no tsc build needed
   external: ["bufferutil", "utf-8-validate"],           // optional speedups of ws; it works without them
-  banner: { js: `// ConnorGo ${version} — https://github.com/connorhub-labs/connorgo (MIT)` },
+  banner: { js: `// ConnorGo ${version} — https://github.com/connorhub-labs/connorgo (GPL-3.0-or-later)` },
   legalComments: "eof", logLevel: "warning",
 });
 fs.cpSync(path.join(repo, "connorgo", "static"), path.join(out, "static"), { recursive: true });

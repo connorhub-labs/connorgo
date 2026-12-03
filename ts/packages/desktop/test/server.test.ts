@@ -38,16 +38,16 @@ function http(method: string, path: string, headers: Record<string, string> = {}
 }
 
 test("addresses: private ranges, host names", () => {
-  for (const ip of ["127.0.0.1", "10.1.2.3", "192.168.1.175", "172.20.0.1", "100.111.143.109", "::1", "fe80::1%eth0",
+  for (const ip of ["127.0.0.1", "10.1.2.3", "192.168.1.50", "172.20.0.1", "100.100.1.2", "::1", "fe80::1%eth0",
                     "fd7a:115c:a1e0::1", "::ffff:127.0.0.1"]) assert.equal(privateIp(ip), true, ip);
   for (const ip of ["8.8.8.8", "47.145.82.111", "2600:387::1", "::ffff:8.8.8.8", "100.128.0.1", "", "nonsense"])
     assert.equal(privateIp(ip), false, ip);
   assert.equal(hostName("[::1]:8101"), "::1");
   assert.equal(hostName("Example.COM.:80"), "example.com");
-  for (const h of ["localhost:8101", "127.0.0.1", "[::1]:8101", "connorcentral.tail9a4b06.ts.net", "pi.local", "connorgo.localhost"])
+  for (const h of ["localhost:8101", "127.0.0.1", "[::1]:8101", "mypi.tail0000.ts.net", "pi.local", "connorgo.localhost"])
     assert.equal(hostAllowed(h, {}), true, h);
-  for (const h of ["evil.com", "localhost.evil.com", "", "go.connorhub.com"]) assert.equal(hostAllowed(h, {}), false, h);
-  assert.equal(hostAllowed("go.connorhub.com", { CONNORGO_HOSTS: "go.connorhub.com" }), true);
+  for (const h of ["evil.com", "localhost.evil.com", "", "go.example.com"]) assert.equal(hostAllowed(h, {}), false, h);
+  assert.equal(hostAllowed("go.example.com", { CONNORGO_HOSTS: "go.example.com" }), true);
 });
 
 test("the page loads; unknown host names and public clients are refused", async () => {
