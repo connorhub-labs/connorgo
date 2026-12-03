@@ -255,6 +255,9 @@ function trTree(root){
   const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement&&n.parentElement.closest("script,style,textarea,[data-noi18n],[contenteditable]")?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT});
   for(let n=w.nextNode();n;n=w.nextNode()){ const v=tr(n.nodeValue); if(v!==n.nodeValue) n.nodeValue=v; }
 }
+/** Server names players of a language actually use (see ts/tools/i18n-guide.md); the others stay as they are. */
+const SERVER_NAMES={ja:{Fox:"野狐囲碁",Tygem:"タイゼム",Yike:"弈客",IGS:"パンダネット"},
+  "zh-Hans":{Fox:"野狐围棋",Tygem:"弈城",Yike:"弈客"},"zh-Hant":{Fox:"野狐圍棋",Tygem:"弈城",Yike:"弈客"},ko:{Tygem:"타이젬"}};
 function i18nBuild(d){
   I18N.exact=new Map(); I18N.pats=new Map(); I18N.loose=[]; I18N.cache=new Map();
   for(const [k,v] of Object.entries(d||{})){
@@ -272,7 +275,7 @@ function i18nBuild(d){
 async function i18nStart(){
   const lang=langPick(); I18N.lang=lang; document.documentElement.lang=lang;
   if(lang==="en"){ if(I18N.obs){ I18N.obs.disconnect(); I18N.obs=null; } return; }
-  try{ const r=await fetch(`/static/i18n/${lang}.json`,{cache:"no-cache"}); if(!r.ok) throw new Error(r.status); i18nBuild(await r.json()); }
+  try{ const r=await fetch(`/static/i18n/${lang}.json`,{cache:"no-cache"}); if(!r.ok) throw new Error(r.status); i18nBuild(await r.json()); for(const [en,local] of Object.entries(SERVER_NAMES[lang]||{})) I18N.exact.set(en,local); }
   catch(e){ console.warn("translation not loaded",e); I18N.lang="en"; return; }
   trTree(document.body); document.title=tr(document.title);
   if(!I18N.obs){

@@ -8,3 +8,20 @@ The pieces are fragments of the app's screens: button labels, menu items, status
 - Keep the meaning exact, including warnings about passwords, accounts and connections.
 - "Live" means real-time games (vs correspondence, which is days per move). "Watch" means spectate. "Review" means an analysis copy of a game.
 Reply with only the JSON object, no commentary.
+
+## Server names
+
+Most servers keep their own names in every language (OGS, KGS, DGS, PlayGo, PlayOK, Little Golem). A few have names
+that players of a language actually use, and the page shows those instead (`SERVER_NAMES` in `index.html`); write the
+same names inside translated sentences:
+
+| Server | Japanese | Simplified Chinese | Traditional Chinese | Korean |
+|---|---|---|---|---|
+| Fox | 野狐囲碁 | 野狐围棋 | 野狐圍棋 | Fox |
+| Tygem | タイゼム | 弈城 | 弈城 | 타이젬 |
+| Yike | 弈客 | 弈客 | 弈客 | Yike |
+| IGS | パンダネット | IGS | IGS | IGS |
+
+Sources: Fox's own app is 野狐围棋 (Beijing YeHu), Japanese guides call it 野狐囲碁; Yike's app is 弈客围棋; Tygem's Korean
+app is 타이젬바둑 and its Chinese service is 弈城; IGS runs in Japan as パンダネット (Pandanet). No settled Korean name was
+found for Fox or Yike (Korean app-store pages machine-translate Fox as 야호), so Korean keeps the English names.
