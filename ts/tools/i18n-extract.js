@@ -104,8 +104,8 @@ function coreKeys(out) {
       for (let p = node.parent, depth = 0; p && depth < 4; p = p.parent, depth++) {
         if (ts.isNewExpression(p) && /Error$/.test(p.expression.getText())) return true;
         if (ts.isCallExpression(p) && /(notice|bad|fail)$/.test(p.expression.getText())) return true;
-        if (ts.isPropertyAssignment(p) && /^(text|error|note|why_not|message|reason|what)$/.test(p.name.getText())) return true;
-        if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && /\.(error|note|why_not|status_text)$/.test(p.left.getText())) return true;
+        if (ts.isPropertyAssignment(p) && /^(text|error|note|why_not|message|reason|what|rank|time)$/.test(p.name.getText())) return true;
+        if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && /\.(error|note|why_not|status_text|rank)$/.test(p.left.getText())) return true;
         if (ts.isReturnStatement(p) || ts.isBlock(p)) break;
       }
       return false;
