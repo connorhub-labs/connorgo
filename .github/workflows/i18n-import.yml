@@ -17,7 +17,8 @@ jobs:
         run: |
           set -euo pipefail
           url=$(sed -n 1p .github/i18n-import.txt); sum=$(sed -n 2p .github/i18n-import.txt)
-          curl -fsSL -o /tmp/i18n.zip "$url"
+          curl -fsSL -A "Mozilla/5.0" -o /tmp/i18n.zip "$url"
+          ls -la /tmp/i18n.zip; file /tmp/i18n.zip; head -c 200 /tmp/i18n.zip | tr -cd '[:print:]\n' | head -5 || true
           echo "$sum  /tmp/i18n.zip" | sha256sum -c -
           mkdir -p /tmp/x && unzip -o -q /tmp/i18n.zip -d /tmp/x
           for f in /tmp/x/*.json; do python3 -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); assert isinstance(d,dict) and len(d)>1000" "$f"; done
