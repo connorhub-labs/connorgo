@@ -14,3 +14,4 @@ ts/node_modules/
 ts/packages/*/dist/
 ts/packages/*/node_modules/
 *.tsbuildinfo
+node_modules/
