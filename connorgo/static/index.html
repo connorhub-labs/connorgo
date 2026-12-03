@@ -167,11 +167,12 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
   <section id="v-players" hidden></section>
   <section id="v-profile" hidden></section>
   <section id="game">
-    <div class="row" style="margin-bottom:8px">
+    <div class="row" style="margin-bottom:8px;flex-wrap:wrap;row-gap:6px">
       <button class="b" id="back">← Back</button>
       <button class="b" id="snd" title="Game sounds on/off" style="margin-left:6px">🔊</button>
       <button class="b" id="grev" style="margin-left:6px">Review</button>
-      <div class="grow sub" id="ginfo" style="text-align:right"></div>
+      <!-- the game's details and links: beside the buttons when there's room, otherwise on their own full-width line below -->
+      <div class="sub" id="ginfo" style="text-align:right;flex:1 1 15em;min-width:0"></div>
     </div>
     <div class="pl" id="ptop"><div class="n"></div><div class="c" data-noi18n></div></div>
     <div id="boardwrap"></div>
@@ -524,7 +525,9 @@ function toast(msg, kind="ok", ms=2600){
 async function submit(label, op, args={}, okMsg){
   const L=tr(label);                                   // "Playing D4" → its own piece, then put in the sentences below
   toast(L+"…","wait",0);
-  try{ const d = await call(op,args); toast(okMsg || trT("{0} — done ✓",L),"ok"); return d; }
+  try{ const d = await call(op,args);
+    const m = typeof okMsg==="function" ? okMsg(d) : okMsg;   // a function may return null: something newer is already showing
+    if(m!==null) toast(m || trT("{0} — done ✓",L),"ok"); return d; }
   catch(e){ toast(trT("{0} failed: {1}",L,tr(e.message)),"bad",7000); throw e; }
 }
 function call(op,args={}){
@@ -532,7 +535,7 @@ function call(op,args={}){
     if(!ws||ws.readyState!==1) return rej(new Error("not connected to ConnorGo"));
     const id=++reqId; const t=setTimeout(()=>{waiting.delete(id);rej(new Error("no answer from ConnorGo"))},60000);
     waiting.set(id,{res:d=>{clearTimeout(t);res(d)},rej:e=>{clearTimeout(t);rej(e)}});
-    ws.send(JSON.stringify(Object.assign({id,op,server:S.srv},args)));
+    ws.send(JSON.stringify(Object.assign({server:S.srv},args,{id,op})));   // the request id is ours: args can't replace it
   });
 }
 const gcall=(op,args={})=>call(op,Object.assign({server:S.game.server,game_id:S.game.id},args));
@@ -1234,12 +1237,12 @@ function renderInvites(){
   const box=$("#invites"); if(!box) return; const k=S.srv;
   const list=(S.invites||[]).filter(i=>i.server===k);
   if(!list.length){ box.innerHTML=""; return; }
-  box.innerHTML=list.map((i,n)=>`<div class="card"><b>${esc(i.from)} invites you to play</b><div class="sub">${esc(partsText(i.text))}</div>
+  box.innerHTML=list.map((i,n)=>`<div class="card"><b>${esc(i.from)} invites you to play</b><div class="sub">${esc(partsText(i.text))}${SPEED_WORD[i.speed]?" · "+esc(tr(SPEED_WORD[i.speed])):""}</div>
     <div class="actions"><button class="b pri" data-inv="${n}">Accept</button><button class="b" data-ign="${n}">Ignore</button></div></div>`).join("");
   const drop=i=>{ S.invites=S.invites.filter(x=>x!==i); renderInvites(); };
   box.querySelectorAll("[data-inv]").forEach(b=>b.onclick=async()=>{ const i=list[+b.dataset.inv]; b.disabled=true;
     try{ const d=await submit("Accepting the invitation","accept_seek",{challenge_id:i.challenge_id,room_id:i.room_id,direct:!!i.direct},"Game accepted ✓"); drop(i); if(d&&d.game_id) openGame(k,d.game_id); }
-    catch(e){ b.disabled=false; if(/isn't open/.test(e.message)) drop(i); } });
+    catch(e){ b.disabled=false; if(/isn't open|does not exist/.test(e.message)) drop(i); } });
   box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=()=>{ const i=list[+b.dataset.ign]; b.disabled=true;
     submit("Declining","decline_invite",{challenge_id:i.challenge_id},"Declined ✓").catch(()=>{}).finally(()=>drop(i)); });
 }
@@ -1387,9 +1390,14 @@ const W={kind:"live",list:"live",size:"all",hide_bots:true,phase:"all",from:0,da
 try{ if(localStorage.getItem("cg_wkind")==="corr") W.kind=W.list="corr"; }catch(e){}
 const PHASE_SHORT={all:"All games",opening:"Opening",early:"Early middle",late:"Late middle",end:"Endgame",finished:"Finished"};
 /** A server's result text in translatable pieces ("7.5 points", "Resignation"). */
-function outcomeWord(o){ o=String(o||"").trim(); let m=/^(?:by\s+)?([\d.]+)\s*points?$/i.exec(o); if(m) return `by ${m[1]} points`;
-  m=/^(?:by\s+)?(resignation|resign|time|timeout|forfeit|cancellation|disqualification|abandonment|moderator decision)$/i.exec(o);
-  return m?({resign:"by resignation",resignation:"by resignation",time:"by timeout",timeout:"by timeout",forfeit:"by forfeit",cancellation:"game cancelled",disqualification:"by disqualification",abandonment:"game abandoned","moderator decision":"by moderator decision"})[m[1].toLowerCase()]:o; }
+function outcomeWord(o){ o=String(o||"").trim();
+  // SGF-style result codes (IGS): "B+Resign", "W+T", "B+12.5", "B+Forfeit"
+  let m=/^[BW]\+(.+)$/i.exec(o);
+  if(m) o=/^[\d.]+$/.test(m[1])?m[1]+" points":({r:"resignation",t:"time",f:"forfeit"})[m[1].toLowerCase()]||m[1];
+  m=/^(?:by\s+)?([\d.]+)\s*points?$/i.exec(o); if(m) return `by ${m[1]} points`;
+  m=/^(?:by\s+)?(resignation|resign|time|timeout|forfeit|cancellation|cancelled|disqualification|abandonment|moderator decision)$/i.exec(o);
+  return m?({resign:"by resignation",resignation:"by resignation",time:trT("on time"),timeout:trT("on time"),forfeit:"by forfeit",cancellation:"game cancelled",cancelled:"game cancelled",disqualification:"by disqualification",abandonment:"game abandoned","moderator decision":"by moderator decision"})[m[1].toLowerCase()]:o; }
+const capFirst=s=>String(s||"").replace(/^\p{Ll}/u,c=>c.toUpperCase());
 const SPEED_WORD={live:"Live",correspondence:"Correspondence",blitz:"Blitz",rapid:"Rapid"};
 const RULES_WORD={japanese:"Japanese",chinese:"Chinese",korean:"Korean",aga:"AGA",nz:"New Zealand",ing:"Ing"};
 const STAGE_WORD={opening:"Opening","middle game":"Middle game",endgame:"Endgame"};
@@ -1635,7 +1643,8 @@ async function playMove(x,y){
   if(S.pending) clearTimeout(S.pending.t);
   const mine={x,y}; S.pending=mine;
   mine.t=setTimeout(()=>{ if(S.pending===mine){ toast(`No confirmation from ${LABEL[g.server]} yet — check the board`,"bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000);
-  try{ await gsubmit(label,"move",{x,y}, x<0?`Pass sent, waiting for ${LABEL[g.server]}…`:`Playing ${coord(g,x,y)} — sent, waiting for ${LABEL[g.server]}…`); }
+  // the server's "Move played ✓" can arrive before our own reply: then don't cover it with "waiting"
+  try{ await gsubmit(label,"move",{x,y}, ()=>S.pending!==mine?null:x<0?`Pass sent, waiting for ${LABEL[g.server]}…`:`Playing ${coord(g,x,y)} — sent, waiting for ${LABEL[g.server]}…`); }
   catch(e){ if(S.pending===mine){clearTimeout(mine.t);S.pending=null;} }
 }
 function renderActions(){
@@ -1678,7 +1687,9 @@ function renderActions(){
     if(g.me){ h+=`<button class="b pri" id="a-acc">Accept score</button>`+(g.server==="ogs"||g.server==="tygem"?`<button class="b" id="a-rej">${g.server==="tygem"?"Don't accept — keep playing":"Resume play"}</button>`:""); }
   } else if(g.phase==="finished"){
     const w=g.winner? (g.winner==="black"?g.black.name:g.white.name):null;
-    stt.innerHTML=`<b>Game over.</b> ${w?`<span>${esc(w)} wins</span>`:""} ${g.outcome?`<span>${esc(outcomeWord(g.outcome))}</span>`:""}`;
+    // with no winner the result reads as its own sentence ("Game over. Cancelled"): translate first, then capitalise
+    const ow=g.outcome?(w?outcomeWord(g.outcome):capFirst(tr(outcomeWord(g.outcome)))):"";
+    stt.innerHTML=`<b>Game over.</b> ${w?`<span>${esc(w)} wins</span>`:""} ${ow?`<span>${esc(ow)}</span>`:""}`;
     if(g.me && (g.caps||{}).rematch && !g.archived) h+=`<button class="b" id="a-rematch">Rematch</button>`;
   }
   a.innerHTML=h; a.classList.toggle("g2", g.phase==="play" && !!g.me);
@@ -2187,7 +2198,10 @@ function localEnd(rv,resigned){
   if(resigned){ L.result=`${resigned===1?"White":"Black"} wins by resignation`; }
   else { const e=localScore(rv); L.result=`${e.lead>0?"Black":"White"} wins by ${Math.abs(e.lead).toFixed(1)} (counted here; tap stones to mark them dead or alive)`; }
   rv.src=Object.assign(rv.src||{},{sgfRE:resigned?(resigned===1?"W+R":"B+R"):""});
-  if(L.kind==="net"&&L.gid){ if(resigned&&L.me===resigned) netSend(rv,{t:"end",result:L.result,resigned}); if(resigned&&L.club) reportClubResult(rv,resigned===1?"white":"black"); }
+  if(L.kind==="net"&&L.gid){ if(resigned&&L.me===resigned) netSend(rv,{t:"end",result:L.result,resigned}); if(resigned&&L.club) reportClubResult(rv,resigned===1?"white":"black");
+    // both sides know the result now (a resignation is sent, two passes are on both boards): close the game's connection
+    // once the last message is through. A club game keeps it until both results are signed (the core closes it then).
+    if(!L.club){ const gid=L.gid; setTimeout(()=>call("lan_game_end",{gid}).catch(()=>{}),2000); } }
 }
 function localScore(rv){
   const pos=rvPos(rv), b=pos.b.map(r=>r.slice()), caps={...pos.caps}, L=rv.local;
@@ -2238,7 +2252,7 @@ function renderLocalGame(el,chips,rv){
   const est=L.over&&!L.resigned?localScore(rv):null;
   const turn=L.over?esc(L.result):L.kind==="two"?`${c===1?"Black":"White"} to play`:c===L.me?`Your move (${c===1?"Black":"White"})`:L.kind==="bot"?"The bot is thinking…":`${esc((L.me===1?rv.white:rv.black).name)}'s move`;
   el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><b>${esc(pName(rv.black.name))} ${trT("(B)")} – ${esc(pName(rv.white.name))} ${trT("(W)")}</b>
-      <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":(L.club?"Club game on Wi-Fi":"Wi-Fi game")+(netLinked(rv)?" · connected":" · reconnecting…")} · <span>komi ${esc(rv.komi)}</span> · <span>move ${pos.n}</span> · <span>captures B ${pos.caps[1]} W ${pos.caps[2]}</span></div>
+      <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":(L.club?"Club game on Wi-Fi":"Wi-Fi game")+(L.over&&!netLinked(rv)?"":netLinked(rv)?" · connected":" · reconnecting…")} · <span>komi ${esc(rv.komi)}</span> · <span>move ${pos.n}</span> · <span>captures B ${pos.caps[1]} W ${pos.caps[2]}</span></div>
       <div style="margin-top:6px;font-weight:600">${turn}</div></div>
     <div id="rvboard">${rvBoardSvg(rv,pos,est)}</div>
     ${L.over&&L.club&&!L.reported?`<div class="card" style="padding:10px 12px;border-color:var(--accent)"><b>Who won?</b><div class="sub">For the club ladder: it counts once your opponent's app says the same.</div>
@@ -2877,7 +2891,7 @@ function bindLocal(){
   on("cpostgo",()=>{ const text=($("#cpost").value||"").trim(), when=($("#cwhen").value||"").trim(), where=($("#cwhere").value||"").trim();
     if(!text) return toast("Write something first","wait",2500);
     submit("Posting","club_post",{club:LANS.clubOpen,kind:when?"meeting":"news",text,when,where},"Posted ✓").then(clubsReload).catch(()=>{}); });
-  qa("[data-cdel]",b=>{ if(!confirm("Remove this post?")) return; submit("Removing","club_post",{club:LANS.clubOpen,id:b.dataset.cdel,gone:true,text:""},"Removed").then(clubsReload).catch(()=>{}); });
+  qa("[data-cdel]",b=>{ if(!confirm("Remove this post?")) return; submit("Removing","club_post",{club:LANS.clubOpen,post:b.dataset.cdel,gone:true,text:""},"Removed").then(clubsReload).catch(()=>{}); });
   qa("[data-corg]",b=>{ const c=(LANS.clubs?.clubs||[]).find(x=>x.id===LANS.clubOpen); if(!c) return;
     const orgs=c.organizers.includes(b.dataset.corg)?c.organizers.filter(p=>p!==b.dataset.corg):c.organizers.concat(b.dataset.corg);
     submit("Updating organizers","club_update",{club:c.id,organizers:orgs.filter(p=>p!==c.founder)},"Organizers updated ✓").then(clubsReload).catch(()=>{}); });
@@ -3202,8 +3216,8 @@ function challengeDialog(k,name,pid){
 function wifiChallenged(c){
   const el=sheet("chin","Challenge",`<b>${esc(c.name)} challenges you</b><div class="sub" style="margin:4px 0 8px">${c.size}×${c.size} on this Wi-Fi · ${c.color==="auto"?"either colour":`they play ${c.color}`}</div>
     <div class="actions"><button class="b pri" id="chyes">Play</button><button class="b" id="chno">No thanks</button></div>`);
-  el.querySelector("#chyes").onclick=()=>{ el.remove(); submit("Accepting","lan_answer",{id:c.id,yes:true},"Accepted ✓ Starting the game").catch(()=>{}); };
-  el.querySelector("#chno").onclick=()=>{ el.remove(); call("lan_answer",{id:c.id,yes:false}).catch(()=>{}); };
+  el.querySelector("#chyes").onclick=()=>{ el.remove(); submit("Accepting","lan_answer",{challenge:c.id,yes:true},"Accepted ✓ Starting the game").catch(()=>{}); };
+  el.querySelector("#chno").onclick=()=>{ el.remove(); call("lan_answer",{challenge:c.id,yes:false}).catch(()=>{}); };
 }
 
 setInterval(()=>{ if(S.tab==="players"&&!document.hidden) checkPresence(false); },60000);
@@ -3409,8 +3423,9 @@ $("#gchatform").onsubmit=async e=>{ e.preventDefault();
 };
 async function passMove(){
   const g=S.game;
-  S.pending={x:-1,y:-1,t:setTimeout(()=>{ if(S.pending){ toast(`No confirmation from ${LABEL[g.server]} yet`,"bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000)};
-  try{ await gsubmit("Passing","pass",{},`Pass sent, waiting for ${LABEL[g.server]}…`); }catch(e){ if(S.pending){clearTimeout(S.pending.t);S.pending=null;} }
+  const mine=S.pending={x:-1,y:-1,t:setTimeout(()=>{ if(S.pending){ toast(`No confirmation from ${LABEL[g.server]} yet`,"bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000)};
+  // the server's "Pass played ✓" can arrive before our own reply: then don't cover it with "waiting"
+  try{ await gsubmit("Passing","pass",{},()=>S.pending===mine?`Pass sent, waiting for ${LABEL[g.server]}…`:null); }catch(e){ if(S.pending){clearTimeout(S.pending.t);S.pending=null;} }
 }
 /** Seconds as a clock shows them, in the page's language: "7d 0h", "2h 5m", "4:05". */
 function fmt(s){ s=Math.max(0,Math.floor(s)); if(s>=86400) return tUnit(Math.floor(s/86400),"d")+" "+tUnit(Math.floor(s%86400/3600),"h"); if(s>=3600) return tUnit(Math.floor(s/3600),"h")+" "+tUnit(Math.floor(s%3600/60),"m"); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); }

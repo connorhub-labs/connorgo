@@ -58,7 +58,7 @@ class FakeNet {
     void hub.connect({ send: (t: string) => { events.push(JSON.parse(t)); }, close() {}, closed: false });
     const call = async (op: string, args: any = {}) => {
       let out: any;
-      await hub.handle({ send: (t: string) => { out = JSON.parse(t); }, close() {}, closed: false }, { id: 1, op, ...args });
+      await hub.handle({ send: (t: string) => { out = JSON.parse(t); }, close() {}, closed: false }, { ...args, id: 1, op });   // like the page: args can't replace the request id
       if (!out.ok) throw new Error(out.error);
       return out.data;
     };
@@ -116,16 +116,21 @@ test("Wi-Fi lobby: find, join, chat, match, play, and the host handing over when
     await until(() => B.events.some((e) => e.ev === "lan_challenge"));
     const ch = B.events.filter((e) => e.ev === "lan_challenge").pop().challenge;
     assert.equal(ch.name, "Cy"); assert.equal(ch.size, 13);
-    await B.call("lan_answer", { id: ch.id, yes: true });
+    await B.call("lan_answer", { challenge: ch.id, yes: true });
     await until(() => [...C.hub.lan!.games.values()].some((x) => x.info.size === 13));
     const g13 = [...C.hub.lan!.games.values()].find((x) => x.info.size === 13)!.info;
     assert.equal(g13.white, C.hub.lan!.me.pid);
+    // the game ends (say B resigned): ending it on one side closes it on both, so neither lists it as connected
+    await until(() => !!C.hub.lan!.games.get(g13.gid)?.line && !!B.hub.lan!.games.get(g13.gid)?.line);
+    await B.call("lan_game_end", { gid: g13.gid });
+    await until(() => !C.hub.lan!.games.has(g13.gid) && !B.hub.lan!.games.has(g13.gid));
+    assert.ok(!(await C.call("lan_status")).games.some((x: any) => x.gid === g13.gid));
 
     // offers: A offers 19x19 as Black, C accepts
     await A.call("lan_seek", { size: 19, color: "black" });
     await until(() => C.hub.lan!.lobby!.seeks.length === 1);
     await C.call("lan_accept", { seek: C.hub.lan!.lobby!.seeks[0].id });
-    await until(() => A.hub.lan!.games.size === 1 && C.hub.lan!.games.size === 3);
+    await until(() => A.hub.lan!.games.size === 1 && C.hub.lan!.games.size === 2);
     const g2 = [...A.hub.lan!.games.values()][0].info;
     assert.equal(g2.black, A.hub.lan!.me.pid);
     await until(() => !!A.hub.lan!.games.get(g2.gid)!.line);
@@ -161,6 +166,9 @@ test("clubs: founder-signed details, members join at a meetup, results count onc
     const club = await A.call("club_create", { name: "Valley Go", discord: "https://discord.gg/abc123" });
     assert.equal(club.mine, true); assert.equal(club.organizer, true);
     await A.call("club_post", { club: club.id, kind: "meeting", text: "Thursday at the library", when: "Thu 7pm" });
+    // a post is removed by naming it as "post" (the request's own id stays the request's)
+    const news = (await A.call("club_post", { club: club.id, text: "typo" })).posts.find((p: any) => p.text === "typo");
+    assert.equal((await A.call("club_post", { club: club.id, post: news.id, gone: true, text: "" })).posts.length, 1);
     await A.call("lan_host", { club: club.id });
     await until(() => B.hub.lan!.lobbies.size === 1 && C.hub.lan!.lobbies.size === 1, 5000);
     const lob = [...B.hub.lan!.lobbies.values()][0];
@@ -190,6 +198,8 @@ test("clubs: founder-signed details, members join at a meetup, results count onc
     const st = (await A.call("club_list")).clubs[0].standings;
     assert.equal(st.length, 2); assert.equal(st[0].won, 1); assert.ok(st[0].rating > 1500);
     assert.equal(await A.call("club_sgf", { club: club.id, game: gid }), "(;GM[1]SZ[9])");
+    // with both results signed the game's connection is closed and it isn't listed as connected any more
+    await until(() => !B.hub.lan!.games.has(gid) && !C.hub.lan!.games.has(gid), 5000);
   } finally {
     for (const d of [A, B, C]) await d.hub.lan?.stop();
   }

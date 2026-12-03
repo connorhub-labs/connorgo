@@ -569,7 +569,7 @@ export class LanLobby {
     l.onMsg = (x) => {
       if (x.t === "g" && x.msg && typeof x.msg === "object") this.emit({ ev: "lan_game", gid, msg: x.msg });
       else if (x.t === "res" && x.body && typeof x.sig === "string") { this.theirResult.set(gid, { body: x.body, sig: x.sig, sgf: typeof x.sgf === "string" ? x.sgf : undefined }); void this.tryResult(gid); }
-      else if (x.t === "end") { g.ended = true; this.push(); }
+      else if (x.t === "end") { g.ended = true; this.games.delete(gid); this.push(); }   // they closed it: the game is over on both sides
     };
     l.onClose = (why) => { if (g.line !== l) return; g.line = null; if (!g.ended) this.emit({ ev: "lan_game_close", gid, reason: why }); this.push(); };
     this.emit({ ev: "lan_game_open", gid });
@@ -648,6 +648,7 @@ export class LanLobby {
       void this.clubs.sheetSend(d.id, { kind: "result", game: gid, size: a.body.size, black: nm(a.body.black), white: nm(a.body.white),
                                         winner: a.body.winner === "black" ? nm(a.body.black) : nm(a.body.white), at: new Date(a.body.at || Date.now()).toISOString() });
     }
+    this.gameEnd(gid);      // both results are signed: nothing more to say over this game's connection
     return true;
   }
 
@@ -669,7 +670,7 @@ export class LanLobby {
       case "lan_match": this.act({ t: "match", size: r.size }); return null;
       case "lan_unmatch": this.act({ t: "unmatch" }); return null;
       case "lan_challenge": this.act({ t: "challenge", to: r.to, size: r.size, color: r.color }); return null;
-      case "lan_answer": this.act({ t: "answer", id: r.id, yes: !!r.yes }); return null;
+      case "lan_answer": this.act({ t: "answer", id: r.challenge, yes: !!r.yes }); return null;   // not r.id: that's the request id
       case "lan_game_send": this.gameSend(r.gid, r.msg); return null;
       case "lan_game_end": this.gameEnd(r.gid); return null;
     }

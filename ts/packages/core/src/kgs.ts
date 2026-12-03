@@ -172,6 +172,12 @@ interface KgsGame {
 /** What a KGS game lets a player do in ConnorGo (the page shows only these controls). */
 export const KGS_CAPS = { undo: true, chat: true, add_time: true, rematch: true };
 
+/** "ann invites you to a 9x9 free game, komi 6.5" -> "9×9, free, komi 6.5": the invite card already names who's asking. */
+export function kgsInviteTerms(text: string): string {
+  const t = text.trim(), m = /\binvites you to an? (\d+)x(\d+) (\w+) game(.*)$/i.exec(t);
+  return m ? `${m[1]}×${m[2]}, ${m[3]}${m[4]}`.trim() : t;
+}
+
 export class KGS implements Adapter {
   readonly name = "kgs";
   readonly label = "KGS";
@@ -602,7 +608,7 @@ export class KGS implements Adapter {
       if (who !== this.user?.username) {
         const inv = /\(KGS challenge (\d+) in room (\d+)\)/.exec(String(m.text ?? ""));
         if (inv) await this.hub.broadcast({ ev: "invite", server: this.name, from: who, challenge_id: Number(inv[1]),
-                                             room_id: Number(inv[2]), text: String(m.text).replace(inv[0], "").trim() });
+                                             room_id: Number(inv[2]), text: kgsInviteTerms(String(m.text).replace(inv[0], "")) });
         else await this.hub.broadcast({ ev: "pm", server: this.name, from: who, text: pyStr(m.text).slice(0, 1000), at: Date.now() });
       }
     } else if (ty === "CHALLENGE_CREATED" && m.callbackKey === this.createKey) {

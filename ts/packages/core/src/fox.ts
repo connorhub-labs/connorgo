@@ -386,7 +386,7 @@ export class Fox implements Adapter {
           this.syn.delete(gid);
           this.hub.gamelog.writeActions({ server: this.name, op: "fox_rematch_start", game_id: gid });
           await this.startMyGame(gid, pn(d, 11), pn(d, 12), { users, size: pn(pd(d.get(1)), 1, 19) });
-          await this.hub.broadcast({ ev: "notice", server: this.name, text: "The rematch has started — it's in My games" });
+          await this.hub.broadcast({ ev: "notice", server: this.name, text: "The rematch has started — it's on Home" });
         }
       }
     }
@@ -432,7 +432,7 @@ export class Fox implements Adapter {
         this.seeking = null;
         await this.hub.broadcast(this.seeksMsg());
         await this.startMyGame(gid, pn(d, 2), pn(d, 3), { users: pbList(payload, 5) });
-        await this.hub.broadcast({ ev: "notice", server: this.name, text: "Your Fox game has started — it's in My games" });
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: "Your Fox game has started — it's on Home" });
       }
       return;
     }

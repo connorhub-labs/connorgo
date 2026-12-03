@@ -134,7 +134,8 @@ export class Clubs {
   async post(id: string, o: Json): Promise<ClubDoc> {
     const d = this.need(id);
     if (!d.info.body.organizers.includes(this.me.pid)) throw new Error("Only the club's organizers can post announcements and meetings");
-    const pid = typeof o.id === "string" && d.posts[o.id] ? o.id : Math.random().toString(36).slice(2, 12);
+    // o.post names the post to change (not o.id: that's the page's request id)
+    const pid = typeof o.post === "string" && d.posts[o.post] ? o.post : Math.random().toString(36).slice(2, 12);
     const body: PostBody = { id: pid, club: id, kind: o.kind === "meeting" ? "meeting" : "news", text: clean(o.text, 600),
                              when: clean(o.when, 40) || undefined, where: clean(o.where, 80) || undefined, at: Date.now(), gone: o.gone ? true : undefined };
     if (!body.text && !body.gone) throw new Error("Write something first");

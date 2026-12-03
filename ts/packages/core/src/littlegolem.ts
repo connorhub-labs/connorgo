@@ -38,6 +38,7 @@ import { errText, isObj, pyInt, sleep, stripTags, unescapeHtml, type Json } from
 export const LG_API = "https://api.littlegolem.net";
 export const LG_WEB = "https://www.littlegolem.net";
 const POLL_MS = 60_000;
+const LIMIT_BACKOFF_MIN = [5, 10, 20];   // minutes to wait after each "too many requests" in a row
 /** Little Golem's Go variants ConnorGo plays: square boards with ordinary rules. */
 export const LG_VARIANTS: Record<string, number> = { GO9: 9, GO13: 13, DEFAULT: 19 };
 const SIZE_VARIANT: Record<number, string> = { 9: "GO9", 13: "GO13", 19: "DEFAULT" };
@@ -119,6 +120,8 @@ export class LittleGolem implements Adapter {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private announced = new Set<number>();
   private mine = new Set<number>();
+  private limitedUntil = 0;        // Little Golem said "too many requests": no sign-in before this (ms)
+  private limitStep = 0;
 
   constructor(private hub: Hub, private api = LG_API) {
     this.http = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 ConnorGo", Origin: LG_WEB });
@@ -152,6 +155,7 @@ export class LittleGolem implements Adapter {
       await this.hub.broadcast(this.hub.status());
       return false;
     }
+    if (Date.now() < this.limitedUntil) return false;   // rate limited: wait it out (the error already says so)
     for (let i = 0; i < 4; i++) {
       const r = await this.http.request("POST", `${this.api}/admin/loginPassword`, { json: { email: cred[0], password: cred[1] } });
       let d: Json = null;
@@ -159,11 +163,21 @@ export class LittleGolem implements Adapter {
       if (r.status === 200 && isObj(d) && d.token) {
         this.token = d.token;
         this.webOk = false;
+        this.limitStep = 0;
         const p = d.player || {};
         this.user = { id: p.plid, username: p.real_name || cred[0], rank: "" };
         this.connected = true; this.error = null;
         await this.hub.broadcast(this.hub.status());
         return true;
+      }
+      // "too many requests" (it comes as a 500 too): trying again now only makes it worse, so back off for minutes
+      if (r.status === 429 || /too many requests/i.test(r.text)) {
+        this.limitStep = Math.min(this.limitStep + 1, LIMIT_BACKOFF_MIN.length);
+        this.limitedUntil = Date.now() + LIMIT_BACKOFF_MIN[this.limitStep - 1] * 60_000;
+        this.connected = false; this.user = null;
+        this.error = "Little Golem is limiting sign-ins right now — trying again in a few minutes";
+        await this.hub.broadcast(this.hub.status());
+        return false;
       }
       if (r.status >= 200 && r.status < 500) break;     // a real refusal (wrong password, bad format), not a hiccup
       await sleep(4000 * (i + 1));

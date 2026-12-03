@@ -159,6 +159,20 @@ test("Little Golem: a login name instead of an email gets a clear message, with 
   assert.equal(calls, 0);
 });
 
+test("Little Golem: 'too many requests' is reported as rate limiting, with no immediate retries", async () => {
+  let calls = 0;
+  const f = fakePlatform([(r) => { calls++; return { status: 500, text: JSON.stringify({ message: "too many requests" }) }; }]);
+  const hub = new Hub(f.platform);
+  await hub.store.saveCred("littlegolem", "me@example.com", "pw");
+  const a = new LittleGolem(hub, "https://api.test");
+  await assert.rejects(a.call("GET", "/games/mygames"), /limiting sign-ins/);
+  assert.equal(calls, 1);
+  // still inside the back-off: no new sign-in attempt
+  await assert.rejects(a.call("GET", "/games/mygames"), /limiting sign-ins/);
+  assert.equal(calls, 1);
+  assert.match(a.status().error, /limiting sign-ins/);
+});
+
 test("Little Golem: watching needs no login (public game list and game detail)", async () => {
   const seen: string[] = [];
   const list = (v: string) => ({ games: [

@@ -204,6 +204,45 @@ test("OGS: undo, chat, pause and challenges in a game", async () => {
   assert.deepEqual(await ogs.act("accept_seek", { challenge_id: 77 }), { game_id: 88 });
 });
 
+test("OGS live challenges: connect to the challenge's game while waiting, leave it when withdrawn; dead invites drop", async () => {
+  const f = fakePlatform([
+    (r) => r.url.includes("/api/v1/players/?username=") ? { text: JSON.stringify({ results: [{ id: 42, username: "Xeno" }] }) } : undefined,
+    (r) => r.url.endsWith("/api/v1/players/42/challenge") ? { text: JSON.stringify({ challenge: 5, game: 6 }) } : undefined,
+    (r) => r.method === "DELETE" && r.url.endsWith("/api/v1/challenges/5") ? { text: "{}" } : undefined,
+    (r) => r.url.endsWith("/api/v1/me/challenges/78/accept") ? { status: 404, text: JSON.stringify({ error: "Challenge does not exist" }) } : undefined,
+  ]);
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  ogs.user = { id: 7, username: "chris", ranking: 25 };
+  ogs.connected = true;
+  (ogs as any).session = new (require("../src/session").HttpSession)(f.platform.http);
+  const sent: any[] = [];
+  (ogs as any).send = async (cmd: string, data: any) => { sent.push([cmd, data]); return null; };
+  hub.clients.add(fakeClient());
+  // a live challenge: keepalive + game/connect (as the official client does)
+  await ogs.act("create_seek", { size: 9, opponent: "xeno", time_control: { speed: "live", system: "byoyomi", main_time: 600, periods: 5, period_time: 30 } });
+  assert.deepEqual(sent.find((m) => m[0] === "game/connect"), ["game/connect", { game_id: 6, chat: true }]);
+  assert.ok(ogs.keepalive.has(5));
+  // closing the game page while still waiting doesn't leave the game
+  sent.length = 0;
+  await ogs.act("close", { game_id: 6 });
+  assert.equal(sent.length, 0);
+  // withdrawn: stop the keepalive and leave the game
+  await ogs.act("cancel_seek", { challenge_id: 5 });
+  assert.ok(!ogs.keepalive.has(5));
+  assert.deepEqual(sent.at(-1), ["game/disconnect", { game_id: 6 }]);
+  // accepted: the game stays connected for the player to open
+  await ogs.act("create_seek", { size: 9, opponent: "xeno", time_control: { speed: "blitz", system: "byoyomi", main_time: 60, periods: 5, period_time: 10 } });
+  sent.length = 0;
+  await ogs.onMessage(["active_game", { id: 6 }]);
+  assert.ok(!ogs.keepalive.has(5));
+  assert.ok(!sent.some((m) => m[0] === "game/disconnect"));
+  // an invite whose challenge OGS no longer has is dropped with the usual "isn't open" message
+  await ogs.onMessage(["notification", { type: "challenge", challenge_id: 78, user: { username: "ann" }, game: { width: 9, height: 9, ranked: false } }]);
+  await assert.rejects(ogs.act("accept_seek", { challenge_id: 78 }), /isn't open any more/);
+  assert.ok(!ogs.invites.has(78));
+});
+
 test("OGS players: who's online (user/monitor -> user/state), private messages both ways", async () => {
   const f = ogsServer({ password: "pw" });
   f.files.set("logins/ogs.cred", "chris\npw\n");

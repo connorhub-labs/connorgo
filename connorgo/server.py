@@ -674,11 +674,15 @@ class OGS:
             cid, g = r.get("challenge"), r.get("game")
             if cid and body["game"]["time_control_parameters"].get("speed") != "correspondence":
                 self.keepalive[cid] = (g, time.time() + 900)
+                if g:   # OGS keeps a live challenge only while the challenger is connected to its game
+                    await self.send("game/connect", {"game_id": g, "chat": True})
             asyncio.create_task(self.refresh_overview(delay=2))
             return {"challenge_id": cid, "game_id": g}
         if op == "cancel_seek":
             cid = int(m["challenge_id"])
-            self.keepalive.pop(cid, None)
+            kept = self.keepalive.pop(cid, None)
+            if kept and kept[0] and kept[0] not in self.watching and self.connected:
+                await self.send("game/disconnect", {"game_id": kept[0]})
             await self.rest("DELETE", f"/api/v1/challenges/{cid}")
             return None
         if op == "relogin":

@@ -197,6 +197,7 @@ export class OGS implements Adapter {
           backoff = 2;
           await this.send("seek_graph/connect", { channel: "global" });
           for (const gid of this.watching) await this.send("game/connect", { game_id: gid, chat: true });
+          for (const [, [gid]] of this.keepalive) if (gid && !this.watching.has(pyInt(gid))) await this.send("game/connect", { game_id: gid, chat: true });
           await this.hub.broadcast(this.hub.status());
           if (this.user) void this.refreshOverview();
           const pinger = setInterval(() => {
@@ -227,12 +228,30 @@ export class OGS implements Adapter {
     // Live challenges we created must be kept alive about once a second until accepted.
     const now = Date.now();
     for (const [cid, [gid, until]] of [...this.keepalive]) {
-      if (now > until) this.keepalive.delete(cid);
+      if (now > until) this.dropKeepalive(cid);
       else if (this.connected) {
         try { await this.send("challenge/keepalive", { challenge_id: cid, game_id: gid }); }
         catch (e) { this.hub.platform.log.info(`OGS keepalive: ${errText(e)}`); }
       }
     }
+  }
+
+  /** A live challenge of ours: OGS only keeps it while the challenger is connected to its game (as the official client
+   *  does, ChallengeModal active_check) as well as sending challenge/keepalive. */
+  private waitForChallenge(cid: Json, gid: Json): void {
+    this.keepalive.set(cid, [gid, Date.now() + 900000]);
+    if (gid) this.send("game/connect", { game_id: gid, chat: true }).catch((e) => this.hub.platform.log.info(`OGS game/connect: ${errText(e)}`));
+  }
+
+  /** Stop waiting for a challenge. If no game came of it (cancelled, expired) leave its game too, unless the game
+   *  is open on a page; a started game stays connected, the player opens it next. */
+  private dropKeepalive(cid: Json, started = false): void {
+    const e = this.keepalive.get(cid);
+    if (!e) return;
+    this.keepalive.delete(cid);
+    const gid = e[0];
+    if (!started && gid && !this.watching.has(pyInt(gid)) && this.connected)
+      this.send("game/disconnect", { game_id: gid }).catch(() => {});
   }
 
   async send(cmd: string, data?: Json, wantReply = false, timeoutMs = 8000): Promise<Json> {
@@ -345,7 +364,7 @@ export class OGS implements Adapter {
       for (const s of data || []) {
         const cid = s.challenge_id;
         if (s.delete || s.game_started) {
-          if (s.game_started) this.keepalive.delete(cid);
+          if (s.game_started) this.dropKeepalive(cid, true);
           changed = this.seeks.delete(cid) || changed;
         } else if (cid) {
           this.seeks.set(cid, s);
@@ -382,7 +401,7 @@ export class OGS implements Adapter {
     } else if (ev === "active_game") {
       void this.refreshOverview(1000);
       const gid = (data || {}).id;       // a challenge of ours was accepted -> stop keepalive
-      for (const [cid, [g]] of [...this.keepalive]) if (g === gid) this.keepalive.delete(cid);
+      for (const [cid, [g]] of [...this.keepalive]) if (g === gid) this.dropKeepalive(cid, true);
     } else if (ev.startsWith("game/")) {
       const parts = ev.split("/");
       if (parts.length < 3 || !/^\d+$/.test(parts[1])) return;
@@ -636,10 +655,14 @@ export class OGS implements Adapter {
         await this.send("game/connect", { game_id: gid, chat: true });
         return this.games.has(gid) ? this.norm(gid) : null;
       }
-      case "close":
-        this.watching.delete(pyInt(gidRaw));
-        await this.send("game/disconnect", { game_id: pyInt(gidRaw) });
+      case "close": {
+        const gid = pyInt(gidRaw);
+        this.watching.delete(gid);
+        // still waiting for someone to accept our challenge for this game: OGS needs us connected to it
+        if ([...this.keepalive.values()].some(([g]) => pyInt(g) === gid)) return null;
+        await this.send("game/disconnect", { game_id: gid });
         return null;
+      }
       case "move":
         await this.send("game/move", { game_id: pyInt(gidRaw), move: enc(need("x"), need("y")) });
         return null;
@@ -812,7 +835,13 @@ export class OGS implements Adapter {
         if (!this.user) throw new Error("Sign in to OGS first");
         const cid = need("challenge_id");
         const direct = Boolean(m.direct) || this.invites.has(cid);
-        const r = await this.rest("POST", direct ? `/api/v1/me/challenges/${cid}/accept` : `/api/v1/challenges/${cid}/accept`, {});
+        let r: Json;
+        try { r = await this.rest("POST", direct ? `/api/v1/me/challenges/${cid}/accept` : `/api/v1/challenges/${cid}/accept`, {}); }
+        catch (e) {
+          // the challenger withdrew it or OGS let it lapse: drop it so dead invites don't pile up
+          if (/does not exist|OGS said 404/i.test(errText(e))) { this.invites.delete(cid); throw new Error("That invitation isn't open any more"); }
+          throw e;
+        }
         this.invites.delete(cid);
         void this.refreshOverview(1000);
         return { game_id: (r || {}).game || (r || {}).game_id || null };
@@ -830,14 +859,13 @@ export class OGS implements Adapter {
         }
         const r = await this.rest("POST", path, body);
         const cid = r.challenge, g = r.game;
-        if (cid && body.game.time_control_parameters.speed !== "correspondence")
-          this.keepalive.set(cid, [g, Date.now() + 900000]);
+        if (cid && body.game.time_control_parameters.speed !== "correspondence") this.waitForChallenge(cid, g);
         void this.refreshOverview(2000);
         return { challenge_id: cid ?? null, game_id: g ?? null };
       }
       case "cancel_seek": {
         const cid = need("challenge_id");
-        this.keepalive.delete(cid);
+        this.dropKeepalive(cid);
         await this.rest("DELETE", `/api/v1/challenges/${cid}`);
         return null;
       }
