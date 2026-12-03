@@ -192,4 +192,6 @@ keeps that server's connection and turns its protocol into common events (`games
 
 ## License
 
-MIT. This project is not affiliated with any of the Go servers above.
+GPL-3.0-or-later (see `LICENSE`). You can use, change and share ConnorGo freely; if you share a changed version, it has to stay
+open source under the same license. Versions published before December 2026 were MIT. This project is not affiliated with any of the
+Go servers above.

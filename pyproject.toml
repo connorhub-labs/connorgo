@@ -7,7 +7,7 @@ name = "connorgo"
 version = "1.0.0"
 description = "A self-hosted web client for the online Go (baduk/weiqi) servers: OGS, KGS, IGS, DGS, plus experimental PlayGo, Fox and Tygem"
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "GPL-3.0-or-later" }
 requires-python = ">=3.10"
 dependencies = ["aiohttp>=3.9", "segno>=1.5", "cryptography>=41"]   # segno: QR codes; cryptography: the encrypted device copy
 

@@ -1,0 +1,21 @@
+{
+	"appId": "com.connorgo.app",
+	"appName": "ConnorGo",
+	"webDir": "www",
+	"plugins": {
+		"CapacitorHttp": {
+			"enabled": false
+		},
+		"CapacitorCookies": {
+			"enabled": false
+		}
+	},
+	"android": {
+		"allowMixedContent": false,
+		"backgroundColor": "#1b1d21"
+	},
+	"ios": {
+		"contentInset": "never",
+		"backgroundColor": "#1b1d21"
+	}
+}
