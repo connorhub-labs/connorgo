@@ -8,4 +8,7 @@ for (const p of readdirSync(join(__dirname, "..", "packages"))) {
   if (existsSync(d)) for (const f of readdirSync(d)) if (f.endsWith(".test.js")) files.push(join(d, f));
 }
 const r = spawnSync(process.execPath, ["--test", "--test-timeout=60000", ...files], { stdio: "inherit" });
-process.exit(r.status ?? 1);
+// every piece of on-screen English has a translation in each language (connorgo/static/i18n)
+const t = spawnSync(process.execPath, [join(__dirname, "i18n-extract.js"), "--check"], { stdio: "inherit" });
+if (t.status) console.log("translations: missing pieces (see above)");
+process.exit((r.status ?? 1) || (t.status ?? 1));

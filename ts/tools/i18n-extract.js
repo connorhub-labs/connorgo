@@ -117,6 +117,12 @@ coreKeys(keys);
 const sorted = [...keys].sort((a, b) => a.localeCompare(b));
 if (process.argv.includes("--check")) {
   let missing = 0;
+  const cat = JSON.parse(fs.readFileSync(path.join(OUT, "en.json"), "utf8"));
+  if (JSON.stringify(cat) !== JSON.stringify(sorted)) {
+    const added = sorted.filter((k) => !cat.includes(k));
+    console.log(`en.json is out of date (${added.length} new pieces, e.g. ${JSON.stringify(added.slice(0, 3))}): run node tools/i18n-extract.js, then translate them`);
+    missing += Math.max(1, added.length);
+  }
   for (const f of fs.readdirSync(OUT).filter((x) => /^[a-z]{2}(-[A-Za-z]+)?\.json$/.test(x) && x !== "en.json")) {
     const t = JSON.parse(fs.readFileSync(path.join(OUT, f), "utf8"));
     const miss = sorted.filter((k) => !(k in t));
