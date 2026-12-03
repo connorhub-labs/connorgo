@@ -200,6 +200,8 @@ const LANGS=[["en","English"],["zh-Hans","简体中文"],["zh-Hant","繁體中�
 const I18N={lang:"en",exact:new Map(),pats:new Map(),loose:[],cache:new Map(),obs:null};
 function langPick(){
   let s="auto"; try{ s=localStorage.getItem("cg_lang")||"auto"; }catch(e){}
+  const q=/[?&]lang=([A-Za-z-]+)/.exec(location.search);               // ?lang=ja picks a language (and keeps it)
+  if(q&&(q[1]==="auto"||LANGS.some(([k])=>k===q[1]))){ s=q[1]; try{ localStorage.setItem("cg_lang",s); }catch(e){} }
   if(s!=="auto"&&LANGS.some(([k])=>k===s)) return s;
   for(const l of (navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||"en"])){
     const L=String(l).toLowerCase();
