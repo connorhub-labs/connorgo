@@ -524,7 +524,7 @@ function srvNote(k, need){
 $("#tabs").onclick=e=>{const b=e.target.closest("button"); const t=b&&b.dataset.t; if(!t) return; showTab(t==="play"&&S.playMode==="bots"?"bots":t==="play"&&S.playMode==="local"?"local":t)};
 $("#playseg").onclick=e=>{const b=e.target.closest("button"); if(!b) return; S.playMode=b.dataset.pm; try{localStorage.setItem("cg_pm",S.playMode)}catch(x){} showTab(S.playMode==="bots"?"bots":S.playMode==="local"?"local":"play")};
 function showTab(t){
-  S.tab=t; closeGame(true); if(t==="profile"&&!RK.res) rkSoon();
+  S.tab=t; closeGame(true); if(t==="profile"&&!RK.live) rkSoon();
   if(t!=="watch" && S.srv==="all") S.srv=W.lastReal||"ogs";     // "All servers" is only for watching
   if(t==="watch" && S.srv==="all" && W.kind==="corr") S.srv=tabServers(t)[0]?.[0]||"ogs";   // "All live" is only in Live
   { const list=tabServers(t); if(S.srv!=="all" && list.length && !list.some(([k])=>k===S.srv)) S.srv=list[0][0]; }   // this tab doesn't show that server
@@ -537,7 +537,7 @@ function showTab(t){
   $("#srvbar").hidden = t==="games" || t==="profile" || t==="review" || t==="local" || t==="players";
   renderSrvBar();
   if(t==="profile" && S.profiles && !S.profLoading) loadProfiles(false);   // always show fresh server numbers
-  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,review:renderReview,profile:renderProfile,local:renderLocal,players:()=>{ if(!LANS.started&&!LANS.err) lanStart(); if(!RK.res) rkSoon(); renderPlayersTab(); }})[t]();
+  ({games:renderGames,play:renderPlay,bots:renderBots,watch:renderWatch,review:renderReview,profile:renderProfile,local:renderLocal,players:()=>{ if(!LANS.started&&!LANS.err) lanStart(); if(!RK.live) rkSoon(); renderPlayersTab(); }})[t]();
 }
 
 /* ---------- profile: my account on every server ---------- */
@@ -2297,7 +2297,7 @@ const savePeople=v=>{ try{ localStorage.setItem("cg_people",JSON.stringify(v.sli
 function cleanPerson(p){
   if(!p||typeof p!=="object"||!/^[0-9a-f]{12}$/.test(String(p.pid||""))) return null;
   const ids={}; for(const [k,v] of Object.entries(p.ids||{}).slice(0,20)) if(Object.prototype.hasOwnProperty.call(LABEL,k)&&v&&!String(v).includes("@")) ids[k]=String(v).slice(0,40);
-  const ranks={}; for(const [k,v] of Object.entries(p.ranks||{}).slice(0,20)) if(Object.prototype.hasOwnProperty.call(LABEL,k)&&/^\d{1,2}[kdp]\??(\/\d{1,6})?$/.test(String(v))) ranks[k]=String(v);
+  const ranks={}; for(const [k,v] of Object.entries(p.ranks||{}).slice(0,20)) if(Object.prototype.hasOwnProperty.call(LABEL,k.replace(/\.c$/,""))&&/^\d{1,2}[kdp]\??(\/\d{1,6})?$/.test(String(v))) ranks[k]=String(v);
   return {pid:p.pid,name:String(p.name||"").slice(0,24)||"Player",ids,ranks,at:Number(p.at)||Date.now()};
 }
 /** Someone's newer profile (met again, or a newer code) replaces the old one; returns true if it changed. */
@@ -2572,42 +2572,88 @@ function doPost(e) {
 }
 `;
 
-/* ================= overall rank: all of someone's server ranks on one scale, weighted by how settled each is ================= */
-const RK={res:null,bias:{},seen:{},t:null,err:null};
+/* ================= overall rank: all of someone's server ranks on one scale, weighted by how settled each is; live and correspondence apart ================= */
+const RK={live:null,corr:null,bias:{live:{},corr:{}},seen:{live:{},corr:{}},t:null,err:null};
+const CORR_ONLY=new Set(["dgs","littlegolem"]);
 const rankOk=r=>/^\s*\d{1,2}\s*[kdp]/i.test(String(r||""));
+const ogsRankFromRating=r=>{ const v=Math.log(r/525)*23.15-30; return v>=-0.5?`${Math.round(v)+1}d`:`${Math.round(-v)}k`; };
+/** OGS keeps separate live and correspondence ratings: read each from the public rating history (newest game first). */
+const OGSSPEED=new Map();
+async function ogsSpeeds(id){
+  const hit=OGSSPEED.get(id); if(hit&&Date.now()-hit.at<30*60000) return hit.v;
+  const v={};
+  for(const [speed,key] of [["live","live"],["blitz","blitz"],["correspondence","corr"]]){
+    try{ const d=await call("ogs_public",{path:`/termination-api/player/${id}/v5-rating-history?speed=${speed}&size=0`}); const rows=(d.rows||[]).filter(r=>!r.annulled);
+      if(rows.length) v[key]={rank:ogsRankFromRating(rows[0].rating),rating:rows[0].rating,deviation:rows[0].deviation,games:rows.length}; }catch(e){}
+  }
+  // blitz counts as live when there's no live rating, and adds its games otherwise
+  if(!v.live&&v.blitz) v.live=v.blitz; else if(v.live&&v.blitz) v.live.games+=v.blitz.games;
+  OGSSPEED.set(id,{at:Date.now(),v}); return v;
+}
+const OGSID=new Map();
+async function ogsIdOf(name){
+  const k=String(name).toLowerCase(); if(OGSID.has(k)) return OGSID.get(k);
+  let id=null; try{ const d=await call("ogs_public",{path:`/api/v1/players/?username=${encodeURIComponent(name)}`}); const p=(d.results||[]).find(x=>String(x.username).toLowerCase()===k); id=p?p.id:null; }catch(e){}
+  OGSID.set(k,id); return id;
+}
 /** This person's own ranks, from their signed-in servers (with games played when the server says). */
 function myRanks(){
   const out={};
   for(const p of S.profiles||[]){ if(!p||!p.signed_in||!rankOk(p.rank)) continue;
     const games=(p.wins!=null||p.losses!=null)?(+p.wins||0)+(+p.losses||0):p.recent?.games??null;
     out[p.server]={rank:String(p.rank).trim().split(/\s/)[0],games}; }
+  const id=(/\/player\/(\d+)/.exec((S.profiles||[]).find(p=>p.server==="ogs"&&p.signed_in)?.url||"")||[])[1];
+  const sp=id&&OGSSPEED.get(Number(id))?.v;
+  if(sp){ if(sp.live) out.ogs=sp.live; else if(sp.corr) delete out.ogs; if(sp.corr) out["ogs.c"]=sp.corr; }
   return out;
 }
-function shareRanks(){ const out={}; for(const [k,r] of Object.entries(myRanks())) if(PROF.share[k]!==false){ const m=/^(\d{1,2}[kdp]\??)/i.exec(r.rank); if(m) out[k]=m[1].toLowerCase()+(r.games!=null?"/"+Math.min(999999,r.games):""); } return out; }
+function shareRanks(){ const out={}; for(const [k,r] of Object.entries(myRanks())) if(PROF.share[k.replace(/\.c$/,"")]!==false){ const m=/^(\d{1,2}[kdp]\??)/i.exec(r.rank); if(m) out[k]=m[1].toLowerCase()+(r.games!=null?"/"+Math.min(999999,r.games):""); } return out; }
 function sharedToRanks(sh){ const out={}; for(const [k,v] of Object.entries(sh||{})){ const [rank,g]=String(v).split("/"); out[k]={rank,games:g!=null?+g:null}; } return out; }
-/** A person's ranks: what they shared, plus what the servers just told us (OGS gives rating and deviation). */
+/** A person's ranks: what they shared, plus what the servers say now (OGS: live and correspondence apart). */
 function personRanks(p){
   const out=sharedToRanks(p.ranks);
-  for(const [k,u] of Object.entries(p.ids||{})){ const st=PL.status[k+"|"+String(u).toLowerCase()]; if(st&&rankOk(st.rank)) out[k]={...(out[k]||{}),rank:String(st.rank),rating:st.rating??out[k]?.rating,deviation:st.deviation??out[k]?.deviation}; }
+  for(const [k,u] of Object.entries(p.ids||{})){ const st=PL.status[k+"|"+String(u).toLowerCase()]; if(st&&rankOk(st.rank)&&!out[k]) out[k]={rank:String(st.rank),rating:st.rating,deviation:st.deviation}; }
+  const oid=p.ids?.ogs&&OGSID.get(String(p.ids.ogs).toLowerCase()), sp=oid&&OGSSPEED.get(oid)?.v;
+  if(sp){ if(sp.live) out.ogs=sp.live; else if(sp.corr&&out.ogs&&!p.ranks?.ogs) delete out.ogs; if(sp.corr) out["ogs.c"]=sp.corr; }
   return out;
 }
+function splitRanks(r){ const live={}, corr={}; for(const [k,v] of Object.entries(r||{})){ if(k.endsWith(".c")||CORR_ONLY.has(k)) corr[k]=v; else live[k]=v; } return {live,corr}; }
 function rkSoon(){ clearTimeout(RK.t); RK.t=setTimeout(rkCompute,400); }
+let rkBusy=false;
 async function rkCompute(){
-  const list=[{key:"me",ranks:myRanks()}].concat(playerList().map(p=>({key:p.pid||p.name,ranks:personRanks(p)})));
-  try{ const r=await call("ranks_overall",{people:list}); RK.res=r.results||{}; RK.bias=r.bias||{}; RK.seen=r.seen||{}; RK.err=null; }
-  catch(e){ RK.err=e.message||String(e); }
+  if(rkBusy){ rkSoon(); return; } rkBusy=true;
+  try{
+    // OGS live/correspondence ratings for me and for everyone with an OGS name (looked up once, kept 30 min)
+    const myId=(/\/player\/(\d+)/.exec((S.profiles||[]).find(p=>p.server==="ogs"&&p.signed_in)?.url||"")||[])[1];
+    const jobs=[]; if(myId) jobs.push(ogsSpeeds(Number(myId)));
+    for(const p of playerList().slice(0,20)) if(p.ids?.ogs) jobs.push(ogsIdOf(p.ids.ogs).then(id=>id&&ogsSpeeds(id)));
+    await Promise.all(jobs);
+    const all=[{key:"me",ranks:myRanks()}].concat(playerList().map(p=>({key:p.pid||p.name,ranks:personRanks(p)})));
+    for(const kind of ["live","corr"]){
+      const r=await call("ranks_overall",{people:all.map(x=>({key:x.key,ranks:splitRanks(x.ranks)[kind]}))});
+      RK[kind]=r.results||{}; RK.bias[kind]=r.bias||{}; RK.seen[kind]=r.seen||{};
+    }
+    RK.err=null;
+  }catch(e){ RK.err=e.message||String(e); }
+  rkBusy=false;
   if(S.tab==="players") renderPlayersTab(); else if(S.tab==="profile"&&!meTyping()) renderProfile(); else if(S.tab==="local") renderLocal();
 }
-const rkOf=key=>RK.res&&RK.res[key];
-const rkBadge=key=>{ const o=rkOf(key); return o?`<span class="pill" title="Overall rank from ${o.parts.length} server${o.parts.length===1?"":"s"}, give or take ${o.sd} stones">≈ ${esc(o.rank)}${o.parts.length>1||o.sd>1.2?` ±${o.sd}`:""}</span>`:""; };
+const rkOf=(key,kind="live")=>RK[kind]&&RK[kind][key];
+const rkBadge=key=>{ const one=(kind,label)=>{ const o=rkOf(key,kind); return o?`<span class="pill" title="${label} rank from ${o.parts.length} rating${o.parts.length===1?"":"s"}, give or take ${o.sd} stones">${kind==="corr"?"✉ ":"≈ "}${esc(o.rank)}${o.sd>1?` ±${o.sd}`:""}</span>`:""; };
+  return one("live","Live")+" "+one("corr","Correspondence"); };
+function overallBlock(kind){
+  const o=rkOf("me",kind), title=kind==="live"?"Live":"Correspondence";
+  if(!o) return `<div style="margin-top:10px"><b>${title}</b> <span class="sub">${kind==="live"?"no live rank yet":"no correspondence rank yet (OGS correspondence or DGS games)"}</span></div>`;
+  const learned=Object.entries(RK.bias[kind]||{}).filter(([,b])=>Math.abs(b)>=0.25);
+  return `<div style="margin-top:10px"><div class="row" style="gap:10px;align-items:baseline"><b>${title}</b><b style="font-size:26px">${esc(o.rank)}</b><span class="sub">give or take ${o.sd} stone${o.sd===1?"":"s"}</span></div>
+    ${o.parts.sort((a,b)=>b.weight-a.weight).map(x=>`<div class="row" style="gap:8px;padding:4px 0;border-top:1px solid var(--line)"><b style="min-width:84px">${esc(LABEL[x.server]||x.server)}</b><span class="grow">${esc(x.rank)}${x.server!=="ogs"?` <span class="sub">≈ ${esc(x.as_ogs)} on OGS</span>`:""}${x.games!=null?` <span class="sub">· ${esc(x.games)} games</span>`:""}</span><span class="sub">${x.weight}%</span></div>`).join("")}
+    ${learned.length?`<div class="sub">Gaps tuned from people you know: ${learned.map(([k,b])=>`${esc(LABEL[k.replace(/\.c$/,"")]||k)} ${b>0?"+":""}${b.toFixed(1)} (${RK.seen[kind][k]} people)`).join(", ")}</div>`:""}</div>`;
+}
 function overallCard(){
-  const o=rkOf("me");
   if(RK.err) return "";
-  if(!o) return `<div class="sect">Overall rank</div><div class="card"><div class="sub">Shows once you're signed in to a server that gives you a rank.</div></div>`;
-  const learned=Object.entries(RK.bias||{}).filter(([,b])=>Math.abs(b)>=0.25);
-  return `<div class="sect">Overall rank</div><div class="card"><div class="row" style="gap:12px;align-items:baseline"><b style="font-size:28px">${esc(o.rank)}</b><span class="sub">give or take ${o.sd} stone${o.sd===1?"":"s"}, on OGS's scale</span></div>
-    <div style="margin-top:6px">${o.parts.sort((a,b)=>b.weight-a.weight).map(x=>`<div class="row" style="gap:8px;padding:4px 0;border-top:1px solid var(--line)"><b style="min-width:84px">${esc(LABEL[x.server]||x.server)}</b><span class="grow">${esc(x.rank)}${x.server!=="ogs"?` <span class="sub">≈ ${esc(x.as_ogs)} on OGS</span>`:""}${x.games!=null?` <span class="sub">· ${esc(x.games)} games</span>`:""}</span><span class="sub">${x.weight}%</span></div>`).join("")}</div>
-    <div class="sub" style="margin-top:6px">Each server's rank is converted with the 2020 go rank survey (188 players with ranks on several servers). Ranks with few games, a "?" or a wide rating range count for less.${learned.length?` Gaps adjusted from the people you know: ${learned.map(([k,b])=>`${esc(LABEL[k]||k)} ${b>0?"+":""}${b.toFixed(1)} (${RK.seen[k]} people)`).join(", ")}.`:" As you save people with ranks on several servers, the gaps between servers are tuned to them."}</div></div>`;
+  if(!rkOf("me","live")&&!rkOf("me","corr")) return `<div class="sect">Overall rank</div><div class="card"><div class="sub">Shows once you're signed in to a server that gives you a rank.</div></div>`;
+  return `<div class="sect">Overall rank</div><div class="card"><div class="sub">All your ranks on one scale (OGS's), live and correspondence apart.</div>${overallBlock("live")}${overallBlock("corr")}
+    <div class="sub" style="margin-top:8px">Server ranks are converted level by level with the 2020 go rank survey (188 players with ranks on several servers). Ranks with few games, a "?" or a wide rating range count for less. OGS's live and correspondence ratings come from its public rating history; DGS counts as correspondence. As you save people with ranks on several servers, the gaps between servers are tuned to them.</div></div>`;
 }
 
 /* ================= Players: everyone you follow, where they're on now, challenge or message them on any server ================= */
@@ -2684,7 +2730,7 @@ function renderPlayersTab(){
 function playerCard(p){
   const rows=Object.entries(p.ids).filter(([k])=>LABEL[k]).map(([k,u])=>{
     const can=signedIn(k), url=PROFILE_URL[k]?.(u);
-    return `<div class="row" style="gap:6px;padding:6px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div class="grow" style="min-width:140px"><b>${esc(LABEL[k])}</b> ${url?`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:inherit">${esc(u)}</a>`:esc(u)} ${(()=>{ const rr=personRanks(p)[k]; return rr?` <span class="sub">${esc(rr.rank)}</span>`:""; })()}<span style="margin-left:6px">${statusDot(k,u)}</span></div>
+    return `<div class="row" style="gap:6px;padding:6px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div class="grow" style="min-width:140px"><b>${esc(LABEL[k])}</b> ${url?`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:inherit">${esc(u)}</a>`:esc(u)} ${(()=>{ const pr=personRanks(p), rr=pr[k], rc=pr[k+".c"]; return (rr?` <span class="sub">${esc(rr.rank)}</span>`:"")+(rc?` <span class="sub">· ✉ ${esc(rc.rank)}</span>`:""); })()}<span style="margin-left:6px">${statusDot(k,u)}</span></div>
       ${CHALLENGE_SERVERS.has(k)?`<button class="b" data-plch="${esc(k)}|${esc(u)}" style="min-height:34px;padding:2px 12px"${can?"":` disabled title="Sign in to ${esc(LABEL[k])} first"`}>Challenge</button>`:""}
       ${PM_SERVERS.has(k)?`<button class="b" data-pmopen="${esc(k)}|${esc(u)}" style="min-height:34px;padding:2px 12px"${can?"":` disabled title="Sign in to ${esc(LABEL[k])} first"`}>Message</button>`:""}</div>`; }).join("");
   return `<div class="card"><div class="row" style="gap:8px"><b class="grow" style="font-size:16px">${esc(p.name)} ${rkBadge(p.pid||p.name)}</b>${p.tags.filter(t=>t!=="saved").map(t=>`<span class="pill">${esc(t)}</span>`).join(" ")}

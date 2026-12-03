@@ -80,12 +80,14 @@ export interface Overall { value: number; rank: string; sd: number; parts: Json[
 /** One person's overall rank. `bias` = learned extra gap per server (stones, added after conversion). */
 export function overall(ranks: Record<string, ServerRank>, bias: Record<string, number> = {}): Overall | null {
   const parts: Json[] = [];
-  for (const [k, r] of Object.entries(ranks || {})) {
+  for (const [key, r] of Object.entries(ranks || {})) {
     const v = rankValue(r?.rank);
     if (v === null) continue;
-    const conv = toOgs(k, v) + (bias[k] || 0);
+    // "ogs.c" = a server's correspondence rank, converted like that server's
+    const k = key.replace(/\.c$/, ""), corr = key.endsWith(".c");
+    const conv = toOgs(k, v) + (bias[key] || 0);
     const sd = Math.hypot(k in CONV_SD ? CONV_SD[k] : UNKNOWN_SD, settledSd(k, r));
-    parts.push({ server: k, rank: r.rank, games: r.games ?? null, value: conv, as_ogs: rankText(conv), sd });
+    parts.push({ server: k, key, correspondence: corr, rank: r.rank, games: r.games ?? null, value: conv, as_ogs: rankText(conv), sd });
   }
   if (!parts.length) return null;
   const w = parts.map((p) => 1 / (p.sd * p.sd)), W = w.reduce((a, b) => a + b, 0);
@@ -107,11 +109,11 @@ export function learnBias(people: Record<string, ServerRank>[], shrink = 5): { b
       const others = o.parts.filter((q) => q !== p);
       const w = others.map((q) => 1 / (q.sd * q.sd)), W = w.reduce((a, b) => a + b, 0);
       const rest = others.reduce((a, q, i) => a + q.value * w[i], 0) / W;
-      sum[p.server] = (sum[p.server] || 0) + (rest - p.value);
-      n[p.server] = (n[p.server] || 0) + 1;
+      sum[p.key] = (sum[p.key] || 0) + (rest - p.value);
+      n[p.key] = (n[p.key] || 0) + 1;
     }
   }
   const bias: Record<string, number> = {};
-  for (const k of Object.keys(sum)) if (k !== "ogs") bias[k] = Math.round((sum[k] / (n[k] + shrink)) * 100) / 100;
+  for (const k of Object.keys(sum)) if (k !== "ogs" && k !== "ogs.c") bias[k] = Math.round((sum[k] / (n[k] + shrink)) * 100) / 100;
   return { bias, seen: n };
 }

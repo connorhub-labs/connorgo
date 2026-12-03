@@ -314,6 +314,6 @@ export function cleanIds(v: unknown): Record<string, string> {
 export function cleanRanks(v: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (v && typeof v === "object") for (const [k, x] of Object.entries(v as Record<string, unknown>).slice(0, 20))
-    if (/^[a-z]{2,12}$/.test(k) && typeof x === "string" && /^\d{1,2}[kdp]\??(\/\d{1,6})?$/.test(x)) out[k] = x;
+    if (/^[a-z]{2,12}(\.c)?$/.test(k) && typeof x === "string" && /^\d{1,2}[kdp]\??(\/\d{1,6})?$/.test(x)) out[k] = x;
   return out;
 }

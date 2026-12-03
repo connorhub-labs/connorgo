@@ -96,7 +96,8 @@ install sees it within a day.
   server's rank is converted level by level using the 2020 go rank survey (OGS, KGS, IGS, Fox, Tygem, DGS), and
   ranks with few games, a "?" or a wide rating range count for less. Shows how sure it is ("3k ±0.8") and how much
   each server counted. The gaps between servers are also tuned to the people you know who have ranks on several
-  servers. Ranks you share travel with your profile (only for servers you share).
+  servers. **Live and correspondence are ranked apart**: OGS's separate live and correspondence ratings are used,
+  and DGS counts as correspondence. Ranks you share travel with your profile (only for servers you share).
 - **Pro games** (Study): links to the big pro game collections (Go4Go, GoBase, GoGoD, Andries Brouwer's database,
   Waltheri's pattern search, GoKifu); download a game there and open it here.
 - **"Your move" alerts** when it's your turn in a game you don't have open (Me → Settings).
