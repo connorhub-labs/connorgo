@@ -1,0 +1,404 @@
+{
+ "rank": [
+  [
+   null,
+   ""
+  ],
+  [
+   0,
+   "30k"
+  ],
+  [
+   1,
+   "29k"
+  ],
+  [
+   5.5,
+   "24k"
+  ],
+  [
+   29.9,
+   "1k"
+  ],
+  [
+   30,
+   "1d"
+  ],
+  [
+   30.5,
+   "1d"
+  ],
+  [
+   35,
+   "6d"
+  ],
+  [
+   38.9,
+   "9d"
+  ],
+  [
+   45,
+   "9d"
+  ],
+  [
+   "12",
+   "18k"
+  ],
+  [
+   " 31 ",
+   "2d"
+  ],
+  [
+   "abc",
+   "abc"
+  ],
+  [
+   "",
+   ""
+  ],
+  [
+   true,
+   "29k"
+  ]
+ ],
+ "tc": [
+  [
+   null,
+   ""
+  ],
+  [
+   {},
+   ""
+  ],
+  [
+   {
+    "system": "byoyomi",
+    "main_time": 600,
+    "periods": 5,
+    "period_time": 30
+   },
+   "10m + 5x30s"
+  ],
+  [
+   {
+    "time_control": "fischer",
+    "initial_time": 259200,
+    "time_increment": 86400
+   },
+   "3d +1d"
+  ],
+  [
+   {
+    "system": "simple",
+    "per_move": 172800
+   },
+   "2d/move"
+  ],
+  [
+   {
+    "system": "absolute",
+    "total_time": 5400
+   },
+   "1h"
+  ],
+  [
+   {
+    "system": "canadian",
+    "main_time": 1200,
+    "stones_per_period": 25,
+    "period_time": 300
+   },
+   "20m + 25/5m"
+  ],
+  [
+   {
+    "system": "none"
+   },
+   "none"
+  ],
+  [
+   {
+    "system": "fischer",
+    "initial_time": 59,
+    "time_increment": 3601
+   },
+   "59s +1h"
+  ]
+ ],
+ "dec": [
+  [
+   "",
+   []
+  ],
+  [
+   "aabb",
+   [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  ],
+  [
+   "dd..ppq",
+   [
+    [
+     3,
+     3
+    ],
+    [
+     15,
+     15
+    ]
+   ]
+  ],
+  [
+   "..",
+   []
+  ],
+  [
+   null,
+   []
+  ],
+  [
+   5,
+   []
+  ],
+  [
+   "abcdefg",
+   [
+    [
+     0,
+     1
+    ],
+    [
+     2,
+     3
+    ],
+    [
+     4,
+     5
+    ]
+   ]
+  ]
+ ],
+ "enc": [
+  [
+   [
+    0,
+    0
+   ],
+   "aa"
+  ],
+  [
+   [
+    3,
+    15
+   ],
+   "dp"
+  ],
+  [
+   [
+    -1,
+    -1
+   ],
+   ".."
+  ],
+  [
+   [
+    18,
+    18
+   ],
+   "ss"
+  ]
+ ],
+ "challenge": [
+  [
+   {},
+   {
+    "initialized": false,
+    "min_ranking": -1000,
+    "max_ranking": 1000,
+    "challenger_color": "automatic",
+    "game": {
+     "name": "Friendly game",
+     "rules": "japanese",
+     "ranked": false,
+     "width": 19,
+     "height": 19,
+     "handicap": 0,
+     "komi_auto": "automatic",
+     "komi": null,
+     "disable_analysis": false,
+     "initial_state": null,
+     "private": false,
+     "time_control": "byoyomi",
+     "time_control_parameters": {
+      "system": "byoyomi",
+      "time_control": "byoyomi",
+      "main_time": 600,
+      "period_time": 30,
+      "periods": 5,
+      "speed": "live",
+      "pause_on_weekends": false
+     },
+     "pause_on_weekends": false
+    }
+   }
+  ],
+  [
+   {
+    "size": 9,
+    "time": "blitz",
+    "ranked": true,
+    "color": "black",
+    "name": "x"
+   },
+   {
+    "initialized": false,
+    "min_ranking": -1000,
+    "max_ranking": 1000,
+    "challenger_color": "black",
+    "game": {
+     "name": "x",
+     "rules": "japanese",
+     "ranked": true,
+     "width": 9,
+     "height": 9,
+     "handicap": -1,
+     "komi_auto": "automatic",
+     "komi": null,
+     "disable_analysis": false,
+     "initial_state": null,
+     "private": false,
+     "time_control": "byoyomi",
+     "time_control_parameters": {
+      "system": "byoyomi",
+      "time_control": "byoyomi",
+      "main_time": 30,
+      "period_time": 5,
+      "periods": 5,
+      "speed": "blitz",
+      "pause_on_weekends": false
+     },
+     "pause_on_weekends": false
+    }
+   }
+  ],
+  [
+   {
+    "size": "13",
+    "time": "correspondence",
+    "handicap": "2"
+   },
+   {
+    "initialized": false,
+    "min_ranking": -1000,
+    "max_ranking": 1000,
+    "challenger_color": "automatic",
+    "game": {
+     "name": "Friendly game",
+     "rules": "japanese",
+     "ranked": false,
+     "width": 13,
+     "height": 13,
+     "handicap": 2,
+     "komi_auto": "automatic",
+     "komi": null,
+     "disable_analysis": false,
+     "initial_state": null,
+     "private": false,
+     "time_control": "fischer",
+     "time_control_parameters": {
+      "system": "fischer",
+      "time_control": "fischer",
+      "initial_time": 259200,
+      "time_increment": 86400,
+      "max_time": 604800,
+      "speed": "correspondence",
+      "pause_on_weekends": true
+     },
+     "pause_on_weekends": true
+    }
+   }
+  ],
+  [
+   {
+    "size": 7,
+    "ranked": true,
+    "time": "nope"
+   },
+   {
+    "initialized": false,
+    "min_ranking": -1000,
+    "max_ranking": 1000,
+    "challenger_color": "automatic",
+    "game": {
+     "name": "Friendly game",
+     "rules": "japanese",
+     "ranked": false,
+     "width": 7,
+     "height": 7,
+     "handicap": 0,
+     "komi_auto": "automatic",
+     "komi": null,
+     "disable_analysis": false,
+     "initial_state": null,
+     "private": false,
+     "time_control": "byoyomi",
+     "time_control_parameters": {
+      "system": "byoyomi",
+      "time_control": "byoyomi",
+      "main_time": 600,
+      "period_time": 30,
+      "periods": 5,
+      "speed": "live",
+      "pause_on_weekends": false
+     },
+     "pause_on_weekends": false
+    }
+   }
+  ],
+  [
+   {
+    "time": "live_fast",
+    "rules": "chinese",
+    "handicap": 3
+   },
+   {
+    "initialized": false,
+    "min_ranking": -1000,
+    "max_ranking": 1000,
+    "challenger_color": "automatic",
+    "game": {
+     "name": "Friendly game",
+     "rules": "chinese",
+     "ranked": false,
+     "width": 19,
+     "height": 19,
+     "handicap": 3,
+     "komi_auto": "automatic",
+     "komi": null,
+     "disable_analysis": false,
+     "initial_state": null,
+     "private": false,
+     "time_control": "fischer",
+     "time_control_parameters": {
+      "system": "fischer",
+      "time_control": "fischer",
+      "initial_time": 300,
+      "time_increment": 10,
+      "max_time": 600,
+      "speed": "live",
+      "pause_on_weekends": false
+     },
+     "pause_on_weekends": false
+    }
+   }
+  ]
+ ]
+}

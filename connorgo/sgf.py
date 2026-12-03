@@ -7,7 +7,8 @@ _VAL = re.compile(r"\[((?:\\.|[^\]\\])*)\]", re.S)
 
 def _nodes(sgf):
     """Main-line nodes as dicts {prop: [values]}."""
-    s = sgf[sgf.find("(;") + 1:] if "(;" in sgf else sgf
+    m = re.search(r"\(\s*;", sgf)              # "(;" — some servers (DGS) put a line break between them
+    s = sgf[m.start() + 1:] if m else sgf
     # The main line is everything up to the first ')': SGF lists the main branch first at every fork,
     # so entering each '(' as we meet it and stopping at the first ')' walks exactly the main line.
     out_chars, in_val, j = [], False, 0
@@ -84,7 +85,7 @@ INFO = ("RE", "PB", "PW", "BR", "WR", "KM", "RU", "DT", "GN", "HA", "TM")
 
 
 def to_snapshot(sgf, server, gid, me_name=None, url=None):
-    if "(;" not in sgf:
+    if not re.search(r"\(\s*;", sgf):
         raise ValueError("not an SGF game record")      # e.g. an error page: let the caller fall back to the log
     nodes = _nodes(sgf)
     if not nodes:

@@ -126,7 +126,10 @@ class HumanGame:
         self.opp, self.host = opp, host
         self.owner = 0 if host else 1
         self.n = match.get("boardsize") or 19
-        self.board = tygem_ai.Board(self.n)
+        from tygem import handicap_points
+        self.hcap = match["rule"] if 1 < match.get("rule", 0) <= 9 else 0   # Black's stones are placed; White moves first
+        self.stones = handicap_points(self.n, self.hcap)
+        self.board = self.fresh_board()
         self.moves = []
         self.phase = "play"
         self.removed = set()
@@ -137,12 +140,21 @@ class HumanGame:
         self.result_mine = self.result_partner = None
         self.done_sent = False
         self.started = time.time()
-        self.clocks["black"].run()
+        self.clocks[self.to_move()].run()
         self.watch = asyncio.create_task(self.clock_watch())
 
     # ---------- helpers ----------
+    def colour_at(self, i):
+        return "black" if (i % 2 == 0) == (self.hcap == 0) else "white"
+
     def to_move(self):
-        return "black" if len(self.moves) % 2 == 0 else "white"
+        return self.colour_at(len(self.moves))
+
+    def fresh_board(self):
+        b = tygem_ai.Board(self.n)
+        for x, y in self.stones:
+            b.b[y][x] = 1
+        return b
 
     def last_two_passes(self):
         return len(self.moves) >= 2 and self.moves[-1][0] < 0 and self.moves[-2][0] < 0
@@ -197,10 +209,10 @@ class HumanGame:
         try:
             if x >= 0:
                 data = (0 if c == 1 else 1) << 15 | 1024 | (x & 31) << 5 | (y & 31)
-                await self.s.send(P["MOVE_EX"], struct.pack(">HHIHH", self.room, data, self.s.unique.get(self.room, 0), num, num + 1))
+                await self.s.send(P["MOVE_EX"], struct.pack(">HHIHH", self.room, data, self.s.unique.get(self.room, 0), num - 1, num + 1))
             else:
                 txt = f"SKI 0 {num + 1}\n".encode()
-                await self.s.send(P["MOVE"], struct.pack(">HBBIHH", self.room, self.owner, 1, self.s.unique.get(self.room, 0), num, 0) + txt + b"\0")
+                await self.s.send(P["MOVE"], struct.pack(">HBBIHH", self.room, self.owner, 1, self.s.unique.get(self.room, 0), num - 1, 0) + txt + b"\0")
         except Exception:
             self.clocks[self.me].run()  # nothing went out: it's still your turn
             raise
@@ -408,6 +420,9 @@ class HumanGame:
         winner, how = RESULTS.get(response, (None, ""))
         if response in (0, 1):
             how = f"{zipcnt / 10:g} points" if zipcnt else "points"
+            # Tygem's count is the result; drop ConnorGo's own breakdown if it came out differently
+            if self.score and abs(abs(self.score["black"] - self.score["white"]) - zipcnt / 10) > 0.01:
+                self.score = None
         self.phase, self.winner, self.outcome = "finished", winner, how or ("" if winner else "draw")
         for c in self.clocks.values():
             c.start = None
@@ -441,6 +456,7 @@ class PlaySession:
         self.pending_settings = {}          # room -> settings (as host)
         self.unique = {}                    # room -> my unique id in that room
         self.host_rooms = set()
+        self.left_rooms = set()     # finished games' rooms we've left
         self.joined = {}                    # room -> Event: the invited player has entered my room
         self.games = {}                     # room -> HumanGame
         self.last_use = time.time()
@@ -616,7 +632,7 @@ class PlaySession:
         elif cmd == P["INVITE_RSP"]:
             await self.on_invite_rsp(d)
         elif cmd == P["CREATE_RSP"]:
-            room, bok, _ch, uid = struct.unpack_from(">HBBI", d, 4)
+            room, bok, _ch, uid = struct.unpack_from(">HBBI", d, 4) if len(d) >= 12 else (0, 0, 0, 0)
             who, self.creating = getattr(self, "creating", None), None      # the room is for this player
             if bok != 1:
                 await self.notice("Tygem couldn't create the game room")
@@ -669,7 +685,7 @@ class PlaySession:
             if cmd == P["MOVE_EX"]:
                 _room, data, uid, cnt, seq = struct.unpack_from(">HHIHH", d, 4)
                 col = 2 if data >> 15 else 1
-                await g.on_move(cnt or seq - 1, col, (data >> 5) & 31, data & 31)
+                await g.on_move(seq - 1 if seq else cnt + 1, col, (data >> 5) & 31, data & 31)
             elif cmd == P["MOVE"]:
                 _room, _own, _br, uid, cnt, _r = struct.unpack_from(">HBBIHH", d, 4)
                 for line in d[16:].split(b"\0")[0].decode("latin-1").splitlines():
@@ -678,7 +694,7 @@ class PlaySession:
                         await g.on_move(int(parts[2]) - 1, int(parts[3]), int(parts[4]), int(parts[5]))
                     elif len(parts) >= 3 and parts[0] == "SKI":
                         n = int(parts[2]) - 1
-                        await g.on_move(n, 1 if n % 2 == 1 else 2, -1, -1)
+                        await g.on_move(n, 1 if g.colour_at(n - 1) == "black" else 2, -1, -1)
             elif cmd == P["TIME"]:
                 _room, owner, _br, w1, w2 = struct.unpack_from(">HBBII", d, 4)
                 if owner != g.owner:
@@ -760,6 +776,7 @@ class PlaySession:
         if pos == POS_GAMEJOIN:
             # "join my room": only from someone whose challenge we just accepted
             if self.fixed == frm.nick:
+                await self.leave_finished()
                 await self.send(P["JOIN_REQ"], struct.pack(">HBB", room, 0, 0) + bytes(12))
             return
         if pos not in SIZE_FOR_POS:
@@ -802,7 +819,7 @@ class PlaySession:
         if response != 1:
             self.outgoing.pop(frm.nick, None)
             why = {0: "declined", 10: "is already playing", 11: "is busy with another request", 12: "doesn't take challenges",
-                   13: "doesn't accept those settings", 14: "has blocked you", 19: "didn't answer"}.get(response, f"said no ({response})")
+                   13: "doesn't accept those settings", 14: "has blocked you", 19: "didn't answer", 15: "can't play: the game needs a fee", 20: "isn't on Tygem's Global server right now (the Tygem Pro app and Tygem's other servers can't be reached from here)", 21: "can't take more games right now"}.get(response, f"said no ({response})")
             await self.notice(f"{frm.nick} {why}")
             await self.o.hub.broadcast(self.o.seeks_msg())
             return
@@ -812,12 +829,29 @@ class PlaySession:
             return
         self.fixed = self.creating = frm.nick
         self.creating_t = time.time()
+        await self.leave_finished()     # Tygem won't make a new room while we're still in a finished game's room
         size = out["settings"].get("size", 19)
         setup = LINE_SETUP.get(size, 0)
         userdef = (0 | setup << 8) << 16
         body = (bytes([0, setup]) + bytes(12) + bytes([0, 255]) + struct.pack(">H", 0) + bytes([0, 0, 0, 0]) +
                 struct.pack(">HI", 0, userdef) + bytes([0, 0, size, 0]))
         await self.send(P["CREATE_REQ"], body)
+
+    async def leave_finished(self):
+        """Leave the rooms of finished games (the game stays in the list)."""
+        for room, g in list(self.games.items()):
+            if g.phase != "finished" or room in self.left_rooms:
+                continue
+            self.left_rooms.add(room)
+            try:
+                await self.send(P["UNJOIN_REQ"], struct.pack(">HBB", room, 0, 0))
+            except Exception as e:
+                log.info("Tygem room %s: not left: %s", room, e)
+
+    def live_game(self, room):
+        """a game still being played in this room (room numbers come round again)"""
+        g = self.games.get(room)
+        return g is not None and g.phase != "finished"
 
     async def offer_settings_soon(self, room):
         """As the room's host, send the game settings once the other player is in the room; give up (and leave
@@ -828,12 +862,12 @@ class PlaySession:
         except asyncio.TimeoutError:
             log.info("Tygem room %s: partner never joined", room)
         for wait in (30, 60):
-            if room in self.games or room not in self.pending_settings:
+            if self.live_game(room) or room not in self.pending_settings:
                 return
             await self.send_match_req(room)
             for _ in range(wait):
                 await asyncio.sleep(1)
-                if room in self.games or room not in self.pending_settings:
+                if self.live_game(room) or room not in self.pending_settings:
                     return
         out = self.pending_settings.pop(room, None)
         self.fixed = None
@@ -848,8 +882,8 @@ class PlaySession:
         main, per, cnt = TIMES.get(st.get("time", "live"), TIMES["live"])
         color = st.get("color", "automatic")
         if "_dolsel" not in st:                                                  # pick once per offer
-            st["_dolsel"] = {"black": 0, "white": 1}.get(color, random.choice((0, 1)))
-        dolsel = st["_dolsel"]                                                   # sender's colour: 0 = black
+            st["_dolsel"] = {"black": 1, "white": 0}.get(color, random.choice((0, 1)))
+        dolsel = st["_dolsel"]                                  # in MATCH_REQ / MATCH_RSP: 1 = the sender plays Black
         kind = 0 if st.get("ranked") else 1                                     # UPDOWN (rated) / FRIEND
         return (receiver.raw + bytes([receiver.geuk]) + sender.raw + bytes([sender.geuk]) +
                 struct.pack(">HHBBBBBBBB", room, main, per, cnt, 0, 0, dolsel, 0, kind, response) +
@@ -892,9 +926,9 @@ class PlaySession:
         # Show the host's settings and let you decide (Accept / Decline in the Play tab).
         size = self.fixed_size
         if m["rule"] > 1:
-            colour, extra = "White" if m["dolsel"] == 0 else "Black", f"{m['rule']} handicap stones (ConnorGo can't play handicap games yet: decline)"
+            colour, extra = "White" if m["dolsel"] == 1 else "Black", f"{m['rule']} handicap stones" + (" (ConnorGo plays 2 to 9: Accept asks for an even game instead)" if m["rule"] > 9 else "")
         else:
-            colour, extra = "White" if m["dolsel"] == 0 else "Black", f"komi {6.5 - m['dum']:g}"
+            colour, extra = "White" if m["dolsel"] == 1 else "Black", f"komi {6.5 - m['dum']:g}"
         if m["dolsel"] not in (0, 1):
             colour = "colour by lot"
         mins = m["time"] // 60
@@ -917,9 +951,8 @@ class PlaySession:
             raise RuntimeError("Those settings are no longer on offer")
         d = off["d"]
         m = self.parse_qcn(d)
-        if accept and m["rule"] > 1:
-            self.offers[nick] = off     # keep it so Decline still works
-            raise RuntimeError("ConnorGo can't play handicap games on Tygem yet — decline, or play it in the Tygem app")
+        # more than 9 handicap stones: accepting sends the settings back without the stones, at komi 6.5
+        even = accept and m["rule"] > 9
         body = bytearray(d[4:])
         # swap sender and receiver: id+geuk blocks and nick blocks, flip the colour, response 1
         body[0:16], body[16:32] = d[4 + 16:4 + 32], d[4:4 + 16]
@@ -929,8 +962,13 @@ class PlaySession:
         ds_at = 32 + 2 + 2 + 4
         if body[ds_at] in (0, 1):
             body[ds_at] ^= 1
-        body[ds_at + 3] = 1 if accept else 0
+        body[ds_at + 3] = (2 if even else 1) if accept else 0
+        if even:
+            body[ds_at - 2] = 0     # no handicap stones
+            body[ds_at - 1] = 0     # komi 6.5
         await self.send(P["MATCH_RSP"], bytes(body))
+        if even:
+            await self.notice(f"Asked {nick} for an even game (no handicap stones, komi 6.5) — waiting for them to agree")
         if not accept:
             self.fixed = None
             await self.send(P["UNJOIN_REQ"], struct.pack(">HBB", m["room"], 0, 0))
@@ -971,7 +1009,7 @@ class PlaySession:
         st = out["settings"]
         size = st.get("size", 19)
         main, per, cnt = st.get("_time") or TIMES.get(st.get("time", "live"), TIMES["live"])
-        dolsel = st.get("_dolsel", 0)
+        dolsel = 1 - st.get("_dolsel", 1)               # MATCH_IND carries the partner's answer: 1 = partner plays Black
         kind = 0 if st.get("ranked") else 1
         rcv, snd = out["person"], self.me
         body = (struct.pack(">HBB", room, 0, 1) + rcv.raw + bytes([rcv.geuk]) + snd.raw + bytes([snd.geuk]) +
@@ -989,6 +1027,11 @@ class PlaySession:
             return
         me = self.me.nick
         if me not in (m["r_nick"], m["s_nick"]):
+            return
+        if m["rule"] > 9:
+            self.fixed = None
+            self.pending_settings.pop(room, None)
+            await self.notice(f"The Tygem game in room {room} has {m['rule']} handicap stones, more than ConnorGo can play — please play it in the Tygem app")
             return
         i_am_sender = m["s_nick"] == me
         sender_white = m["dolsel"] == 1
@@ -1014,6 +1057,7 @@ class PlaySession:
         self.fixed = None
         g = HumanGame(self, room, m, my_color, opp, host=room in self.host_rooms)
         self.games[room] = g
+        self.left_rooms.discard(room)
         await self.o.hub.broadcast(self.o.seeks_msg())
         await self.push(g)
         await self.o.refresh_overview()

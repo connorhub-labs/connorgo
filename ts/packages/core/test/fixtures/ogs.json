@@ -1,0 +1,263 @@
+{
+ "gamedata": {
+  "game_id": 99,
+  "game_name": "Friendly",
+  "width": 19,
+  "height": 19,
+  "players": {
+   "black": {
+    "id": 7,
+    "username": "chris",
+    "ranking": 25.2
+   },
+   "white": {
+    "id": 8,
+    "username": "opp",
+    "rank": 31
+   }
+  },
+  "initial_state": {
+   "black": "dd",
+   "white": ""
+  },
+  "initial_player": "white",
+  "handicap": 2,
+  "free_handicap_placement": true,
+  "komi": 0.5,
+  "rules": "japanese",
+  "moves": [
+   [
+    3,
+    3,
+    1000
+   ],
+   [
+    15,
+    15,
+    2000
+   ],
+   [
+    -1,
+    -1,
+    10
+   ]
+  ],
+  "phase": "play",
+  "removed": "aa..bb",
+  "outcome": "",
+  "winner": 8,
+  "clock": {
+   "current_player": 7,
+   "black_player_id": 7,
+   "white_player_id": 8,
+   "now": 1000000,
+   "last_move": 994000,
+   "black_time": {
+    "thinking_time": 300,
+    "periods": 5,
+    "period_time": 30
+   },
+   "white_time": 120.5,
+   "paused_since": null
+  },
+  "time_control": {
+   "speed": "live",
+   "system": "byoyomi",
+   "main_time": 600,
+   "periods": 5,
+   "period_time": 30
+  }
+ },
+ "user": {
+  "id": 7,
+  "username": "chris",
+  "ranking": 25
+ },
+ "norm": {
+  "server": "ogs",
+  "id": 99,
+  "name": "Friendly",
+  "width": 19,
+  "height": 19,
+  "black": {
+   "id": 7,
+   "name": "chris",
+   "rank": "4k"
+  },
+  "white": {
+   "id": 8,
+   "name": "opp",
+   "rank": "2d"
+  },
+  "initial": {
+   "black": [
+    [
+     3,
+     3
+    ]
+   ],
+   "white": []
+  },
+  "initial_player": "white",
+  "handicap": 2,
+  "free_handicap": true,
+  "komi": 0.5,
+  "rules": "japanese",
+  "moves": [
+   [
+    3,
+    3
+   ],
+   [
+    15,
+    15
+   ],
+   [
+    -1,
+    -1
+   ]
+  ],
+  "phase": "play",
+  "removed": [
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "outcome": "",
+  "winner": "white",
+  "clock": {
+   "to_move": "black",
+   "black": {
+    "main": 300,
+    "periods": 5,
+    "period_time": 30,
+    "moves_left": null
+   },
+   "white": {
+    "main": 120.5,
+    "periods": 0,
+    "period_time": 0
+   },
+   "last_move": 994000,
+   "paused": false,
+   "elapsed": 6.0
+  },
+  "speed": "live",
+  "time": "10m + 5x30s",
+  "me": "black",
+  "url": "https://online-go.com/game/99",
+  "can_mark": true
+ },
+ "seeks": {
+  "ev": "seeks",
+  "server": "ogs",
+  "seeks": [
+   {
+    "id": 5,
+    "user": "s1",
+    "rank": "2k",
+    "size": "19x19",
+    "width": 19,
+    "ranked": true,
+    "handicap": 0,
+    "rules": "japanese",
+    "speed": "live",
+    "time": "5m +10s",
+    "min_rank": 5,
+    "max_rank": 35,
+    "mine": true,
+    "name": "g",
+    "color": "automatic"
+   }
+  ]
+ },
+ "bots": {
+  "ev": "bots",
+  "server": "ogs",
+  "bots": [
+   {
+    "id": 2,
+    "name": "strong",
+    "rank": "9d",
+    "sizes": null,
+    "ranking": 38,
+    "speeds": [
+     "live"
+    ]
+   },
+   {
+    "id": 1,
+    "name": "weak",
+    "rank": "20k",
+    "sizes": [
+     9
+    ],
+    "ranking": 10,
+    "speeds": null
+   }
+  ]
+ },
+ "summary": {
+  "server": "ogs",
+  "id": 99,
+  "name": "Friendly",
+  "size": "19x19",
+  "opponent": "opp",
+  "opponent_rank": "2d",
+  "color": "black",
+  "my_turn": true,
+  "phase": "play",
+  "speed": "live",
+  "moves": 3
+ },
+ "seeks_in": [
+  {
+   "challenge_id": 5,
+   "username": "s1",
+   "rank": 28,
+   "width": 19,
+   "height": 19,
+   "ranked": true,
+   "handicap": 0,
+   "rules": "japanese",
+   "time_control_parameters": {
+    "speed": "live",
+    "system": "fischer",
+    "initial_time": 300,
+    "time_increment": 10
+   },
+   "min_rank": 5,
+   "max_rank": 35,
+   "user_id": 7,
+   "name": "g",
+   "challenger_color": "automatic"
+  }
+ ],
+ "bots_in": {
+  "1": {
+   "id": 1,
+   "username": "weak",
+   "ranking": 10,
+   "config": {
+    "allowed_board_sizes": [
+     9
+    ]
+   }
+  },
+  "2": {
+   "id": 2,
+   "username": "strong",
+   "ranking": 38,
+   "config": {
+    "allowed_speeds": [
+     "live"
+    ]
+   }
+  }
+ }
+}

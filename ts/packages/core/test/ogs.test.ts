@@ -1,0 +1,235 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Hub } from "../src/hub";
+import { OGS } from "../src/ogs";
+import { fakePlatform, fakeClient, until } from "./fake";
+
+const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "ogs.json"), "utf8"));
+
+function ogsServer(opts: { password?: string } = {}) {
+  return fakePlatform([
+    (r) => r.method === "POST" && r.url.endsWith("/api/v0/login")
+      ? (JSON.parse(r.body!).password === opts.password
+         ? { setCookies: ["sessionid=abc; Path=/; HttpOnly", "csrftoken=t1; Max-Age=3600"] } : { status: 401, text: "bad" })
+      : undefined,
+    (r) => r.url.endsWith("/api/v1/ui/config")
+      ? { text: JSON.stringify((r.headers?.Cookie || "").includes("sessionid=abc")
+          ? { csrf_token: "csrf1", user_jwt: "JWT", user: { id: 7, username: "chris", ranking: 25 } }
+          : { csrf_token: "csrf0", user: { id: 0, anonymous: true } }) }
+      : undefined,
+    (r) => r.url.endsWith("/api/v1/ui/overview")
+      ? { text: JSON.stringify({ active_games: [{ id: 99, name: "", json: fx.gamedata }] }) } : undefined,
+  ]);
+}
+
+test("OGS signs in with the saved login, authenticates the socket and lists games", async () => {
+  const f = ogsServer({ password: "pw" });
+  f.files.set("logins/ogs.cred", "chris\npw\n");
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  hub.adapters.set("ogs", ogs);
+  const page = fakeClient();
+  await hub.connect(page);
+  await ogs.start();
+  try {
+    await until(() => f.sockets.length === 1 && f.sockets[0].sent.length > 0);
+    const ws = f.sockets[0];
+    assert.deepEqual(ws.sent[0], ["authenticate", { jwt: "JWT", client: "connorgo", client_version: "9.9.9-test", device_id: "connorgo" }]);
+    assert.equal(ws.headers.Cookie?.includes("sessionid=abc"), true);
+    const { play_caps, automatch, ...st } = ogs.status();
+    assert.deepEqual(st, { label: "OGS", connected: true, user: { id: 7, username: "chris", ranking: 25 }, error: null, signed_in: true });
+    assert.equal(play_caps.invite, true); assert.equal(automatch, false);
+    await until(() => page.got.some((m) => m.ev === "games" && m.games.length === 1));
+    const games = page.got.filter((m) => m.ev === "games").pop();
+    assert.deepEqual(games.games[0], fx.summary);
+    const ov = f.requests.find((r) => r.url.endsWith("/api/v1/ui/overview"))!;
+    assert.equal(ov.headers!["X-CSRFToken"], "csrf1");
+
+    // a game arrives: the page gets exactly what the Python version sends
+    ws.push(["game/99/gamedata", fx.gamedata]);
+    await until(() => page.got.some((m) => m.ev === "game"));
+    const g = page.got.find((m) => m.ev === "game");
+    const { caps, chat, undo, can_cancel, ...rest } = g.game;      // TS-only additions
+    const { pauses_left, ...clk } = rest.clock || {};
+    assert.deepEqual({ ...rest, clock: rest.clock ? clk : rest.clock }, fx.norm);
+    assert.deepEqual(caps, { undo: true, undo_cancel: true, chat: true, pause: true, cancel: true, rematch: true });
+
+    ws.push(["game/99/move", { move_number: 4, move: [16, 3, 500] }]);
+    await until(() => page.got.some((m) => m.ev === "move"));
+    assert.deepEqual(page.got.find((m) => m.ev === "move"), { ev: "move", server: "ogs", game_id: 99, move_number: 4, x: 16, y: 3 });
+
+    // playing a move
+    await hub.handle(page, { id: 1, op: "move", server: "ogs", game_id: 99, x: 3, y: 15 });
+    assert.deepEqual(ws.sent.at(-1), ["game/move", { game_id: 99, move: "dp" }]);
+    assert.deepEqual(page.got.at(-1), { re: 1, ok: true, data: null });
+
+    // a request that waits for OGS's reply
+    const done = hub.handle(page, { id: 2, op: "watchlist", server: "ogs", list: "live" });
+    await until(() => (ws.sent.at(-1) as any)[0] === "gamelist/query");
+    const [, q, rid] = ws.sent.at(-1) as any;
+    assert.deepEqual(q, { list: "live", sort_by: "rank", where: { hide_bot_games: true }, from: 0, limit: 50 });
+    ws.push([rid, { size: 1, results: [{ id: 5, width: 19, height: 19, black: { username: "a", rank: 35 },
+                                          white: { username: "b", professional: true }, move_number: 40, in_middle: true }] }]);
+    await done;
+    assert.deepEqual(page.got.at(-1).data.games[0], { id: 5, name: null, size: "19x19", black: { name: "a", rank: "6d", id: null },
+      white: { name: "b", rank: "pro", id: null }, moves: 40, bot: false, ranked: false, handicap: 0, stage: "middle game" });
+
+    // seeks and bots
+    ws.push(["seekgraph/global", fx.seeks_in]);
+    await until(() => page.got.some((m) => m.ev === "seeks" && m.seeks.length));
+    assert.deepEqual(page.got.filter((m) => m.ev === "seeks").pop(), fx.seeks);
+    ws.push(["active-bots", fx.bots_in]);
+    await until(() => page.got.some((m) => m.ev === "bots" && m.bots.length));
+    assert.deepEqual(page.got.filter((m) => m.ev === "bots").pop(), fx.bots);
+  } finally {
+    await ogs.stop();
+  }
+});
+
+test("OGS without a login watches as a guest and says why", async () => {
+  const f = ogsServer();
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  await ogs.start();
+  try {
+    await until(() => ogs.connected);
+    assert.equal(ogs.error, "not signed in (no OGS login saved yet)");
+    assert.equal(ogs.status().signed_in, false);
+    await assert.rejects(ogs.act("move", { game_id: 1, x: 0, y: 0 }), /Sign in to OGS first/);
+  } finally {
+    await ogs.stop();
+  }
+});
+
+test("a wrong password is reported, and relogin uses the new one", async () => {
+  const f = ogsServer({ password: "right" });
+  f.files.set("logins/ogs.cred", "chris\nwrong\n");
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  await ogs.start();
+  try {
+    await until(() => ogs.connected);
+    assert.match(ogs.error!, /^login failed \(401\)/);
+    f.files.set("logins/ogs.cred", "chris\nright\n");
+    await ogs.relogin();
+    await until(() => ogs.connected && ogs.status().signed_in);
+    assert.equal(ogs.error, null);
+  } finally {
+    await ogs.stop();
+  }
+});
+
+test("the hub answers unknown servers with an error and keeps a game open while another page watches it", async () => {
+  const f = ogsServer();
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  hub.adapters.set("ogs", ogs);
+  await ogs.start();
+  try {
+    await until(() => ogs.connected);
+    const a = fakeClient(), b = fakeClient();
+    await hub.handle(a, { id: 1, op: "open", server: "kgs", game_id: 1 });
+    assert.deepEqual(a.got.at(-1), { re: 1, ok: false, error: "unknown server kgs" });
+    await hub.handle(a, { id: 2, op: "open", server: "ogs", game_id: 99 });
+    await hub.handle(b, { id: 2, op: "open", server: "ogs", game_id: 99 });
+    const ws = f.sockets.at(-1)!;
+    await hub.handle(a, { id: 3, op: "close", server: "ogs", game_id: 99 });
+    assert.notDeepEqual(ws.sent.at(-1), ["game/disconnect", { game_id: 99 }]);
+    await hub.handle(b, { id: 3, op: "close", server: "ogs", game_id: 99 });
+    assert.deepEqual(ws.sent.at(-1), ["game/disconnect", { game_id: 99 }]);
+  } finally {
+    await ogs.stop();
+  }
+});
+
+test("OGS: undo, chat, pause and challenges in a game", async () => {
+  const f = fakePlatform([
+    (r) => r.url.includes("/api/v1/players/?username=") ? { text: JSON.stringify({ results: [{ id: 42, username: "Xeno" }] }) } : undefined,
+    (r) => r.url.endsWith("/api/v1/players/42/challenge") ? { text: JSON.stringify({ challenge: 5, game: 6 }) } : undefined,
+    (r) => r.url.endsWith("/api/v1/me/challenges/77/accept") ? { text: JSON.stringify({ game: 88 }) } : undefined,
+  ]);
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  ogs.user = { id: 7, username: "chris", ranking: 25 };
+  (ogs as any).session = new (require("../src/session").HttpSession)(f.platform.http);
+  const sent: any[] = [];
+  (ogs as any).send = async (cmd: string, data: any) => { sent.push([cmd, data]); return null; };
+  const page = fakeClient();
+  hub.clients.add(page);
+  const gd = { game_id: 9, phase: "play", width: 9, height: 9, players: { black: { id: 7, username: "chris" }, white: { id: 42, username: "Xeno" } },
+               moves: [[2, 2, 100], [6, 6, 100]], time_control: {} };
+  await ogs.onMessage(["game/9/gamedata", gd]);
+  // chat comes in on "main"; a replay after reconnecting isn't shown twice; the opponent's malkovich notes aren't shown to us
+  const line = (id: string, who: number, name: string, body: string, ch = "main") => ["game/9/chat", { channel: ch, line: { chat_id: id, player_id: who, username: name, body, date: 1 } }];
+  await ogs.onMessage(line("a", 42, "Xeno", "hi"));
+  await ogs.onMessage(line("a", 42, "Xeno", "hi"));
+  await ogs.onMessage(line("b", 42, "Xeno", "secret plan", "malkovich"));
+  await ogs.onMessage(line("c", 7, "chris", "hello"));
+  assert.deepEqual(ogs.norm(9).chat.map((l: any) => [l.user, l.text, l.mine]), [["Xeno", "hi", false], ["chris", "hello", true]]);
+  await ogs.act("chat", { game_id: 9, text: " gg " });
+  assert.deepEqual(sent.at(-1), ["game/chat", { game_id: 9, body: "gg", type: "main", move_number: 2 }]);
+  // the opponent asks to undo; we allow it and their move comes off
+  await ogs.onMessage(["game/9/undo_requested", { move_number: 2, requested_by: 42, undo_move_count: 1 }]);
+  assert.deepEqual(ogs.norm(9).undo, { by: "Xeno", role: "white", state: "asked", move_number: 2 });
+  await ogs.act("undo_accept", { game_id: 9 });
+  assert.deepEqual(sent.at(-1), ["game/undo/accept", { game_id: 9, move_number: 2 }]);
+  await ogs.onMessage(["game/9/undo_accepted", { move_number: 2, undo_move_count: 1 }]);
+  assert.equal(ogs.norm(9).moves.length, 1); assert.equal(ogs.norm(9).undo, null);
+  // we ask; a move by the opponent closes it; declining posts a chat line
+  await ogs.act("undo_request", { game_id: 9 });
+  assert.deepEqual(sent.at(-1), ["game/undo/request", { game_id: 9, move_number: 1 }]);
+  await ogs.onMessage(["game/9/undo_requested", { move_number: 1, requested_by: 7, undo_move_count: 1 }]);
+  await ogs.onMessage(["game/9/move", { move_number: 2, move: [5, 5, 10] }]);
+  assert.equal(ogs.norm(9).undo, null);
+  await ogs.onMessage(["game/9/undo_requested", { move_number: 2, requested_by: 42, undo_move_count: 1 }]);
+  await ogs.act("undo_decline", { game_id: 9 });
+  assert.equal(sent.at(-1)[1].body, "(declined the undo request)"); assert.equal(ogs.norm(9).undo, null);
+  // pause: OGS keeps paused_since after a resume, so pause.paused decides
+  await ogs.onMessage(["game/9/clock", { current_player: 7, black_player_id: 7, white_player_id: 42, paused_since: 5,
+    pause: { paused: true, paused_since: 5, pause_control: { paused: { pausing_player_id: 7, pauses_left: 4 } } } }]);
+  assert.equal(ogs.norm(9).clock.paused, true); assert.equal(ogs.norm(9).clock.pauses_left, 4);
+  await ogs.onMessage(["game/9/clock", { current_player: 7, black_player_id: 7, white_player_id: 42, paused_since: 5, pause: { paused: false, pause_control: {} } }]);
+  assert.equal(ogs.norm(9).clock.paused, false);
+  // challenge a player by name
+  const r = await ogs.act("create_seek", { size: 13, opponent: "xeno", handicap: 2, komi: 0.5, rules: "aga", private: true, ranked: true });
+  assert.deepEqual(r, { challenge_id: 5, game_id: 6 });
+  const body = JSON.parse(f.requests.find((q) => q.url.endsWith("/players/42/challenge"))!.body!);
+  assert.deepEqual([body.game.handicap, body.game.komi_auto, body.game.komi, body.game.rules, body.game.private, body.game.ranked], [2, "custom", 0.5, "aga", true, false]);
+  // a direct challenge to us arrives and is accepted
+  await ogs.onMessage(["notification", { type: "challenge", challenge_id: 77, user: { username: "ann" }, game: { width: 9, height: 9, ranked: false } }]);
+  const inv = page.got.filter((e: any) => e.ev === "invite").at(-1);
+  assert.deepEqual([inv.from, inv.challenge_id, inv.direct, inv.text], ["ann", 77, true, "9x9 game, free"]);
+  assert.deepEqual(await ogs.act("accept_seek", { challenge_id: 77 }), { game_id: 88 });
+});
+
+test("OGS players: who's online (user/monitor -> user/state), private messages both ways", async () => {
+  const f = ogsServer({ password: "pw" });
+  f.files.set("logins/ogs.cred", "chris\npw\n");
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  hub.adapters.set("ogs", ogs);
+  const page = fakeClient();
+  await hub.connect(page);
+  // player search
+  (f.platform.http as any).request = ((orig) => async (r: any) => r.url.includes("/api/v1/players/?username=")
+    ? { status: 200, url: r.url, headers: {}, setCookies: [], text: JSON.stringify({ results: decodeURIComponent(r.url.split("=").pop()) === "bo" ? [{ id: 55, username: "Bo" }] : [] }) }
+    : orig(r))(f.platform.http.request.bind(f.platform.http));
+  await ogs.start();
+  try {
+    await until(() => f.sockets.length === 1 && ogs.status().connected === true);
+    const ws = f.sockets[0];
+    const p = ogs.act("presence", { names: ["bo", "nobody"] });
+    await until(() => ws.sent.some((m: any) => m[0] === "user/monitor"));
+    assert.deepEqual(ws.sent.find((m: any) => m[0] === "user/monitor"), ["user/monitor", [55]]);
+    ws.push(["user/state", { "55": 1 }]);
+    const pr: any = await p;
+    assert.equal(pr.bo.online, true); assert.equal(pr.bo.exists, true); assert.deepEqual(pr.nobody, { online: null, exists: false });
+    await ogs.act("pm", { name: "bo", text: "fancy a game?" });
+    const pm: any = ws.sent.find((m: any) => m[0] === "chat/pm");
+    assert.equal(pm[1].player_id, 55); assert.equal(pm[1].message, "fancy a game?");
+    ws.push(["private-message", { from: { id: 55, username: "Bo" }, to: { id: 7, username: "chris" }, message: { i: "x", t: 1, m: "sure!" } }]);
+    await until(() => page.got.some((m) => m.ev === "pm" && m.text === "sure!" && m.from === "Bo" && !m.mine));
+  } finally { await ogs.stop(); }
+});

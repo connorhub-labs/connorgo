@@ -1,8 +1,7 @@
 # Builds the download installers (ConnorGo-Setup.exe for Windows, ConnorGo.pkg for Mac), installs each one on a real
-# machine, checks ConnorGo runs with its login items and tray icon, and uninstalls it again. On a version bump that
-# reaches main, it publishes both on a GitHub release (vX.Y.Z), where these links always point to the newest:
-#   https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo-Setup.exe
-#   https://github.com/connorhub-labs/connorgo/releases/latest/download/ConnorGo.pkg
+# machine, checks ConnorGo runs with its login items and tray icon, and uninstalls it again. These are the Python
+# version's installers, kept tested while it still exists; releases now publish the TypeScript version's downloads
+# (ts-installers.yml).
 # The test installs use a zip of the commit being tested; the published installers download that same commit.
 name: Installers
 
@@ -126,44 +125,3 @@ jobs:
           name: mac-installer
           path: ${{ runner.temp }}/out/ConnorGo.pkg
 
-  release:
-    name: Publish release
-    needs: [windows, mac]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Is this version already released?
-        id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          v="$(sed -nE 's/^version *= *"([^"]+)".*/\1/p' pyproject.toml)"
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          if gh release view "v$v" >/dev/null 2>&1; then echo "new=no" >> "$GITHUB_OUTPUT"; else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
-
-      - uses: actions/download-artifact@v7
-        if: steps.check.outputs.new == 'yes'
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Publish v${{ steps.check.outputs.version }}
-        if: steps.check.outputs.new == 'yes'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          V: ${{ steps.check.outputs.version }}
-        run: |
-          # the release notes are this version's section of CHANGELOG.md, plus the download note
-          awk -v v="$V" '$0 ~ "^## "v"$" {on=1; next} /^## / {if (on) exit} on' CHANGELOG.md > notes.md
-          cat >> notes.md <<'EOF'
-
-          **Download:** Windows: `ConnorGo-Setup.exe` · Mac: `ConnorGo.pkg` (below). They aren't signed yet, so your computer
-          asks once whether to trust them; the README's Download section shows the steps.
-          EOF
-          ls -la dist
-          gh release create "v$V" dist/ConnorGo-Setup.exe dist/ConnorGo.pkg --target "${{ github.sha }}" \
-            --title "ConnorGo $V" --notes-file notes.md

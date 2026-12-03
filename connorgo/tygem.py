@@ -31,7 +31,7 @@ GLOBAL_URL = "ws://101.33.79.65:12420"     # Global room server: account session
 # GAME_DONE_IND result codes (Nnn.WINCODE_*): winner and how
 RESULTS = {0: ("black", ""), 1: ("white", ""), 2: (None, "draw"), 3: ("black", "resignation"), 4: ("white", "resignation"),
            5: ("black", "disconnection"), 6: ("white", "disconnection"), 7: ("black", "time"), 8: ("white", "time"),
-           9: (None, "draw"), 10: ("white", "judgement"), 11: ("black", "judgement")}
+           9: (None, "cancelled"), 10: ("white", "judgement"), 11: ("black", "judgement")}
 
 
 def login_body(uid, pw, mode=0):
@@ -172,6 +172,32 @@ def parse_games(d):
     return total, games
 
 
+
+_HCAP19 = [(3, 15), (15, 3), (3, 3), (15, 15), (3, 9), (15, 9), (9, 3), (9, 15)]
+
+
+def handicap_points(n, h):
+    """Tygem's handicap points (the Tygem client's own table for 19x19); smaller boards use the same pattern."""
+    if h < 2 or h > 9:
+        return []
+    e, c = (3 if n >= 13 else 2), (n - 1) // 2
+    f = n - 1 - e
+    pts = _HCAP19[:4]
+    if h == 5:
+        pts = pts + [(9, 9)]
+    elif h == 6:
+        pts = _HCAP19[:6]
+    elif h == 7:
+        pts = _HCAP19[:6] + [(9, 9)]
+    elif h == 8:
+        pts = _HCAP19[:8]
+    elif h == 9:
+        pts = _HCAP19 + [(9, 9)]
+    else:
+        pts = pts[:h]
+    m = lambda v: e if v == 3 else c if v == 9 else f
+    return [[m(x), m(y)] for x, y in pts]
+
 def parse_match(d):
     """PK_GAME_MATCH_IND (113): the game's settings. Receiver/sender; dolsel 0 = receiver plays White."""
     p = 4
@@ -191,7 +217,7 @@ def parse_match(d):
         m["komi"] = (7.5 if m["china"] else 6.5) - m["dum"]
         m["handicap"] = 0
     else:
-        m["komi"], m["handicap"] = 0.5 if m["dum"] == 0 else -m["dum"], m["rule"] if m["rule"] > 1 else 0
+        m["komi"], m["handicap"] = (0 if m["rule"] > 1 else 0.5) if m["dum"] == 0 else -m["dum"], m["rule"] if m["rule"] > 1 else 0  # handicap: no komi
     t, sec, cnt = m["time"], m["sec"], m["seccnt"]
     main = (f"{t // 60} min" if t >= 60 else f"{t}s") if t else ""
     byo = f"{cnt}×{sec}s" if sec and cnt else ""
@@ -469,8 +495,8 @@ class Tygem:
                       "display": mt[side + "_id"]}
             return pl
         return {"server": self.name, "id": self.gid(room), "name": info.get("comment") or None, "width": size, "height": size,
-                "black": p("black"), "white": p("white"), "initial": {"black": [], "white": []},
-                "initial_player": "black", "handicap": mt.get("handicap", 0), "free_handicap": False,
+                "black": p("black"), "white": p("white"), "initial": {"black": handicap_points(size, mt.get("handicap", 0)), "white": []},
+                "initial_player": "white" if mt.get("handicap", 0) > 1 else "black", "handicap": mt.get("handicap", 0), "free_handicap": False,
                 "komi": mt.get("komi"), "rules": mt.get("rules", ""),
                 "moves": moves, "phase": g["phase"], "removed": [], "outcome": g.get("outcome", ""), "winner": g.get("winner"),
                 "clock": self.clock(room), "speed": "live", "time": mt.get("time_text", ""), "me": None,
@@ -578,8 +604,8 @@ class Tygem:
         tm = (f"{m['time'] // 60} min + " if m["time"] else "") + (f"{m['seccnt']}×{m['sec']}s" if m["sec"] else "")
         phase = {"ending": "play"}.get(g.phase, g.phase)
         return {"server": self.name, "id": g.id, "name": None, "width": g.n, "height": g.n,
-                "black": players["black"], "white": players["white"], "initial": {"black": [], "white": []},
-                "initial_player": "black", "handicap": 0, "free_handicap": False, "komi": g.komi,
+                "black": players["black"], "white": players["white"], "initial": {"black": [list(p) for p in g.stones], "white": []},
+                "initial_player": "white" if g.hcap else "black", "handicap": g.hcap, "free_handicap": False, "komi": g.komi,
                 "rules": m.get("rules", "Korean"), "moves": [list(x) for x in g.moves], "phase": phase,
                 "removed": [list(p) for p in sorted(g.removed)], "outcome": g.outcome, "winner": g.winner,
                 "clock": g.clock_msg(), "speed": "live", "time": tm, "me": g.me, "url": "https://www.tygem.com/",

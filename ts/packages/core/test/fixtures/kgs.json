@@ -1,0 +1,1377 @@
+{
+ "in": [
+  {
+   "type": "GLOBAL_GAMES_JOIN",
+   "channelId": 900,
+   "containerType": "ACTIVES",
+   "games": [
+    {
+     "channelId": 501,
+     "gameType": "ranked",
+     "size": 19,
+     "moveNum": 120,
+     "players": {
+      "black": {
+       "name": "a",
+       "rank": "2d"
+      },
+      "white": {
+       "name": "b",
+       "rank": "1p"
+      }
+     }
+    },
+    {
+     "channelId": 502,
+     "gameType": "free",
+     "size": 9,
+     "players": {
+      "black": {
+       "name": "GnuBot",
+       "rank": "5k",
+       "authLevel": "robot_ranked"
+      },
+      "white": {
+       "name": "c",
+       "rank": "10k"
+      }
+     }
+    },
+    {
+     "channelId": 503,
+     "gameType": "demonstration",
+     "size": 19
+    },
+    {
+     "channelId": 504,
+     "gameType": "free",
+     "size": 13,
+     "event": true,
+     "over": true,
+     "players": {
+      "black": {
+       "name": "d",
+       "rank": "?"
+      },
+      "white": {
+       "name": "e",
+       "rank": "30k"
+      }
+     }
+    },
+    {
+     "channelId": 77,
+     "gameType": "ranked",
+     "size": 13,
+     "name": "my game",
+     "players": {
+      "black": {
+       "name": "chris",
+       "rank": "5k"
+      },
+      "white": {
+       "name": "opp",
+       "rank": "3k?"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "type": "GLOBAL_GAMES_JOIN",
+   "channelId": 901,
+   "containerType": "CHALLENGES",
+   "games": [
+    {
+     "channelId": 601,
+     "name": "anyone?",
+     "players": {
+      "challengeCreator": {
+       "name": "human",
+       "rank": "4k"
+      }
+     },
+     "initialProposal": {
+      "gameType": "ranked",
+      "rules": {
+       "size": 19,
+       "rules": "japanese",
+       "timeSystem": "byo_yomi",
+       "mainTime": 300,
+       "byoYomiTime": 30,
+       "byoYomiPeriods": 5
+      }
+     }
+    },
+    {
+     "channelId": 602,
+     "players": {
+      "challengeCreator": {
+       "name": "weakbot",
+       "rank": "20k",
+       "flags": "r"
+      }
+     },
+     "initialProposal": {
+      "gameType": "free",
+      "rules": {
+       "size": 9,
+       "timeSystem": "absolute",
+       "mainTime": 120
+      }
+     }
+    },
+    {
+     "channelId": 603,
+     "players": {
+      "challengeCreator": {
+       "name": "x",
+       "rank": "1d"
+      }
+     },
+     "initialProposal": {
+      "rules": {
+       "timeSystem": "none"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "type": "GAME_LIST",
+   "channelId": 901,
+   "games": [
+    {
+     "channelId": 604,
+     "players": {
+      "challengeCreator": {
+       "name": "y",
+       "rank": "2k"
+      }
+     },
+     "initialProposal": {
+      "gameType": "free",
+      "rules": {
+       "size": 13,
+       "timeSystem": "canadian",
+       "mainTime": 900,
+       "byoYomiStones": 25,
+       "byoYomiTime": 600
+      }
+     }
+    }
+   ]
+  },
+  {
+   "type": "GAME_CONTAINER_REMOVE_GAME",
+   "channelId": 901,
+   "gameId": 603
+  },
+  {
+   "type": "GAME_JOIN",
+   "channelId": 77,
+   "sgfEvents": [
+    {
+     "type": "PROP_GROUP_ADDED",
+     "nodeId": 0,
+     "props": [
+      {
+       "name": "RULES",
+       "size": 13,
+       "komi": 0.5,
+       "handicap": 2,
+       "rules": "japanese",
+       "timeSystem": "byo_yomi",
+       "mainTime": 600,
+       "byoYomiTime": 30,
+       "byoYomiPeriods": 5
+      },
+      {
+       "name": "ADDSTONE",
+       "color": "white",
+       "loc": {
+        "x": 9,
+        "y": 9
+       }
+      }
+     ]
+    },
+    {
+     "type": "CHILD_ADDED",
+     "nodeId": 0,
+     "childNodeId": 1
+    },
+    {
+     "type": "PROP_ADDED",
+     "nodeId": 1,
+     "prop": {
+      "name": "MOVE",
+      "color": "black",
+      "loc": {
+       "x": 3,
+       "y": 3
+      }
+     }
+    },
+    {
+     "type": "CHILD_ADDED",
+     "nodeId": 1,
+     "childNodeId": 2
+    },
+    {
+     "type": "PROP_ADDED",
+     "nodeId": 2,
+     "prop": {
+      "name": "MOVE",
+      "color": "black",
+      "loc": {
+       "x": 9,
+       "y": 3
+      }
+     }
+    },
+    {
+     "type": "CHILD_ADDED",
+     "nodeId": 2,
+     "childNodeId": 3
+    },
+    {
+     "type": "PROP_ADDED",
+     "nodeId": 3,
+     "prop": {
+      "name": "MOVE",
+      "color": "white",
+      "loc": {
+       "x": 6,
+       "y": 6
+      }
+     }
+    },
+    {
+     "type": "ACTIVATED",
+     "nodeId": 3
+    }
+   ],
+   "gameSummary": {
+    "players": {
+     "black": {
+      "name": "chris",
+      "rank": "5k"
+     },
+     "white": {
+      "name": "opp",
+      "rank": "3k?"
+     }
+    },
+    "gameType": "ranked"
+   },
+   "clocks": {
+    "black": {
+     "time": 512.5,
+     "running": true
+    },
+    "white": {
+     "time": 600,
+     "periodsLeft": 5
+    }
+   },
+   "actions": [
+    {
+     "action": "MOVE",
+     "user": {
+      "name": "chris"
+     }
+    }
+   ]
+  },
+  {
+   "type": "GAME_UPDATE",
+   "channelId": 77,
+   "sgfEvents": [
+    {
+     "type": "CHILD_ADDED",
+     "nodeId": 3,
+     "childNodeId": 4
+    },
+    {
+     "type": "PROP_ADDED",
+     "nodeId": 4,
+     "prop": {
+      "name": "MOVE",
+      "color": "black",
+      "loc": {
+       "x": 2,
+       "y": 10
+      }
+     }
+    },
+    {
+     "type": "ACTIVATED",
+     "nodeId": 4
+    }
+   ]
+  },
+  {
+   "type": "GAME_STATE",
+   "channelId": 77,
+   "clocks": {
+    "black": {
+     "time": 500
+    },
+    "white": {
+     "time": 590,
+     "running": true
+    }
+   },
+   "actions": [
+    {
+     "action": "MOVE",
+     "user": {
+      "name": "opp"
+     }
+    }
+   ]
+  },
+  {
+   "type": "GAME_UPDATE",
+   "channelId": 77,
+   "sgfEvents": [
+    {
+     "type": "PROP_CHANGED",
+     "nodeId": 4,
+     "prop": {
+      "name": "MOVE",
+      "color": "black",
+      "loc": {
+       "x": 3,
+       "y": 10
+      }
+     }
+    }
+   ]
+  },
+  {
+   "type": "GAME_STATE",
+   "channelId": 77,
+   "actions": [
+    {
+     "action": "SCORE",
+     "user": {
+      "name": "chris"
+     }
+    }
+   ],
+   "doneId": 3
+  },
+  {
+   "type": "GAME_UPDATE",
+   "channelId": 77,
+   "sgfEvents": [
+    {
+     "type": "PROP_ADDED",
+     "nodeId": 4,
+     "prop": {
+      "name": "DEAD",
+      "loc": {
+       "x": 6,
+       "y": 6
+      }
+     }
+    }
+   ]
+  },
+  {
+   "type": "GAME_OVER",
+   "channelId": 77,
+   "score": "B+RESIGN"
+  },
+  {
+   "type": "UNJOIN",
+   "channelId": 77
+  }
+ ],
+ "out": [
+  [],
+  [
+   {
+    "ev": "seeks",
+    "server": "kgs",
+    "seeks": [
+     {
+      "id": 601,
+      "user": "human",
+      "rank": "4k",
+      "size": "19x19",
+      "width": 19,
+      "ranked": true,
+      "handicap": 0,
+      "rules": "japanese",
+      "speed": "live",
+      "time": "5m + 5x30s",
+      "mine": false,
+      "name": "anyone?",
+      "min_rank": null,
+      "max_rank": null
+     },
+     {
+      "id": 603,
+      "user": "x",
+      "rank": "1d",
+      "size": "19x19",
+      "width": 19,
+      "ranked": false,
+      "handicap": 0,
+      "rules": null,
+      "speed": "untimed",
+      "time": "no clock",
+      "mine": false,
+      "name": null,
+      "min_rank": null,
+      "max_rank": null
+     }
+    ]
+   },
+   {
+    "ev": "bots",
+    "server": "kgs",
+    "bots": [
+     {
+      "id": 602,
+      "name": "weakbot",
+      "rank": "20k",
+      "sizes": [
+       9
+      ],
+      "detail": "9x9 \u00b7 2m \u00b7 None",
+      "challenge": true
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "seeks",
+    "server": "kgs",
+    "seeks": [
+     {
+      "id": 601,
+      "user": "human",
+      "rank": "4k",
+      "size": "19x19",
+      "width": 19,
+      "ranked": true,
+      "handicap": 0,
+      "rules": "japanese",
+      "speed": "live",
+      "time": "5m + 5x30s",
+      "mine": false,
+      "name": "anyone?",
+      "min_rank": null,
+      "max_rank": null
+     },
+     {
+      "id": 603,
+      "user": "x",
+      "rank": "1d",
+      "size": "19x19",
+      "width": 19,
+      "ranked": false,
+      "handicap": 0,
+      "rules": null,
+      "speed": "untimed",
+      "time": "no clock",
+      "mine": false,
+      "name": null,
+      "min_rank": null,
+      "max_rank": null
+     },
+     {
+      "id": 604,
+      "user": "y",
+      "rank": "2k",
+      "size": "13x13",
+      "width": 13,
+      "ranked": false,
+      "handicap": 0,
+      "rules": null,
+      "speed": "live",
+      "time": "15m + 25/10m",
+      "mine": false,
+      "name": null,
+      "min_rank": null,
+      "max_rank": null
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "seeks",
+    "server": "kgs",
+    "seeks": [
+     {
+      "id": 601,
+      "user": "human",
+      "rank": "4k",
+      "size": "19x19",
+      "width": 19,
+      "ranked": true,
+      "handicap": 0,
+      "rules": "japanese",
+      "speed": "live",
+      "time": "5m + 5x30s",
+      "mine": false,
+      "name": "anyone?",
+      "min_rank": null,
+      "max_rank": null
+     },
+     {
+      "id": 604,
+      "user": "y",
+      "rank": "2k",
+      "size": "13x13",
+      "width": 13,
+      "ranked": false,
+      "handicap": 0,
+      "rules": null,
+      "speed": "live",
+      "time": "15m + 25/10m",
+      "mine": false,
+      "name": null,
+      "min_rank": null,
+      "max_rank": null
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "kgs",
+    "game": {
+     "server": "kgs",
+     "id": 77,
+     "name": "my game",
+     "width": 13,
+     "height": 13,
+     "black": {
+      "id": "chris",
+      "name": "chris",
+      "rank": "5k"
+     },
+     "white": {
+      "id": "opp",
+      "name": "opp",
+      "rank": "3k?"
+     },
+     "initial": {
+      "black": [],
+      "white": [
+       [
+        9,
+        9
+       ]
+      ]
+     },
+     "initial_player": "black",
+     "handicap": 2,
+     "free_handicap": true,
+     "komi": 0.5,
+     "rules": "japanese",
+     "moves": [
+      [
+       3,
+       3
+      ],
+      [
+       9,
+       3
+      ],
+      [
+       6,
+       6
+      ]
+     ],
+     "phase": "play",
+     "removed": [],
+     "outcome": null,
+     "winner": null,
+     "clock": {
+      "to_move": "black",
+      "black": {
+       "main": 512.5,
+       "periods": 5,
+       "period_time": 30
+      },
+      "white": {
+       "main": 600,
+       "periods": 5,
+       "period_time": 30
+      },
+      "elapsed": 0,
+      "paused": false,
+      "last_move": 1
+     },
+     "speed": "ranked",
+     "time": "10m + 5x30s",
+     "me": "black",
+     "url": "",
+     "can_mark": true,
+     "done_id": 0
+    }
+   },
+   {
+    "ev": "games",
+    "server": "kgs",
+    "games": [
+     {
+      "server": "kgs",
+      "id": 77,
+      "name": "my game",
+      "size": "13x13",
+      "opponent": "opp",
+      "opponent_rank": "3k?",
+      "color": "black",
+      "my_turn": true,
+      "phase": "play",
+      "speed": "ranked",
+      "moves": 3
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "kgs",
+    "game_id": 77,
+    "x": 2,
+    "y": 10
+   },
+   {
+    "ev": "removed",
+    "server": "kgs",
+    "game_id": 77,
+    "removed": []
+   },
+   {
+    "ev": "games",
+    "server": "kgs",
+    "games": [
+     {
+      "server": "kgs",
+      "id": 77,
+      "name": "my game",
+      "size": "13x13",
+      "opponent": "opp",
+      "opponent_rank": "3k?",
+      "color": "black",
+      "my_turn": true,
+      "phase": "play",
+      "speed": "ranked",
+      "moves": 4
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "clock",
+    "server": "kgs",
+    "game_id": 77,
+    "clock": {
+     "to_move": "white",
+     "black": {
+      "main": 500,
+      "periods": 5,
+      "period_time": 30
+     },
+     "white": {
+      "main": 590,
+      "periods": 5,
+      "period_time": 30
+     },
+     "elapsed": 0,
+     "paused": false,
+     "last_move": 1
+    }
+   },
+   {
+    "ev": "games",
+    "server": "kgs",
+    "games": [
+     {
+      "server": "kgs",
+      "id": 77,
+      "name": "my game",
+      "size": "13x13",
+      "opponent": "opp",
+      "opponent_rank": "3k?",
+      "color": "black",
+      "my_turn": false,
+      "phase": "play",
+      "speed": "ranked",
+      "moves": 4
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "kgs",
+    "game_id": 77,
+    "x": 3,
+    "y": 10
+   },
+   {
+    "ev": "removed",
+    "server": "kgs",
+    "game_id": 77,
+    "removed": []
+   },
+   {
+    "ev": "games",
+    "server": "kgs",
+    "games": [
+     {
+      "server": "kgs",
+      "id": 77,
+      "name": "my game",
+      "size": "13x13",
+      "opponent": "opp",
+      "opponent_rank": "3k?",
+      "color": "black",
+      "my_turn": false,
+      "phase": "play",
+      "speed": "ranked",
+      "moves": 5
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "kgs",
+    "game": {
+     "server": "kgs",
+     "id": 77,
+     "name": "my game",
+     "width": 13,
+     "height": 13,
+     "black": {
+      "id": "chris",
+      "name": "chris",
+      "rank": "5k"
+     },
+     "white": {
+      "id": "opp",
+      "name": "opp",
+      "rank": "3k?"
+     },
+     "initial": {
+      "black": [],
+      "white": [
+       [
+        9,
+        9
+       ]
+      ]
+     },
+     "initial_player": "black",
+     "handicap": 2,
+     "free_handicap": true,
+     "komi": 0.5,
+     "rules": "japanese",
+     "moves": [
+      [
+       3,
+       3
+      ],
+      [
+       9,
+       3
+      ],
+      [
+       6,
+       6
+      ],
+      [
+       2,
+       10
+      ],
+      [
+       3,
+       10
+      ]
+     ],
+     "phase": "stone removal",
+     "removed": [],
+     "outcome": null,
+     "winner": null,
+     "clock": {
+      "to_move": "white",
+      "black": {
+       "main": 500,
+       "periods": 5,
+       "period_time": 30
+      },
+      "white": {
+       "main": 590,
+       "periods": 5,
+       "period_time": 30
+      },
+      "elapsed": 0,
+      "paused": false,
+      "last_move": 1
+     },
+     "speed": "ranked",
+     "time": "10m + 5x30s",
+     "me": "black",
+     "url": "",
+     "can_mark": true,
+     "done_id": 3
+    }
+   },
+   {
+    "ev": "games",
+    "server": "kgs",
+    "games": [
+     {
+      "server": "kgs",
+      "id": 77,
+      "name": "my game",
+      "size": "13x13",
+      "opponent": "opp",
+      "opponent_rank": "3k?",
+      "color": "black",
+      "my_turn": false,
+      "phase": "stone removal",
+      "speed": "ranked",
+      "moves": 5
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "kgs",
+    "game": {
+     "server": "kgs",
+     "id": 77,
+     "name": "my game",
+     "width": 13,
+     "height": 13,
+     "black": {
+      "id": "chris",
+      "name": "chris",
+      "rank": "5k"
+     },
+     "white": {
+      "id": "opp",
+      "name": "opp",
+      "rank": "3k?"
+     },
+     "initial": {
+      "black": [],
+      "white": [
+       [
+        9,
+        9
+       ]
+      ]
+     },
+     "initial_player": "black",
+     "handicap": 2,
+     "free_handicap": true,
+     "komi": 0.5,
+     "rules": "japanese",
+     "moves": [
+      [
+       3,
+       3
+      ],
+      [
+       9,
+       3
+      ],
+      [
+       6,
+       6
+      ],
+      [
+       2,
+       10
+      ],
+      [
+       3,
+       10
+      ]
+     ],
+     "phase": "stone removal",
+     "removed": [
+      [
+       6,
+       6
+      ]
+     ],
+     "outcome": null,
+     "winner": null,
+     "clock": {
+      "to_move": "white",
+      "black": {
+       "main": 500,
+       "periods": 5,
+       "period_time": 30
+      },
+      "white": {
+       "main": 590,
+       "periods": 5,
+       "period_time": 30
+      },
+      "elapsed": 0,
+      "paused": false,
+      "last_move": 1
+     },
+     "speed": "ranked",
+     "time": "10m + 5x30s",
+     "me": "black",
+     "url": "",
+     "can_mark": true,
+     "done_id": 3
+    }
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "kgs",
+    "game": {
+     "server": "kgs",
+     "id": 77,
+     "name": "my game",
+     "width": 13,
+     "height": 13,
+     "black": {
+      "id": "chris",
+      "name": "chris",
+      "rank": "5k"
+     },
+     "white": {
+      "id": "opp",
+      "name": "opp",
+      "rank": "3k?"
+     },
+     "initial": {
+      "black": [],
+      "white": [
+       [
+        9,
+        9
+       ]
+      ]
+     },
+     "initial_player": "black",
+     "handicap": 2,
+     "free_handicap": true,
+     "komi": 0.5,
+     "rules": "japanese",
+     "moves": [
+      [
+       3,
+       3
+      ],
+      [
+       9,
+       3
+      ],
+      [
+       6,
+       6
+      ],
+      [
+       2,
+       10
+      ],
+      [
+       3,
+       10
+      ]
+     ],
+     "phase": "finished",
+     "removed": [
+      [
+       6,
+       6
+      ]
+     ],
+     "outcome": "resign",
+     "winner": "black",
+     "clock": {
+      "to_move": "white",
+      "black": {
+       "main": 500,
+       "periods": 5,
+       "period_time": 30
+      },
+      "white": {
+       "main": 590,
+       "periods": 5,
+       "period_time": 30
+      },
+      "elapsed": 0,
+      "paused": false,
+      "last_move": 1
+     },
+     "speed": "ranked",
+     "time": "10m + 5x30s",
+     "me": "black",
+     "url": "",
+     "can_mark": true,
+     "done_id": 3
+    }
+   },
+   {
+    "ev": "games",
+    "server": "kgs",
+    "games": []
+   }
+  ],
+  []
+ ],
+ "watchlist": [
+  {
+   "total": 3,
+   "games": [
+    {
+     "id": 504,
+     "name": null,
+     "size": "13x13",
+     "black": {
+      "name": "d",
+      "rank": "?"
+     },
+     "white": {
+      "name": "e",
+      "rank": "30k"
+     },
+     "moves": 0,
+     "bot": false,
+     "ranked": false,
+     "handicap": 0,
+     "stage": "free",
+     "finished": true
+    },
+    {
+     "id": 501,
+     "name": null,
+     "size": "19x19",
+     "black": {
+      "name": "a",
+      "rank": "2d"
+     },
+     "white": {
+      "name": "b",
+      "rank": "1p"
+     },
+     "moves": 120,
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": "ranked",
+     "finished": false
+    },
+    {
+     "id": 77,
+     "name": "my game",
+     "size": "13x13",
+     "black": {
+      "name": "chris",
+      "rank": "5k"
+     },
+     "white": {
+      "name": "opp",
+      "rank": "3k?"
+     },
+     "moves": 0,
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": "ranked",
+     "finished": false
+    }
+   ]
+  },
+  {
+   "total": 1,
+   "games": [
+    {
+     "id": 501,
+     "name": null,
+     "size": "19x19",
+     "black": {
+      "name": "a",
+      "rank": "2d"
+     },
+     "white": {
+      "name": "b",
+      "rank": "1p"
+     },
+     "moves": 120,
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": "ranked",
+     "finished": false
+    }
+   ]
+  },
+  {
+   "total": 0,
+   "games": []
+  }
+ ],
+ "archive": {
+  "type": "ARCHIVE_JOIN",
+  "channelId": 950,
+  "games": [
+   {
+    "timestamp": "2026-11-20T03:04:05.123Z",
+    "gameType": "ranked",
+    "size": 19,
+    "score": 6.5,
+    "revision": 2,
+    "players": {
+     "white": {
+      "name": "Chris",
+      "rank": "5k"
+     },
+     "black": {
+      "name": "foe",
+      "rank": "4k"
+     }
+    }
+   },
+   {
+    "timestamp": "2026-11-21T10:00:00.000Z",
+    "gameType": "free",
+    "size": 9,
+    "score": "W+TIME",
+    "players": {
+     "white": {
+      "name": "foe2"
+     },
+     "black": {
+      "name": "chris",
+      "rank": "5k"
+     }
+    }
+   },
+   {
+    "timestamp": "2026-11-22T10:00:00.000Z",
+    "gameType": "free",
+    "score": 0,
+    "players": {
+     "white": {
+      "name": "chris"
+     },
+     "black": {
+      "name": "z"
+     }
+    }
+   },
+   {
+    "timestamp": "2026-11-23T10:00:00.000Z",
+    "gameType": "free",
+    "score": "b+3.5x",
+    "players": {
+     "white": {
+      "name": "chris"
+     },
+     "black": {
+      "name": "z"
+     }
+    }
+   },
+   {
+    "timestamp": "2026-11-24T10:00:00.000Z",
+    "inPlay": true,
+    "players": {
+     "white": {
+      "name": "chris"
+     },
+     "black": {
+      "name": "z"
+     }
+    }
+   },
+   {
+    "timestamp": "2026-11-25T10:00:00.000Z",
+    "gameType": "review",
+    "players": {
+     "owner": {
+      "name": "chris"
+     }
+    }
+   },
+   {
+    "timestamp": "2026-11-26T10:00:00.000Z",
+    "players": {
+     "white": {
+      "name": "p"
+     },
+     "black": {
+      "name": "q"
+     }
+    }
+   }
+  ]
+ },
+ "history": [
+  {
+   "server": "kgs",
+   "id": "2026-11-23T10:00:00.000Z|chris|z",
+   "ended": "2026-11-23 10:00:00",
+   "t": null,
+   "color": "white",
+   "opponent": "z",
+   "opponent_rank": "",
+   "result": "lost",
+   "outcome": "B+3.5X",
+   "size": "19x19",
+   "moves": null,
+   "ranked": false,
+   "speed": "",
+   "name": "free",
+   "utc": true
+  },
+  {
+   "server": "kgs",
+   "id": "2026-11-22T10:00:00.000Z|chris|z",
+   "ended": "2026-11-22 10:00:00",
+   "t": null,
+   "color": "white",
+   "opponent": "z",
+   "opponent_rank": "",
+   "result": "",
+   "outcome": "Jigo",
+   "size": "19x19",
+   "moves": null,
+   "ranked": false,
+   "speed": "",
+   "name": "free",
+   "utc": true
+  },
+  {
+   "server": "kgs",
+   "id": "2026-11-21T10:00:00.000Z|foe2|chris",
+   "ended": "2026-11-21 10:00:00",
+   "t": null,
+   "color": "black",
+   "opponent": "foe2",
+   "opponent_rank": "",
+   "result": "lost",
+   "outcome": "Time",
+   "size": "9x9",
+   "moves": null,
+   "ranked": false,
+   "speed": "",
+   "name": "free",
+   "utc": true
+  },
+  {
+   "server": "kgs",
+   "id": "2026-11-20T03:04:05.123Z|Chris|foe",
+   "ended": "2026-11-20 03:04:05",
+   "t": null,
+   "color": "white",
+   "opponent": "foe",
+   "opponent_rank": "4k",
+   "result": "lost",
+   "outcome": "6.5 points",
+   "size": "19x19",
+   "moves": null,
+   "ranked": true,
+   "speed": "",
+   "name": "ranked",
+   "utc": true
+  }
+ ],
+ "posted": [
+  {
+   "type": "JOIN_REQUEST",
+   "channelId": 77
+  },
+  {
+   "type": "JOIN_ARCHIVE_REQUEST",
+   "name": "chris"
+  },
+  {
+   "type": "UNJOIN_REQUEST",
+   "channelId": 950
+  }
+ ],
+ "rank_val": [
+  [
+   "3k",
+   -3
+  ],
+  [
+   "2d?",
+   2
+  ],
+  [
+   "1p",
+   21
+  ],
+  [
+   "?",
+   -50
+  ],
+  [
+   "",
+   -50
+  ],
+  [
+   null,
+   -50
+  ],
+  [
+   "10k?",
+   -10
+  ],
+  [
+   "x",
+   -50
+  ]
+ ],
+ "kgs_time": [
+  [
+   {
+    "timeSystem": "byo_yomi",
+    "mainTime": 90,
+    "byoYomiTime": 30
+   },
+   "90s + Nonex30s"
+  ],
+  [
+   {
+    "timeSystem": "none"
+   },
+   "no clock"
+  ],
+  [
+   {},
+   ""
+  ],
+  [
+   {
+    "timeSystem": "absolute",
+    "mainTime": 3600
+   },
+   "60m"
+  ]
+ ]
+}

@@ -88,9 +88,7 @@ def _have(tool):
     if shutil.which(tool):
         return True
     exe = tool + (".exe" if os.name == "nt" else "")
-    return any((d / exe).exists() for d in (pathlib.Path.home() / ".local" / "bin", pathlib.Path.home() / ".cargo" / "bin",
-                                             pathlib.Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Tailscale",
-                                             pathlib.Path("/Applications/Tailscale.app/Contents/MacOS")))
+    return any((d / exe).exists() for d in (pathlib.Path.home() / ".local" / "bin", pathlib.Path.home() / ".cargo" / "bin"))
 
 
 def summary(running=None, autostart=None, servers=None, experimental=None, port=None):
@@ -105,7 +103,7 @@ def summary(running=None, autostart=None, servers=None, experimental=None, port=
         lines.append(f"- Running: {'yes' if running else 'no'}")
     if autostart is not None:
         lines.append(f"- Autostart: {autostart}")
-    lines.append(f"- uv: {'yes' if _have('uv') else 'no'} · Tailscale: {'yes' if _have('tailscale') else 'no'}")
+    lines.append(f"- uv: {'yes' if _have('uv') else 'no'}")
     if experimental is not None:
         lines.append(f"- Experimental servers on: {', '.join(experimental) or 'none'}")
     if servers:

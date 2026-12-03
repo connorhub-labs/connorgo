@@ -1,0 +1,511 @@
+{
+ "parse_sgf": [
+  "(;GM[1]SZ[13]PB[alice]PW[bob]HA[2]AB[dd][jj]KM[0.5];W[gg];B[];W[cc](;B[dj])(;B[ee]))",
+  [
+   {
+    "GM": [
+     "1"
+    ],
+    "SZ": [
+     "13"
+    ],
+    "PB": [
+     "alice"
+    ],
+    "PW": [
+     "bob"
+    ],
+    "HA": [
+     "2"
+    ],
+    "AB": [
+     "dd",
+     "jj"
+    ],
+    "KM": [
+     "0.5"
+    ]
+   },
+   [
+    [
+     "W",
+     [
+      6,
+      6
+     ]
+    ],
+    [
+     "B",
+     [
+      -1,
+      -1
+     ]
+    ],
+    [
+     "W",
+     [
+      2,
+      2
+     ]
+    ],
+    [
+     "B",
+     [
+      3,
+      9
+     ]
+    ]
+   ]
+  ]
+ ],
+ "rk": [
+  [
+   "3k (-7%)",
+   "3k"
+  ],
+  [
+   "",
+   ""
+  ],
+  [
+   null,
+   ""
+  ],
+  [
+   1200,
+   ""
+  ],
+  [
+   "5d",
+   "5d"
+  ]
+ ],
+ "dgs_rank": [
+  [
+   "3 kyu (+5%)",
+   "3k"
+  ],
+  [
+   "2 dan",
+   "2d"
+  ],
+  [
+   "1pro",
+   "1p"
+  ],
+  [
+   "",
+   ""
+  ],
+  [
+   "x 3 kyu",
+   ""
+  ]
+ ],
+ "untable": [
+  {
+   "list_header": [
+    "id",
+    "black_user.id",
+    "black_user.handle",
+    "size"
+   ],
+   "list_result": [
+    [
+     1,
+     11,
+     "a",
+     19
+    ],
+    [
+     2,
+     12,
+     "b",
+     9
+    ]
+   ],
+   "list_totals": "2",
+   "list_size": 2,
+   "list_has_next": "0"
+  },
+  {
+   "list_header": [
+    "id",
+    "black_user.id",
+    "black_user.handle",
+    "size"
+   ],
+   "list_result": [
+    {
+     "id": 1,
+     "black_user": {
+      "id": 11,
+      "handle": "a"
+     },
+     "size": 19
+    },
+    {
+     "id": 2,
+     "black_user": {
+      "id": 12,
+      "handle": "b"
+     },
+     "size": 9
+    }
+   ],
+   "list_totals": 2,
+   "list_size": 2,
+   "list_has_next": 0
+  }
+ ],
+ "all_games": [
+  "<html>All running games<table><tr class=\"Row1\"><td>1555001</td><td>x</td><td>x</td><td>x</td><td>Alice A.</td><td>alice</td><td>3 kyu (+5%)</td><td>x</td><td>Bob</td><td></td><td>2 dan</td><td>x</td><td>x</td><td>x</td><td>19</td><td>2</td><td>x</td><td>142</td><td>Yes</td><td>x</td><td>2026-11-29 21:30</td></tr><tr class=\"Row2\"><td>1555002</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>&amp;&nbsp;y</td><td>9</td><td>abc</td><td>x</td><td>7</td><td>No</td><td>x</td><td></td></tr><tr class=\"Row1\"><td>nope</td></tr><tr class=\"Header\"><td>1</td></tr></table><a href=\"show_games.php?from_row=50\">next</a><a href=\"show_games.php?from_row=250\">last</a></html>",
+  [
+   [
+    {
+     "id": 1555001,
+     "size": "19x19",
+     "width": 19,
+     "moves": 142,
+     "black": {
+      "name": "alice",
+      "rank": "3k"
+     },
+     "white": {
+      "name": "Bob",
+      "rank": "2d"
+     },
+     "bot": false,
+     "ranked": true,
+     "handicap": 2,
+     "stage": "last move Nov 29 13:30"
+    },
+    {
+     "id": 1555002,
+     "size": "9x9",
+     "width": 9,
+     "moves": 7,
+     "black": {
+      "name": "& y",
+      "rank": ""
+     },
+     "white": {
+      "name": "& y",
+      "rank": ""
+     },
+     "bot": false,
+     "ranked": false,
+     "handicap": 0,
+     "stage": ""
+    }
+   ],
+   250
+  ]
+ ],
+ "games": {
+  "77": {
+   "info": {
+    "status": "SCORE",
+    "move_color": "W",
+    "black_user": {
+     "id": 11,
+     "handle": "alice",
+     "rating": "3k (-7%)"
+    },
+    "white_user": {
+     "id": 12,
+     "handle": "bob",
+     "rating": 1234
+    },
+    "my_id": 12,
+    "handicap": 2,
+    "komi": 0.5,
+    "ruleset": "JAPANESE",
+    "time_limit": "F: 7d + 1d",
+    "score": "W+12.5",
+    "move_id": 4,
+    "black_gameinfo": {
+     "remtime": "5d 3h"
+    },
+    "white_gameinfo": {}
+   },
+   "root": {
+    "GM": [
+     "1"
+    ],
+    "SZ": [
+     "13"
+    ],
+    "PB": [
+     "alice"
+    ],
+    "PW": [
+     "bob"
+    ],
+    "HA": [
+     "2"
+    ],
+    "AB": [
+     "dd",
+     "jj"
+    ],
+    "KM": [
+     "0.5"
+    ]
+   },
+   "moves": [
+    [
+     "W",
+     [
+      6,
+      6
+     ]
+    ],
+    [
+     "B",
+     [
+      -1,
+      -1
+     ]
+    ],
+    [
+     "W",
+     [
+      2,
+      2
+     ]
+    ],
+    [
+     "B",
+     [
+      3,
+      9
+     ]
+    ]
+   ],
+   "score": {
+    "black_dead": "aabb",
+    "white_dead": "c"
+   }
+  },
+  "78": {
+   "info": {
+    "status": "FINISHED",
+    "move_color": "W",
+    "black_user": {
+     "id": 11,
+     "handle": "alice",
+     "rating": "3k (-7%)"
+    },
+    "white_user": {
+     "id": 12,
+     "handle": "bob",
+     "rating": 1234
+    },
+    "my_id": 99,
+    "handicap": 2,
+    "komi": 0.5,
+    "ruleset": "JAPANESE",
+    "time_limit": "F: 7d + 1d",
+    "score": "B+R",
+    "move_id": 4,
+    "black_gameinfo": {
+     "remtime": "5d 3h"
+    },
+    "white_gameinfo": {}
+   },
+   "root": {
+    "SZ": [
+     "19"
+    ]
+   },
+   "moves": [],
+   "score": null
+  }
+ },
+ "norm77": {
+  "server": "dgs",
+  "id": 77,
+  "name": null,
+  "width": 13,
+  "height": 13,
+  "black": {
+   "id": 11,
+   "name": "alice",
+   "rank": "3k"
+  },
+  "white": {
+   "id": 12,
+   "name": "bob",
+   "rank": ""
+  },
+  "initial": {
+   "black": [
+    [
+     3,
+     3
+    ],
+    [
+     9,
+     9
+    ]
+   ],
+   "white": []
+  },
+  "initial_player": "white",
+  "handicap": 2,
+  "free_handicap": false,
+  "komi": 0.5,
+  "rules": "japanese",
+  "moves": [
+   [
+    6,
+    6
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    2,
+    2
+   ],
+   [
+    3,
+    9
+   ]
+  ],
+  "phase": "stone removal",
+  "removed": [
+   [
+    0,
+    0
+   ],
+   [
+    1,
+    1
+   ]
+  ],
+  "outcome": "12.5",
+  "winner": "white",
+  "clock": {
+   "to_move": "white",
+   "black": {
+    "main": 0,
+    "periods": 0,
+    "period_time": 0,
+    "text": "5d 3h"
+   },
+   "white": {
+    "main": 0,
+    "periods": 0,
+    "period_time": 0,
+    "text": ""
+   },
+   "elapsed": 0,
+   "last_move": null,
+   "paused": true
+  },
+  "speed": "correspondence",
+  "time": "F: 7d + 1d",
+  "me": "white",
+  "url": "https://www.dragongoserver.net/game.php?gid=77",
+  "can_mark": true
+ },
+ "norm78": {
+  "server": "dgs",
+  "id": 78,
+  "name": null,
+  "width": 19,
+  "height": 19,
+  "black": {
+   "id": 11,
+   "name": "alice",
+   "rank": "3k"
+  },
+  "white": {
+   "id": 12,
+   "name": "bob",
+   "rank": ""
+  },
+  "initial": {
+   "black": [],
+   "white": []
+  },
+  "initial_player": "black",
+  "handicap": 2,
+  "free_handicap": false,
+  "komi": 0.5,
+  "rules": "japanese",
+  "moves": [],
+  "phase": "finished",
+  "removed": [],
+  "outcome": "R",
+  "winner": "black",
+  "clock": {
+   "to_move": "white",
+   "black": {
+    "main": 0,
+    "periods": 0,
+    "period_time": 0,
+    "text": "5d 3h"
+   },
+   "white": {
+    "main": 0,
+    "periods": 0,
+    "period_time": 0,
+    "text": ""
+   },
+   "elapsed": 0,
+   "last_move": null,
+   "paused": true
+  },
+  "speed": "correspondence",
+  "time": "F: 7d + 1d",
+  "me": null,
+  "url": "https://www.dragongoserver.net/game.php?gid=78",
+  "can_mark": true
+ },
+ "pick_stats": [
+  {
+   "id": 3,
+   "handle": "chris",
+   "rating": "5k (+0%)",
+   "rating_status": "RATED",
+   "games_running": 4,
+   "stats": {
+    "games_won": 10,
+    "games_lost": "3",
+    "elo19": 1501.6,
+    "hero_games_next": 3,
+    "games_finished": 20,
+    "flag": true,
+    "rank": "5 kyu"
+   }
+  },
+  {
+   "extra": [
+    [
+     "Rating status",
+     "RATED"
+    ],
+    [
+     "Games running",
+     "4"
+    ],
+    [
+     "19\u00d719 rating",
+     "1501.6"
+    ],
+    [
+     "Games finished",
+     "20"
+    ]
+   ],
+   "rating": "5k (+0%)",
+   "wins": 10,
+   "losses": "3",
+   "rank": "5 kyu"
+  }
+ ]
+}

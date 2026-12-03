@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "rootDir": ".", "outDir": "dist", "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": [], "module": "ES2022", "moduleResolution": "Bundler" },
+  "include": ["src"],
+  "references": [{ "path": "../core" }]
+}
