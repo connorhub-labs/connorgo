@@ -575,17 +575,23 @@ export class Tygem implements Adapter {
   /** While counting: the count ConnorGo will report, with its breakdown. Normally that's Tygem's own count (the
    *  server counts the game and both players' apps show it); ConnorGo's own marks only count if Tygem's didn't come. */
   marksNote(g: HumanGame): string {
-    const parts = (s: Json) =>
-      `Black ${fmtG(s.black_terr)} territory + ${fmtG(s.black_pris)} prisoners = ${fmtG(s.black)}; White ${fmtG(s.white_terr)} + ${fmtG(s.white_pris)} + komi ${fmtG(s.komi ?? g.komi)} = ${fmtG(s.white)}`;
-    if (g.countAsked && !g.tygemCount) return "Tygem is counting the game…";
+    // i18n
+    const counting = "Tygem is counting the game…";
+    if (g.countAsked && !g.tygemCount) return counting;
     let mine: Json;
     try { mine = g.marksScore(); } catch { return ""; }
-    if (g.tygemCount) {
-      const t = g.tygemCount;
-      if (g.marksMatchTygem()) return `Tygem's count: ${fmtResult(t)} (${parts(t)}). Your opponent sees the same count. Accept agrees to it.`;
-      return `Tygem's count: ${fmtResult(t)} (${parts(t)}). Your marks give ${fmtResult(mine)}, but Tygem's count is the one both players agree to, so Accept only works with its dead stones. Tap the stones back, or tap Don't accept to play on.`;
-    }
-    return `Tygem's count didn't come. With ConnorGo's marks: ${fmtResult(mine)} (${parts(mine)}). Check the dead stones (tap to change them): Accept reports this score.`;
+    const s: Json = g.tygemCount ?? mine;
+    // the breakdown, as one piece of text the page can translate
+    // i18n
+    const parts = `Black ${fmtG(s.black_terr)} territory + ${fmtG(s.black_pris)} prisoners = ${fmtG(s.black)}; White ${fmtG(s.white_terr)} + ${fmtG(s.white_pris)} + komi ${fmtG(s.komi ?? g.komi)} = ${fmtG(s.white)}`;
+    const res = fmtResult(s), marks = fmtResult(mine);
+    // i18n
+    const same = `Tygem's count: ${res}. Your opponent sees the same count. Accept agrees to it.`;
+    // i18n
+    const differ = `Tygem's count: ${res}. Your marks give ${marks}, but Tygem's count is the one both players agree to, so Accept only works with its dead stones. Tap the stones back, or tap Don't accept to play on.`;
+    // i18n
+    const own = `Tygem's count didn't come. With ConnorGo's marks: ${res}. Check the dead stones (tap to change them): Accept reports this score.`;
+    return `${g.tygemCount ? (g.marksMatchTygem() ? same : differ) : own} · ${parts}`;   // the page translates each part
   }
 
   async actHuman(op: string, gid: string, m: Json): Promise<Json> {

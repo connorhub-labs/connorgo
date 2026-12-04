@@ -670,7 +670,9 @@ export class HumanGame {
     const by = this.agreeBy;
     this.later(this.s.agreeWaitMs, async () => {
       if (this.phase !== "stone removal" || this.agreeBy !== by) return;
-      if (!this.resultMine) await this.rejectScore(`You didn't accept within ${AGREE_SECONDS} seconds, so (as in the Tygem app) that counts as no — play continues`);
+      // i18n
+      const why = `You didn't accept within ${AGREE_SECONDS} seconds, so (as in the Tygem app) that counts as no — play continues`;
+      if (!this.resultMine) await this.rejectScore(why);
       else if (!this.resultPartner) await this.s.notice(`${this.opp.nick} hasn't answered the count yet. If they don't agree, play continues`);
     });
   }
@@ -707,7 +709,7 @@ export class HumanGame {
     if (!this.tygemCount && this.countAsked) throw new Error("Tygem is still counting — wait a moment");
     if (this.tygemCount && !this.marksMatchTygem()) {
       // the other player's app agrees to Tygem's count and reports it: ConnorGo never reports a different one
-      throw new Error(`Your marks aren't Tygem's count (${fmtResult(this.tygemCount)}), and Tygem's count is what both players agree to. Tap the stones back to match it, or tap Don't accept to play on`);
+      throw new Error(`Your marks aren't Tygem's count, and Tygem's count is what both players agree to: tap the stones back to match it, or tap Don't accept to play on. Tygem's count: ${fmtResult(this.tygemCount)}`);
     }
     const score = this.tygemCount ?? this.marksScore();
     this.score = score;

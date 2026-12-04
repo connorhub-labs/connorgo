@@ -177,7 +177,7 @@ test("Tygem undo: the WIT line and later moves take the next gibo numbers, and b
 });
 
 /** Start a 9×9 game between alice (Black, host) and bob, then put this position on both boards. */
-async function gameWith(position: string[], dead: [number, number][] | null) {
+async function gameWith(position: string[], dead: [number, number][] | null, tc?: { after(fn: () => void): void }) {
   const t = await twoSessions();
   t.server.dead = dead;
   for (const s of [t.A, t.B]) { s.countWaitMs = 150; s.agreeWaitMs = 400; }
@@ -191,14 +191,15 @@ async function gameWith(position: string[], dead: [number, number][] | null) {
     position.forEach((row, y) => [...row].forEach((ch, x) => { g.board.b[y][x] = ch === "X" ? 1 : ch === "O" ? 2 : 0; }));
     for (let i = 0; i < 20; i++) g.moves.push([i % 9, 8]);    // enough moves for Tygem to count
   }
+  tc?.after(() => { ga.stopWatch(); gb.stopWatch(); });   // even when an assertion fails
   return { ...t, ga, gb };
 }
 // the live test: Black wall on E, White wall on F, a lone White stone at B5 inside Black's side
 const WALLS = ["....XO...", "....XO...", "....XO...", "....XO...", ".O..XO...", "....XO...", "....XO...", "....XO...", "....XO..."];
 const B5: [number, number] = [1, 4];
 
-test("Tygem counting: the server's count is shown with its dead stones marked, and it is what gets reported (B+2.5)", async () => {
-  const { log, ga, gb, settle } = await gameWith(WALLS, [B5]);
+test("Tygem counting: the server's count is shown with its dead stones marked, and it is what gets reported (B+2.5)", async (tc) => {
+  const { log, ga, gb, settle } = await gameWith(WALLS, [B5], tc);
   assert.equal(ga.host, true);
   await ga.startCounting(); await gb.startCounting(); await settle(100);
   for (const g of [ga, gb]) {
@@ -213,7 +214,7 @@ test("Tygem counting: the server's count is shown with its dead stones marked, a
   // with B5 unmarked the count would be White's (the live test's W+33.5): ConnorGo won't accept that
   ga.toggleDead(1, 4);
   assert.equal(fmtResult(ga.marksScore()), "W+33.5");
-  await assert.rejects(ga.acceptScore(), /aren't Tygem's count \(B\+2\.5\)/);
+  await assert.rejects(ga.acceptScore(), /aren't Tygem's count.*Tygem's count: B\+2\.5$/);
   assert.equal(log.some((e) => e[0] === "alice" && e[1] === 114), false);
   ga.toggleDead(1, 4);
   await gb.acceptScore(); await settle(100);
@@ -228,8 +229,8 @@ test("Tygem counting: the server's count is shown with its dead stones marked, a
   ga.stopWatch(); gb.stopWatch();
 });
 
-test("Tygem counting: no result is ever sent without both players agreeing; not answering in time is a no", async () => {
-  const { log, ga, gb, settle } = await gameWith(WALLS, [B5]);
+test("Tygem counting: no result is ever sent without both players agreeing; not answering in time is a no", async (tc) => {
+  const { log, ga, gb, settle } = await gameWith(WALLS, [B5], tc);
   await ga.startCounting(); await gb.startCounting(); await settle(100);
   await ga.acceptScore(); await settle(900);     // bob never answers; the agree time runs out
   assert.equal(log.some((e) => e[1] === 114), false, "no DONE from one side's yes");
@@ -241,8 +242,8 @@ test("Tygem counting: no result is ever sent without both players agreeing; not 
   ga.stopWatch(); gb.stopWatch();
 });
 
-test("Tygem counting: if the server's count doesn't come, ConnorGo marks its own guess and reports it only after Accept", async () => {
-  const { log, ga, gb, settle } = await gameWith(WALLS, null);
+test("Tygem counting: if the server's count doesn't come, ConnorGo marks its own guess and reports it only after Accept", async (tc) => {
+  const { log, ga, gb, settle } = await gameWith(WALLS, null, tc);
   await ga.startCounting(); await gb.startCounting();
   await assert.rejects(ga.acceptScore(), /still counting/);
   await settle(300);
@@ -263,8 +264,8 @@ test("Tygem's dead-stone guess: a lone stone in the other side's area is dead, w
   assert.deepEqual(tygemCountScore(35, 27, 0, 1, { gongje: 65, dum: 0 }).margin, 2.5);
 });
 
-test("Tygem clock words go little-endian on the wire, as the Tygem client writes them", async () => {
-  const { log, ga, gb, settle } = await gameWith(Array(9).fill("........."), []);
+test("Tygem clock words go little-endian on the wire, as the Tygem client writes them", async (tc) => {
+  const { log, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
   T += 4; await ga.play(2, 2); await settle(100);
   const time = log.filter((e) => e[0] === "alice" && e[1] === 125).pop()!;
   const b = Buffer.from(String(time[2]), "hex");
