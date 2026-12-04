@@ -143,6 +143,8 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;color:var(--acc
 #gchatform input{flex:1;min-width:0}
 button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height:40px;margin-top:2px}
 .card[role=button]{cursor:pointer}.card[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* a server's "signs you out soon" card never covers a game board: it shows again once the game is closed */
+body.ingame #idlebar{display:none}
 /* a phone turned sideways (wide, little height): the board on the left at the full height, players, clocks, controls
    and chat in a column beside it. Larger screens keep the layout above. */
 @media (orientation:landscape) and (max-height:560px){
@@ -606,6 +608,9 @@ function idleWarning(m){
   if(!el){ el=document.createElement("div"); el.id="idlebar"; el.className="card"; el.style.cssText="position:fixed;left:8px;right:8px;bottom:76px;z-index:60;box-shadow:0 4px 16px rgba(0,0,0,.35)"; document.body.appendChild(el); }
   el.innerHTML=`<b>${esc(trT("{0} will sign you out soon",l))}</b><div class="sub">${esc(trT("Nothing has been done on {0} for a long time, so it signs you out in about {1} minutes.",l,m.minutes||10))}</div><div class="actions"><button class="b pri" id="idlestay">Stay signed in</button><button class="b" id="idleno">Not now</button></div>`;
   clearTimeout(S.idleT); S.idleT=setTimeout(()=>el.remove(),(m.minutes||10)*60000);
+  // never over a game board (it covered a Fox game's buttons): the card waits until the game is closed (CSS
+  // hides it while body.ingame); say it with a toast instead
+  if(document.body.classList.contains("ingame")) toast(trT("{0} will sign you out soon — close this game to stay signed in",l),"ok",6000);
   $("#idleno").onclick=()=>{ clearTimeout(S.idleT); el.remove(); };
   $("#idlestay").onclick=async e=>{ e.target.disabled=true; clearTimeout(S.idleT);
     try{ await submit("Staying signed in","wake_up",{server:k}); el.remove(); }catch(x){ e.target.disabled=false; } };
@@ -705,12 +710,12 @@ function onEvent(m){
       break;
     case "undo": if(isCur(m,m.game_id)){ const was=S.game.undo; S.game.undo=m.undo; renderUndo();
         if(m.undo&&m.undo.state==="asked"&&m.undo.role!==S.game.me) toast(`${m.undo.by||"Your opponent"} asks to undo their last move`,"wait",8000);
-        else if(!m.undo&&was&&was.role===S.game.me&&was.state==="asked") m.accepted?toast("Undo accepted ✓","ok",4000):toast(m.declined?"Undo declined":"Undo request closed","wait",4000); }
+        else if(!m.undo&&was&&was.role===S.game.me&&was.state==="asked") m.accepted?toast("Undo accepted ✓","ok",4000):toast(m.timed_out?"No answer in time — your undo request ran out":m.declined?"Undo declined":"Undo request closed","wait",4000); }
       else if(m.undo&&m.undo.state==="asked") toast(`${LABEL[m.server]}: ${m.undo.by||"your opponent"} asks for an undo — open the game to answer`,"wait",8000);
       break;
     case "draw": if(isCur(m,m.game_id)){ const was=S.game.draw; S.game.draw=m.draw; renderDraw();
         if(m.draw&&m.draw.state==="asked"&&m.draw.role!==S.game.me) toast(`${m.draw.by||"Your opponent"} offers a draw`,"wait",8000);
-        else if(!m.draw&&was&&was.role===S.game.me&&was.state==="asked") toast(m.declined?"Draw offer declined":"Draw offer closed","wait",4000); }
+        else if(!m.draw&&was&&was.role===S.game.me&&was.state==="asked") toast(m.timed_out?"No answer in time — your draw offer ran out":m.declined?"Draw offer declined":"Draw offer closed","wait",4000); }
       else if(m.draw&&m.draw.state==="asked") toast(`${LABEL[m.server]}: ${m.draw.by||"your opponent"} offers a draw — open the game to answer`,"wait",8000);
       break;
     case "count": if(isCur(m,m.game_id)){ S.game.count=m.count; renderCount();

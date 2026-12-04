@@ -9,7 +9,7 @@ import { IGS, gameline, igsAscii, igsText, matchDesc, storedGames } from "../src
 import { Fox, idKey } from "../src/fox";
 import { OGS } from "../src/ogs";
 import { PlaySession, Person, setClock, type PlayOwner } from "../src/tygem_play";
-import { cat, fBytes, fInt, utf8 } from "../src/bytes";
+import { cat, fBytes, fInt, hex, utf8 } from "../src/bytes";
 import { latin1, type Json } from "../src/util";
 import { fakePlatform, fakeClient } from "./fake";
 
@@ -238,11 +238,11 @@ test("Fox: a rematch in the same room takes komi and colours from its start reco
   const rule = cat(fInt(1, 19), fInt(3, 0), fInt(4, 375), fInt(6, 300), fInt(7, 30), fInt(8, 3));
   const users = [cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 2)), cat(fInt(1, 77), fBytes(3, "xeno"), fInt(6, 1))];
   await f.onMessage(107, 31000, cat(fBytes(1, rule), fInt(6, 562), fInt(7, 99), ...users.map((u) => fBytes(9, u)), fInt(11, 31000), fInt(12, 61)));
-  const n = f.norm(gid);
+  const n = f.norm(gid + "-2");          // a rematch has its own id: the room key and a rematch number
   assert.equal(n.komi, 7.5);
   assert.equal(n.me, "white");
   assert.equal(n.black.name, "xeno");
-  assert.ok(idKey(gid).length > 0);
+  assert.equal(hex(idKey(gid + "-2")), hex(idKey(gid)), "sent with the room's key");
 });
 
 // ---------- Tygem ----------

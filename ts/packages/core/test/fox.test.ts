@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { Fox, frame, foxRank, keyId, idKey } from "../src/fox";
-import { md5, adler32, varint, hex, unhex, fBytes, fInt, cat } from "../src/bytes";
+import { Fox, frame, foxName, foxRank, keyId, idKey } from "../src/fox";
+import { md5, adler32, varint, hex, unhex, fBytes, fInt, cat, utf8 } from "../src/bytes";
 import { fakePlatform, fakeClient } from "./fake";
 import { sleep } from "../src/util";
 
@@ -138,10 +138,12 @@ test("Fox: invitations, undo, draw and game chat (TS-only)", async () => {
   assert.equal(f.ex(gid).draw.by, "xeno");
   await f.act("draw_accept", { game_id: gid });
   assert.deepEqual(sent.at(-1), [316, 31000, hex(cat(fInt(1, 1), fBytes(2, idKey(gid)), fInt(3, 77))), 61]);
+  f.ranOutWaitMs = 0;
   await f.act("draw_offer", { game_id: gid });
   assert.deepEqual(sent.at(-1), [313, 31000, hex(cat(fInt(1, 0), fBytes(2, idKey(gid)))), 61]);
   page.got.length = 0;
   await f.onMessage(318, 31000, cat(fInt(1, 0), fBytes(2, idKey(gid)), fInt(3, 4242)));
+  await sleep(10);
   assert.deepEqual(page.got.at(-1), { ev: "draw", server: "fox", game_id: gid, draw: null, declined: true });
   // chat out and in
   await f.act("chat", { game_id: gid, text: "hi" });
@@ -183,10 +185,13 @@ test("Fox: counting, rematch and how an invitation ended (TS-only)", async () =>
   assert.deepEqual(sent.at(-1), [304, 31000, hex(cat(fInt(1, 1), fInt(2, 2), fBytes(3, key))), 61]);
   // the opponent turns down a later request: one notice, card gone
   f.ex(gid).count = { state: "asked", role: "black" };
+  f.ranOutWaitMs = 0;
   page.got.length = 0;
   await f.onMessage(306, 31000, cat(fInt(1, 0), fInt(2, 1), fBytes(3, key)));
   await f.onMessage(109, 31000, cat(fInt(1, 3), fBytes(3, key)));
+  await sleep(10);
   assert.equal(page.got.filter((m: any) => m.ev === "notice").length, 1);
+  assert.match(page.got.find((m: any) => m.ev === "notice").text, /declined/);
   assert.equal(f.ex(gid).count, null);
   // game over by counting (points in stones, Chinese rules), then a rematch both ways
   await f.onMessage(402, 31000, cat(fInt(1, 0), fInt(2, 2), fInt(3, 325), fInt(4, 1)));
@@ -201,16 +206,134 @@ test("Fox: counting, rematch and how an invitation ended (TS-only)", async () =>
   assert.deepEqual(sent.at(-1), [507, 31000, hex(cat(fInt(1, 1), fBytes(2, key))), 61]);
   await f.onMessage(507, 31000, cat(fInt(1, 0), fBytes(2, key)));
   assert.deepEqual(sent.at(-1), [105, 31000, "", 61]);       // ready in the same room
-  // the new game starts in the room: same id, fresh board
+  // the new game starts in the same room (same room key): it gets its own id, the finished game stays as it ended
   const rule = cat(fInt(1, 9), fInt(4, 375), fInt(9, 1));
-  await f.onMessage(107, 31000, cat(fBytes(1, rule), fInt(6, 562), fInt(7, 1796101195), fBytes(9, cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 2))),
-                                    fBytes(9, cat(fInt(1, 77), fBytes(3, "xeno"), fInt(6, 1))), fInt(11, 31000), fInt(12, 61)));
-  const n = f.norm(gid);
+  const start = cat(fBytes(1, rule), fInt(6, 562), fInt(7, 1796101195), fBytes(9, cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 2))),
+                    fBytes(9, cat(fInt(1, 77), fBytes(3, "xeno"), fInt(6, 1))), fInt(11, 31000), fInt(12, 61));
+  await f.onMessage(107, 31000, start);
+  const n = f.norm(gid + "-2");
   assert.equal(n.phase, "play"); assert.equal(n.me, "white"); assert.equal(n.width, 9); assert.equal(n.komi, 7.5); assert.equal(n.moves.length, 0);
+  assert.equal(f.norm(gid).phase, "finished"); assert.equal(f.norm(gid).outcome, "6.5 points");
+  // its moves, requests and chat go by the room key and reach the new game; what's sent uses the room key
+  await f.onMessage(203, 31000, cat(fInt(1, 2), fInt(2, 2), fInt(3, 1)));
+  assert.equal(f.norm(gid + "-2").moves.length, 1); assert.equal(f.norm(gid).moves.length, 0);
+  await f.act("pass", { game_id: gid + "-2" });
+  assert.equal(sent.at(-1)[0], 204); assert.ok(String(sent.at(-1)[2]).endsWith(hex(fBytes(2, key))));
+  // a second rematch after that one: "-3"
+  await f.onMessage(402, 31000, cat(fInt(1, 0), fInt(2, 1), fInt(3, 0), fInt(4, 1)));
+  await f.onMessage(107, 31000, start);
+  assert.equal(f.norm(gid + "-3").phase, "play");
   // our invitation turned down
-  f.invitee = "xeno"; page.got.length = 0;
+  f.invitee = "xeno"; f.inviteAt = Date.now() / 1000 - 3; page.got.length = 0;
   await f.onMessage(100138, 30006, fInt(1, 108081));
   assert.equal(page.got.at(-1).text, "xeno declined your invitation");
+  // ... and one Fox ended because it wasn't answered (the same code, ~37 s later)
+  f.invitee = "xeno"; f.inviteAt = Date.now() / 1000 - 37; page.got.length = 0;
+  await f.onMessage(100138, 30006, fInt(1, 108081));
+  assert.equal(page.got.at(-1).text, "No answer in time — xeno didn't answer your invitation");
+});
+
+test("Fox: a request of ours that runs out says 'No answer in time', not 'declined'", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const f = new Fox(hub);
+  f.uid = 4242; f.connected = true; f.user = { username: "me" };
+  (f as any).send = async () => {};
+  (f as any).request = async () => { throw new Error("not in this test"); };
+  (f as any).joinChat = async () => {};
+  const page = fakeClient();
+  hub.clients.add(page);
+  const gid = "31000-61-562-1796101195", key = idKey(gid);
+  await f.startMyGame(gid, 31000, 61, { users: [cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 1)), cat(fInt(1, 77), fBytes(3, "xeno"), fInt(6, 2))] });
+  f.games.get(gid).moves.push([3, 3], [4, 4]);
+  f.ranOutWaitMs = 30;
+  // undo: Fox's "no" and then 109 reason 25 (the undo request timed out)
+  await f.act("undo_request", { game_id: gid });
+  page.got.length = 0;
+  await f.onMessage(212, 31000, cat(fInt(1, 0), fBytes(2, key)));
+  await f.onMessage(109, 31000, cat(fInt(1, 25), fBytes(3, key)));
+  await sleep(60);
+  assert.deepEqual(page.got.find((m: any) => m.ev === "undo"), { ev: "undo", server: "fox", game_id: gid, undo: null, timed_out: true });
+  assert.ok(page.got.some((m: any) => m.ev === "notice" && /No answer in time/.test(m.text)));
+  assert.ok(!page.got.some((m: any) => m.ev === "notice" && /declined/.test(m.text)));
+  // draw: a "no" after the whole answer time (no 109) is a timeout too
+  await f.act("draw_offer", { game_id: gid });
+  f.askedAt.set(`${gid}:draw`, Date.now() / 1000 - 12);
+  page.got.length = 0;
+  await f.onMessage(318, 31000, cat(fInt(1, 0), fBytes(2, key)));
+  await sleep(60);
+  assert.equal(page.got.find((m: any) => m.ev === "draw").timed_out, true);
+  // count: a quick "no" is a refusal
+  await f.act("count_request", { game_id: gid });
+  page.got.length = 0;
+  await f.onMessage(306, 31000, cat(fInt(1, 0), fInt(2, 1), fBytes(3, key)));
+  await sleep(60);
+  assert.equal(page.got.find((m: any) => m.ev === "count").declined, true);
+});
+
+test("Fox: a draw offered from the Fox app shows, even when its field 1 is our own id", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const f = new Fox(hub);
+  f.uid = 4242; f.connected = true; f.user = { username: "me" };
+  const sent: any[] = [];
+  (f as any).send = async (id: number, st: number, p: Uint8Array = new Uint8Array(), sid?: number) => sent.push([id, st, hex(p), sid ?? null]);
+  (f as any).request = async () => { throw new Error("not in this test"); };
+  (f as any).joinChat = async () => {};
+  const page = fakeClient();
+  hub.clients.add(page);
+  const gid = "31000-61-562-1796101195", key = idKey(gid);
+  await f.startMyGame(gid, 31000, 61, { users: [cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 1)), cat(fInt(1, 77), fBytes(3, "xeno"), fInt(6, 2))] });
+  await f.onMessage(315, 31000, cat(fInt(1, 4242), fInt(2, 20), fBytes(3, key)));
+  assert.deepEqual(f.ex(gid).draw, { role: "white", by: "xeno", state: "asked", timeout: 20 });
+  await f.act("draw_decline", { game_id: gid });
+  assert.deepEqual(sent.at(-1), [316, 31000, hex(cat(fInt(1, 0), fBytes(2, key), fInt(3, 77))), 61], "the offerer's id goes back");
+});
+
+test("Fox: a second request to count that Fox never answers is reported, not left hanging", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const f = new Fox(hub);
+  f.uid = 4242; f.connected = true; f.user = { username: "me" };
+  (f as any).send = async () => {};
+  (f as any).request = async () => { throw new Error("not in this test"); };
+  (f as any).joinChat = async () => {};
+  const page = fakeClient();
+  hub.clients.add(page);
+  const gid = "31000-61-562-1796101195", key = idKey(gid);
+  await f.startMyGame(gid, 31000, 61, { users: [cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 1)), cat(fInt(1, 77), fBytes(3, "xeno"), fInt(6, 2))] });
+  f.countEchoMs = 30;
+  // answered by Fox (301 code 0): nothing more is said
+  await f.act("count_request", { game_id: gid });
+  await f.onMessage(301, 31000, cat(fInt(1, 0), fBytes(2, key)));
+  await sleep(60);
+  assert.equal(f.ex(gid).count.state, "asked");
+  assert.ok(!page.got.some((m: any) => m.ev === "gameerror"));
+  // a request Fox never answers: said, and the card goes so the person can try again
+  f.ex(gid).count = null;
+  await f.act("count_request", { game_id: gid });
+  await sleep(60);
+  assert.equal(f.ex(gid).count, null);
+  assert.match(page.got.filter((m: any) => m.ev === "gameerror").at(-1).error, /didn't answer the request to count/);
+});
+
+test("Fox: a player's name skips a placeholder label; closing a finished game keeps its room for a rematch", async () => {
+  assert.equal(foxName(new Map<number, any>([[3, utf8("<Afox>")], [19, utf8("xenial")]]), [3, 19]), "xenial");
+  assert.equal(foxName(new Map<number, any>([[3, utf8("xenial")], [19, utf8("<Afox>")]]), [3, 19]), "xenial");
+  assert.equal(foxName(new Map<number, any>([[3, utf8("<Afox>")]]), [3, 19]), "Afox");
+  const hub = new Hub(fakePlatform([]).platform);
+  const f = new Fox(hub);
+  f.uid = 4242; f.connected = true; f.user = { username: "me" };
+  const sent: any[] = [];
+  (f as any).send = async (id: number) => sent.push(id);
+  (f as any).request = async () => { throw new Error("not in this test"); };
+  (f as any).joinChat = async () => {};
+  const gid = "31000-61-562-1796101195";
+  await f.startMyGame(gid, 31000, 61, { users: [cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 1)), cat(fInt(1, 77), fBytes(3, "<Afox>"), fBytes(19, "xenial"), fInt(6, 2))] });
+  assert.equal(f.norm(gid).white.name, "xenial");
+  await f.onMessage(402, 31000, cat(fInt(1, 0), fInt(2, 2), fInt(4, 1)));
+  f.bsvr.set(gid, [30017, 3]);
+  sent.length = 0;
+  await f.act("close", { game_id: gid });
+  assert.ok(!sent.includes(101), "no leave");
+  assert.ok(f.games.has(gid));
 });
 
 test("Fox: a rematch's start also matches with the room key in fields 14/13 (openfoxwq's layout)", async () => {
@@ -230,7 +353,7 @@ test("Fox: a rematch's start also matches with the room key in fields 14/13 (ope
   // 6/7 hold something else (openfoxwq: unknown_field_6, unix_ts); 14/13 are the room key's last parts
   await f.onMessage(107, 31000, cat(fBytes(1, rule), fInt(6, 3), fInt(7, 1796200000), fBytes(9, cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 2))),
                                     fBytes(9, cat(fInt(1, 77), fBytes(3, "xeno"), fInt(6, 1))), fInt(11, 31000), fInt(12, 61), fInt(13, 1796101195), fInt(14, 562)));
-  const n = f.norm(gid);
+  const n = f.norm(gid + "-2");
   assert.equal(n.phase, "play"); assert.equal(n.me, "white"); assert.equal(n.moves.length, 0);
 });
 

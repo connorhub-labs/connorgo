@@ -117,14 +117,25 @@ export function keyId(k: PbVal | undefined): string {
   return `${pn(d, 1)}-${pn(d, 2)}-${pn(d, 3)}-${pn(d, 4)}`;
 }
 
+/** a game id without a rematch number: the room key's four parts */
+export const baseId = (gid: string) => String(gid).split("-").slice(0, 4).join("-");
+
 export function idKey(gid: string): Uint8Array {
   const a = String(gid).split("-").map((x) => pyInt(x));
   return cat(fInt(1, a[0]), fInt(2, a[1]), fInt(3, a[2]), fInt(4, a[3]));
 }
 
 const now = () => Date.now() / 1000;
+/** an invitation ended with Fox's "no" this long after it went out ran out (Fox gives about 30 s): no one says no that late */
+const INVITE_LATE_S = 25;
 const COLOR: Record<number, string> = { 1: "black", 2: "white" };
 const opt = (m: Map<number, PbVal>, no: number): number | null => (m.has(no) ? pn(m, no) : null);
+/** A player's name from a Fox user record: the first of these fields that is a real name. A label in angle brackets
+ *  ("<Afox>" was shown as the winner instead of the player's name) is a placeholder, not a name. */
+export function foxName(u: Map<number, PbVal>, fields: number[]): string {
+  const names = fields.map((f) => txt(u.get(f)).trim()).filter(Boolean);
+  return names.find((s) => !/^<.*>$/.test(s)) ?? names[0]?.replace(/^<(.*)>$/, "$1") ?? "";
+}
 
 export class Fox implements Adapter {
   readonly name = "fox";
@@ -160,6 +171,7 @@ export class Fox implements Adapter {
   chatSvr = new Map<string, [number, number]>();
   /** who our open invitation went to */
   invitee: string | null = null;
+  inviteAt = 0;
   private kick = new Signal();
   private stopped = false;
 
@@ -374,6 +386,20 @@ export class Fox implements Adapter {
         await this.send(200, st, cat(fInt(1, BigInt(Date.now()) * 1000n), fInt(2, 1), fBytes(3, idKey(gid))), sid);
   }
 
+  /** A game id is its room key (st-sid-room-ts); a rematch in the same room gets "-2", "-3"… after it (idKey reads only
+   *  the first four parts). This finds the newest game of ours for a room key from a message. */
+  gameFor(id: string): string {
+    if (!id) return id;
+    let found: string | undefined;
+    for (const g of this.games.keys()) if (g === id || baseId(g) === id) found = g;
+    return found ?? id;
+  }
+
+  private mineByBase(base: string): string | undefined {
+    for (const g of this.mine.keys()) if (baseId(g) === base) return g;
+    return undefined;
+  }
+
   private mineBySvr(svr: number | null): string | undefined {
     for (const [g, s] of this.mine) if (s[0] === svr) return g;
     return undefined;
@@ -403,14 +429,18 @@ export class Fox implements Adapter {
     if (msgId === 100138 && svr === SVR_GAME_MGR) {   // how our invitation ended (a yes arrives as the room notice 100140)
       const code = pn(pd(payload), 1), who = this.invitee || "Your opponent";
       this.invitee = null;
+      // Fox ends an unanswered invitation with the same code as a "no" (seen after about 37 s, the Fox app's box still
+      // open): one that late ran out
+      const late = now() - this.inviteAt >= INVITE_LATE_S;
       if (code !== 0)
-        await this.hub.broadcast({ ev: "notice", server: this.name, text: code === 108081 ? `${who} declined your invitation` : `Your invitation to ${who} ended (Fox code ${code})` });
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: code === 108081 ? (late ? `No answer in time — ${who} didn't answer your invitation` : `${who} declined your invitation`)
+                                                                                         : `Your invitation to ${who} ended (Fox code ${code})` });
       return;
     }
     if (msgId !== null && REQUEST_MSGS.has(msgId) && ![SVR_FGW, SVR_GAME_MGR, SVR_BCAST_MGR, SVR_AI].includes(svr!)) {
       // room key in the message where it has one (a finished game is no longer "mine"), else the game on that server
       const rk = ROOM_KEY_FIELD[msgId];
-      let gid = rk ? (pd(payload).has(rk) ? keyId(pd(payload).get(rk)) : undefined) : undefined;
+      let gid = rk ? (pd(payload).has(rk) ? this.gameFor(keyId(pd(payload).get(rk))) : undefined) : undefined;
       if (!gid || !this.games.has(gid)) gid = this.mineBySvr(svr);
       if (gid && this.games.has(gid)) {
         this.hub.gamelog.raw(this.name, gid, "in", { msg: msgId, svr, fields: readable(payload) });
@@ -428,15 +458,19 @@ export class Fox implements Adapter {
       // 107's fields 6, 7, 13 and 14 next to the finished game's room key (from 100140 fields 2/3/4/7), to drop the guess.
       const candidates = [[6, 7], [14, 13]].filter(([a, b]) => d.has(a) && d.has(b))
         .map(([a, b]) => `${pn(d, 11)}-${pn(d, 12)}-${pn(d, a)}-${pn(d, b)}`);
-      const gid = candidates.find((c) => this.ended.has(c)) ?? candidates[0];
-      if (users.some((u) => opt(pd(u), 1) === this.uid) && d.has(11) && gid) {
-        // a rematch reuses the room, so the game id is the finished game's: start that game afresh
-        if (!this.mine.has(gid) && this.ended.has(gid)) {
-          this.ended.delete(gid);
-          this.games.delete(gid);
-          this.extra.delete(gid);
-          this.syn.delete(gid);
-          this.hub.gamelog.writeActions({ server: this.name, op: "fox_rematch_start", game_id: gid });
+      const endedFor = (c: string) => { let f: string | undefined; for (const e of this.ended.keys()) if (baseId(e) === c) f = e; return f; };
+      const old = candidates.map(endedFor).find(Boolean);
+      if (users.some((u) => opt(pd(u), 1) === this.uid) && d.has(11) && old) {
+        // A rematch reuses the room, so its room key is the finished game's. It's a new game all the same: it gets its
+        // own id (the room key and a rematch number), and the finished game stays as it ended.
+        const base = baseId(old);
+        let n = 2;
+        while (this.games.has(`${base}-${n}`) || this.ended.has(`${base}-${n}`)) n++;
+        const gid = `${base}-${n}`;
+        if (!this.mineByBase(base)) {
+          this.ended.delete(old);
+          this.chatSvr.delete(old);
+          this.hub.gamelog.writeActions({ server: this.name, op: "fox_rematch_start", game_id: gid, after: old });
           await this.startMyGame(gid, pn(d, 11), pn(d, 12), { users, size: pn(pd(d.get(1)), 1, 19) });
           // this message is the game-start record itself: komi, handicap, clocks and colours come from it (with the
           // players given, startMyGame doesn't read the record, so komi stayed unknown on one side)
@@ -506,8 +540,16 @@ export class Fox implements Adapter {
     }
     if (msgId === 103) {                       // OperationNotify from a broadcast server
       const op = pd(pd(payload).get(1));
-      const gid = keyId(op.get(1));
-      if (this.games.has(gid) && !this.mine.has(gid)) await this.applyOp(gid, op, true);   // my games: from the game server
+      const gid = this.gameFor(keyId(op.get(1)));    // (a rematch's room: its newest game, never the finished one)
+      if (this.games.has(gid) && !this.mine.has(gid) && !this.ended.has(gid)) await this.applyOp(gid, op, true);   // my games: from the game server
+      return;
+    }
+    // anything else from one of my games' servers (e.g. what Fox sends when a clock runs out, or a request type we
+    // don't know yet): into the game's log, so a live test shows it
+    if (msgId !== null && msgId !== 107 && svr !== null && ![SVR_FGW, SVR_GAME_MGR, SVR_BCAST_MGR, SVR_AI, SVR_ONLINE, SVR_CHAT_MGR, SVR_CHAT].includes(svr)) {
+      let gid = this.mineBySvr(svr);
+      if (!gid) for (const [g, s] of this.ended) if (s[0] === svr) gid = g;
+      if (gid) this.hub.gamelog.raw(this.name, gid, "in", { msg: msgId, svr, unhandled: true, fields: readable(payload) });
     }
   }
 
@@ -547,7 +589,7 @@ export class Fox implements Adapter {
         const u = pd(ub);
         const col = COLOR[pn(u, 6, -1)];
         if (col) {
-          g.players[col] = { id: opt(u, 1), name: txt(u.get(3)) || txt(u.get(19)), rank: foxRank(opt(u, 4)) };
+          g.players[col] = { id: opt(u, 1), name: foxName(u, [3, 19]), rank: foxRank(opt(u, 4)) };
           g.uids.set(opt(u, 1), col);
           g.clock[col] = { main: u.has(7) ? pn(u, 7) : g.main_time, periods: u.has(8) ? pn(u, 8) : g.periods,
                            period_time: u.has(9) ? pn(u, 9) : g.period_time };
@@ -649,7 +691,7 @@ export class Fox implements Adapter {
     const st = opt(lock, 2), sid = opt(lock, 3), room = opt(lock, 4);
     if (pn(lock, 1, 1) === 0 && st && st < 2 ** 32 && room !== null && room < 2 ** 32) {
       const gid = `${st}-${sid}-${room}-${pn(lock, 7)}`;
-      if (!this.mine.has(gid)) {
+      if (!this.mineByBase(gid)) {                 // (a rematch going on in that room is already ours, under its own id)
         this.hub.platform.log.info(`Fox: resuming game ${gid}`);
         await this.startMyGame(gid, st, sid ?? 0);
       }
@@ -668,7 +710,7 @@ export class Fox implements Adapter {
       const u = pd(ub);
       const col = COLOR[pn(u, 6, -1)];
       if (col) {
-        g.players[col] = { id: opt(u, 1), name: txt(u.get(3)) || txt(u.get(19)), rank: foxRank(opt(u, 4)) };
+        g.players[col] = { id: opt(u, 1), name: foxName(u, [3, 19]), rank: foxRank(opt(u, 4)) };
         g.uids.set(opt(u, 1), col);
       }
     }
@@ -729,6 +771,38 @@ export class Fox implements Adapter {
     return { role, by: role ? (g.players[role] || {}).name ?? null : null };
   }
 
+  private uidOf(gid: string, role: string): number {
+    for (const [u, c] of this.games.get(gid)?.uids ?? []) if (c === role) return u;
+    return 0;
+  }
+
+  /** how long Fox gives the other player to answer a request (s), learned from their requests to us; these defaults
+   *  are what the Fox app showed (its undo box closes after about 9 s) */
+  limits = new Map<string, number>([["undo", 10], ["draw", 10], ["count", 10]]);
+  /** `${gid}:${kind}` -> when our request went out / when Fox said a request ran out (109) */
+  askedAt = new Map<string, number>();
+  ranOut = new Map<string, number>();
+  /** how long to wait after a "no" for Fox's "ran out" (109) that tells a timeout from a refusal */
+  ranOutWaitMs = 800;
+
+  /** Our request got a "no". Fox sends the same "no" when the other side lets it run out, then 109 with the reason:
+   *  wait a moment for that, and also go by how long the request was open. */
+  async saidNo(gid: string, kind: string, say: (late: boolean) => Promise<void>) {
+    const k = `${gid}:${kind}`, at = this.askedAt.get(k);
+    this.askedAt.delete(k);
+    const t = now();
+    await sleep(this.ranOutWaitMs);
+    const r = this.ranOut.get(k);
+    const late = (r !== undefined && now() - r < 5) || (at !== undefined && t - at >= (this.limits.get(kind) ?? 10) - 1.5);
+    this.ranOut.delete(k);
+    await say(late);
+  }
+
+  /** our counting request: sent at, until Fox shows it back (303) or refuses it (301) */
+  countSent = new Map<string, number>();
+  /** how long Fox may take to show our counting request back before we say it went nowhere */
+  countEchoMs = 6000;
+
   countText(winner: string | null, n: number | null): string {
     if (!winner) return n === 0 ? "Fox's count: a draw" : "Fox's count is ready";
     const pts = n === null ? "" : ` by ${Number((n / 100).toPrecision(6))}`;
@@ -749,11 +823,18 @@ export class Fox implements Adapter {
           : foxErr("send the undo request", pn(d, 1)) });
       }
     } else if (msgId === 209) {                // the opponent asks for an undo
+      if (opt(d, 2)) this.limits.set("undo", pn(d, 2));
       if (opt(d, 1) !== this.uid) await undo({ ...this.who(gid, pn(d, 1)), state: "asked", timeout: opt(d, 2) });
     } else if (msgId === 212) {                // the undo request was answered (213 does the takeback)
       const mine = x.undo && x.undo.role === this.games.get(gid).uids.get(this.uid);
-      await undo(null, mine ? (pn(d, 1) ? { accepted: true } : { declined: true }) : {});
-      if (mine && !pn(d, 1)) await this.hub.broadcast({ ev: "notice", server: this.name, text: "Your opponent declined the undo" });
+      if (mine && !pn(d, 1)) {
+        // a "no" is also what comes when the request's time ran out: say which
+        x.undo = null;
+        void this.saidNo(gid, "undo", async (late) => {
+          await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null, ...(late ? { timed_out: true } : { declined: true }) });
+          await this.hub.broadcast({ ev: "notice", server: this.name, text: late ? "No answer in time — your undo request ran out" : "Your opponent declined the undo" });
+        });
+      } else await undo(null, mine ? { accepted: true } : {});
     } else if (msgId === 313) {                // the answer to our draw offer
       if (pn(d, 1) !== 0) {
         await draw(null);
@@ -761,10 +842,24 @@ export class Fox implements Adapter {
           ? "Fox takes draw offers only on your own turn" : foxErr("send the draw offer", pn(d, 1)) });
       }
     } else if (msgId === 315) {                // the opponent offers a draw
-      if (opt(d, 1) !== this.uid) { x.drawBy = pn(d, 1); await draw({ ...this.who(gid, pn(d, 1)), state: "asked", timeout: opt(d, 2) }); }
+      if (opt(d, 2)) this.limits.set("draw", pn(d, 2));
+      // An offer from the Fox app never showed when field 1 was our own id (it may name the one it's for, not the one
+      // offering): only our own open offer coming back is ours; anything else is the opponent's.
+      const ours = x.draw?.role === mine && x.draw?.state === "asked" && (opt(d, 1) === this.uid || !d.has(1));
+      if (!ours) {
+        const o = this.whoElse(gid);
+        x.drawBy = opt(d, 1) !== null && opt(d, 1) !== this.uid ? pn(d, 1) : (o.role ? this.uidOf(gid, o.role) : 0);
+        await draw({ ...o, state: "asked", timeout: opt(d, 2) });
+      }
     } else if (msgId === 318) {                // the draw offer was answered (a yes ends the game with 402/403)
-      await draw(null, { declined: !pn(d, 1) });
+      if (!pn(d, 1) && x.draw?.role === mine && x.draw?.state === "asked") {
+        x.draw = null;
+        void this.saidNo(gid, "draw", async (late) => {
+          await this.hub.broadcast({ ev: "draw", server: this.name, game_id: gid, draw: null, ...(late ? { timed_out: true } : { declined: true }) });
+        });
+      } else await draw(null, { declined: !pn(d, 1) });
     } else if (msgId === 301) {                // the answer to our counting request
+      this.countSent.delete(gid);              // Fox answered it, whatever the answer
       if (pn(d, 1) !== 0) {
         await count(null);
         await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: foxErr("start counting", pn(d, 1)) });
@@ -774,7 +869,8 @@ export class Fox implements Adapter {
     } else if (msgId === 303) {                // counting: type 1 = someone asks to count, type 2 = Fox's count to accept
       const type = pn(d, 2, 1);
       if (type === 1) {
-        if (x.count?.role === mine && x.count?.state === "asked") return;      // our own request coming back
+        if (x.count?.role === mine && x.count?.state === "asked") { this.countSent.delete(gid); return; }   // our own request coming back
+        if (opt(d, 7)) this.limits.set("count", pn(d, 7));
         await count({ ...this.whoElse(gid), state: "asked", timeout: opt(d, 7) });
       } else {
         const wc = opt(d, 8);
@@ -788,6 +884,16 @@ export class Fox implements Adapter {
       }
     } else if (msgId === 306) {                // someone answered a counting step
       if (!pn(d, 1)) {
+        const ours = pn(d, 2, 1) === 1 && x.count?.role === mine && x.count?.state === "asked";
+        this.countSent.delete(gid);
+        if (ours) {
+          x.count = null;
+          void this.saidNo(gid, "count", async (late) => {
+            await this.hub.broadcast({ ev: "count", server: this.name, game_id: gid, count: null, ...(late ? { timed_out: true } : { declined: true }) });
+            await this.hub.broadcast({ ev: "notice", server: this.name, text: late ? "No answer in time — the request to count ran out; play goes on" : "The request to count was declined — play goes on" });
+          });
+          return;
+        }
         await count(null, { declined: true });
         await this.hub.broadcast({ ev: "notice", server: this.name, text: pn(d, 2, 1) === 2 ? "Fox's count wasn't accepted — play goes on" : "The request to count was declined — play goes on" });
       } else if (pn(d, 2, 1) === 1 && x.count?.state === "asked") {
@@ -798,6 +904,10 @@ export class Fox implements Adapter {
       // i18n: shown on the page as "<this> — play goes on"
       const what: Json = { 2: "The request to count timed out", 3: "The request to count was declined", 6: "Nobody accepted Fox's count in time",
                            7: "Fox's count wasn't accepted", 21: "The draw offer timed out", 25: "The undo request timed out" };
+      // a request of ours that ran out: a "no" that came just before is that, not a refusal (see saidNo)
+      const kind = ({ 2: "count", 21: "draw", 25: "undo" } as Json)[why];
+      if (kind) this.ranOut.set(`${gid}:${kind}`, now());
+      if (kind === "count") this.countSent.delete(gid);
       // only say so if the request was still open here (a "no" already said it)
       let open = false;
       if ([2, 3, 4, 5, 6, 7].includes(why) && x.count) { open = true; await count(null); }
@@ -851,7 +961,7 @@ export class Fox implements Adapter {
 
   async onChat(payload: Uint8Array) {
     const d = pd(payload);
-    const gid = keyId(d.get(1));
+    const gid = this.gameFor(keyId(d.get(1)));
     if (!this.games.has(gid)) return;
     const c = pd(d.get(2));
     const uid = opt(c, 1);
@@ -963,6 +1073,7 @@ export class Fox implements Adapter {
     this.hub.gamelog.writeActions({ server: this.name, op: "fox_invite", to: name, fields: readable(raw) });
     if (pn(d, 1) !== 0) throw new Error(`Fox wouldn't send the invitation (code ${pn(d, 1)}) — ${name} may be offline or in a game`);
     this.invitee = String(u.username || name);
+    this.inviteAt = now();
     return { session_id: String(d.get(2) ?? "") };
   }
 
@@ -1146,10 +1257,28 @@ export class Fox implements Adapter {
       const x = this.ex(gid), key = idKey(gid);
       this.hub.gamelog.raw(this.name, gid, "out", { op, moves: g.moves.length, count: x.count });
       if (op === "count_request") {
-        if (x.count) throw new Error("Counting is already under way");
+        if (x.count) throw new Error(x.count.state === "asked" && x.count.role === g.uids.get(this.uid)
+          ? "Your request to count is still open — wait for your opponent's answer" : "Counting is already under way");
         await this.send(301, svr[0], cat(fInt(1, 0), fBytes(2, key)), svr[1]);
         x.count = { role: g.uids.get(this.uid) ?? null, by: (g.players[g.uids.get(this.uid) ?? ""] || {}).name ?? null, state: "asked" };
+        this.askedAt.set(`${gid}:count`, now());
+        const sent = now();
+        this.countSent.set(gid, sent);
         await this.hub.broadcast({ ev: "count", server: this.name, game_id: gid, count: x.count });
+        // Fox answers the request (301) and shows it back to us (303). A second request soon after a refused one was
+        // seen to go nowhere: with no answer at all, say so rather than leave it hanging.
+        const t: any = setTimeout(() => {
+          if (this.countSent.get(gid) !== sent) return;
+          this.countSent.delete(gid);
+          const y = this.extra.get(gid);
+          if (!y?.count || y.count.state !== "asked") return;
+          y.count = null;
+          this.hub.gamelog.raw(this.name, gid, "in", { msg: "count request: no answer from Fox" });
+          void this.hub.broadcast({ ev: "count", server: this.name, game_id: gid, count: null });
+          void this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid,
+            error: "Fox didn't answer the request to count — it may not allow asking again so soon. Try again after a few more moves" });
+        }, this.countEchoMs);
+        t?.unref?.();
       } else {
         const c = x.count;
         if (!c || c.state === "counting" || (c.state === "asked" && c.role === g.uids.get(this.uid))) throw new Error("Nothing to answer");
@@ -1175,6 +1304,7 @@ export class Fox implements Adapter {
         if (x.undo) throw new Error("There's already an undo request open");
         await this.send(207, st, cat(fBytes(1, fInt(1, this.syn.get(gid) ?? 0)), fBytes(2, key)), sid);
         x.undo = { ...me, state: "asked" };
+        this.askedAt.set(`${gid}:undo`, now());
         await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: x.undo });
       } else if (op === "undo_accept" || op === "undo_decline") {
         if (!x.undo || x.undo.role === mine) throw new Error("No undo request to answer");
@@ -1185,6 +1315,7 @@ export class Fox implements Adapter {
         if (x.draw) throw new Error("There's already a draw offer open");
         await this.send(313, st, cat(fInt(1, 0), fBytes(2, key)), sid);
         x.draw = { ...me, state: "asked" };
+        this.askedAt.set(`${gid}:draw`, now());
         await this.hub.broadcast({ ev: "draw", server: this.name, game_id: gid, draw: x.draw });
       } else if (op === "draw_accept" || op === "draw_decline") {
         if (!x.draw || x.draw.role === mine) throw new Error("No draw offer to answer");
@@ -1216,7 +1347,9 @@ export class Fox implements Adapter {
       return null;
     }
     if (op === "close") {
-      if (this.mine.has(gid)) return null;          // keep following my own games
+      // keep following my own games; and stay in a finished game's room: leaving it greys out the Fox app's rematch
+      // button (suspected from a live test: the room is kept while a rematch is possible)
+      if (this.mine.has(gid) || this.ended.has(gid)) return null;
       this.watching.delete(gid);
       const b = this.bsvr.get(gid);
       if (b) { try { await this.send(101, b[0], fBytes(1, idKey(gid)), b[1]); } catch { /* gone */ } }

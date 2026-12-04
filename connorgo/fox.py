@@ -127,6 +127,14 @@ def txt(v):
         return ""
 
 
+def fox_name(u, fields=(3, 19)):
+    """A player's name from a Fox user record: the first real name; a label in angle brackets ("<Afox>") is a
+    placeholder, not a name."""
+    names = [s for s in (str(txt(u.get(f))).strip() for f in fields) if s]
+    real = [s for s in names if not (s.startswith("<") and s.endswith(">"))]
+    return real[0] if real else (names[0][1:-1] if names else "")
+
+
 def readable(b, depth=0):
     """Decode protobuf bytes into nested lists for the game log (best effort)."""
     out = []
@@ -556,7 +564,7 @@ class Fox:
                 u = pd(u)
                 col = {1: "black", 2: "white"}.get(u.get(6))
                 if col:
-                    g["players"][col] = {"id": u.get(1), "name": txt(u.get(3)) or txt(u.get(19)), "rank": rank(u.get(4))}
+                    g["players"][col] = {"id": u.get(1), "name": fox_name(u), "rank": rank(u.get(4))}
                     g["uids"][u.get(1)] = col
                     g["clock"][col] = {"main": u.get(7, g["main_time"]), "periods": u.get(8, g["periods"]),
                                        "period_time": u.get(9, g["period_time"])}
@@ -678,7 +686,7 @@ class Fox:
             u = pd(u)
             col = {1: "black", 2: "white"}.get(u.get(6))
             if col:
-                g["players"][col] = {"id": u.get(1), "name": txt(u.get(3)) or txt(u.get(19)), "rank": rank(u.get(4))}
+                g["players"][col] = {"id": u.get(1), "name": fox_name(u), "rank": rank(u.get(4))}
                 g["uids"][u.get(1)] = col
         if ai is not None and color:
             other = "white" if color == "black" else "black"
