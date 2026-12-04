@@ -176,7 +176,8 @@ class HumanGame:
     async def send_time(self):
         mine = self.clocks[self.me].word(self.me == "black")
         theirs = self.clocks[self.opp_color].word(self.opp_color == "black")
-        await self.s.send(P["TIME"], struct.pack(">HBBII", self.room, self.owner, 1, mine, theirs))
+        # clock words are little-endian on the wire (the Tygem client byte-swaps them before writing)
+        await self.s.send(P["TIME"], struct.pack(">HBB", self.room, self.owner, 1) + struct.pack("<II", mine, theirs))
 
     async def play(self, x, y):
         if self.phase != "play":
@@ -272,7 +273,7 @@ class HumanGame:
         wt = self.clocks["white"].word(False)
         bt = self.clocks["black"].word(True)
         body = (struct.pack(">HBB", self.room, self.owner, 1) + w.raw + bytes([w.geuk]) +
-                struct.pack(">BBHHBBII", code, 0, int(round(margin * 10)), len(self.moves), w.scode, 0, wt, bt))
+                struct.pack(">BBHHBB", code, 0, int(round(margin * 10)), len(self.moves), w.scode, 0) + struct.pack("<II", wt, bt))
         await self.s.send(P["DONE"], body)
 
     # ---------- counting ----------
@@ -293,7 +294,7 @@ class HumanGame:
         mine = self.clocks[self.me].word(not white)
         theirs = self.clocks[self.opp_color].word(white)
         wt, bt = (mine, theirs) if white else (theirs, mine)
-        data = struct.pack(">BBBBII", progress, 2 if white else 1, result, 0, wt, bt)
+        data = struct.pack("<BBBBII", progress, 2 if white else 1, result, 0, wt, bt)
         await self.s.send(P["STORE_INFO"], struct.pack(">HBB", self.room, TYPE_PROCESS, 1) + data)
 
     def toggle_dead(self, x, y):
@@ -319,15 +320,8 @@ class HumanGame:
         await self.process(WHITE_RESULT if self.me == "white" else BLACK_RESULT, 1)
         await self.s.send(P["USER_IND"], self.cvn(self.opp, response=1, subcmd=CHILD_RESULT_RSP, broad=0))
         await self.check_both()
-        asyncio.create_task(self.count_fallback())
-
-    async def count_fallback(self):
-        """If the other client never confirms or reports, report our count so the game doesn't hang."""
-        await asyncio.sleep(45)
-        if self.phase == "stone removal" and self.result_mine:
-            s = self.score
-            diff = s["black"] - s["white"]
-            await self.send_done(None if diff == 0 else ("black" if diff > 0 else "white"), "score", abs(diff))
+        # (no fallback that reports our count alone: a result is only sent once both players agreed. The
+        # TypeScript version also takes Tygem's own count, PK_COUNTING_REQ / RSP, which this copy doesn't have.)
 
     async def check_both(self):
         if self.result_mine and self.result_partner and self.phase == "stone removal":
@@ -398,11 +392,12 @@ class HumanGame:
             await self.start_counting()
 
     def on_time(self, w1, w2):
-        """TIME_IND from the opponent: their clock (we keep our own). Words for our colour are ignored."""
+        """TIME_IND from the opponent: their clock (we keep our own). Words for our colour are ignored. As in the Tygem
+        client, the first word's Black bit says whose word is whose (set: Black's then White's)."""
         now = time.time()
-        for w in (w1, w2):
-            secs, periods, byo, black = dec_time(w)
-            colour = "black" if black else "white"
+        first_black = dec_time(w1)[3]
+        for w, colour in ((w1, "black" if first_black else "white"), (w2, "white" if first_black else "black")):
+            secs, periods, byo, _black = dec_time(w)
             if colour == self.me:
                 continue
             c = self.clocks[colour]
@@ -698,7 +693,8 @@ class PlaySession:
                         n = int(parts[2]) - 1
                         await g.on_move(n, 1 if g.colour_at(n - 1) == "black" else 2, -1, -1)
             elif cmd == P["TIME"]:
-                _room, owner, _br, w1, w2 = struct.unpack_from(">HBBII", d, 4)
+                _room, owner, _br = struct.unpack_from(">HBB", d, 4)
+                w1, w2 = struct.unpack_from("<II", d, 8)
                 if owner != g.owner:
                     g.on_time(w1, w2)
                     await self.push(g, clock_only=True)
@@ -820,6 +816,11 @@ class PlaySession:
             return
         if response != 1:
             self.outgoing.pop(frm.nick, None)
+            # the Tygem app's challenge box closes after 7 s and then sends the same answer as No
+            if (response == 0 and time.time() - out["t"] >= 5.5) or response == 19:
+                await self.notice(f"{frm.nick} didn't answer in time: the Tygem app gives 7 seconds to tap Yes, then closes the challenge. Send it again and ask them to tap Yes straight away")
+                await self.o.hub.broadcast(self.o.seeks_msg())
+                return
             why = {0: "declined", 10: "is already playing", 11: "is busy with another request", 12: "doesn't take challenges",
                    13: "doesn't accept those settings", 14: "has blocked you", 19: "didn't answer", 15: "can't play: the game needs a fee", 20: "isn't on Tygem's Global server right now (the Tygem Pro app and Tygem's other servers can't be reached from here)", 21: "can't take more games right now"}.get(response, f"said no ({response})")
             await self.notice(f"{frm.nick} {why}")
