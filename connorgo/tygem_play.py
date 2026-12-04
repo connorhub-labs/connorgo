@@ -169,7 +169,7 @@ class HumanGame:
 
     def clock_msg(self):
         tm = self.to_move() if self.phase == "play" else None
-        out = {"to_move": tm, "elapsed": 0, "last_move": 1 if tm and self.clocks[tm].start else None, "paused": self.phase != "play"}
+        out = {"to_move": tm, "elapsed": 0, "last_move": 1 if tm and self.clocks[tm].start else None, "paused": self.phase == "stone removal"}  # not in a finished game
         for c in ("black", "white"):
             ck = self.clocks[c]
             left, periods, outt, byo = ck.left()

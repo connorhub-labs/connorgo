@@ -286,6 +286,8 @@ export class HumanGame {
   /** the game stands still: one player's connection dropped (Tygem's "halt"); dropped = it was ours */
   halted = false;
   dropped = false;
+  /** when our connection dropped (seconds): Tygem holds the game HALT_SECONDS from then */
+  droppedAt = 0;
   /** the game's undo setting (Tygem's "back allow"): off = "Undo impossible" */
   undoAllowed = false;
   /** rejoining the room: its record is played back, our own moves included */
@@ -351,7 +353,9 @@ export class HumanGame {
   clockMsg(): Json {
     const tm = this.phase === "play" ? this.toMove() : null;
     // last_move only while that clock runs: the page counts down from it (not before the first move, nor in a halt)
-    const out: Json = { to_move: tm, elapsed: 0, last_move: tm && this.clocks[tm].start ? 1 : null, paused: this.phase !== "play" || this.halted };
+    // paused: the clocks stand still in a game that goes on (a halt, counting), not in a finished one
+    const out: Json = { to_move: tm, elapsed: 0, last_move: tm && this.clocks[tm].start ? 1 : null,
+                        paused: this.phase === "stone removal" || (this.phase === "play" && this.halted) };
     for (const c of ["black", "white"]) {
       const ck = this.clocks[c];
       const [left, periods, , byo] = ck.left();
@@ -777,15 +781,27 @@ export class HumanGame {
     if (!["play", "stone removal", "ending"].includes(this.phase)) { this.stopWatch(); return; }
     if (this.phase !== "play" || this.halted) return;
     const ck = this.clocks[this.opp_color];
-    if (this.toMove() === this.opp_color && ck.start) {
+    if (this.toMove() === this.opp_color && ck.start && !this.timeCheck) {
       const [, , out] = ck.left(now() - 3);
-      if (out) {
+      if (!out) return;
+      // Their time is up. If their app has dropped off Tygem (no room-leave reaches us when a phone just goes
+      // offline), Tygem treats that as a drop with its 3 minutes to come back, not as a loss on time: ask first.
+      this.timeCheck = true;
+      try {
+        const online = await this.s.isOnline(this.opp).catch(() => null);
+        if (this.phase !== "play" || this.halted || this.toMove() !== this.opp_color) return;
+        if (online === false) {
+          this.s.log(`Tygem game ${this.room}: ${this.opp.nick}'s time ran out while they're offline — halting as for a drop`);
+          await this.onOppLeft(true);
+          return;
+        }
         this.phase = "ending";
         await this.sendDone(this.me, "time").catch(() => {});
         void this.s.push(this);
-      }
+      } finally { this.timeCheck = false; }
     }
   }
+  private timeCheck = false;
 
   // ---------- receiving ----------
   /** col 1 = black, 2 = white; seq = the gibo line number (first move = 2; an undo also takes a number); x < 0 = pass */
@@ -949,6 +965,7 @@ export class HumanGame {
   /** Our connection dropped: the game stands still until we're back in the room. */
   async markDropped() {
     if (this.phase !== "play" && this.phase !== "stone removal") return;
+    if (!this.dropped) this.droppedAt = now();
     this.halted = true; this.dropped = true;
     this.runClock();
     await this.s.push(this).catch(() => {});
@@ -1026,6 +1043,8 @@ export class PlaySession {
   reconnectDelayMs = 5000;
   /** rooms we're joining again after a drop */
   rejoining = new Set<number>();
+  /** rooms we're back in since our last drop (a second JOIN_REQ for one of them gets a refusal that means nothing) */
+  backIn = new Set<number>();
   /** rooms we went back into without having their game (ConnorGo restarted): the game comes from the room's record */
   rejoinNew = new Set<number>();
   private reconnecting = false;
@@ -1118,6 +1137,7 @@ export class PlaySession {
       for (const l of this.links.values()) l.close();     // the game servers' connections belong to this sign-in
       this.links.clear();
       this.rejoining.clear();
+      this.backIn.clear();
       let dropped = 0;
       for (const g of this.games.values()) {
         if (g.phase === "ending") {
@@ -1147,23 +1167,21 @@ export class PlaySession {
       }
       const dropped = [...this.games.values()].filter((g) => g.dropped && (g.phase === "play" || g.phase === "stone removal"));
       if (!this.online) {
-        for (const g of dropped) {
-          g.phase = "finished"; g.outcome = "connection lost — see the Tygem app for the result"; g.winner = null; g.halted = false;
-          g.stopWatch();
-          await this.push(g).catch(() => {});
-        }
-        if (dropped.length) await this.notice("Couldn't get back to Tygem in time — see the Tygem app for the game's result");
+        // still offline: the game isn't over on Tygem until its hold time has run out, so it stays paused until then
+        for (const g of dropped) this.giveUpLater(g);
+        if (dropped.length) await this.notice("Couldn't get back to Tygem yet — the game stays paused; ConnorGo goes back into it when Tygem is reachable (or open the Tygem app)");
         return;
       }
-      // the server normally says which game is halted (GAME_JOIN_INFO) right after sign-in; go back anyway if not
+      // the server normally says which game is halted (GAME_JOIN_INFO) right after sign-in, and that already takes us
+      // back in; go back ourselves only into rooms that hasn't covered (a second JOIN_REQ is refused, which means nothing)
       await sleep(this.restartDelayMs);
-      for (const g of dropped) if (g.dropped) await this.rejoin(g.room);
+      for (const g of dropped) if (g.dropped && !this.backIn.has(g.room)) await this.rejoin(g.room);
     } finally { this.reconnecting = false; }
   }
 
   /** JOIN_REQ again for a room whose game we're in: room, 0, the "master key" flag 1, no password. */
   async rejoin(room: number) {
-    if (this.rejoining.has(room)) return;
+    if (this.rejoining.has(room) || this.backIn.has(room)) return;
     this.rejoining.add(room);
     for (let i = 0; i < 5; i++) {
       try { await this.send(P.JOIN_REQ, cat(be([room, 2], [0, 1], [1, 1]), new Uint8Array(12))); return; }
@@ -1173,20 +1191,57 @@ export class PlaySession {
     await this.rejoinFailed(room, "ConnorGo couldn't reach its game server");
   }
 
+  /** how long between tries to get back into a room that refused us, while Tygem still holds the game */
+  rejoinRetryMs = 10000;
+  private retryNoticed = new Set<number>();
+  /** Getting back into the room failed. A game is only over when Tygem says so: while Tygem still holds it (its 3
+   *  minutes from our drop), keep it paused and try again; only after that is it given up (Tygem has decided it). */
   async rejoinFailed(room: number, why: string) {
     const g = this.games.get(room);
-    if (g && g.dropped) {
-      g.phase = "finished"; g.outcome = "connection lost — see the Tygem app for the result"; g.winner = null; g.halted = false;
-      g.stopWatch();
-      await this.push(g).catch(() => {});
+    if (!g || !g.dropped || (g.phase !== "play" && g.phase !== "stone removal")) {
+      await this.notice(`Couldn't get back into the Tygem game in room ${room} (${why}) — see the Tygem app`);
+      return;
     }
-    await this.notice(`Couldn't get back into the Tygem game in room ${room} (${why}) — see the Tygem app for its result`);
+    if (now() < g.droppedAt + this.haltMs / 1000) {
+      this.log(`Tygem room ${room}: rejoin refused (${why}); trying again`);
+      if (!this.retryNoticed.has(room)) {
+        this.retryNoticed.add(room);
+        await this.notice(`Couldn't get back into the Tygem game yet (${why}) — trying again; the game stays paused`);
+      }
+      const t = setTimeout(() => {
+        if (this.online && g.dropped && this.games.get(room) === g && !this.backIn.has(room)) void this.rejoin(room).catch(() => {});
+      }, this.rejoinRetryMs);
+      (t as { unref?: () => void }).unref?.();
+      this.giveUpLater(g);
+      return;
+    }
+    await this.giveUp(g);
+  }
+
+  /** Once Tygem's hold time after our drop has run out without our getting back in, Tygem has ended the game. */
+  private giveUpLater(g: HumanGame) {
+    const at = g.droppedAt, ms = Math.max(0, (at + this.haltMs / 1000 - now()) * 1000) + 5000;
+    const t = setTimeout(() => {
+      if (g.dropped && g.droppedAt === at && this.games.get(g.room) === g && !this.backIn.has(g.room)) void this.giveUp(g).catch(() => {});
+    }, ms);
+    (t as { unref?: () => void }).unref?.();
+  }
+
+  private async giveUp(g: HumanGame) {
+    if (!g.dropped || (g.phase !== "play" && g.phase !== "stone removal")) return;
+    g.phase = "finished"; g.outcome = `couldn't get back within Tygem's ${HALT_SECONDS / 60} minutes — see the Tygem app for the result`;
+    g.winner = null; g.halted = false; g.dropped = false;
+    g.stopWatch();
+    this.retryNoticed.delete(g.room);
+    await this.push(g).catch(() => {});
+    await this.notice(`Couldn't get back into the Tygem game in room ${g.room} within Tygem's ${HALT_SECONDS / 60} minutes — see the Tygem app for its result`);
   }
 
   /** A game room's game server dropped while the main connection stayed: go back into the room. */
   private async workerDropped(idx: number) {
     for (const g of this.games.values()) {
       if (Math.floor(g.room / MODE_GAMEROOMNO) !== idx || (g.phase !== "play" && g.phase !== "stone removal")) continue;
+      this.backIn.delete(g.room);
       await g.markDropped();
       if (this.online) { await sleep(this.restartDelayMs); await this.rejoin(g.room); }
     }
@@ -1203,6 +1258,27 @@ export class PlaySession {
       if (nick && d[19]) this.found.set(uid, new Person(d.slice(4, 19), d[19], nick, d[31]));
       return { id: textSc(d.slice(4, 19), d[31]), rank: tygemRank(d[19]), nick, pos: d[32], hex: hex(d.slice(4, 80)) };
     });
+  }
+
+  /** how long to wait for the server's answer on whether a player is still signed in */
+  onlineCheckMs = 4000;
+  /** Is this player still signed in to Tygem, as far as its server knows (FIND_REQ by their id)? null: no answer. */
+  isOnline(p: Person): Promise<boolean | null> {
+    return this.findLock.run(async () => {
+      this.findWait = new Deferred<Uint8Array>();
+      try {
+        await this.send(163, cat(pad(p.raw, 15), new Uint8Array(1)));
+        const d = await withTimeout(this.findWait.promise, this.onlineCheckMs, "timeout");
+        return !!(tygemText(d.slice(20, 30)) && d[19]);
+      } catch { return null; } finally { this.findWait = null; }
+    });
+  }
+
+  /** The opponent dropped off the player list during a game: if the server says they're gone, halt as for a drop. */
+  async checkOppGone(g: HumanGame) {
+    const on = await this.isOnline(g.opp);
+    this.log(`Tygem game ${g.room}: ${g.opp.nick} left the player list; online: ${on}`);
+    if (on === false && g.phase === "play" && !g.oppGone) await g.onOppLeft(true);
   }
 
   /** USERINFO_RSP for my account over this session (the profile while we're online). */
@@ -1270,6 +1346,10 @@ export class PlaySession {
         } else {
           const raw = pad(d.slice(q + 4, q + 19), 15);
           for (const [k, u] of [...this.users]) if (eq(u.person.raw, raw)) this.users.delete(k);
+          // our opponent signed off during the game (their app died without leaving the room): ask the server whether
+          // they're really gone, and if so halt the game as for a drop (not awaited: the answer comes through this queue)
+          for (const g of this.games.values())
+            if (g.phase === "play" && !g.oppGone && eq(pad(g.opp.raw, 15), raw)) void this.checkOppGone(g).catch(() => {});
           q += 20;
         }
       }
@@ -1313,13 +1393,20 @@ export class PlaySession {
       void this.offerSettingsSoon(room);
     } else if (cmd === P.JOIN_RSP) {
       const room = u16(d, 4), bok = d[6];
-      if (this.rejoining.has(room)) {                  // back into our game's room after a drop
+      if (this.rejoining.has(room) || (this.backIn.has(room) && bok !== 1)) {    // back into our game's room after a drop
         this.rejoining.delete(room);
-        if (bok !== 1) { await this.rejoinFailed(room, `Tygem said ${bok}`); return; }
+        if (bok !== 1) {
+          // already back in (an extra JOIN_REQ crossed with the first one's answer): that refusal says nothing
+          if (this.backIn.has(room)) { this.log(`Tygem room ${room}: extra rejoin refused (${bok}) — already back in`); return; }
+          await this.rejoinFailed(room, `Tygem said ${bok}`);
+          return;
+        }
+        this.backIn.add(room);
+        this.retryNoticed.delete(room);
         this.unique.set(room, u32(d, 4 + 4 + 15 + 1 + 10 + 2));
         this.leftRooms.delete(room);
         const g = this.games.get(room);
-        if (g) g.replaying = true;                     // the room's record comes again: take our own moves from it too
+        if (g && g.phase !== "finished") g.replaying = true;   // the room's record comes again: take our own moves from it too
         else this.rejoinNew.add(room);                 // a game ConnorGo didn't have (it restarted): built from the room's record
         await this.send(101, be([room, 2], [0, 1], [0, 1]));
         const back = async () => {

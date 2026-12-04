@@ -388,6 +388,75 @@ test("Tygem rejoin: after a drop ConnorGo keeps trying to sign in, then goes bac
   assert.ok(log.some((e) => e[0] === "bob" && e[1] === 56 && String(e[2]).startsWith("004d0001")), "rejoined room 77");
 });
 
+/** JOIN_RSP for room 77 with this answer (1 = in) */
+function joinRsp(bok: number): Uint8Array {
+  const j = new Uint8Array(4 + 37); j[3] = 57; j[5] = 77; j[6] = bok; j[40] = 0xb2;
+  return j;
+}
+
+test("Tygem rejoin within a session: the server's JOIN_INFO and ConnorGo's own fallback don't end the game (live test)", async (tc) => {
+  const { log, A, B, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
+  B.restartDelayMs = 150; B.reconnectDelayMs = 20;
+  ga.moves.length = 0; gb.moves.length = 0;
+  await ga.play(2, 2); await settle(100);
+  const me = B.me, ws = B.ws;
+  B.ws = null; B.me = null;                 // airplane mode: the connection is gone
+  await gb.markDropped();
+  await A.onPacket(103, whoEvent(person("bob", 18), true)); await settle(50);
+  // back online: signing in brings JOIN_INFO (which goes back in), and reconnect's own fallback runs too
+  B.ensure = async () => { B.ws = ws; B.me = me; const info = new Uint8Array(8); info[3] = 32; info[5] = 77; info[6] = 1; await B.onPacket(32, info); };
+  // (the room answers while reconnect's fallback is still waiting, as on the phone)
+  await Promise.all([B.reconnect(), settle(600)]);
+  assert.equal(log.filter((e) => e[0] === "bob" && e[1] === 56 && String(e[2]).startsWith("004d0001")).length, 1,
+               "one rejoin JOIN_REQ: the fallback sees we're back in");
+  // Tygem refusing an extra JOIN_REQ (crossing with the first answer) says nothing about the game
+  await B.onPacket(57, joinRsp(0)); await settle(100);
+  assert.notEqual(gb.phase, "finished");
+  assert.ok(!log.some((e) => e[0] === "notice" && /see the Tygem app/.test(String(e[1]))), "no 'connection lost' ending");
+  assert.equal(gb.halted, false, "the game went on");
+  await gb.play(6, 6); await settle(100);
+  assert.equal(ga.moves.length, 2);
+});
+
+test("Tygem rejoin refused: the game stays paused and ConnorGo tries again while Tygem holds it; only after that is it given up", async (tc) => {
+  const { log, B, gb, held, settle } = await gameWith(Array(9).fill("........."), [], tc);
+  B.rejoinRetryMs = 50;
+  held.add("bob:56");                 // Tygem doesn't let us back in
+  await gb.markDropped();
+  B.rejoining.add(77);
+  await B.onPacket(57, joinRsp(0)); await settle(150);
+  assert.equal(gb.phase, "play", "not finished on a refusal while Tygem still holds the game");
+  assert.ok(log.some((e) => e[0] === "notice" && /trying again/.test(String(e[1]))));
+  assert.ok(log.filter((e) => e[0] === "bob" && e[1] === 56).length >= 1, "tried to go back in again");
+  // past Tygem's 3 minutes from the drop: given up, saying why
+  T += 200;
+  B.rejoining.add(77);
+  await B.onPacket(57, joinRsp(0)); await settle(50);
+  assert.equal(gb.phase, "finished");
+  assert.match(String(gb.outcome), /within Tygem's 3 minutes/);
+});
+
+test("Tygem: when the opponent's time runs out while the server says they're offline, the game halts (no time win)", async (tc) => {
+  const { log, A, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
+  ga.moves.length = 0; gb.moves.length = 0;
+  T += 1; await ga.play(2, 2); await settle(100);
+  A.isOnline = async () => false;
+  T += 3600;
+  await ga.clockTick(); await settle(50);
+  assert.equal(ga.halted, true);
+  assert.notEqual(ga.phase, "ending");
+  assert.ok(!log.some((e) => e[0] === "alice" && e[1] === 114), "no DONE on time");
+  assert.equal(ga.clockMsg().paused, true);
+  // the server says they're still on: the time win stands
+  ga.halted = false; ga["oppGone"] = false; ga.runClock();
+  A.isOnline = async () => true;
+  T += 3600;
+  await ga.clockTick(); await settle(50);
+  assert.equal(ga.phase === "ending" || ga.phase === "finished", true);
+  assert.ok(log.some((e) => e[0] === "alice" && e[1] === 114));
+  if (ga.phase === "finished") assert.equal(ga.clockMsg().paused, false, "a finished game's clock isn't 'paused'");
+});
+
 test("An open challenge to us can't block our own accepted one; a room that never comes is reported and cleared", async () => {
   const { log, A, B, held, settle } = await twoSessions();
   // a stranger's challenge to bob is waiting while bob's own challenge to alice gets a yes
