@@ -140,7 +140,7 @@ class HumanGame:
         self.result_mine = self.result_partner = None
         self.done_sent = False
         self.started = time.time()
-        self.clocks[self.to_move()].run()
+        self.run_clock()
         self.watch = asyncio.create_task(self.clock_watch())
 
     # ---------- helpers ----------
@@ -156,12 +156,20 @@ class HumanGame:
             b.b[y][x] = 1
         return b
 
+    def run_clock(self):
+        """As on Tygem: no clock runs before the first move is on the board."""
+        for ck in self.clocks.values():
+            if ck.start:
+                ck.stop()
+        if self.moves and self.phase == "play":
+            self.clocks[self.to_move()].run()
+
     def last_two_passes(self):
         return len(self.moves) >= 2 and self.moves[-1][0] < 0 and self.moves[-2][0] < 0
 
     def clock_msg(self):
         tm = self.to_move() if self.phase == "play" else None
-        out = {"to_move": tm, "elapsed": 0, "last_move": 1 if tm else None, "paused": self.phase != "play"}
+        out = {"to_move": tm, "elapsed": 0, "last_move": 1 if tm and self.clocks[tm].start else None, "paused": self.phase != "play"}
         for c in ("black", "white"):
             ck = self.clocks[c]
             left, periods, outt, byo = ck.left()
@@ -182,8 +190,7 @@ class HumanGame:
     async def play(self, x, y):
         if self.phase != "play":
             raise RuntimeError("The game isn't in play")
-        if getattr(self, "expired", False):
-            raise RuntimeError("Your time ran out")
+        # (no check of ConnorGo's own clock: Tygem decides a time loss)
         if getattr(self, "sending", False):
             raise RuntimeError("Your last move is still being sent")
         if self.to_move() != self.me:
@@ -203,9 +210,8 @@ class HumanGame:
             err = test.play(x, y, c)
             if err:
                 raise RuntimeError(err)
-        if not self.clocks[self.me].stop():
-            self.expired = True         # stays expired: a retry must not slip the move through
-            raise RuntimeError("Your time ran out")
+        was_running = bool(self.clocks[self.me].start)
+        self.clocks[self.me].stop()
         num = len(self.moves) + 1
         try:
             if x >= 0:
@@ -215,7 +221,8 @@ class HumanGame:
                 txt = f"SKI 0 {num + 1}\n".encode()
                 await self.s.send(P["MOVE"], struct.pack(">HBBIHH", self.room, self.owner, 1, self.s.unique.get(self.room, 0), num - 1, 0) + txt + b"\0")
         except Exception:
-            self.clocks[self.me].run()  # nothing went out: it's still your turn
+            if was_running:
+                self.clocks[self.me].run()  # nothing went out: it's still your turn
             raise
         if x >= 0:
             self.board.play(x, y, c)
@@ -226,7 +233,7 @@ class HumanGame:
                 log.warning("Tygem game %s: pass notice not sent: %r", self.room, e)
             self.board.ko = None
         self.moves.append([x, y])
-        self.clocks[self.opp_color].run()
+        self.run_clock()
         await self.send_time()
         await self.s.push(self)
         if self.last_two_passes():
@@ -337,7 +344,7 @@ class HumanGame:
         self.phase = "play"
         self.removed = set()
         self.result_mine = self.result_partner = None
-        self.clocks[self.to_move()].run()
+        self.run_clock()
         await self.s.notice(why)
         await self.s.push(self)
 
@@ -386,7 +393,7 @@ class HumanGame:
         else:
             self.board.ko = None
         self.moves.append([x, y])
-        self.clocks[self.me].run()
+        self.run_clock()
         await self.s.push(self)
         if self.last_two_passes():
             await self.start_counting()
