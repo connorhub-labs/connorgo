@@ -355,6 +355,46 @@ test("KGS: inviting one player (private game + access + a private message), and 
   assert.equal(page.got.at(-1).ev, "pm"); assert.equal(page.got.at(-1).from, "ann"); assert.equal(page.got.at(-1).text, "hi there");
 });
 
+test("KGS: a ranked invitation or rematch is never ranked and private (KGS: private games can't be ranked)", async () => {
+  const f = fakePlatform([]);
+  const hub = new Hub(f.platform);
+  const k = new KGS(hub);
+  k.user = { id: "chris", username: "chris", rank: "5k" };
+  k.connected = true; k.roomId = 13;
+  const posted: any[] = [];
+  (k as any).post = async (msg: any) => {
+    posted.push(msg);
+    if (msg.type === "CHALLENGE_CREATE") await k.onMessage({ type: "CHALLENGE_CREATED", callbackKey: msg.callbackKey, game: { channelId: 90 } });
+    if (msg.type === "CONVO_REQUEST") setTimeout(() => k.onMessage({ type: "CONVO_JOIN", callbackKey: msg.callbackKey, channelId: 600, user: { name: msg.name } }), 5);
+  };
+  await k.act("create_seek", { size: 19, ranked: true, opponent: "xeno", color: "black" });
+  let create = posted.find((p) => p.type === "CHALLENGE_CREATE");
+  assert.equal(create.proposal.gameType, "ranked");
+  assert.equal(create.proposal.private, undefined, "ranked stays public");
+  assert.equal(create.global, false, "listed only in our room");
+  assert.ok(!posted.some((p) => p.type === "CHANNEL_ADD_ACCESS"), "no access list for a public game");
+  assert.match(posted.at(-1).text, /19x19 ranked game/);
+  // others answering are still turned away
+  await k.onMessage({ type: "CHALLENGE_SUBMIT", channelId: 90, user: { name: "bob" }, proposal: { players: [] } });
+  assert.deepEqual(posted.at(-1), { type: "CHALLENGE_DECLINE", channelId: 90, name: "bob" });
+  await k.act("cancel_seek", { challenge_id: 90 });
+  // asked to be private: a free private game
+  posted.length = 0;
+  await k.act("create_seek", { size: 19, ranked: true, private: true, opponent: "xeno" });
+  create = posted.find((p) => p.type === "CHALLENGE_CREATE");
+  assert.deepEqual([create.proposal.gameType, create.proposal.private], ["free", true]);
+  await k.act("cancel_seek", { challenge_id: 90 });
+  // a rematch of a finished ranked game
+  posted.length = 0;
+  await k.onMessage({ type: "GAME_JOIN", channelId: 70, gameSummary: { players: { black: { name: "chris" }, white: { name: "xeno" } }, gameType: "ranked" },
+    sgfEvents: [{ type: "PROP_GROUP_ADDED", nodeId: 0, props: [{ name: "RULES", size: 19, komi: 6.5, rules: "japanese", timeSystem: "byo_yomi", mainTime: 600, byoYomiTime: 30, byoYomiPeriods: 5 }] }] });
+  await k.onMessage({ type: "GAME_OVER", channelId: 70, score: "W+RESIGN" });
+  await k.act("rematch", { game_id: 70 });
+  create = posted.find((p) => p.type === "CHALLENGE_CREATE");
+  assert.equal(create.proposal.gameType, "ranked");
+  assert.ok(!(create.proposal.gameType === "ranked" && create.proposal.private), "never ranked + private");
+});
+
 /** A KGS adapter signed in as chris whose upstream messages are only recorded. */
 async function signedIn() {
   const f = fakePlatform([]);

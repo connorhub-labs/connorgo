@@ -1228,25 +1228,32 @@ export class KGS implements Adapter {
       case "create_seek": {
         if (!this.roomId) throw new Error("not in a KGS room yet, try again in a moment");
         if (this.myChallenge) throw new Error("You already have an open KGS game — cancel it first");
-        const prop = kgsProposal(this.user.username, m);
-        // KGS drops the connection if a seat is named at creation: invite by making the game private, giving the
-        // opponent access, and telling them in a private message
+        // KGS drops the connection if a seat is named at creation: invite by keeping the game out of the global list,
+        // telling the opponent in a private message, and turning away anyone else who answers. KGS doesn't allow
+        // private ranked games ("Private games can not be ranked"), so the private flag is decided before the
+        // proposal: a ranked invitation (or a rematch of a ranked game) stays ranked and public (listed only in our
+        // room); any other invitation (or one the person asked to be private) is private, with access given to the
+        // invited player.
         const invitee = String(m.opponent ?? "").trim() || null;
-        if (invitee) { for (const p of prop.players) if (p.name === invitee) delete p.name; prop.private = true; }
+        const prop = kgsProposal(this.user.username, m);
+        if (invitee) {
+          for (const p of prop.players) if (p.name === invitee) delete p.name;
+          if (prop.gameType !== "ranked") prop.private = true;
+        }
         this.autoAccept = m.auto_accept !== false;
         this.answers.clear();
         this.invitee = invitee;
         this.createKey += 1;
         const fut = this.wait("CHALLENGE_CREATED");
         await this.post({ type: "CHALLENGE_CREATE", channelId: this.roomId, callbackKey: this.createKey,
-                          global: !prop.private, text: String(m.name || "ConnorGo game").slice(0, 80), proposal: prop });
+                          global: !prop.private && !invitee, text: String(m.name || "ConnorGo game").slice(0, 80), proposal: prop });
         try {
           await withTimeout(fut.promise, 10000, "KGS didn't confirm the game was posted");
         } finally {
           this.unwait("CHALLENGE_CREATED", fut);
         }
         if (this.myChallenge && invitee) {
-          await this.post({ type: "CHANNEL_ADD_ACCESS", channelId: this.myChallenge, name: invitee });
+          if (prop.private) await this.post({ type: "CHANNEL_ADD_ACCESS", channelId: this.myChallenge, name: invitee });
           const r = prop.rules, kind = prop.gameType === "ranked" ? "ranked" : "free";
           const cid = this.myChallenge;
           try {
