@@ -26,7 +26,16 @@ test("OGS scoring: marking, their accept and OGS's updates never make ConnorGo a
   await ogs.onMessage(["game/9/gamedata", gd]);
   // we mark E2's group dead, as in the live game: only removed_stones/set goes out
   await ogs.act("mark_dead", { game_id: 9, x: 4, y: 7 });
-  assert.deepEqual(sent.map((s) => s[0]), ["game/removed_stones/set"]);
+  // exactly the official client's frame (captured: game/removed_stones/set {game_id, removed: true, stones: "gg"})
+  assert.deepEqual(sent, [["game/removed_stones/set", { game_id: 9, removed: true, stones: "eh" }]]);
+  // and unmarking (once OGS has it as dead): removed false, nothing else
+  await ogs.onMessage(["game/9/removed_stones", { removed: true, stones: "eh", all_removed: "eh" }]);
+  sent.length = 0;
+  await ogs.act("mark_dead", { game_id: 9, x: 4, y: 7 });
+  assert.deepEqual(sent, [["game/removed_stones/set", { game_id: 9, removed: false, stones: "eh" }]]);
+  await ogs.onMessage(["game/9/removed_stones", { removed: false, stones: "eh", all_removed: "" }]);
+  sent.length = 0;
+  await ogs.act("mark_dead", { game_id: 9, x: 4, y: 7 });
   // OGS echoes it, the opponent accepts these stones: ConnorGo sends nothing
   await ogs.onMessage(["game/9/removed_stones", { removed: true, stones: "eh", all_removed: "eh" }]);
   await ogs.onMessage(["game/9/removed_stones_accepted", { player_id: 42, stones: "eh", players: { black: { accepted_stones: "eh" }, white: { accepted_stones: null } } }]);

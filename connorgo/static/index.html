@@ -1447,6 +1447,8 @@ async function pullSeeks(loud){
 function myRankFor(k){
   const p=(S.profiles||[]).find(x=>x.server===k);
   if(!S.profiles && !S.profLoading && !S.profTried){ S.profTried=true; loadProfiles(false); }
+  // loaded before this server finished signing in (PlayGo's sign-in takes a while): load again, at most every 30 s
+  else if(p && !p.signed_in && S.status?.servers?.[k]?.signed_in && !S.profLoading && Date.now()-(S.profAgain||0)>30000){ S.profAgain=Date.now(); loadProfiles(false); }
   return p && p.signed_in ? (p.rank||"") : "";
 }
 function rankName(n){ return n>=40?(n-39)+"p":n>=30?(n-29)+"d":(30-n)+"k"; }
@@ -3575,7 +3577,10 @@ function pmDialog(k,name){
     <div id="pmthread" style="max-height:50vh;overflow:auto;margin:8px 0;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:10px">${thread.map(m=>`<div style="margin:4px 0;text-align:${m.mine?"right":"left"}"><div style="display:inline-block;max-width:85%;padding:6px 10px;border-radius:12px;background:${m.mine?"var(--accent)":"#2a3039"};color:${m.mine?"#0c1a17":"inherit"};white-space:pre-wrap;word-break:break-word;text-align:left">${esc(m.text)}</div><div class="sub" style="font-size:11px">${new Date(m.at).toLocaleString(uiLoc(), {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}${m.pending?" · "+esc(tr("Sending…")):""}</div></div>`).join("")||`<div class="sub">No messages yet. ${k==="igs"?"IGS delivers messages only while they're online.":k==="kgs"?"KGS delivers messages only while they're online.":"OGS keeps messages for them if they're away."}</div>`}</div>
     <div class="row" style="gap:6px"><input id="pmtext" maxlength="${k==="igs"?240:500}" placeholder="Message" style="flex:1" autocomplete="off"><button class="b pri" id="pmsend">Send</button></div>`);
   el.dataset.k=key;
-  const t=el.querySelector("#pmthread"); t.scrollTop=t.scrollHeight;
+  // the newest message in view: now, after layout, and again once a phone's keyboard has opened or closed (the
+  // panel is redrawn while it does, and a message just sent sat below the visible part)
+  const t=el.querySelector("#pmthread"), toEnd=()=>{ t.scrollTop=t.scrollHeight; };
+  toEnd(); if(typeof requestAnimationFrame==="function") requestAnimationFrame(toEnd); setTimeout(toEnd,350);
   const inp=el.querySelector("#pmtext"); inp.value=draft;
   el.querySelector("#pmx").onclick=()=>{ el.remove(); if(S.tab==="players") renderPlayersTab(); };
   const send=()=>{ const text=(inp.value||"").trim(); if(!text) return; inp.disabled=true;
