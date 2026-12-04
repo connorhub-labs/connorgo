@@ -43,9 +43,10 @@ h2{font-size:15px;margin:14px 2px 8px;color:var(--dim);font-weight:600;text-tran
 body.nocoords text[fill="#5a4320"]{display:none}
 body.flatstones circle[fill="url(#gk)"],body.flatstones circle[fill="url(#rgk)"]{fill:#151515}
 body.flatstones circle[fill="url(#gw)"],body.flatstones circle[fill="url(#rgw)"]{fill:#f4f4f0;stroke:#777;stroke-width:.8}
-#toast.ok{border-color:var(--accent)}#toast.bad{border-color:var(--bad);color:#ffc9c9}#toast.wait{border-color:var(--warn)}
+#toast.ok{border-color:var(--accent)}#toast.bad{border-color:var(--bad);color:#ffc9c9}#toast.wait{border-color:var(--warn)}#toast.info{border-color:#5a6676}
 /* game view */
 #game{display:none}
+#goff{margin-left:6px;font-size:12px;padding:4px 10px;border-radius:99px;border:1px solid var(--bad);color:#ffc9c9;white-space:nowrap}
 .players{display:flex;gap:8px;margin-bottom:8px}
 .pl{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
 .pl{position:relative}
@@ -142,6 +143,23 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;color:var(--acc
 #gchatform input{flex:1;min-width:0}
 button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height:40px;margin-top:2px}
 .card[role=button]{cursor:pointer}.card[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* a phone turned sideways (wide, little height): the board on the left at the full height, players, clocks, controls
+   and chat in a column beside it. Larger screens keep the layout above. */
+@media (orientation:landscape) and (max-height:560px){
+  body.ingame header{display:none}
+  body.ingame main{max-width:none;padding:8px calc(8px + env(safe-area-inset-right)) 8px calc(8px + env(safe-area-inset-left))}
+  body.ingame #game:not([hidden]){display:grid!important;grid-template-columns:min(calc(100vh - 16px),58vw) minmax(0,1fr);grid-template-rows:repeat(14,min-content) 1fr;column-gap:12px;align-items:start}
+  /* the board spans into the last, flexible row, so its height doesn't spread gaps between the items beside it */
+  body.ingame #game>*{grid-column:2;min-width:0}
+  body.ingame #boardwrap{grid-column:1;grid-row:1/-1;max-width:none;width:100%;position:sticky;top:8px}
+  body.ingame #gstatus{margin:4px 0;text-align:left}
+  body.ingame .pl{padding:6px 10px;margin:0 0 6px}
+  body.ingame #pbtm{margin:0 0 6px}
+  body.ingame .actions{margin-top:6px}
+  body.ingame #gchatlog{max-height:120px}
+}
+@supports (height:100dvh){ @media (orientation:landscape) and (max-height:560px){
+  body.ingame #game{grid-template-columns:min(calc(100dvh - 16px),58vw) minmax(0,1fr)} } }
 </style>
 </head>
 <body>
@@ -173,6 +191,7 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
       <button class="b" id="back">← Back</button>
       <button class="b" id="snd" title="Game sounds on/off" style="margin-left:6px">🔊</button>
       <button class="b" id="grev" style="margin-left:6px">Review</button>
+      <span id="goff" role="status" hidden></span>
       <!-- the game's details and links: beside the buttons when there's room, otherwise on their own full-width line below -->
       <div class="sub" id="ginfo" style="text-align:right;flex:1 1 15em;min-width:0"></div>
     </div>
@@ -599,11 +618,11 @@ function onEvent(m){
       if(S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=list[0]?.[0]||SERVERS[0]?.[0]||"ogs";
     }
       if(S.tab==="watch"&&!S.game&&W.srv&&W.srv!=="all"&&W.srv===S.srv&&srvState(W.srv)[0]!==W.st){ W.srv=null; renderWatch(); }
-      renderStatus(); updDot(); if(S.tab==="profile"&&!S.game&&!meTyping()&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
+      renderStatus(); updDot(); renderOffline(); if(S.tab==="profile"&&!S.game&&!meTyping()&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
     case "games": {
         // a game of mine that wasn't there before (automatch found someone, a seek or challenge was accepted): open it
         S.seenGames=S.seenGames||new Set(); const first=!S.gamesLoaded?.has(m.server);
-        const fresh=(m.games||[]).filter(g=>!S.seenGames.has(m.server+":"+g.id) && g.phase!=="finished" && g.speed!=="correspondence");
+        const fresh=(m.games||[]).filter(g=>!S.seenGames.has(m.server+":"+g.id) && g.phase!=="finished" && !g.adjourned && g.speed!=="correspondence");
         (m.games||[]).forEach(g=>S.seenGames.add(m.server+":"+g.id)); (S.gamesLoaded=S.gamesLoaded||new Set()).add(m.server);
         S.games.set(m.server,m.games); if(S.tab==="games"&&!S.game) renderGames(); updateTitle();
         const g=fresh[0], already=g && S.game && S.game.server===m.server && S.game.id==g.id;
@@ -626,7 +645,7 @@ function onEvent(m){
       if(S.tab==="play"&&S.srv===m.server&&!S.game&&$("#amcard")){ $("#amcard").outerHTML=automatchHTML(m.server); wireAutomatch(m.server); } } break;
     case "game":
       if(m.game) rvOnGame(m);
-      if(m.game && m.game.phase==="finished" && m.game.me) markHistStale();
+      if(m.game && m.game.phase==="finished" && m.game.me){ markHistStale(); turnClear(m.server,m.game.id); }
       if(S.game && S.game.server===m.server && S.game.id==m.game.id){
         if(S.game.phase && S.game.phase!=="finished" && m.game.phase==="finished") play("end");
         else if(Array.isArray(S.game.moves) && (m.game.moves||[]).length===S.game.moves.length+1){   // servers that send the whole game
@@ -643,20 +662,22 @@ function onEvent(m){
         if(m.x>=0 && lm && lm[0]===m.x && lm[1]===m.y) break; // a repeat of the last stone (that point is taken) — ignore it
         S.game.moves.push([m.x,m.y]); S.sel=null; moveSound(S.game);
         if(typeof m.can_cancel==="boolean") S.game.can_cancel=m.can_cancel; // "Cancel game" only while the server still takes it
-        if(S.pending && S.pending.x===m.x && S.pending.y===m.y){ toast(m.x<0?"Pass played ✓":"Move played ✓","ok"); clearTimeout(S.pending.t); S.pending=null; }
+        if(S.pending && S.pending.x===m.x && S.pending.y===m.y){ toast(m.x<0?"Pass played ✓":"Move played ✓","ok"); clearTimeout(S.pending.t); S.pending=null; turnClear(m.server,m.game_id); }
         else if(S.view!=null) toast("New move played — ▶| for the latest","wait");
         // some servers (OGS) send the clock update — already naming who's next — before the move itself
         if(S.game.clock && S.game.clock.to_move && !(Date.now()-(S.clockT||0)<1500)) S.game.clock.to_move = S.game.clock.to_move==="black"?"white":"black";
         S.clockT=0;
         renderGame(); } break;
     case "clock": if(isCur(m,m.game_id)){ S.game.clock=m.clock; S.clockT=Date.now(); renderPlayers(); renderActions(); } break;
-    case "phase": rvOnPhase(m); if(m.phase==="finished") markHistStale(); if(isCur(m,m.game_id)){ if(m.phase==="finished"&&S.game.phase!=="finished") play("end"); S.game.phase=m.phase; renderGame(); gcall("open").catch(()=>{}); } break;
+    case "phase": rvOnPhase(m); if(m.phase==="finished"){ markHistStale(); turnClear(m.server,m.game_id); } if(isCur(m,m.game_id)){ if(m.phase==="finished"&&S.game.phase!=="finished") play("end"); S.game.phase=m.phase; renderGame(); gcall("open").catch(()=>{}); } break;
     case "removed": if(isCur(m,m.game_id)){ S.game.removed=m.removed; renderGame(); } break;
+    // the dead-stone marks moved on (KGS doneId): Accept approves these
+    case "marks": if(isCur(m,m.game_id)){ S.game.done_id=m.done_id; if(Array.isArray(m.removed)) S.game.removed=m.removed; renderGame(); } break;
     case "chat": if(isCur(m,m.game_id)){ const c=S.game.chat||(S.game.chat=[]);
         // our own line comes back from the server: replace the one shown as "sending"
         const i=m.line.mine?c.findIndex(x=>x.pending&&x.text===m.line.text):-1;
         if(i>=0) c[i]=m.line; else c.push(m.line); renderChat(); if(!m.line.mine) play("stone"); }
-      else if(m.line && !m.line.mine) toast(`${LABEL[m.server]} · ${m.line.user}: ${m.line.text}`,"wait",6000);
+      else if(m.line && !m.line.mine) toast(`${LABEL[m.server]} · ${m.line.user}: ${m.line.text}`,"info",6000);
       break;
     case "undo": if(isCur(m,m.game_id)){ const was=S.game.undo; S.game.undo=m.undo; renderUndo();
         if(m.undo&&m.undo.state==="asked"&&m.undo.role!==S.game.me) toast(`${m.undo.by||"Your opponent"} asks to undo their last move`,"wait",8000);
@@ -1060,11 +1081,18 @@ function renderGames(){
       <div class="grow"><div><b>vs ${esc(g.opponent)}</b> <span class="sub">${esc(rankShow(g.opponent_rank))}</span></div>
       <div class="sub">${esc(LABEL[g.server])} · ${esc(g.size)}${g.speed?" · "+esc(SPEED_WORD[g.speed]||g.speed):""} · ${`move ${g.moves}`}</div></div>
       ${g.my_turn?`<button class="b pri">Play</button>`:`<span class="sub">${esc(g.phase==="stone removal"?"Scoring":"Waiting")}</span>`}</div>`;
-  const mine=gs.filter(g=>g.my_turn), theirs=gs.filter(g=>!g.my_turn);
+  // adjourned (KGS put the game away when a player left): Resume loads it again
+  const adj=gs.filter(g=>g.adjourned);
+  const adjCard=g=>`<div class="card gc"><span class="dot ${g.color==="white"?"w":"k"}" style="width:16px;height:16px"></span>
+      <div class="grow"><div><b>vs ${esc(g.opponent)}</b> <span class="sub">${esc(rankShow(g.opponent_rank))}</span></div>
+      <div class="sub">${esc(LABEL[g.server])} · ${esc(g.size)} · <span>Adjourned</span></div></div>
+      <button class="b pri" data-adj="${esc(g.timestamp)}" data-s="${g.server}">Resume</button></div>`;
+  const mine=gs.filter(g=>g.my_turn), theirs=gs.filter(g=>!g.my_turn&&!g.adjourned);
   for(const k of Object.keys(S.status?.servers||{})) if(S.status.servers[k].elsewhere && LABEL[k] && CAT.get(k)?.mode!=="hidden") h+=awayCard(k);
   if(!gs.length) h+=`<div class="empty">No active games yet.</div>`;
   if(mine.length) h+=`<div class="sect">Your move · ${mine.length}</div>`+mine.map(card).join("");
   if(theirs.length) h+=`<div class="sect">Their move · ${theirs.length}</div>`+theirs.map(card).join("");
+  if(adj.length) h+=`<div class="sect">Adjourned · ${adj.length}</div>`+adj.map(adjCard).join("");
   const live=Object.values(W.counts||{}).reduce((n,c)=>n+(c&&c.total&&c!==W.counts.dgs?c.total:0),0);
   h+=`<div class="quick">
     <button data-go="play"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M17 7v6M14 10h6"/></svg>Find a game</button>
@@ -1076,6 +1104,10 @@ function renderGames(){
     const r=await Promise.allSettled(LOGINS.filter(([k])=>srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games.get(k)?.length)).map(([k])=>call("games",{server:k})));
     const bad=r.filter(x=>x.status==="rejected"); bad.length?toast("Some servers didn't answer: "+bad.map(b=>b.reason.message).join("; "),"bad",6000):toast("Games refreshed ✓","ok"); };
   el.querySelectorAll("[data-g]").forEach(c=>c.onclick=()=>openGame(c.dataset.s, c.dataset.g));
+  el.querySelectorAll("[data-adj]").forEach(b=>b.onclick=async()=>{ if(b.disabled) return; b.disabled=true; b.textContent="Resuming…";
+    try{ const r=await submit("Resuming the game","resume",{server:b.dataset.s,timestamp:b.dataset.adj},"Game loaded again ✓");
+      if(r&&r.game_id!=null) openGame(b.dataset.s,r.game_id); }
+    catch(e){ b.disabled=false; b.textContent="Resume"; } });
 }
 
 const SIZES=[19,13,9];
@@ -1459,7 +1491,9 @@ async function loadWatch(fresh){
   const gen=W.gen=(W.gen||0)+(fresh?1:0);       // a new filter starts a new generation; "Show more" stays in it
   try{
     const ph=W.phase;
-    const d=await submit("Loading games","watchlist",{list:W.list,size:W.size,hide_bots:W.hide_bots,phase:W.phase,from:W.from,limit:50},"Games loaded ✓");
+    // a game opened meanwhile (a link, a tap on a card): the list's own "loaded" would read as if the game had opened
+    const d=await submit("Loading games","watchlist",{list:W.list,size:W.size,hide_bots:W.hide_bots,phase:W.phase,from:W.from,limit:50},
+      ()=>{ if(!S.game) return "Games loaded ✓"; const t=$("#toast"); if(t.className==="wait"&&t.textContent===tr("Loading games")+"…") t.style.display="none"; return null; });
     if(W.srv!==k||W.phase!==ph||W.gen!==gen) return;
     if(d.counts) Object.entries(d.counts).forEach(([s,c])=>W.counts[s]=c);
     else if(W.from===0) W.counts[k]=Object.assign(W.counts[k]||{},{total:d.total});
@@ -1505,19 +1539,26 @@ async function openGame(srv,id){
   S.sel=null; S.view=null; $("#gnav").innerHTML="";
   document.querySelectorAll("main>section").forEach(s=>s.hidden=true);
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
-  $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none";
+  $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none"; document.body.classList.add("ingame");
   $("#boardwrap").innerHTML=`<div class="empty">Loading game…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#ginfo").textContent=LABEL[srv]||"";
   const req=S.game={server:srv,id,loading:true}; history.replaceState(null,"","#"+srv+"/"+id);
-  try{ const g=await call("open",{server:srv,game_id:id}); if(g && S.game===req){S.game=g; renderGame();} }
-  catch(e){ toast("Could not open game: "+e.message,"bad",7000);
-    if(S.game===req) $("#boardwrap").innerHTML=`<div class="empty">Couldn't open this game: ${esc(e.message)}<br><br><button class="b" id="gretry">Try again</button></div>`;
-    const b=$("#gretry"); if(b) b.onclick=()=>openGame(srv,id); }
+  // its server still connecting (the app just started, the network just came back): ConnorGo waits for it
+  if(srvState(srv)[0]==="off") $("#boardwrap").innerHTML=`<div class="empty">${esc(trT("Connecting to {0}…",LABEL[srv]||srv))}</div>`;
+  turnClear(srv,id);
+  const failed=msg=>{ if(S.game!==req) return; toast(trT("Couldn't open the game: {0}",tr(msg)),"bad",7000);
+    $("#boardwrap").innerHTML=`<div class="empty">${esc(trT("Couldn't open this game: {0}",tr(msg)))}<br><br><button class="b" id="gretry">Try again</button> <button class="b" id="gback2">← Back</button></div>`;
+    const b=$("#gretry"); if(b) b.onclick=()=>openGame(srv,id); const bk=$("#gback2"); if(bk) bk.onclick=()=>closeGame(false); };
+  try{ const g=await call("open",{server:srv,game_id:id});
+    if(g && S.game===req){S.game=g; renderGame();}
+    // some servers send the game a moment later: don't wait on "Loading game…" for ever
+    else if(S.game===req) setTimeout(()=>{ if(S.game===req) failed(trT("no answer from {0} — the game may have ended or no longer exist",LABEL[srv]||srv)); },15000); }
+  catch(e){ failed(e.message); }
 }
 async function openArchived(srv,id){
   S.sel=null; S.view=null; $("#gnav").innerHTML="";
   document.querySelectorAll("main>section").forEach(s=>s.hidden=true);
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
-  $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none";
+  $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none"; document.body.classList.add("ingame");
   $("#boardwrap").innerHTML=`<div class="empty">Loading game record…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#ginfo").textContent=LABEL[srv]||"";
   const req=S.game={server:srv,id,loading:true,archived:true};
   try{ const g=await call("history_game",{server:srv,game_id:id}); if(S.game===req){ g.archived=true; S.game=g; S.view=null; renderGame(); } }
@@ -1527,7 +1568,7 @@ async function openArchived(srv,id){
 }
 function closeGame(silent){
   if(!S.game) return; const {server,id,archived}=S.game; S.game=null; if(S.pending) clearTimeout(S.pending.t); S.pending=null;
-  $("#game").style.display="none"; $("#tabs").style.display=""; history.replaceState(null,"",location.pathname);
+  $("#game").style.display="none"; $("#tabs").style.display=""; document.body.classList.remove("ingame"); history.replaceState(null,"",location.pathname);
   if(!archived) call("close",{server,game_id:id}).catch(()=>{});
   if(!silent) showTab(S.tab);
 }
@@ -1563,7 +1604,14 @@ const LET="ABCDEFGHJKLMNOPQRST";
 function coord(g,x,y){return (LET[x]||"?")+(g.height-y)}
 function stars(n){ if(n===19)return[3,9,15]; if(n===13)return[3,6,9]; if(n===9)return[2,4,6]; return[]}
 
+/* the game's server isn't connected (offline, or reconnecting): say so in the game's header */
+function renderOffline(){
+  const el=$("#goff"); if(!el) return; const g=S.game;
+  const off=!!g && !g.archived && srvState(g.server)[0]==="off";
+  el.hidden=!off; if(off) el.textContent=S.status?.servers?.[g.server]?.offline&&/^offline/.test(S.status.servers[g.server].error||"")?tr("Offline — reconnecting…"):trT("{0}: reconnecting…",LABEL[g.server]||g.server);
+}
 function renderGame(){
+  renderOffline();
   const g=S.game; if(!g||g.loading) return;
   $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(RULES_WORD[String(g.rules).toLowerCase()]||g.rules):""}${g.komi!=null?" · "+esc(trT("komi {0}",g.komi)):""}${g.time?" · "+esc(tTime(g.time)):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""}${myActive(g)?"":` · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""} · <a href="#" id="gai" style="color:var(--accent)">Analyze with AI</a> · <a href="#" id="gpic" style="color:var(--accent)">Picture</a>`}`;
   $("#grev").hidden=myActive(g);
@@ -1636,7 +1684,9 @@ function boardTap(ev,pad,c){
   if(x<0||y<0||x>=g.width||y>=g.height) return;
   if(g.phase==="stone removal" && g.me && g.can_mark){
     if(!g._st.b[y][x]){ toast("Tap a stone to mark it dead or alive","wait"); return; }
-    gsubmit(`Marking ${coord(g,x,y)}`,"mark_dead",{x,y},`Marked ${coord(g,x,y)} ✓`).catch(()=>{}); return;
+    // a stone marked dead goes back to alive with the same tap: say which it became
+    const wasDead=(g.removed||[]).some(([rx,ry])=>rx===x&&ry===y), pt=coord(g,x,y);
+    gsubmit(`Marking ${pt}`,"mark_dead",{x,y},wasDead?trT("Marked {0} alive ✓",pt):trT("Marked {0} dead ✓",pt)).catch(()=>{}); return;
   }
   if(g.setup_handicap && g.me==="black"){
     const hs=S.hsel=(S.hsel&&S.hsel.gid===g.id)?S.hsel:Object.assign([], {gid:g.id});
@@ -1670,7 +1720,8 @@ function renderActions(){
     if(g.caps&&g.caps.cancel&&g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
   } else if(g.phase==="play"){
     if(g.me){
-      stt.innerHTML = (g.clock&&g.clock.paused&&g.undo&&g.undo.state==="asked") ? `<b>Clock stopped</b> while the undo request is open.` : (g.clock&&g.clock.paused) ? `<b>Clock paused.</b> Either player can resume it.` : myTurn(g) ? `<span class="turn">Your move</span> — tap a point, then tap again (or Confirm) to play`+(S.sel?` · <b>${coord(g,S.sel[0],S.sel[1])}</b>`:"") : "Waiting for opponent…";
+      stt.innerHTML = (g.clock&&g.clock.adjourned) ? `<b>Adjourned.</b> A player left, so KGS stopped the clock. Resume, and the game goes on once both players are back.`
+        : (g.clock&&g.clock.paused&&g.undo&&g.undo.state==="asked") ? `<b>Clock stopped</b> while the undo request is open.` : (g.clock&&g.clock.paused) ? `<b>Clock paused.</b> Either player can resume it.` : myTurn(g) ? `<span class="turn">Your move</span> — tap a point, then tap again (or Confirm) to play`+(S.sel?` · <b>${coord(g,S.sel[0],S.sel[1])}</b>`:"") : "Waiting for opponent…";
       if(g.server==="igs" && g.moves.length && g.moves[g.moves.length-1][0]<0) stt.innerHTML+=`<div class="sub">IGS starts counting after three passes in a row.</div>`;
       if(g.server==="fox" && g.moves.length && g.moves[g.moves.length-1][0]<0) stt.innerHTML+=`<div class="sub">If you pass too, the game ends and Fox counts it.</div>`;
       h+=`<button class="b pri" id="a-conf" ${S.sel&&myTurn(g)?"":"disabled"}>Confirm${S.sel?" "+coord(g,S.sel[0],S.sel[1]):""}</button>`;
@@ -1685,6 +1736,7 @@ function renderActions(){
       if(caps.pause && !(g.undo&&g.undo.state==="asked")){ const cl=g.clock||{}; h+= cl.paused ? `<button class="b" id="a-resume">Resume clock</button>`
           : `<button class="b" id="a-pause" ${cl.pauses_left===0?"disabled":""}>Pause${cl.pauses_left!=null?` (${cl.pauses_left} left)`:""}</button>`; }
       if(caps.cancel && g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
+      if(g.clock && g.clock.adjourned) h+=`<button class="b pri" id="a-kresume">Resume game</button>`;
       h+=`<button class="b quiet" id="a-res" style="grid-column:1/-1">Resign…</button>`;
     } else stt.innerHTML=`<span>Watching live</span> · <span>move ${g.moves.length}</span>`+(g.clock&&g.clock.to_move?` · <span>${g.clock.to_move==="black"?esc(g.black.name):esc(g.white.name)} to play</span>`:"");
   } else if(g.phase==="stone removal" && g.server==="playok"){
@@ -1719,6 +1771,7 @@ function renderActions(){
   on("a-hstd",()=>gsubmit("Placing the handicap stones","set_handicap",{std:true},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
   on("a-pause",()=>gsubmit("Pausing the clock","pause",{},"Clock paused ✓").catch(()=>{}));
   on("a-resume",()=>gsubmit("Resuming the clock","resume",{},"Clock running again ✓").catch(()=>{}));
+  on("a-kresume",()=>gsubmit("Resuming the game","resume",{},"Asked to resume ✓ — the game goes on once both players are back").catch(()=>{}));
   on("a-cancel",()=>{ if(confirm("Cancel this game? It ends with no result (only possible near the start).")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
   on("a-fc",()=>{ if(confirm(`Force a count? ${LABEL[g.server]} has judged the game decided: it ends now and the board is scored automatically.`)) gsubmit("Forcing a count","force_count",{},"Count forced ✓").catch(()=>{}); });
   on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
@@ -2459,16 +2512,29 @@ function turnWatch(){
     const [k,id]=[key.slice(0,key.indexOf(":")),key.slice(key.indexOf(":")+1)], g=(S.games.get(k)||[]).find(x=>String(x.id)===id);
     const viewing=!document.hidden&&S.game&&S.game.server===k&&String(S.game.id)===id;
     if(TURN.ready.has(k)&&!viewing&&(document.hidden||g?.speed==="correspondence")) turnNotify(k,g); }
+  // no longer our move there (we played, here or elsewhere, or the game ended or left Home): its alert goes
+  for(const key of TURN.shown.keys()) if(!now.has(key)){ const i=key.indexOf(":"); turnClear(key.slice(0,i),key.slice(i+1)); }
   TURN.seen=now; for(const k of S.games.keys()) if(S.gamesLoaded?.has(k)) TURN.ready.add(k);
 }
-let turnN=0;
+/* one alert per game (the same id each time), so it can be taken back */
+TURN.shown=new Map();
+function turnId(key){ let h=0; for(const ch of key) h=(h*31+ch.charCodeAt(0))|0; return 1000+Math.abs(h)%8000; }
 function turnNotify(k,g){
   const opp=g?.opponent?.name||g?.opponent||"", title=`Your move on ${LABEL[k]||k}`, text=opp?`against ${typeof opp==="string"?opp:""}`:(g?.name||"");
+  const key=k+":"+(g?.id??""), id=turnId(key);
   try{
-    if(window.ConnorGoNotify){ window.ConnorGoNotify(1+(turnN++%50),title,text).catch(()=>{}); return; }
-    if("Notification" in window&&Notification.permission==="granted"&&document.hidden){ const n=new Notification(title,{body:text,tag:k+":"+(g?.id||"")}); n.onclick=()=>{ window.focus(); if(g) openGame(k,g.id); n.close(); }; return; }
+    if(window.ConnorGoNotify){ window.ConnorGoNotify(id,title,text).catch(()=>{}); TURN.shown.set(key,{id}); return; }
+    if("Notification" in window&&Notification.permission==="granted"&&document.hidden){ const n=new Notification(title,{body:text,tag:key}); n.onclick=()=>{ window.focus(); if(g) openGame(k,g.id); n.close(); }; TURN.shown.set(key,{id,n}); return; }
     if(!document.hidden) toast(`${title}${text?" "+text:""}`,"wait",5000);
   }catch(e){}
+}
+/** Take back a game's "Your move" alert: the game was opened, we moved, or it ended. */
+function turnClear(k,gid){
+  const key=k+":"+gid, s=TURN.shown.get(key);
+  // the app may have restarted since the alert went up: its id is the same, so take it back all the same
+  if(!s){ try{ if(window.ConnorGoNotifyCancel) window.ConnorGoNotifyCancel(turnId(key)).catch(()=>{}); }catch(e){} return; }
+  TURN.shown.delete(key);
+  try{ if(s.n) s.n.close(); else if(window.ConnorGoNotifyCancel) window.ConnorGoNotifyCancel(s.id).catch(()=>{}); }catch(e){}
 }
 function notifyRow(){
   return `<div class="row" style="margin-top:12px"><div class="grow"><b>"Your move" alerts</b><div class="sub">A notification when it's your turn in a game you don't have open${window.ConnorGoNotify?" (works while ConnorGo is open or keeping your games connected)":""}</div></div>
@@ -3114,7 +3180,7 @@ function onPm(m){
   const who=m.from;
   const open=$("#pmdlg")&&$("#pmdlg").dataset.k===m.server+"|"+who.toLowerCase();
   pmAdd({server:m.server,with:who,text:String(m.text||"").slice(0,1000),at:m.at||Date.now(),mine:false,read:!!open});
-  if(open) pmDialog(m.server,who); else toast(`${who} on ${LABEL[m.server]||m.server}: ${m.text}`.slice(0,140),"wait",6000);
+  if(open) pmDialog(m.server,who); else toast(`${who} on ${LABEL[m.server]||m.server}: ${m.text}`.slice(0,140),"info",6000);   // news, not waiting
   if(S.tab==="players") renderPlayersTab();
 }
 
@@ -3172,6 +3238,7 @@ function playerCard(p){
   const rows=Object.entries(p.ids).filter(([k])=>LABEL[k]).map(([k,u])=>{
     const can=signedIn(k), url=PROFILE_URL[k]?.(u);
     return `<div class="row" style="gap:6px;padding:6px 0;border-top:1px solid var(--line);flex-wrap:wrap"><div class="grow" style="min-width:140px"><b>${esc(LABEL[k])}</b> ${url?`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:inherit">${esc(u)}</a>`:esc(u)} ${(()=>{ const pr=personRanks(p), rr=pr[k], rc=pr[k+".c"]; return (rr?` <span class="sub">${esc(rankShow(rr.rank))}</span>`:"")+(rc?` <span class="sub">· ✉ ${esc(rankShow(rc.rank))}</span>`:""); })()}<span style="margin-left:6px">${statusDot(k,u)}</span></div>
+      ${(()=>{ const st=PL.status[k+"|"+String(u).toLowerCase()]; return st&&st.online&&st.game_id!=null?`<button class="b" data-plwatch="${esc(k)}|${esc(st.game_id)}" style="min-height:34px;padding:2px 12px">Watch</button>`:""; })()}
       ${CHALLENGE_SERVERS.has(k)?`<button class="b" data-plch="${esc(k)}|${esc(u)}" style="min-height:34px;padding:2px 12px"${can?"":` disabled title="Sign in to ${esc(LABEL[k])} first"`}>Challenge</button>`:""}
       ${PM_SERVERS.has(k)?`<button class="b" data-pmopen="${esc(k)}|${esc(u)}" style="min-height:34px;padding:2px 12px"${can?"":` disabled title="Sign in to ${esc(LABEL[k])} first"`}>Message</button>`:""}</div>`; }).join("");
   return `<div class="card"><div class="row" style="gap:8px"><b class="grow" style="font-size:16px">${esc(p.name)} ${rkBadge(p.pid||p.name)}</b>${p.tags.filter(t=>t!=="saved").map(t=>`<span class="pill">${esc(t)}</span>`).join(" ")}
@@ -3185,6 +3252,7 @@ function bindPlayers(list){
   el.querySelector("#pladd").onclick=()=>addContactDialog();
   el.querySelectorAll("[data-pmopen]").forEach(b=>b.onclick=()=>{ const [k,...u]=b.dataset.pmopen.split("|"); pmDialog(k,u.join("|")); });
   el.querySelectorAll("[data-plch]").forEach(b=>b.onclick=()=>{ const [k,...u]=b.dataset.plch.split("|"); challengeDialog(k,u.join("|")); });
+  el.querySelectorAll("[data-plwatch]").forEach(b=>b.onclick=()=>{ const [k,gid]=b.dataset.plwatch.split("|"); openGame(k,gid); });
   el.querySelectorAll("[data-plwifi]").forEach(b=>b.onclick=()=>{ const p=list.find(x=>x.pid===b.dataset.plwifi); challengeDialog("wifi",p?.name||"",p?.pid); });
   el.querySelectorAll("[data-plsave]").forEach(b=>b.onclick=()=>{ const p=list.find(x=>x.pid===b.dataset.plsave); if(p&&updatePerson({pid:p.pid,name:p.name,ids:p.ids,at:Date.now()},true)){ toast(`Saved ${p.name} ✓`,"ok"); renderPlayersTab(); } });
 }

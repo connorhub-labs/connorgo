@@ -15,7 +15,7 @@ mode 0600), logins/ogs.oauth.json, gamelogs/, settings.json. Logins only ever go
 network use: the update check (two file downloads from GitHub about once a day, nothing about you) and problem reports
 the person has seen and agreed to send (to the report relay, see diag.py).
 """
-import asyncio, json, logging, mimetypes, os, sys, time, pathlib
+import asyncio, json, logging, math, mimetypes, os, sys, time, pathlib
 import aiohttp
 from aiohttp import web
 
@@ -738,7 +738,8 @@ def rank_str(r):
     except (TypeError, ValueError):
         return str(r)
     if r < 30:
-        return f"{max(1, int(30 - r))}k"
+        # OGS rankings: 30 = 1d, 29 = 1k; between whole numbers OGS shows the weaker kyu (25.6 = 4.4 kyu -> 5k)
+        return f"{max(1, math.ceil(30 - r))}k"
     return f"{min(9, int(r - 29))}d"
 
 

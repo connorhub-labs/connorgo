@@ -22,6 +22,8 @@ declare const __CONNORGO_VERSION__: string;
 (window as any).ConnorGoSpeak = (text: string): void => { ConnorNet.speak({ text }).catch(() => {}); };
 // Correspondence games: "your move" notifications
 (window as any).ConnorGoNotify = (id: number, title: string, text: string): Promise<void> => ConnorNet.notify({ id, title, text });
+// ...and taking one back once it's no longer our move there (opened, played, or the game ended)
+(window as any).ConnorGoNotifyCancel = (id: number): Promise<void> => ConnorNet.cancelNotify({ id });
 (window as any).ConnorGoShareText = (text: string, subject?: string): Promise<void> => ConnorNet.shareText({ text, subject });
 (window as any).ConnorGoShareFile = (name: string, text: string, mime?: string, b64?: string): Promise<void> => ConnorNet.shareFile({ name, text, mime, b64 });
 

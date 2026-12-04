@@ -34,7 +34,8 @@ export function rankStr(r: unknown): string {
   if (r === null || r === undefined) return "";
   const f = pyFloat(r);
   if (f === null) return String(r);
-  if (f < 30) return `${Math.max(1, Math.trunc(30 - f))}k`;
+  // OGS rankings: 30 = 1d, 29 = 1k; between whole numbers OGS shows the weaker kyu (25.6 = 4.4 kyu -> 5k)
+  if (f < 30) return `${Math.max(1, Math.ceil(30 - f))}k`;
   return `${Math.min(9, Math.trunc(f - 29))}d`;
 }
 
@@ -124,6 +125,30 @@ export function withTimeout<T>(p: Promise<T>, ms: number, what = "timed out"): P
 }
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)) || "error";
+
+/** No internet at all (Android's UnknownHostException, Node's ENOTFOUND, a browser's failed fetch). */
+const NET_OFFLINE = /UnknownHost|Unable to resolve host|No address associated with hostname|ENOTFOUND|EAI_AGAIN|getaddrinfo|ENETUNREACH|EHOSTUNREACH|Network is unreachable|fetch failed|Failed to fetch|NetworkError|Load failed|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|internet connection appears to be offline|not connected to the internet/i;
+/** The internet is there but the server didn't answer or the connection broke. */
+const NET_UNREACHABLE = /ECONNREFUSED|Connection refused|ECONNRESET|Connection reset|ECONNABORTED|connection abort|ETIMEDOUT|SocketTimeoutException|connect timed out|Read timed out|EPIPE|Broken pipe|SSLHandshakeException|SSLException|failed to connect to|ERR_CONNECTION_/i;
+
+/** Is this error a network failure? "offline" (no internet), "unreachable" (the server didn't answer), or null. */
+export function netFailure(err: string): "offline" | "unreachable" | null {
+  return NET_OFFLINE.test(err) ? "offline" : NET_UNREACHABLE.test(err) ? "unreachable" : null;
+}
+
+/** A network failure in plain words for the page ("You're offline — the move wasn't sent"), or null for any other error. */
+export function plainNetError(err: string, op: string, label: string): string | null {
+  const kind = netFailure(err);
+  if (!kind) return null;
+  const what = op === "move" || op === "pass" ? "move" : op === "chat" || op === "pm" ? "message" : op === "open" ? "open" : "other";
+  // i18n: the page shows these
+  const words = kind === "offline"
+    ? { move: "You're offline — the move wasn't sent", message: "You're offline — the message wasn't sent",
+        open: "You're offline — the game couldn't be opened", other: "You're offline — try again once you're connected" }
+    : { move: `Can't reach ${label} — the move wasn't sent`, message: `Can't reach ${label} — the message wasn't sent`,
+        open: `Can't reach ${label} — the game couldn't be opened`, other: `Can't reach ${label} right now — try again in a moment` };
+  return words[what];
+}
 
 /** Like asyncio.Event: set() wakes wait(); wait(ms) resolves true when set, false after ms. */
 export class Signal {

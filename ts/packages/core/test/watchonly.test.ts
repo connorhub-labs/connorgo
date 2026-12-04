@@ -115,23 +115,29 @@ test("Yike: signs requests like its web page, lists broadcasts, opens one from i
   await a.stop();
 });
 
-test("PlayOK: another device at home takes the guest name; this one steps aside until it's used again", async () => {
+test("PlayOK: another device at home takes the guest name; this one waits quietly (no 'in use' card) until it watches again", async () => {
   const f = fakePlatform([(r) => r.url.endsWith("/en/go/") ? { text: "window.ge = 1;\nwindow.ap = 2;", setCookies: ["kt=x"] } : undefined]);
   const hub = new Hub(f.platform);
   const a = new PlayOK(hub);
   hub.adapters.set("playok", a);
   await a.start();
-  await until(() => f.sockets.length === 1 && a.connected);
-  f.sockets[0].push({ i: [-1], s: ["login-1"] });
-  await until(() => a.elsewhere);
-  assert.equal(hub.status().servers.playok.elsewhere, true);
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal(f.sockets.length, 1, "doesn't fight the other device");
-  await assert.rejects(a.act("open", { game_id: "1" }), /another device/);
-  await a.takeBack();
-  await until(() => f.sockets.length === 2 && a.connected);
-  assert.ok(!a.elsewhere);
-  await a.stop();
+  try {
+    await until(() => f.sockets.length === 1 && a.connected);
+    f.sockets[0].push({ i: [-1], s: ["login-1"] });
+    await until(() => a.parked);
+    const st = hub.status().servers.playok;
+    assert.ok(!st.elsewhere, "a guest has nothing in use elsewhere: no card");
+    assert.match(st.note, /another device at home/);
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(f.sockets.length, 1, "doesn't fight the other device");
+    // watching here again: connects again on its own
+    const opening = a.act("open", { game_id: "1" }).catch(() => null);
+    await until(() => f.sockets.length === 2 && a.connected);
+    assert.ok(!a.parked && !a.elsewhere);
+    await opening;
+  } finally {
+    await a.stop();
+  }
 });
 
 test("Watch mode reads as a choice, not a missing login", async () => {

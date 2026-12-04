@@ -10,10 +10,12 @@ import { Clubs } from "./clubs";
 import { learnBias, overall, type ServerRank } from "./ranks";
 import type { Platform } from "./platform";
 import { Store } from "./store";
-import { errText, rankStr, withTimeout, type Json } from "./util";
+import { errText, netFailure, plainNetError, rankStr, sleep, withTimeout, type Json } from "./util";
 import { CATALOG, SERVER_ORDER, type Mode } from "./servers";
 
 export const PROTOCOL_VERSION = 1;
+/** How long opening a game may take (and how long it waits for its server to connect first). */
+export const OPEN_MS = 15000;
 
 /** Servers ConnorGo reaches by copying how their own apps talk to them. Hidden until turned on in Me > Servers. */
 export const EXPERIMENTAL: Record<string, string> = Object.fromEntries(
@@ -222,6 +224,9 @@ export class Hub {
         if (typeof st.error === "string" && /login|sign|account|password/i.test(st.error)) st.error = null;
       }
       st.available = this.available(k) && Boolean(st.signed_in);
+      // a network failure in plain words, not "connection: UnknownHostException: Unable to resolve host…"
+      const net = typeof st.error === "string" && !st.connected ? netFailure(st.error) : null;
+      if (net) { st.error = net === "offline" ? "offline — reconnects when the internet is back" : "can't reach the server — trying again"; st.offline = true; }
       servers[k] = st;
     }
     const experimental: Json = {};
@@ -317,6 +322,10 @@ export class Hub {
           for (const o of [...v]) if (o.closed) v.delete(o);
           if (v.size) res = null;                         // another page still watches it: keep the subscription
           else { this.viewers.delete(key); res = await a.act(op, req); }
+        } else if (op === "open") {
+          res = await this.openGame(a, req);
+          if (!this.viewers.has(key)) this.viewers.set(key, new Set());
+          this.viewers.get(key)!.add(c);
         } else {
           res = await a.act(op, req);
           if (op === "open") {
@@ -328,6 +337,9 @@ export class Hub {
     } catch (e) {
       err = errText(e);
       this.platform.log.info(`op ${op} failed: ${err}`);
+      // "connection: UnknownHostException: Unable to resolve host…" -> "You're offline — the move wasn't sent"
+      const label = this.adapters.get(req?.server ?? "ogs")?.label ?? String(req?.server ?? "the server");
+      err = plainNetError(err, String(op), label) ?? err;
     }
     const out = err === null ? { re: rid, ok: true, data: res ?? null } : { re: rid, ok: false, error: err };
     if (!["status", "clientlog", "history", "history_game", "profiles", "take_back", "visible"].includes(op) && !/^(lan|club)_/.test(String(op)) && op !== "pm" && op !== "presence") {
@@ -336,6 +348,27 @@ export class Hub {
       } catch (e) { this.platform.log.error("game log action", e); }
     }
     try { await c.send(JSON.stringify(out)); } catch { /* page went away */ }
+  }
+
+  /**
+   * Open a game for a page. A server still connecting (the app just started, or the network came back) gets up to
+   * OPEN_MS to connect before the open is tried again, and the open itself gets OPEN_MS, so the page never waits on
+   * "Loading game…" for ever.
+   */
+  async openGame(a: Adapter, req: Json): Promise<Json> {
+    // i18n: the page shows this
+    const tooLong = `${a.label} didn't send the game — it may have ended, or try again`;
+    try {
+      return await withTimeout(a.act("open", req), OPEN_MS, tooLong);
+    } catch (e) {
+      const st = a.status();
+      if (st.connected || st.elsewhere || errText(e) === tooLong) throw e;
+      // not connected yet: wait for the connection, then try once more
+      const end = Date.now() + OPEN_MS;
+      while (Date.now() < end && !a.status().connected) await sleep(250);
+      if (!a.status().connected) throw new Error(`${a.label} isn't connected yet — try again in a moment`);
+      return await withTimeout(a.act("open", req), OPEN_MS, tooLong);
+    }
   }
 
   async mergedProfiles(): Promise<Json[]> {

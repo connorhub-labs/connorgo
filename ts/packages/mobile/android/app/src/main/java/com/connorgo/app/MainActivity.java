@@ -2,14 +2,19 @@ package com.connorgo.app;
 
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.Window;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebView;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.WebViewListener;
 
 public class MainActivity extends BridgeActivity {
     /** The page's background (--bg in index.html), shown behind the status and navigation bars. */
@@ -20,6 +25,32 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ConnorNetPlugin.class);
         super.onCreate(savedInstanceState);
         keepClearOfSystemBars();
+        recoverFromRendererCrash();
+    }
+
+    /** When the last recovery was (one per activity process), so a renderer that dies straight away again isn't restarted in a tight loop. */
+    private static long lastRecovery = 0;
+
+    /**
+     * The WebView's renderer can die (out of memory, a Chromium crash). Unhandled, Android then kills the whole app
+     * ("Render process's crash wasn't handled by all associated webviews"). Instead, say it's handled and start the
+     * activity again: that destroys the dead WebView (Capacitor does on detach) and loads the page, and with it the
+     * ConnorGo core, in a fresh one. The core reconnects to the servers and reopens games on its own.
+     */
+    private void recoverFromRendererCrash() {
+        if (bridge == null) return;
+        bridge.addWebViewListener(new WebViewListener() {
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                boolean crashed = detail != null && detail.didCrash();
+                android.util.Log.w("ConnorGo", "WebView renderer gone (" + (crashed ? "crashed" : "killed for memory") + "), starting the page again");
+                long now = android.os.SystemClock.elapsedRealtime();
+                long wait = now - lastRecovery < 10000 ? 3000 : 0;      // died again right away: give it a moment
+                lastRecovery = now + wait;
+                new Handler(Looper.getMainLooper()).postDelayed(() -> { if (!isFinishing()) recreate(); }, wait);
+                return true;
+            }
+        });
     }
 
     /**

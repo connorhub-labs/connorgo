@@ -888,7 +888,9 @@ export class IGS implements Adapter {
             const parts = half.split(/\s+/).filter(Boolean);
             if (parts.length < 5) continue;
             const rank = parts[parts.length - 1], name = parts[parts.length - 3], playing = parts[parts.length - 4];
-            on.set(name.toLowerCase(), { online: true, playing: playing !== "--", rank });
+            // the game column is the game's number while they play: contact cards offer Watch with it
+            on.set(name.toLowerCase(), { online: true, playing: playing !== "--", rank,
+                                         ...(/^\d+$/.test(playing) ? { game_id: Number(playing) } : {}) });
           }
         }
         const out: Json = {};

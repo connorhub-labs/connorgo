@@ -9,6 +9,13 @@ import { toSnapshot } from "./sgf";
 import { Deferred, errText, isObj, pyInt, pyStr, pyTitle, same, Signal, sleep, withTimeout, type Json } from "./util";
 
 export const KGS_URL = "https://www.gokgs.com/json/access";
+/** KGS's answers to joining a channel that can't be joined (the JSON protocol's names; any that never come are harmless). */
+const KGS_JOIN_REFUSED = new Set(["JOIN_DENIED", "CHANNEL_NO_SUCH", "CHANNEL_NONEXISTANT", "UNJOIN", "CLOSE", "PRIVATE_KEEP_OUT"]);
+/** How long opening a game may take before the page is told it didn't work. */
+export const KGS_OPEN_MS = 12000;
+// i18n: the page shows these
+const KGS_NO_GAME = "KGS didn't send that game — it may have ended or been adjourned";
+const KGS_NOT_LOADED = "KGS didn't load the game — try again in a moment";
 
 /** Minimal KGS SGF tree: nodes with props, parent links and the active node. */
 export class Tree {
@@ -219,6 +226,13 @@ export class KGS implements Adapter {
   private loginChanged = false;
   /** Stepped aside: the account signed in on another device. */
   elsewhere = false;
+  /** a page opening a game: channel -> waiting for its GAME_JOIN (or a refusal) */
+  private joinWait = new Map<number, Deferred<Json>>();
+  /** our unfinished games in the archive that aren't loaded on KGS (adjourned: a player left), timestamp -> entry */
+  adjourned = new Map<string, Json>();
+  private adjournedAt = 0;
+  /** Resume of an adjourned game: waiting for KGS to load it and send its GAME_JOIN */
+  private loading: { players: string[]; d: Deferred<number> } | null = null;
 
   constructor(private hub: Hub) {}
 
@@ -282,8 +296,15 @@ export class KGS implements Adapter {
       void this.post({ type: "UNJOIN_REQUEST", channelId: m.channelId }).catch(() => {});
     const meName = String(this.user.username).toLowerCase();
     const out: Json[] = [];
+    const unfinished = new Map<string, Json>();
     for (const g of m.games || []) {
-      if (g.inPlay) continue;
+      if (g.inPlay) {
+        // still being played, or adjourned (a player left and KGS put the game away): offered on Home with Resume
+        const pl = g.players || {};
+        const mine = ["white", "black"].some((r) => String((pl[r] || {}).name ?? "").toLowerCase() === meName);
+        if (mine && g.timestamp && (pl.white || {}).name && (pl.black || {}).name) unfinished.set(String(g.timestamp), g);
+        continue;
+      }
       const pl = g.players || {};
       const w = pl.white || {}, b = pl.black || {};
       if (!w.name || !b.name) continue;                 // reviews, demos, rengo
@@ -310,7 +331,17 @@ export class KGS implements Adapter {
                  ranked: g.gameType === "ranked", speed: "", name: g.gameType ?? null, utc: true });
     }
     out.sort((a, b) => (a.ended < b.ended ? 1 : a.ended > b.ended ? -1 : 0));
+    this.adjourned = unfinished;
+    this.adjournedAt = Date.now();
+    this.refreshOverview();
     return out;
+  }
+
+  /** Look in the archive for adjourned games again (at most once a minute; Home asks for its games often). */
+  private refreshAdjourned(force = false) {
+    if (!this.user || (!force && Date.now() - this.adjournedAt < 60000)) return;
+    this.adjournedAt = Date.now();
+    this.history().catch((e) => this.hub.platform.log.info(`KGS adjourned games: ${errText(e)}`));
   }
 
   async profile(): Promise<Json> {
@@ -451,6 +482,12 @@ export class KGS implements Adapter {
     if (cid !== null && this.hub.gamelog.isMine(this.name, cid)) this.hub.gamelog.raw(this.name, cid, "in", { msg: m });
     const ws = this.waiters.get(ty);
     if (ws) { this.waiters.delete(ty); for (const f of ws) f.resolve(m); }
+    if (cid !== null && this.joinWait.has(cid) && KGS_JOIN_REFUSED.has(ty)) {
+      // asked to open a game KGS doesn't have (any more): tell the page instead of leaving it loading
+      this.joinWait.get(cid)!.reject(new Error("That game isn't on KGS any more — it may have ended or been adjourned"));
+      this.joinWait.delete(cid);
+      this.watching.delete(cid);
+    }
     if (this.pendingAccept.has(cid) || ty.startsWith("CHALLENGE") || ["GAME_NOTIFY", "JOIN_COMPLETE", "PRIVATE_KEEP_OUT"].includes(ty))
       this.hub.platform.log.info(`KGS ${ty} ${JSON.stringify(m).slice(0, 700)}`);
     if (ty === "LOGIN_SUCCESS") {
@@ -461,7 +498,23 @@ export class KGS implements Adapter {
       if (rooms.length) await this.post({ type: "ROOM_NAMES_REQUEST", rooms });
       await this.post({ type: "GLOBAL_LIST_JOIN_REQUEST", list: "ACTIVES" });
       await this.post({ type: "GLOBAL_LIST_JOIN_REQUEST", list: "CHALLENGES" });
+      // signed in again after the connection dropped: a new KGS session starts in no game, so join again every game
+      // that was open or ours (their GAME_JOIN redraws the board); until then KGS takes moves but never confirms them
+      for (const ch of [...this.watching]) {
+        if (this.rejoining.has(ch)) continue;
+        this.rejoining.add(ch);
+        this.hub.platform.log.info(`KGS rejoining game ${ch} after signing in again`);
+        await this.post({ type: "JOIN_REQUEST", channelId: ch });
+      }
       await this.hub.broadcast(this.hub.status());
+    } else if (ty === "GAME_NOTIFY") {
+      // KGS says we're in a game we haven't joined (on signing in, or when an adjourned game is loaded again): join it
+      const ch = (isObj(m.game) ? m.game.channelId : null) ?? cid;
+      if (typeof ch === "number" && !this.games.has(ch) && !this.rejoining.has(ch)) {
+        this.rejoining.add(ch);
+        this.watching.add(ch);
+        await this.post({ type: "JOIN_REQUEST", channelId: ch });
+      }
     } else if (ty === "LOGIN_FAILED_NO_SUCH_USER" || ty === "LOGIN_FAILED_BAD_PASSWORD") {
       this.error = "KGS login failed: " + (ty.includes("USER") ? "no such user" : "wrong password");
       this.user = null;
@@ -525,6 +578,18 @@ export class KGS implements Adapter {
       Object.assign(g.summary, { players: gs.players || {}, gameType: gs.gameType ?? null });
       if (this.actives.has(cid)) Object.assign(g.summary, this.actives.get(cid));
       this.updateState(g, m);
+      this.rejoining.delete(cid);
+      this.joinWait.get(cid)?.resolve(cid);
+      this.joinWait.delete(cid);
+      const names = ["black", "white"].map((r) => String(((g.summary.players || {})[r] || {}).name ?? "")).filter(Boolean);
+      if (this.loading && this.meRole(g.summary.players) && this.loading.players.every((p) => names.includes(p))) {
+        this.watching.add(cid);
+        this.loading.d.resolve(cid);
+      }
+      for (const [ts, a] of this.adjourned) {        // loaded again: it's a live game on Home now
+        const pl = a.players || {};
+        if (names.includes(String((pl.black || {}).name)) && names.includes(String((pl.white || {}).name))) this.adjourned.delete(ts);
+      }
       await this.gameChanged(cid);
       this.refreshOverview();
     } else if (ty === "GAME_UNDO_REQUEST" && this.games.has(cid)) {
@@ -563,10 +628,15 @@ export class KGS implements Adapter {
       this.refreshOverview();
     } else if (ty === "GAME_STATE" && this.games.has(cid)) {
       const g = this.games.get(cid)!;
-      const oldPhase = this.phase(g);
+      const oldPhase = this.phase(g), oldDone = g.state.doneId;
       this.updateState(g, m);
       if (this.phase(g) !== oldPhase) await this.gameChanged(cid);
-      else await this.hub.broadcast({ ev: "clock", server: this.name, game_id: cid, clock: this.clock(cid) });
+      else {
+        await this.hub.broadcast({ ev: "clock", server: this.name, game_id: cid, clock: this.clock(cid) });
+        // the dead-stone marks moved on (anyone's change, our own included): Accept must approve these, not the old ones
+        if (g.state.doneId !== oldDone)
+          await this.hub.broadcast({ ev: "marks", server: this.name, game_id: cid, done_id: g.state.doneId ?? 0, removed: this.dead(cid) });
+      }
       this.refreshOverview();
     } else if (ty === "GAME_OVER" && this.games.has(cid)) {
       const g = this.games.get(cid)!;
@@ -762,6 +832,7 @@ export class KGS implements Adapter {
     if (!Object.keys(cl).length) return { to_move: this.toMove(g), black: null, white: null, elapsed: 0 };
     return { to_move: this.toMove(g), black: side(cl.black), white: side(cl.white), elapsed: 0,
              paused: Boolean(g.state.paused || g.state.adjourned),
+             ...(g.state.adjourned ? { adjourned: true } : {}),
              last_move: Object.values<Json>(cl).some((c) => c.running) ? 1 : null };
   }
 
@@ -787,7 +858,9 @@ export class KGS implements Adapter {
       outcome = `${Math.abs(score)} points`;
     } else if (typeof score === "string" && score.includes("+")) {
       winner = score.startsWith("B") ? "black" : "white";
-      outcome = score.slice(score.indexOf("+") + 1).toLowerCase();
+      // the same words as the archive and the other servers ("Resignation"), not KGS's code ("resign")
+      const code = score.slice(score.indexOf("+") + 1);
+      outcome = ({ RESIGN: "Resignation", TIME: "Time", FORFEIT: "Forfeit" } as Json)[code.toUpperCase()] ?? code.toLowerCase();
     }
     return {
       server: this.name, id: cid, name: g.summary.name ?? null,
@@ -821,6 +894,19 @@ export class KGS implements Adapter {
                    opponent: opp.name ?? null, opponent_rank: opp.rank ?? "", color: me,
                    my_turn: ph === "play" && this.toMove(g) === me, phase: ph,
                    speed: g.summary.gameType ?? null, moves: this.moves(cid).length });
+    }
+    // adjourned games KGS has put away: on Home with Resume (resuming loads them again)
+    const meName = String(this.user?.username ?? "").toLowerCase();
+    const loaded = new Set(games.map((g) => String(g.opponent ?? "").toLowerCase()));
+    for (const [ts, a] of this.adjourned) {
+      const pl = a.players || {};
+      // the archive still lists a game that's being played (or one we're in again): that one's already on Home
+      if (loaded.has(String((pl.black || {}).name ?? "").toLowerCase()) || loaded.has(String((pl.white || {}).name ?? "").toLowerCase())) continue;
+      const me = String((pl.black || {}).name ?? "").toLowerCase() === meName ? "black" : "white";
+      const opp = pl[me === "black" ? "white" : "black"] || {};
+      games.push({ server: this.name, id: `adjourned:${ts}`, timestamp: ts, name: null, size: `${a.size ?? 19}x${a.size ?? 19}`,
+                   opponent: opp.name ?? null, opponent_rank: opp.rank ?? "", color: me, my_turn: false, phase: "adjourned",
+                   adjourned: true, speed: a.gameType ?? null, moves: a.moveNum ?? null });
     }
     if (!same(games, this.overview)) {
       this.overview = games;
@@ -889,6 +975,18 @@ export class KGS implements Adapter {
     return p;
   }
 
+  /** A move needs the game joined in this KGS session (KGS takes moves for a game we're not in, but never confirms
+   *  them): after a reconnect that hasn't finished joining, ask for the game again and say so instead. */
+  private async joined(gid: number) {
+    if (this.games.has(gid)) return;
+    this.watching.add(gid);
+    if (!this.rejoining.has(gid)) {
+      this.rejoining.add(gid);
+      await this.post({ type: "JOIN_REQUEST", channelId: gid });
+    }
+    throw new Error("Getting the game back from KGS after the reconnect — try again in a moment");
+  }
+
   // ---------- actions ----------
   async act(op: string, m: Json): Promise<Json> {
     if (!this.connected) throw new Error(this.error || "KGS is not connected");
@@ -898,6 +996,42 @@ export class KGS implements Adapter {
         const gid = pyInt(gidRaw);
         this.watching.add(gid);
         if (this.games.has(gid)) return this.norm(gid);
+        // wait for the game itself, so a game that's gone gives a clear answer instead of "Loading game…" for ever
+        let d = this.joinWait.get(gid);
+        if (!d) { d = new Deferred<Json>(); this.joinWait.set(gid, d); }
+        try {
+          await this.post({ type: "JOIN_REQUEST", channelId: gid });
+          await withTimeout(d.promise, KGS_OPEN_MS, KGS_NO_GAME);
+        } catch (e) {
+          if (!this.games.has(gid)) this.watching.delete(gid);
+          throw e;
+        } finally {
+          if (this.joinWait.get(gid) === d) this.joinWait.delete(gid);
+        }
+        return this.games.has(gid) ? this.norm(gid) : null;
+      }
+      case "resume": {
+        // an adjourned game: from Home (its archive timestamp) KGS loads it again; from the game view, join it again
+        const ts = m.timestamp !== undefined && m.timestamp !== null ? String(m.timestamp) : null;
+        if (ts) {
+          const a = this.adjourned.get(ts);
+          if (!a) throw new Error("That game isn't waiting to be resumed any more");
+          if (this.loading && !this.loading.d.done) throw new Error("Already resuming a game — wait a moment");
+          if (!this.roomId) throw new Error("not in a KGS room yet, try again in a moment");
+          const pl = a.players || {};
+          const ld = { players: [String((pl.black || {}).name), String((pl.white || {}).name)], d: new Deferred<number>() };
+          this.loading = ld;
+          try {
+            await this.post({ type: "LOAD_GAME", timestamp: a.timestamp, channelId: this.roomId, private: Boolean(a.private) });
+            const ch = await withTimeout(ld.d.promise, KGS_OPEN_MS, KGS_NOT_LOADED);
+            return { game_id: ch };
+          } finally {
+            if (this.loading === ld) this.loading = null;
+          }
+        }
+        const gid = pyInt(gidRaw);
+        this.watching.add(gid);
+        this.rejoining.add(gid);
         await this.post({ type: "JOIN_REQUEST", channelId: gid });
         return null;
       }
@@ -912,9 +1046,11 @@ export class KGS implements Adapter {
         return null;
       }
       case "move":
+        await this.joined(pyInt(gidRaw));
         await this.post({ type: "GAME_MOVE", channelId: pyInt(gidRaw), loc: { x: pyInt(m.x), y: pyInt(m.y) } });
         return null;
       case "pass":
+        await this.joined(pyInt(gidRaw));
         await this.post({ type: "GAME_MOVE", channelId: pyInt(gidRaw), loc: "PASS" });
         return null;
       case "resign":
@@ -998,6 +1134,7 @@ export class KGS implements Adapter {
       case "reject_score":
         throw new Error("On KGS, tap stones to change which are dead, then Accept");
       case "games":
+        this.refreshAdjourned();
         this.refreshOverview();
         return this.overview;
       case "seeks":

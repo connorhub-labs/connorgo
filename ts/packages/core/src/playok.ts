@@ -169,6 +169,8 @@ export class PlayOK implements Adapter {
   prefs: string | null = null;
   private opened: ((t: number) => void)[] = [];
   private kicked = false;
+  /** watching as a guest and another device at home took the shared guest name: waiting until this device watches again */
+  parked = false;
   private kick = new Signal();
   private stopped = false;
   private ping: ReturnType<typeof setInterval> | null = null;
@@ -179,11 +181,19 @@ export class PlayOK implements Adapter {
     const st: Json = { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user),
                        note: this.connected && !this.user ? "watching as a guest — save a PlayOK login to play" : undefined };
     if (this.elsewhere) st.elsewhere = true;
+    if (this.parked) st.note = "paused while another device at home watches PlayOK — opening it here connects again";
     return st;
   }
 
   /** This device is being used: connect again, and the other device steps aside. */
   async takeBack() { this.elsewhere = false; this.kick.set(); }
+
+  /** Parked as a guest: connect again now that this device watches PlayOK, and wait (a little) for it. */
+  private async unpark() {
+    if (!this.parked) return;
+    this.kick.set();
+    for (let i = 0; i < 40 && !this.connected && !this.stopped; i++) await sleep(250);
+  }
 
   async start() { this.stopped = false; void this.run(); }
   async stop() { this.stopped = true; this.ws?.close(); if (this.ping) clearInterval(this.ping); this.kick.set(); }
@@ -206,8 +216,21 @@ export class PlayOK implements Adapter {
       this.ws = null;
       if (this.stopped) break;
       this.kick.clear();
+      if (this.kicked && !this.user) {
+        // as a guest: another device at home is watching PlayOK under the same guest name. Nothing of the person's is
+        // in use elsewhere, so no "in use on another device" card: wait quietly, and connect again when this device
+        // watches PlayOK (the watch list or a table opened here) or a login is saved
+        this.kicked = false;
+        this.parked = true;
+        this.error = null;
+        await this.hub.broadcast(this.hub.status());
+        while (!this.stopped && !(await this.kick.wait(3600000))) { /* keep waiting */ }
+        this.parked = false;
+        wait = 5;
+        continue;
+      }
       if (this.kicked) {
-        // another device on this internet connection is watching PlayOK: wait until this one is used again
+        // another device is signed in with this account: wait until this one is used again
         this.kicked = false;
         this.elsewhere = true;
         this.error = "Watching PlayOK on another device (PlayOK gives every device at home the same guest name)";
@@ -732,6 +755,7 @@ export class PlayOK implements Adapter {
       if (this.elsewhere) throw new Error("PlayOK is in use on another device: tap Use it here");
       return await this.playActs(op, m);
     }
+    if (op === "watchlist" || op === "open") await this.unpark();
     switch (op) {
       case "watchlist": return this.watchlist(m);
       case "games": this.refreshOverview(); return this.overview;

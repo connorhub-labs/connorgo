@@ -564,6 +564,14 @@ public class ConnorNetPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Take back a "your move" notification (the game was opened, the move was made, or the game ended). */
+    @PluginMethod
+    public void cancelNotify(PluginCall call) {
+        android.app.NotificationManager nm = (android.app.NotificationManager) getContext().getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.cancel("turn", call.getInt("id", 1));
+        call.resolve();
+    }
+
     @PluginMethod
     public void keepAlive(PluginCall call) {
         Intent i = new Intent(getContext(), KeepAliveService.class);

@@ -581,7 +581,9 @@ class KGS:
             outcome = f"{abs(score)} points"
         elif isinstance(score, str) and "+" in score:
             winner = "black" if score.startswith("B") else "white"
-            outcome = score.split("+", 1)[1].lower()
+            # the same words as the archive and the other servers ("Resignation"), not KGS's code ("resign")
+            code = score.split("+", 1)[1]
+            outcome = {"RESIGN": "Resignation", "TIME": "Time", "FORFEIT": "Forfeit"}.get(code.upper(), code.lower())
         return {
             "server": self.name, "id": cid, "name": g["summary"].get("name"),
             "width": size, "height": size, "black": pl("black"), "white": pl("white"),

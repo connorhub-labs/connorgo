@@ -75,6 +75,12 @@ export class OGS implements Adapter {
   private onlineIds = new Map<number, boolean>();
   private idOf = new Map<string, number>();
   private infoOf = new Map<string, Json>();
+  /** Players' current OGS ranking (player id -> ranking), the one source every rank shown comes from. Gamedata carries
+   *  the ranking at the start of the game, which can be several kyu out of date by now. */
+  private rankById = new Map<number, number>();
+  private rankAsked = new Map<number, number>();
+  /** the overview's active games as OGS sent them, to show again when a current rank comes in */
+  private ovRaw: Json[] = [];
   /** automatch search: its uuid and settings, while searching */
   automatch: Json | null = null;
   private reqId = 0;
@@ -143,6 +149,7 @@ export class OGS implements Adapter {
     if ((cred || tok) && u.id && !u.anonymous) {
       this.jwt = cfg.user_jwt || "";
       this.user = { id: u.id, username: u.username, ranking: u.ranking };
+      this.learnRank(u.id, u.ranking);
       if (tok && !this.jwt) this.error = "signed in with OGS OAuth, but OGS sent no live-game token — playing may not work";
     } else if (tok) {
       this.error = "OGS didn't accept the saved OAuth sign-in — connect again from Me > Logins";
@@ -297,6 +304,7 @@ export class OGS implements Adapter {
   async profile(): Promise<Json> {
     const d = await this.rest("GET", `/api/v1/players/${this.user.id}/`);
     const ov = (d.ratings || {}).overall || {};
+    this.learnRank(this.user.id, d.ranking);
     const out: Json = { username: d.username || this.user.username, rank: rankStr(d.ranking),
                         url: `${this.base}/player/${this.user.id}`, extra: [] };
     if (ov.rating) out.rating = `${Math.round(ov.rating)} ± ${Math.round(ov.deviation || 0)}`;
@@ -412,6 +420,7 @@ export class OGS implements Adapter {
         if (old?.clock && !data.clock) data.clock = old.clock;
         this.games.set(gid, data);
         await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+        void this.askRanks([(data?.players?.black || {}).id, (data?.players?.white || {}).id]);
       } else if (kind === "reset-chats") {
         this.ex(gid).chat = [];
       } else if (kind === "chat") {
@@ -462,9 +471,21 @@ export class OGS implements Adapter {
         g.phase = data;
         await this.hub.broadcast({ ev: "phase", server: this.name, game_id: gid, phase: data });
       } else if (kind === "removed_stones") {
+        // every update counts, our own echo included, so Accept always sends the marks OGS has now
         if (isObj(data) && "all_removed" in data) {
           g.removed = data.all_removed;
           await this.hub.broadcast({ ev: "removed", server: this.name, game_id: gid, removed: decList(data.all_removed) });
+        } else if (isObj(data) && typeof data.stones === "string" && typeof data.removed === "boolean") {
+          // only the change: apply it to the marks we have
+          const cur = new Set<string>();
+          const was: string = g.removed || "";
+          for (let i = 0; i + 1 < was.length; i += 2) cur.add(was.slice(i, i + 2));
+          for (let i = 0; i + 1 < data.stones.length; i += 2) {
+            const pt = data.stones.slice(i, i + 2);
+            if (data.removed) cur.add(pt); else cur.delete(pt);
+          }
+          g.removed = [...cur].join("");
+          await this.hub.broadcast({ ev: "removed", server: this.name, game_id: gid, removed: decList(g.removed) });
         }
       } else if (kind === "error") {
         await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid,
@@ -499,7 +520,7 @@ export class OGS implements Adapter {
     const players = g.players || {};
     const pl = (color: string) => {
       const p = players[color] || {};
-      return { id: p.id ?? null, name: p.username ?? null, rank: rankStr(p.ranking || p.rank) };
+      return { id: p.id ?? null, name: p.username ?? null, rank: this.rankOf(p) };
     };
     const init = g.initial_state || {};
     const tcp = g.time_control || {};
@@ -552,6 +573,42 @@ export class OGS implements Adapter {
     return (g.moves || []).length < 2 + extra;
   }
 
+  /** Note a player's current ranking (from their player record, our sign-in, or a player search). */
+  private learnRank(id: Json, ranking: Json): boolean {
+    const n = typeof ranking === "number" ? ranking : Number(ranking);
+    if (id === null || id === undefined || ranking === null || ranking === undefined || !Number.isFinite(n)) return false;
+    const was = this.rankById.get(Number(id));
+    this.rankById.set(Number(id), n);
+    if (this.user && Number(this.user.id) === Number(id)) this.user.ranking = n;
+    return was === undefined ? true : rankStr(was) !== rankStr(n);
+  }
+
+  /** A player's rank as shown everywhere: their current ranking when known, else what the game or list carries. */
+  rankOf(p: Json): string {
+    p = p || {};
+    const cur = p.id !== undefined && p.id !== null ? this.rankById.get(Number(p.id)) : undefined;
+    return rankStr(cur ?? (p.ranking || p.rank));
+  }
+
+  /** Fetch the current ranking of players we haven't asked about lately, then show games and Home again with it. */
+  private async askRanks(ids: Json[]): Promise<void> {
+    const now = Date.now();
+    const want = [...new Set(ids.filter((i) => typeof i === "number" && i > 0))]
+      .filter((i) => now - (this.rankAsked.get(i) ?? 0) > 1800000).slice(0, 10);
+    if (!want.length || !this.session) return;
+    for (const i of want) this.rankAsked.set(i, now);
+    let changed = false;
+    for (const i of want) {
+      try {
+        const d = await this.rest("GET", `/api/v1/players/${i}/`);
+        if (isObj(d) && this.learnRank(i, d.ranking)) changed = true;
+      } catch (e) { this.hub.platform.log.info(`OGS player ${i} rank: ${errText(e)}`); }
+    }
+    if (!changed) return;
+    for (const gid of this.watching) if (this.games.has(gid)) await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+    if (this.ovRaw.length) await this.showOverview();
+  }
+
   /** A player's id from their name. */
   async playerId(name: string): Promise<number> {
     const known = this.idOf.get(name.toLowerCase()); if (known) return known;
@@ -559,6 +616,7 @@ export class OGS implements Adapter {
     const hit = (r.results || []).find((p: Json) => String(p.username).toLowerCase() === name.toLowerCase());
     if (!hit) throw new Error(`There's no OGS player called ${name}`);
     this.idOf.set(name.toLowerCase(), Number(hit.id));
+    this.learnRank(hit.id, hit.ranking);
     const ov = hit.ratings?.overall || {};
     this.infoOf.set(name.toLowerCase(), { rank: hit.ranking != null ? rankStr(hit.ranking) : null, rating: ov.rating ?? null, deviation: ov.deviation ?? null });
     return hit.id;
@@ -600,8 +658,16 @@ export class OGS implements Adapter {
       this.hub.platform.log.warn(`overview: ${errText(e)}`);
       return;
     }
+    this.ovRaw = ov.active_games || [];
+    await this.showOverview();
+    const ids: Json[] = [];
+    for (const e of this.ovRaw) for (const c of ["black", "white"]) ids.push(((e.json || {}).players || {})[c]?.id);
+    void this.askRanks(ids);
+  }
+
+  private async showOverview(): Promise<void> {
     const games: Json[] = [];
-    for (const e of ov.active_games || []) {
+    for (const e of this.ovRaw) {
       const gid = e.id, j = e.json || {};
       if (gid && Object.keys(j).length) games.push(this.summary(gid, e, j));   // full state arrives via game/connect
     }
@@ -621,7 +687,7 @@ export class OGS implements Adapter {
     const opp = players[meColor === "black" ? "white" : "black"] || {};
     return { server: this.name, id: gid, name: e.name || j.game_name || null,
              size: `${j.width}x${j.height}`, opponent: opp.username ?? null,
-             opponent_rank: rankStr(opp.ranking || opp.rank), color: meColor, my_turn: myTurn, phase: j.phase ?? null,
+             opponent_rank: this.rankOf(opp), color: meColor, my_turn: myTurn, phase: j.phase ?? null,
              speed: (j.time_control || {}).speed ?? null, moves: (j.moves || []).length };
   }
 
@@ -689,6 +755,18 @@ export class OGS implements Adapter {
         }
         const out: Json = {};
         for (const n of names) { const i = ids[n]; out[n] = { online: i == null ? null : this.onlineIds.has(i) ? this.onlineIds.get(i) : null, exists: i != null, ...(this.infoOf.get(n.toLowerCase()) || {}) }; }
+        // online and in a live game: its id, so the contact card can offer Watch
+        await Promise.all(names.filter((n: string) => out[n].online && ids[n] != null).slice(0, 10).map(async (n: string) => {
+          try {
+            const r = await this.rest("GET", `/api/v1/players/${ids[n]}/games/?ended__isnull=true&ordering=-id&page_size=10`);
+            const live = (r.results || []).find((g: Json) => {
+              const tc: Json = isObj(g.time_control_parameters) ? g.time_control_parameters : parseJson(String(g.time_control_parameters || "{}"));
+              const s = isObj(tc) ? tc.speed : null;
+              return s && s !== "correspondence";
+            });
+            if (live?.id) { out[n].playing = true; out[n].game_id = live.id; }
+          } catch { /* no game to offer then */ }
+        }));
         return out;
       }
       case "pm": {
