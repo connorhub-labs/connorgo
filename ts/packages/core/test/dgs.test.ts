@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { DGS, dgsComments, dgsError, parseSgf, rk, dgsRank, untable, parseAllGames, pickStats } from "../src/dgs";
+import { DGS, dgsComments, dgsError, dgsFormResult, dgsGameForm, parseSgf, rk, dgsRank, untable, parseAllGames, pickStats } from "../src/dgs";
 import { fakePlatform, fakeClient, until } from "./fake";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "dgs.json"), "utf8"));
@@ -100,11 +100,88 @@ test("DGS signs in, lists your games, opens one and plays a move", async () => {
     assert.deepEqual(state.moved, ["ee"]);
     const g = page.got.filter((m) => m.ev === "game").pop();
     assert.deepEqual(g.game.moves.at(-1), [4, 4]);
-    await hub.handle(page, { id: 3, op: "create_seek", server: "dgs" });
-    assert.match(page.got.find((m) => m.re === 3).error, /doesn't let apps post new game offers/);
   } finally {
     await dgs.stop();
   }
+});
+
+test("DGS offer and invitation forms, and DGS's answers to them, match Python", () => {
+  for (const [m, inv, want] of fx.game_form) assert.deepEqual(dgsGameForm(m, inv), want);
+  for (const [m, inv, want] of fx.game_form_bad) assert.throws(() => dgsGameForm(m, inv), (e: any) => e.message === want, String(want));
+  for (const [s, u, t, want] of fx.form_result) assert.deepEqual(dgsFormResult({ status: s, url: u, text: t }), want, u);
+});
+
+/** A DGS that takes new_game.php / message.php posts: what was posted, and what it answers. */
+function dgsForms(st: { posts: { path: string; body: URLSearchParams; cookie: string }[]; offers: number[]; reply?: (path: string) => any; logins: number }) {
+  return fakePlatform([
+    (r) => {
+      if (!r.url.includes("login.php")) return undefined;
+      st.logins++;
+      return { setCookies: [`cookie_handle=chris; path=/`, `cookie_sessioncode=s${st.logins}; path=/`], text: "#OK" };
+    },
+    (r) => {
+      if (r.method !== "POST") return undefined;
+      const path = new URL(r.url).pathname.slice(1);
+      st.posts.push({ path, body: new URLSearchParams(r.body || ""), cookie: r.headers?.Cookie || "" });
+      const own = st.reply?.(path);
+      if (own) return own;
+      if (path === "new_game.php") { st.offers.push(900 + st.offers.length); return { url: "https://www.dragongoserver.net/waiting_room.php?good=2&sysmsg=Game+added!", text: "<html></html>" }; }
+      return { url: "https://www.dragongoserver.net/status.php?sysmsg=Message+sent!", text: "<html></html>" };
+    },
+    (r) => {
+      if (!r.url.includes("quick_do.php")) return undefined;
+      const q = new URL(r.url).searchParams;
+      if (q.get("obj") === "wroom" && q.get("cmd") === "list" && q.get("filter_suitable") === "2")
+        return { text: JSON.stringify({ list_header: ["id", "size", "time_limit", "comment"], list_result: st.offers.map((id) => [id, 19, "F: 30d + 1d", "hi"]) }) };
+      if (q.get("obj") === "wroom" && q.get("cmd") === "list") return { text: JSON.stringify({ list_result: [] }) };
+      return { text: JSON.stringify({ error: "unknown", error_msg: "not in this test" }) };
+    },
+  ]);
+}
+
+test("DGS: post a waiting-room offer, send an invitation, and say plainly why DGS refused one", async () => {
+  const st = { posts: [] as { path: string; body: URLSearchParams; cookie: string }[], offers: [900], logins: 0, reply: undefined as any };
+  const f = dgsForms(st);
+  f.files.set("logins/dgs.cred", "chris\npw\n");
+  const dgs = new DGS(new Hub(f.platform));
+  assert.equal(await dgs.login(), true);
+  // an offer: the new_game.php form, with the session's cookies, and the new waiting-room id back
+  const r = await dgs.act("create_seek", { size: 13, main_days: 10, byo_type: "japanese", byo_days: 1, byo_periods: 5, color: "white",
+                                            handicap_type: "manual", handicap: 0, komi: 0.5, rated: true, comment: "be kind" });
+  assert.deepEqual(r, { seek_id: 901 });
+  const p = st.posts[0];
+  assert.equal(p.path, "new_game.php");
+  assert.match(p.cookie, /cookie_handle=chris/); assert.match(p.cookie, /cookie_sessioncode=s1/);
+  for (const [k, v] of [["add_game", "Add Game"], ["nrGames", "1"], ["size", "13"], ["color_m", "white"], ["komi_m", "0.5"], ["byoyomitype", "JAP"],
+                        ["byoperiods_jap", "5"], ["rated", "Y"], ["comment", "be kind"], ["timevalue", "10"], ["timeunit", "days"]] as const)
+    assert.equal(p.body.get(k), v, k);
+  assert.equal(p.body.get("passwd"), null);                       // the password only ever goes to login.php
+  // our offers show with Cancel
+  const seeks = await dgs.act("seeks", {});
+  assert.deepEqual(seeks.map((s: any) => [s.id, s.mine, s.can, s.user]), [[901, true, false, "chris"], [900, true, false, "chris"]]);
+  // an invitation: the message.php form
+  assert.deepEqual(await dgs.act("create_seek", { opponent: "Bob", size: 19, color: "black", handicap_type: "conventional", rated: false }), {});
+  const inv = st.posts[1];
+  assert.equal(inv.path, "message.php");
+  for (const [k, v] of [["mode", "Invite"], ["type", "INVITATION"], ["to", "Bob"], ["cat_htype", "conv"], ["color_m", "black"], ["send_message", "Send Invitation"]] as const)
+    assert.equal(inv.body.get(k), v, k);
+  assert.equal(inv.body.get("rated"), null);
+  assert.equal(inv.body.get("add_game"), null);
+  await assert.rejects(dgs.act("create_seek", { opponent: "CHRIS" }), /can't invite yourself/);
+  assert.equal(st.posts.length, 2);                               // checked before anything was sent
+  // DGS's own refusals in words
+  st.reply = (path: string) => path === "message.php" ? { text: '<form></form><br>\n<table><tr><td colspan="1"><span class="ErrorMsg">There are some errors:<br>\n</span>\n<ul><li><span class="TWarning">Unknown message receiver [nobody]</span>\n</ul>\n</td></tr></table>' }
+                                                     : { url: "https://www.dragongoserver.net/error.php?err=max_games&debugmsg=x", text: "" };
+  await assert.rejects(dgs.act("create_seek", { opponent: "nobody" }), (e: any) => e.message === "DGS: Unknown message receiver [nobody]");
+  await assert.rejects(dgs.act("create_seek", {}), /as many games as DGS allows/);
+  await assert.rejects(dgs.act("create_seek", { size: 30 }), /5×5 to 25×25/);
+  // the session ran out: sign in again and send it once more
+  let first = true;
+  st.reply = () => { if (!first) return undefined; first = false; return { url: "https://www.dragongoserver.net/error.php?err=login_if_not_logged_in&page=new_game.php", text: "" }; };
+  const n = st.posts.length, logins = st.logins;
+  assert.deepEqual(await dgs.act("create_seek", {}), { seek_id: 902 });
+  assert.equal(st.posts.length, n + 2); assert.equal(st.logins, logins + 1);
+  assert.match(st.posts.at(-1)!.cookie, new RegExp(`cookie_sessioncode=s${logins + 1}`));
 });
 
 test("a wrong DGS password is reported", async () => {

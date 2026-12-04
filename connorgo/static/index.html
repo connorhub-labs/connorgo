@@ -1150,6 +1150,47 @@ function formVals(prefix){
   if($("#"+prefix+"choose")) v.auto_accept=!chk("choose");
   return v;
 }
+/* DGS game settings, for a waiting-room offer (offer=true: comment, double game and an optional invitee) or an invitation */
+function dgsFormHTML(p,offer){
+  const opt=(v,l,sel)=>`<option value="${v}"${sel?" selected":""}>${l}</option>`;
+  return `<div class="grid2">
+    <label class="f">Board<select id="${p}size">${[...Array(21)].map((_,i)=>i+5).map(n=>opt(n,`${n}×${n}`,n===19)).join("")}</select></label>
+    <label class="f">You play<select id="${p}color">${opt("nigiri","Nigiri (random)",1)}${opt("black","Black")}${opt("white","White")}${offer?opt("double","Two games, one of each colour"):""}</select></label>
+    <label class="f">Main time (days)<input id="${p}main" type="number" min="1" max="90" value="30"></label>
+    <label class="f">After the main time<select id="${p}byo">${opt("fischer","Days added per move",1)}${opt("japanese","Japanese byo-yomi")}${opt("canadian","Canadian byo-yomi")}</select></label>
+    <label class="f"><span id="${p}byol">Days added per move</span><input id="${p}byod" type="number" min="0" max="30" value="1"></label>
+    <label class="f" id="${p}perw" hidden><span id="${p}perl">Periods</span><input id="${p}per" type="number" min="1" max="200" value="10"></label>
+    <label class="f">Handicap<select id="${p}htype">${opt("manual","Even, or set below",1)}${opt("conventional","Conventional (by rank)")}${opt("proper","Proper (by rank)")}</select></label>
+    <label class="f">Rules<select id="${p}rules">${opt("japanese","Japanese",1)}${opt("chinese","Chinese")}</select></label>
+    <label class="f" id="${p}hcw">Handicap stones<select id="${p}hc">${[0,2,3,4,5,6,7,8,9].map(n=>opt(n,n?`${n} stones`:"None",!n)).join("")}</select></label>
+    <label class="f" id="${p}komiw">Komi<input id="${p}komi" type="number" step="0.5" min="-200" max="200" value="6.5"></label></div>
+    <div class="sub" id="${p}hnote" hidden>DGS works out the handicap and komi from both ranks; you both need a DGS rating.</div>
+    ${offer?`<label class="f">Comment, or message with an invitation (optional)<input id="${p}comment" maxlength="40"></label>
+    <label class="f">Invite a player (optional)<input id="${p}opp" placeholder="their DGS name" autocomplete="off" autocapitalize="off"></label>`:`<label class="f">Message (optional)<input id="${p}msg" maxlength="200"></label>`}
+    <label class="f" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="${p}rated" style="width:auto"> Rated</label>`;
+}
+/** Wire the show/hide of a DGS settings form after it's on screen. */
+function dgsFormWire(p){
+  const byo=$("#"+p+"byo"), ht=$("#"+p+"htype");
+  const sync=()=>{ const t=byo.value; $("#"+p+"perw").hidden=t==="fischer";
+    $("#"+p+"byol").textContent=t==="fischer"?"Days added per move":t==="japanese"?"Days per period":"Days per block of stones";
+    $("#"+p+"perl").textContent=t==="canadian"?"Stones per block":"Periods";
+    if(t==="canadian"&&$("#"+p+"per").value==="10") $("#"+p+"per").value="15";
+    const man=ht.value==="manual"; $("#"+p+"hcw").hidden=!man; $("#"+p+"komiw").hidden=!man; $("#"+p+"hnote").hidden=man; };
+  byo.onchange=sync; ht.onchange=sync; sync();
+}
+function dgsFormVals(p){
+  const val=id=>{ const e=$("#"+p+id); return e?e.value.trim():""; };
+  const v={size:+val("size"),color:val("color"),main_days:+val("main"),byo_type:val("byo"),byo_days:+(val("byod")||0),
+    handicap_type:val("htype"),rules:val("rules"),rated:!!$("#"+p+"rated").checked};
+  if(v.byo_type!=="fischer") v.byo_periods=+val("per");
+  if(v.handicap_type==="manual"){ v.handicap=+val("hc"); v.komi=val("komi")===""?6.5:+val("komi"); }
+  if(!Number.isInteger(v.main_days)||v.main_days<1||v.main_days>90){ toast("Main time on DGS is 1 to 90 days","bad",4000); return null; }
+  if(val("comment")) v.comment=val("comment");
+  if(val("opp")) v.opponent=val("opp");
+  if(val("msg")) v.message=val("msg");
+  return v;
+}
 let playFilter={size:"all",speed:"all"};
 let igsFilter={near:false,looking:false,active:false,ranked:false};
 try{ Object.assign(igsFilter, JSON.parse(localStorage.getItem("cg_igsf")||"{}")); }catch(e){}
@@ -1223,7 +1264,8 @@ function renderPlay(){
   else if(k==="igs") top=`<div class="card"><b>Play on IGS</b><div class="sub" style="margin-bottom:8px">IGS has no open-game board. Either challenge someone below (players marked “looking for a game” are listed first), or tap <b>Put me up for a game</b> to show a ! by your name so others challenge you — their requests appear at the top. Choose the game settings first; they're used for challenges you send. When your ranks differ, IGS gives Black to the weaker player whatever colour you pick.</div>${formHTML("s_")}
       <div class="actions"><button class="b pri" id="post">Put me up for a game</button></div></div>`;
   else if(k==="tygem") top=`<div class="card"><b>Play people on Tygem</b><div class="sub" style="margin-bottom:8px">Pick the settings, then tap <b>Challenge</b> next to a player. Challenges from others show at the top for only a few seconds — Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.</div>${formHTML("s_")}</div>`;
-  else top=`<div class="card"><b>DGS waiting room</b><div class="sub">Turn-based game offers. Tap Join to start one. (New offers can only be posted on dragongoserver.net.)</div></div>`;
+  else top=`<div class="card"><b>Post an offer on DGS</b><div class="sub" style="margin-bottom:8px">Turn-based: days per move. Anyone on DGS can join your offer from the waiting room, or name a player to send them an invitation instead.</div>${dgsFormHTML("dg_",true)}
+      <div class="actions"><button class="b pri" id="dgpost">Post offer</button></div></div>`;
   el.innerHTML=activeCard()+srvNote(k,true)+(k==="ogs"?eventsCard():"")+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
       ${k==="igs"||k==="tygem"?igsFilterHTML():""}<div class="row" style="gap:8px;margin-bottom:8px${k==="igs"||k==="tygem"?";display:none":""}"><select id="fs"><option value="all">All sizes</option>${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select>
       ${k==="ogs"||k==="kgs"?`<select id="fsp"><option value="all">All speeds</option><option value="live">Live</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="correspondence">Correspondence</option></select>`:""}
@@ -1236,6 +1278,12 @@ function renderPlay(){
           return submit(k==="igs"?"Marking you as looking":v.opponent?"Sending invitation":"Posting game","create_seek",v,
             k==="igs"?"You're up ✓ — challenges will show at the top":v.opponent?`Invitation sent ✓ — the game starts when ${v.opponent} accepts`:"Game posted ✓ — waiting for an opponent"); })()
           .then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{});
+  if($("#dgpost")){ const upd=()=>{ $("#dgpost").textContent=$("#dg_opp").value.trim()?"Send invitation":"Post offer"; }; $("#dg_opp").oninput=upd;
+    $("#dgpost").onclick=()=>{ const v=dgsFormVals("dg_"); if(!v) return;
+      const btn=$("#dgpost"); btn.disabled=true;
+      submit(v.opponent?`Inviting ${v.opponent}`:"Posting offer","create_seek",v,
+        v.opponent?`Invitation sent ✓ — the game appears on Home once ${v.opponent} accepts`:"Offer posted ✓ — it's in the waiting room until someone joins")
+        .then(()=>pullSeeks(false)).catch(()=>{}).finally(()=>{ btn.disabled=false; }); }; }
   if($("#lginv")) $("#lginv").onclick=()=>{ const opp=$("#lg_opp").value.trim(); if(!opp){ toast("Enter their Little Golem name","bad",4000); return; }
       submit(`Inviting ${opp}`,"create_seek",{opponent:opp,size:+$("#lg_size").value,color:$("#lg_color").value,rated:$("#lg_rated").checked,message:$("#lg_msg").value.trim()},
         `Invitation sent ✓ — the game appears on Home once ${opp} accepts`).catch(()=>{}); };
@@ -1259,6 +1307,7 @@ function renderPlay(){
   }
   if($("#s_opp")) $("#s_opp").oninput=()=>{ $("#post").textContent=$("#s_opp").value.trim()?"Send invitation":"Post game"; };
   if(playCaps(k)?.automatch) wireAutomatch(k);
+  if($("#dg_byo")) dgsFormWire("dg_");
   renderAnswers(); renderInvites();
   if(PULL.has(k)) pullSeeks(false); else renderSeeks();
 }
@@ -3182,7 +3231,7 @@ function overallCard(){
 const PL={status:{},checked:0,busy:false,openPerson:null};
 const PRESENCE=new Set(["ogs","igs","tygem"]);          // servers that can say who's online
 const PM_SERVERS=new Set(["ogs","kgs","igs"]);           // servers that carry private messages
-const CHALLENGE_SERVERS=new Set(["ogs","kgs","igs","fox","playgo","playok","littlegolem","tygem"]);
+const CHALLENGE_SERVERS=new Set(["ogs","kgs","igs","dgs","fox","playgo","playok","littlegolem","tygem"]);
 const signedIn=k=>srvState(k)[0]==="ok";
 const pms=()=>{ try{ const v=JSON.parse(localStorage.getItem("cg_pms")||"[]"); return Array.isArray(v)?v:[]; }catch(e){ return []; } };
 const savePms=v=>{ try{ localStorage.setItem("cg_pms",JSON.stringify(v.slice(-400))); }catch(e){} };
@@ -3285,13 +3334,16 @@ function challengeDialog(k,name,pid){
   const corr=k==="littlegolem"||k==="dgs", times=k==="ogs"||k==="kgs"?[["live","Live (about 10 min each)"],["blitz","Blitz"],["correspondence","Correspondence"]]:k==="igs"||k==="tygem"?[["live","Live (10 min)"],["live_fast","Faster (5 min)"],["blitz","Blitz (1 min)"]]:[];
   const el=sheet("chdlg","Challenge",`<b>Challenge ${esc(name)} ${k==="wifi"?"on this Wi-Fi":"on "+esc(LABEL[k]||k)}</b>
     <div class="sub" style="margin:4px 0 8px">${k==="wifi"?"They get it in ConnorGo straight away.":corr?"A turn-based game: days per move.":`A friendly (unrated) game. They get it in ${esc(LABEL[k]||k)} and choose whether to accept.`}</div>
-    <div class="grid2"><label class="f">Board<select id="chsize">${[19,13,9].map(n=>`<option value="${n}">${n}×${n}</option>`).join("")}</select></label>
+    ${k==="dgs"?dgsFormHTML("chd_",false):`<div class="grid2"><label class="f">Board<select id="chsize">${[19,13,9].map(n=>`<option value="${n}">${n}×${n}</option>`).join("")}</select></label>
       <label class="f">You play<select id="chcolor">${k==="littlegolem"?"":`<option value="automatic">Either</option>`}<option value="black">Black</option><option value="white">White</option></select></label>
-      ${times.length?`<label class="f">Time<select id="chtime">${times.map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select></label>`:""}</div>
+      ${times.length?`<label class="f">Time<select id="chtime">${times.map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select></label>`:""}</div>`}
     ${k==="littlegolem"?`<label class="f">Message (optional)<input id="chmsg" maxlength="200"></label>`:""}
     <div class="actions"><button class="b pri" id="chgo">Send challenge</button><button class="b" id="chx">Cancel</button></div>`);
   el.querySelector("#chx").onclick=()=>el.remove();
+  if(k==="dgs") dgsFormWire("chd_");
   el.querySelector("#chgo").onclick=()=>{
+    if(k==="dgs"){ const v=dgsFormVals("chd_"); if(!v) return; el.remove();
+      submit(`Inviting ${name}`,"create_seek",{server:k,...v,opponent:name},`Invitation sent ✓ — the game appears on Home once ${name} accepts`).catch(()=>{}); return; }
     const size=+$("#chsize").value, color=$("#chcolor").value, time=$("#chtime")?.value||"live";
     let op="create_seek", args={opponent:name,size}, ok=`Challenge sent ✓ The game opens in Home if ${name} accepts`;
     if(k==="wifi"){ op="lan_challenge"; args={to:pid,size,color:color==="automatic"?"auto":color}; ok=`Challenge sent to ${name} ✓`; }

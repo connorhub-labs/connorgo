@@ -1,7 +1,7 @@
 /**
  * Dragon Go Server (DGS): turn-based (correspondence) games over the DGS quick-suite. Port of dgs.py.
  * DGS has no push channel, so the adapter polls: your games every 2 minutes, an open game every 20 seconds.
- * Needs an account. New game offers can't be created through the API, only joined.
+ * Needs an account. The quick suite can't post game offers or invitations: those go through DGS's own web forms.
  */
 import type { Adapter, Hub } from "./hub";
 import { HttpSession, parseJson } from "./session";
@@ -178,7 +178,127 @@ export function pickStats(d: Json, out: Json): Json {
   return out;
 }
 
-const ALL_GAMES_PARAMS = { uid: "all", sort1: "13", rsf13: "1", rsf13tu: "16" };   // last move within a day, newest first
+/**
+ * The web form DGS's own pages send to post a waiting-room offer (new_game.php, "Add Game") or an invitation
+ * (message.php, mode=Invite). The quick suite can't do either: its wroom new_game and message send_inv are unbuilt.
+ * Field names from DGS's source (new_game.php, message.php, include/message_functions.php game_settings_form,
+ * include/game_functions.php GameSetupChecker). m: size, rules (japanese|chinese), main_days, byo_type
+ * (fischer|japanese|canadian), byo_days, byo_periods, color (nigiri|black|white|double), handicap_type
+ * (conventional|proper|manual), handicap, komi, rated, comment (offers), opponent and message (invitations).
+ * Throws plain words for settings DGS would refuse.
+ */
+export function dgsGameForm(m: Json, invite: boolean): Record<string, string> {
+  const int = (v: unknown, dflt: number) => (v === undefined || v === null || v === "" ? dflt : Number(v));
+  const size = int(m.size, 19);
+  if (!Number.isInteger(size) || size < 5 || size > 25) throw new Error("DGS boards are 5×5 to 25×25");
+  const rules = String(m.rules || "japanese").toLowerCase();
+  if (rules !== "japanese" && rules !== "chinese") throw new Error("DGS plays Japanese or Chinese rules");
+  const main = int(m.main_days, 30);
+  if (!Number.isInteger(main) || main < 1 || main > 90) throw new Error("Main time on DGS is 1 to 90 days");
+  const byo = String(m.byo_type || "fischer").toLowerCase();
+  if (!["fischer", "japanese", "canadian"].includes(byo)) throw new Error("Choose the extra time after the main time");
+  const byoDays = int(m.byo_days, 1);
+  if (!Number.isInteger(byoDays) || byoDays < 0 || byoDays > 30) throw new Error("Extra time on DGS is 0 to 30 days");
+  if (byo === "fischer" && byoDays > main) throw new Error("The time added per move can't be more than the main time");
+  const periods = int(m.byo_periods, byo === "canadian" ? 15 : 10);
+  if (byo !== "fischer" && (!Number.isInteger(periods) || periods < 1 || periods > 200))
+    throw new Error(byo === "canadian" ? "Byo-yomi stones on DGS are 1 to 200" : "Byo-yomi periods on DGS are 1 to 200");
+  const htype = String(m.handicap_type || "manual").toLowerCase();
+  const cat = htype === "conventional" ? "conv" : htype === "proper" ? "proper" : htype === "manual" ? "manual" : "";
+  if (!cat) throw new Error("Choose conventional, proper or manual handicap");
+  let color = String(m.color || "nigiri").toLowerCase();
+  if (color === "automatic" || color === "auto" || color === "either") color = "nigiri";
+  if (!["nigiri", "black", "white", "double"].includes(color)) throw new Error("Choose a colour: nigiri, black, white or double");
+  const hc = cat === "manual" ? int(m.handicap, 0) : 0;
+  if (!Number.isInteger(hc) || hc < 0 || hc === 1 || hc > 21) throw new Error("Handicap on DGS is none or 2 to 21 stones");
+  const komi = int(m.komi, 6.5);
+  if (!Number.isFinite(komi) || Math.abs(komi) > 200 || !Number.isInteger(komi * 2)) throw new Error("Komi must be a whole or half number");
+  const f: Record<string, string> = {};
+  if (invite) {
+    const to = String(m.opponent ?? "").trim();
+    if (!to) throw new Error("Enter their DGS name");
+    if (/[\s,]/.test(to)) throw new Error("Enter one DGS name");
+    Object.assign(f, { mode: "Invite", type: "INVITATION", mid: "0", subject: "Game invitation", to,
+                       message: String(m.message ?? m.comment ?? "").trim().slice(0, 2000) });
+  } else {
+    Object.assign(f, { view: "0", nrGames: "1" });
+  }
+  Object.assign(f, {
+    gsc: "1", ruleset: rules.toUpperCase(), size: String(size),
+    cat_htype: cat, color_m: color, handicap_m: String(hc), komi_m: String(komi), stdhandicap: "Y",
+    adj_handicap: "0", min_handicap: "0", max_handicap: "-1", adj_komi: "0", jigo_mode: "KEEP_KOMI",
+    timevalue: String(main), timeunit: "days",
+    byoyomitype: byo === "japanese" ? "JAP" : byo === "canadian" ? "CAN" : "FIS",
+    // DGS checks all three kinds' fields whichever is chosen: the unused ones get its own defaults
+    byotimevalue_jap: String(byo === "japanese" ? byoDays : 1), timeunit_jap: "days", byoperiods_jap: String(byo === "japanese" ? periods : 10),
+    byotimevalue_can: String(byo === "canadian" ? byoDays : 15), timeunit_can: "days", byoperiods_can: String(byo === "canadian" ? periods : 15),
+    byotimevalue_fis: String(byo === "fischer" ? byoDays : 1), timeunit_fis: "days",
+    weekendclock: "Y",
+  });
+  if (m.rated) f.rated = "Y";                         // a checkbox: left out when not ticked, as the browser does
+  if (invite) f.send_message = "Send Invitation";
+  else Object.assign(f, { min_rated_games: "", min_hero_ratio: "", same_opp: "0",
+                          comment: String(m.comment ?? "").trim().slice(0, 40), add_game: "Add Game" });
+  return f;
+}
+
+// i18n: error.php?err=CODE after a new_game.php / message.php post, in words shown on the page
+const FORM_ERRORS: Record<string, string> = {
+  not_allowed_for_guest: "Guests can't start games on DGS",
+  max_games: "You have as many games as DGS allows",
+  max_games_opp: "They have as many games as DGS allows",
+  no_initial_rating: "Conventional and proper handicap need a DGS rating (for an invitation, both players')",
+  handicap_range: "Handicap on DGS is none or 2 to 21 stones",
+  komi_range: "Komi must be a whole or half number up to 200",
+  time_limits_exceeded: "That's more time than DGS allows (main time up to 90 days, extra time up to 30 days)",
+  time_limit_too_small: "That's less time than DGS allows: give at least an hour",
+  unknown_ruleset: "DGS plays Japanese or Chinese rules",
+  feature_disabled: "DGS doesn't allow that setting",
+  rank_not_rating: "DGS didn't understand that rank range",
+  invite_self: "You can't invite yourself",
+  receiver_not_found: "There's no DGS player by that name",
+  invalid_args: "DGS didn't accept those game settings",
+};
+
+/**
+ * What DGS answered a new_game.php / message.php post with (redirects already followed):
+ * a page with sysmsg= is done, error.php?err=CODE a refusal, the form again with "There are some errors" a list
+ * of DGS's own (English) messages. "login" means the session ran out.
+ */
+export function dgsFormResult(r: { status: number; url: string; text: string }): { ok: true } | { ok: false; login?: boolean; error: string } {
+  let u: URL | null = null;
+  try { u = new URL(r.url); } catch { /* not a URL: judged by the page */ }
+  const path = u ? u.pathname : "";
+  if (u && path.endsWith("/error.php")) {
+    const code = u.searchParams.get("err") || "";
+    if (code.includes("not_logged_in")) return { ok: false, login: true, error: "DGS wants a login for that" };
+    return { ok: false, error: FORM_ERRORS[code] ?? `DGS refused it (${code || "no reason given"})` };
+  }
+  if (u && u.searchParams.has("sysmsg") && (path.endsWith("/waiting_room.php") || path.endsWith("/status.php"))) return { ok: true };
+  if (r.status !== 200) return { ok: false, error: `DGS isn't answering properly (${r.status})` };
+  // DGS's buildErrorListString: <span class="ErrorMsg">There are some errors:<br></span><ul><li><span class="TWarning">…</span>…</ul>
+  // (the heading is in the person's DGS language, so it's found by its class; warnings use class "WarnMsg" and don't count)
+  const at = r.text.indexOf('<span class="ErrorMsg">');
+  const ul = at < 0 ? -1 : r.text.indexOf("<ul>", at);
+  if (at >= 0) {
+    const msgs: string[] = [];
+    const end = ul < 0 ? -1 : r.text.indexOf("</ul>", ul);
+    for (let i = ul; i >= 0 && i < end;) {
+      const a = r.text.indexOf('<span class="TWarning">', i);
+      if (a < 0 || a > end) break;
+      const b = r.text.indexOf("</span>", a);
+      if (b < 0) break;
+      const t = unescapeHtml(stripTags(r.text.slice(a + 23, b))).replace(/\s+/g, " ").trim();
+      if (t) msgs.push(t);
+      i = b + 7;
+    }
+    if (msgs.length) return { ok: false, error: `DGS: ${msgs.slice(0, 4).join(" · ")}` };
+    return { ok: false, error: "DGS found a problem with those settings" };
+  }
+  return { ok: false, error: "DGS didn't confirm it: check on dragongoserver.net before trying again" };
+}
+
+const ALL_GAMES_PARAMS ={ uid: "all", sort1: "13", rsf13: "1", rsf13tu: "16" };   // last move within a day, newest first
 
 interface DgsGame { info: Json; root: Record<string, string[]>; moves: [string, [number, number]][]; score?: Json; chat?: Json[] }
 
@@ -523,13 +643,20 @@ export class DGS implements Adapter {
     if (op === "games") { await this.refreshOverview(); return this.overview; }
     if (op === "seeks") {
       const d = await this.q({ obj: "wroom", cmd: "list", with: "user_id", limit: "50" });
-      const out = (d.list_result || []).map((w: Json) => {
+      const row = (w: Json, own: boolean) => {
         const u = w.user || {};
-        return { id: w.id ?? null, user: u.handle ?? null, rank: rk(u.rating), size: `${w.size}x${w.size}`, width: w.size ?? null,
+        return { id: w.id ?? null, user: u.handle ?? (own ? this.user.username : null), rank: rk(u.rating), size: `${w.size}x${w.size}`, width: w.size ?? null,
                  ranked: Boolean(w.rated), handicap: w.handicap ?? 0, rules: String(w.ruleset || "").toLowerCase(),
                  speed: "correspondence", time: w.time_limit ?? null,
-                 mine: !w.join && u.handle === this.user.username, can: Boolean(w.join), name: w.comment ?? null };
-      });
+                 mine: own || (!w.join && u.handle === this.user.username), can: !own && Boolean(w.join), name: w.comment ?? null };
+      };
+      const out = (d.list_result || []).map((w: Json) => row(w, false));
+      // our own offers (with Cancel), also when DGS leaves them out of the offers that suit us
+      const own = await this.q({ obj: "wroom", cmd: "list", filter_suitable: "2", with: "user_id", limit: "50" }).catch(() => null);
+      for (const w of (own && own.list_result) || []) {
+        const i = out.findIndex((s: Json) => String(s.id) === String(w.id));
+        if (i >= 0) { out[i].mine = true; out[i].can = false; } else out.unshift(row(w, true));
+      }
       this.wroom = out;
       return out;
     }
@@ -549,8 +676,20 @@ export class DGS implements Adapter {
       return {};
     }
     if (op === "cancel_seek") { await this.q({ obj: "wroom", cmd: "delete", wrid: String(m.challenge_id) }); return null; }
-    if (op === "create_seek")
-      throw new Error("DGS doesn't let apps post new game offers — post one on dragongoserver.net and it will show up here");
+    if (op === "create_seek") {
+      const invite = Boolean(String(m.opponent ?? "").trim());
+      const form = dgsGameForm(m, invite);
+      if (invite && form.to.toLowerCase() === String(this.user.username).toLowerCase()) throw new Error("You can't invite yourself");
+      if (invite) { await this.postForm("message.php", form); return {}; }
+      const mine = async () => {
+        const d = await this.q({ obj: "wroom", cmd: "list", filter_suitable: "2", limit: "50" });
+        return (d.list_result || []).map((w: Json) => tryInt(w.id)).filter((n: number | undefined) => n !== undefined) as number[];
+      };
+      const before = new Set(await mine().catch(() => [] as number[]));
+      await this.postForm("new_game.php", form);
+      const fresh = (await mine().catch(() => [] as number[])).filter((n) => !before.has(n));
+      return { seek_id: fresh.length ? Math.max(...fresh) : null };
+    }
     if (op === "bots") return [];
     if (op === "watchlist") {
       try { return await this.allRunning(m); } catch (e) {
@@ -572,6 +711,18 @@ export class DGS implements Adapter {
       return { total: tot >= 0 ? tot : out.length + (d.list_has_next ? 50 : 0), games: out };
     }
     throw new Error(`${op} isn't available on DGS`);
+  }
+
+  /** POST one of DGS's own web forms with the signed-in session's cookies. A post that DGS answered with its login page
+   *  started nothing, so it's sent once more after signing in again. */
+  async postForm(path: string, form: Record<string, string>): Promise<void> {
+    for (const attempt of [1, 2]) {
+      const r = await this.session!.request("POST", DGS_BASE + path, { form, timeoutMs: 30000 });
+      const res = dgsFormResult(r);
+      if (res.ok) return;
+      if (res.login && attempt === 1 && (await this.login())) continue;
+      throw new Error(res.error);
+    }
   }
 
   async page(path: string, params: Record<string, string>): Promise<string> {

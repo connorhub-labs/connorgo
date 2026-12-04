@@ -109,6 +109,47 @@ dgs_fx = {"parse_sgf": [GAME_SGF, [root, moves]], "rk": [[v, dgs.rk(v)] for v in
           "all_games": [ALL_HTML, list(dgs.parse_all_games(ALL_HTML))],
           "games": {"77": d.games[77], "78": d.games[78]}, "norm77": d.norm(77), "norm78": d.norm(78),
           "pick_stats": [user_info, pick_out]}
+# posting an offer / sending an invitation: the web form built, and how DGS's answers are read
+FORM_IN = [
+    [{"size": 19, "main_days": 30, "byo_type": "fischer", "byo_days": 1, "color": "nigiri", "handicap_type": "manual",
+      "handicap": 0, "komi": 6.5, "rated": True, "comment": "  friendly game  "}, False],
+    [{"opponent": "bob", "size": 13, "rules": "chinese", "main_days": 14, "byo_type": "japanese", "byo_days": 2,
+      "byo_periods": 5, "color": "black", "handicap_type": "conventional", "message": "hi"}, True],
+    [{"size": 9, "main_days": 7, "byo_type": "canadian", "byo_days": 3, "byo_periods": 20, "color": "automatic",
+      "handicap_type": "manual", "handicap": 3, "komi": 0, "rated": False, "opponent": "x"}, False],
+]
+FORM_BAD = [[{"size": 26}, False], [{"main_days": 0}, False], [{"handicap": 1}, False], [{"komi": 6.3}, False],
+            [{}, True], [{"main_days": 2, "byo_days": 3}, False], [{"opponent": "a b"}, True],
+            [{"byo_type": "canadian", "byo_periods": 0}, False], [{"color": "green"}, False]]
+
+
+def _bad(m, inv):
+    try:
+        dgs.dgs_game_form(m, inv)
+    except ValueError as e:
+        return str(e)
+    return None
+
+
+OK_ERR = ('<br>\n<table><tr><td colspan="1"><span class="ErrorMsg">There are some errors:<br>\n</span>\n<ul>'
+          '<li><span class="TWarning">Unknown message receiver [nobody]</span>\n'
+          '<li><span class="TWarning">Komi &amp; handicap don&#039;t fit</span>\n</ul>\n</td></tr></table>'
+          '<table><tr><td><span class="WarnMsg">There are some warnings:<br></span><ul><li><span class="TWarning">ignored</span></ul>')
+RESULTS = [
+    [303, "https://www.dragongoserver.net/waiting_room.php?good=2&sysmsg=Game+added!", ""],
+    [200, "https://www.dragongoserver.net/waiting_room.php?good=2&sysmsg=Game+added!", "<html>Waiting room</html>"],
+    [200, "https://www.dragongoserver.net/status.php?sysmsg=Message+sent!", "<html>Status</html>"],
+    [200, "https://www.dragongoserver.net/error.php?err=time_limit_too_small&debugmsg=x", "<html>Error</html>"],
+    [200, "https://www.dragongoserver.net/error.php?err=login_if_not_logged_in&page=new_game.php", ""],
+    [200, "https://www.dragongoserver.net/error.php?err=something_new", ""],
+    [200, "https://www.dragongoserver.net/message.php", "<form>...</form>" + OK_ERR],
+    [200, "https://www.dragongoserver.net/new_game.php", '<span class="ErrorMsg">Errors</span><p>no list</p>'],
+    [200, "https://www.dragongoserver.net/new_game.php", "<html>the form again</html>"],
+    [502, "https://www.dragongoserver.net/new_game.php", "Bad gateway"],
+]
+dgs_fx["game_form"] = [[m, inv, dgs.dgs_game_form(m, inv)] for m, inv in FORM_IN]
+dgs_fx["game_form_bad"] = [[m, inv, _bad(m, inv)] for m, inv in FORM_BAD]
+dgs_fx["form_result"] = [[s, u, t, dgs.dgs_form_result(s, u, t)] for s, u, t in RESULTS]
 (OUT / "dgs.json").write_text(json.dumps(dgs_fx, indent=1))
 print("dgs fixtures written")
 
