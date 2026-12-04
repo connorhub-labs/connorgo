@@ -69,7 +69,7 @@ test("KGS: Resume of an archive entry that KGS still has loaded joins that game 
   k.adjourned.set(ts, { timestamp: ts, inPlay: true, players: { black: { name: "chris" }, white: { name: "ann" } } });
   k.roomGames.set(900, { channelId: 900, gameType: "free", players: { black: { name: "chris" }, white: { name: "ann" } } });
   assert.deepEqual(await k.act("resume", { timestamp: ts }), { game_id: 900 });
-  assert.ok(!posted.some((m) => m.type === "LOAD_GAME"));
+  assert.ok(!posted.some((m) => m.type === "ROOM_LOAD_GAME" || m.type === "LOAD_GAME"));
 });
 
 test("Completed: a just-finished game KGS hasn't filed yet (or filed under another id) is shown from the game log", () => {

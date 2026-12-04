@@ -600,12 +600,22 @@ document.addEventListener("click",async e=>{ const b=e.target.closest?.("[data-u
   catch(x){ toast(`Couldn't take ${l} back: `+x.message,"bad",7000); b.disabled=false; b.textContent="Use it here"; } });
 window.addEventListener("online",()=>heartbeat());
 window.addEventListener("pageshow",e=>{ if(e.persisted) heartbeat(); });
+/* a server will sign us out for doing nothing (KGS: in 10 minutes). Nothing keeps the account awake by itself: one tap does */
+function idleWarning(m){
+  const k=m.server, l=LABEL[k]||k; let el=$("#idlebar");
+  if(!el){ el=document.createElement("div"); el.id="idlebar"; el.className="card"; el.style.cssText="position:fixed;left:8px;right:8px;bottom:76px;z-index:60;box-shadow:0 4px 16px rgba(0,0,0,.35)"; document.body.appendChild(el); }
+  el.innerHTML=`<b>${esc(trT("{0} will sign you out soon",l))}</b><div class="sub">${esc(trT("Nothing has been done on {0} for a long time, so it signs you out in about {1} minutes.",l,m.minutes||10))}</div><div class="actions"><button class="b pri" id="idlestay">Stay signed in</button><button class="b" id="idleno">Not now</button></div>`;
+  clearTimeout(S.idleT); S.idleT=setTimeout(()=>el.remove(),(m.minutes||10)*60000);
+  $("#idleno").onclick=()=>{ clearTimeout(S.idleT); el.remove(); };
+  $("#idlestay").onclick=async e=>{ e.target.disabled=true; clearTimeout(S.idleT);
+    try{ await submit("Staying signed in","wake_up",{server:k}); el.remove(); }catch(x){ e.target.disabled=false; } };
+}
 /** A game is on screen and ready (not still opening, not one that couldn't be opened). */
 const ready=g=>!!(g&&!g.loading&&!g.failed);
 const isCur=(m,id)=>ready(S.game) && S.game.server===m.server && S.game.id==id;
 function onEvent(m){
   if(typeof m.ev==="string"&&(m.ev.startsWith("lan")||m.ev==="club")){ try{ lanEv(m); if(S.tab==="players"&&(m.ev==="lan"||m.ev==="club")) renderPlayersTab(); }catch(e){ console.error(e); } return; }
-  if(m.ev==="pm"&&Object.prototype.hasOwnProperty.call(LABEL,m.server)&&typeof m.from==="string"){ try{ onPm(m); }catch(e){ console.error(e); } return; }
+  if(m.ev==="pm"&&Object.prototype.hasOwnProperty.call(LABEL,m.server)&&typeof m.from==="string"){ try{ onPm(m); if(m.mailbox) mailboxDone(m.server,[m.id]); }catch(e){ console.error(e); } return; }
   // only known server names are used as keys (no "__proto__" from a stray message)
   if(m.server!==undefined && !Object.prototype.hasOwnProperty.call(LABEL,m.server)) return;
   switch(m.ev){
@@ -622,6 +632,10 @@ function onEvent(m){
       const list=tabServers();
       if(S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=list[0]?.[0]||SERVERS[0]?.[0]||"ogs";
     }
+      // messages left in a server's mailbox while this page wasn't open (KGS): shown like any private message
+      for(const [k,v] of Object.entries(m.servers||{})) if(v&&Array.isArray(v.mailbox)&&Object.prototype.hasOwnProperty.call(LABEL,k)){
+        const got=v.mailbox.filter(x=>x&&typeof x.from==="string"&&typeof x.id==="string");
+        got.forEach(x=>{ try{ onPm({...x,ev:"pm",server:k}); }catch(e){ console.error(e); } }); mailboxDone(k,got.map(x=>x.id)); }
       if(S.tab==="watch"&&!S.game&&W.srv&&W.srv!=="all"&&W.srv===S.srv&&srvState(W.srv)[0]!==W.st){ W.srv=null; renderWatch(); }
       renderStatus(); updDot(); renderOffline(); if(S.tab==="profile"&&!S.game&&!meTyping()&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
     case "games": {
@@ -640,6 +654,7 @@ function onEvent(m){
     case "seeks": S.seeks.set(m.server,m.seeks); if(S.tab==="play"&&!S.game&&S.srv===m.server) renderSeeks(); break;
     case "bots": S.bots.set(m.server,m.bots); if(S.tab==="bots"&&!S.game&&S.srv===m.server) renderBots(); break;
     case "notice": toast(m.text,"wait",6000); break;
+    case "idle_warning": idleWarning(m); break;
     case "emote": if(isCur(m,m.game_id)) showEmote(m); break;
     case "seek_answers": (S.answers=S.answers||new Map()).set(m.server,m); renderAnswers();
       if((m.answers||[]).length && !(S.tab==="play"&&S.srv===m.server)) toast(`${m.answers[m.answers.length-1].name} wants to play your ${LABEL[m.server]} game — see Play`,"wait",8000);
@@ -3274,6 +3289,8 @@ function pmKnown(m){
 (function pmDedupOnce(){ try{ if(localStorage.getItem("cg_pms_dedup1")) return; const seen=new Set(), out=[];
   for(const x of pms()){ const k=x.server==="ogs"&&!x.mine?x.with.toLowerCase()+"\u0001"+x.text:null; if(k&&seen.has(k)) continue; if(k) seen.add(k); out.push(x); }
   savePms(out); localStorage.setItem("cg_pms_dedup1","1"); }catch(e){} })();
+/* mailbox messages now stored on this device: the server can drop them from its mailbox (KGS keeps a full one from taking more) */
+function mailboxDone(server,ids){ ids=(ids||[]).filter(x=>typeof x==="string"&&x); if(ids.length) call("mailbox_done",{server,ids}).catch(()=>{}); }
 function onPm(m){
   if(m.mine) return;                                          // our own message coming back: already listed
   if(pmKnown(m)) return;
@@ -3488,7 +3505,7 @@ function pmDialog(k,name){
   const send=()=>{ const text=(inp.value||"").trim(); if(!text) return; inp.disabled=true;
     toast("Sending…","wait",0);
     // a server that can't carry every character (IGS: plain ASCII) says what it sent instead
-    call("pm",{server:k,name,text}).then(r=>{ const sent=r&&typeof r.sent==="string"?r.sent:text; if(sent!==text) toast(trT("{0} only carries plain English letters — sent: {1}",LABEL[k]||k,sent),"wait",7000); else toast("Sent ✓","ok",1500); pmAdd({server:k,with:name,text:sent,at:Date.now(),mine:true,read:true}); inp.value=""; pmDialog(k,name); })
+    call("pm",{server:k,name,text}).then(r=>{ const sent=r&&typeof r.sent==="string"?r.sent:text; if(sent!==text) toast(trT("{0} only carries plain English letters — sent: {1}",LABEL[k]||k,sent),"wait",7000); else if(r&&r.mailbox) toast(trT("{0} isn't on {1} right now — left in their mailbox ✓",name,LABEL[k]||k),"ok",5000); else toast("Sent ✓","ok",1500); pmAdd({server:k,with:name,text:sent,at:Date.now(),mine:true,read:true}); inp.value=""; pmDialog(k,name); })
       .catch(e=>{ inp.disabled=false; toast("Couldn't send: "+(e.message||e),"bad",6000); }); };
   el.querySelector("#pmsend").onclick=send; inp.onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); send(); } };
   setTimeout(()=>inp.focus(),50);
