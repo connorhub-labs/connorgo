@@ -16,6 +16,7 @@ export const KGS_OPEN_MS = 12000;
 // i18n: the page shows these
 const KGS_NO_GAME = "KGS didn't send that game — it may have ended or been adjourned";
 const KGS_NOT_LOADED = "KGS didn't load the game — try again in a moment";
+const KGS_LOAD_FAILED = "KGS couldn't load that game from its archive — try again later, or open it on the KGS website";
 /** Flags in a game's state that KGS only sends while they're true. */
 const KGS_STATE_FLAGS = ["adjourned", "paused", "whiteDoneSent", "blackDoneSent"];
 
@@ -236,7 +237,7 @@ export class KGS implements Adapter {
   adjourned = new Map<string, Json>();
   private adjournedAt = 0;
   /** Resume of an adjourned game: waiting for KGS to load it and send its GAME_JOIN */
-  private loading: { players: string[]; d: Deferred<number> } | null = null;
+  private loading: { players: string[]; ts: string; d: Deferred<number>; byId?: boolean } | null = null;
 
   constructor(private hub: Hub) {}
 
@@ -519,6 +520,29 @@ export class KGS implements Adapter {
         this.watching.add(ch);
         await this.post({ type: "JOIN_REQUEST", channelId: ch });
       }
+    } else if (ty === "LOAD_FAILED") {
+      // a Resume (ROOM_LOAD_GAME) that KGS couldn't do: say so now instead of waiting for the time-out
+      const ts = String((m.gameSummary || {}).timestamp ?? "");
+      if (this.loading && !this.loading.d.done && (!ts || ts === this.loading.ts)) this.loading.d.reject(new Error(KGS_LOAD_FAILED));
+      else await this.hub.broadcast({ ev: "notice", server: this.name, text: KGS_LOAD_FAILED });
+    } else if (ty === "GAME_STARTED") {
+      // a game we played in was started or loaded again (KGS's own signal for a resumed game)
+      const gs = m.gameSummary || {};
+      const ts = gs.timestamp !== undefined && gs.timestamp !== null ? String(gs.timestamp) : null;
+      if (ts) this.adjourned.delete(ts);
+      const ch = gs.channelId ?? cid;
+      if (typeof ch === "number") {
+        if (!this.games.has(ch) && !this.rejoining.has(ch)) {
+          this.rejoining.add(ch);
+          this.watching.add(ch);
+          await this.post({ type: "JOIN_REQUEST", channelId: ch });
+        }
+      } else if (ts && this.loading && !this.loading.d.done && this.loading.ts === ts && !this.loading.byId) {
+        // no channel named: join it by its start time (KGS's JOIN_GAME_BY_ID); its GAME_JOIN ends the wait
+        this.loading.byId = true;
+        await this.post({ type: "JOIN_GAME_BY_ID", timestamp: gs.timestamp });
+      }
+      this.refreshOverview();
     } else if (ty === "LOGIN_FAILED_NO_SUCH_USER" || ty === "LOGIN_FAILED_BAD_PASSWORD") {
       this.error = "KGS login failed: " + (ty.includes("USER") ? "no such user" : "wrong password");
       this.user = null;
@@ -1055,10 +1079,13 @@ export class KGS implements Adapter {
             this.hub.platform.log.info(`KGS resume: game ${live} is still loaded, joining it`);
             return { game_id: live };
           }
-          const ld = { players: names, d: new Deferred<number>() };
+          const ld = { players: names, ts: String(a.timestamp), d: new Deferred<number>() };
           this.loading = ld;
           try {
-            await this.post({ type: "LOAD_GAME", timestamp: a.timestamp, channelId: this.roomId, private: Boolean(a.private) });
+            // KGS's documented message for this (a room channel message: timestamp, and private only when true)
+            const load: Json = { type: "ROOM_LOAD_GAME", channelId: this.roomId, timestamp: a.timestamp };
+            if (a.private) load.private = true;
+            await this.post(load);
             const ch = await withTimeout(ld.d.promise, KGS_OPEN_MS, KGS_NOT_LOADED);
             return { game_id: ch };
           } finally {

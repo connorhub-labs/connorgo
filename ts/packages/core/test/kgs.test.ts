@@ -424,11 +424,54 @@ test("KGS: an adjourned game from the archive is on Home with Resume, and resumi
   assert.equal(card.opponent, "ann"); assert.equal(card.timestamp, ts); assert.equal(card.phase, "adjourned");
   const r = k.act("resume", { timestamp: ts });
   await tick();
-  assert.deepEqual(posted.find((m) => m.type === "LOAD_GAME"), { type: "LOAD_GAME", timestamp: ts, channelId: 5, private: false });
+  assert.ok(!posted.some((m) => m.type === "LOAD_GAME"), "LOAD_GAME isn't in KGS's protocol");
+  assert.deepEqual(posted.find((m) => m.type === "ROOM_LOAD_GAME"), { type: "ROOM_LOAD_GAME", timestamp: ts, channelId: 5 });
   const join = structuredClone(fx.in.find((m: any) => m.type === "GAME_JOIN"));
   join.channelId = 3000;
   join.gameSummary = { ...(join.gameSummary || {}), players: { black: { name: "chris" }, white: { name: "ann" } } };
   await k.onMessage(join);
   assert.deepEqual(await r, { game_id: 3000 });
   assert.ok(!k.overview.some((g) => g.adjourned), "resumed: a live game on Home now");
+});
+
+/** Signed in with one adjourned game (chris v ann) in the archive, in room 5. */
+async function withAdjourned(ts: string, priv = false) {
+  const s = await signedIn();
+  s.k.roomId = 5;
+  (s.k as any).adjourned.set(ts, { timestamp: ts, inPlay: true, size: 9, gameType: "free", ...(priv ? { private: true } : {}),
+                                   players: { black: { name: "chris" }, white: { name: "ann" } } });
+  return s;
+}
+
+test("KGS resume: LOAD_FAILED ends the wait at once with a plain message; a private game is loaded as private", async () => {
+  const ts = "2026-12-02T10:00:00.000Z";
+  const { k, posted } = await withAdjourned(ts, true);
+  const r = k.act("resume", { timestamp: ts });
+  await tick();
+  assert.deepEqual(posted.find((m) => m.type === "ROOM_LOAD_GAME"), { type: "ROOM_LOAD_GAME", timestamp: ts, channelId: 5, private: true });
+  await k.onMessage({ type: "LOAD_FAILED", gameSummary: { timestamp: ts } });
+  await assert.rejects(r, /couldn't load that game/);
+  // a LOAD_FAILED nobody is waiting for is still told
+  const { k: k2, page } = await withAdjourned(ts);
+  await k2.onMessage({ type: "LOAD_FAILED", gameSummary: { timestamp: ts } });
+  assert.match(page.got.at(-1).text, /couldn't load that game/);
+});
+
+test("KGS resume: GAME_STARTED joins the loaded game (by its channel, or by its start time)", async () => {
+  const ts = "2026-12-02T10:00:00.000Z";
+  const { k, posted } = await withAdjourned(ts);
+  const r = k.act("resume", { timestamp: ts });
+  await tick();
+  await k.onMessage({ type: "GAME_STARTED", gameSummary: { timestamp: ts, players: { black: { name: "chris" }, white: { name: "ann" } } } });
+  assert.deepEqual(posted.at(-1), { type: "JOIN_GAME_BY_ID", timestamp: ts });
+  assert.ok(!(k as any).adjourned.has(ts), "not adjourned any more");
+  const join = structuredClone(fx.in.find((m: any) => m.type === "GAME_JOIN"));
+  join.channelId = 3100;
+  join.gameSummary = { players: { black: { name: "chris" }, white: { name: "ann" } } };
+  await k.onMessage(join);
+  assert.deepEqual(await r, { game_id: 3100 });
+  // with a channel id it's joined like any game of ours
+  const s2 = await signedIn();
+  await s2.k.onMessage({ type: "GAME_STARTED", channelId: 3200, gameSummary: { timestamp: ts } });
+  assert.deepEqual(s2.posted.at(-1), { type: "JOIN_REQUEST", channelId: 3200 });
 });
