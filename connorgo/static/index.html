@@ -3386,6 +3386,7 @@ async function playerInfo(k,name,id){
   if(d.online===true) facts.push(`<span style="color:var(--accent)">● ${d.playing?.length?"playing":"online"}</span>`);
   else if(d.online===false) facts.push(`<span class="sub">○ offline</span>`);
   if(d.country) facts.push(esc(d.country));
+  if(d.vacation) facts.push(`<span class="sub">${"On vacation"}</span>`);
   if(d.wins!=null||d.losses!=null) facts.push((d.record_vs_me?trT("{0} games between you",(d.wins??0)+(d.losses??0)+(d.draws??0)):trT("{0} won · {1} lost",d.wins??0,d.losses??0)+(d.draws?" · "+trT("{0} drawn",d.draws):"")));
   if(d.last_seen&&d.online!==true) facts.push(trT("last seen {0}",d.last_seen));
   const playing=(d.playing||[]).map(g=>`<div class="row" style="gap:6px;padding:6px 0;border-top:1px solid var(--line)"><div class="grow">${trT("Playing {0}",esc(g.opponent||"?"))} ${g.opponent_rank?`<span class="sub">${esc(rankShow(g.opponent_rank))}</span>`:""}</div><button class="b" data-piwatch="${esc(g.game_id)}" style="min-height:34px;padding:2px 12px">Watch</button></div>`).join("");
