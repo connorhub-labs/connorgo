@@ -78,6 +78,8 @@
 "{0} declined the undo": "{0} từ chối cho đi lại",
 "{0} declined the undo — IGS allows no more undos in this game": "{0} từ chối cho đi lại — IGS không cho phép đi lại nữa trong ván này",
 "{0} declined your invitation": "{0} đã từ chối lời mời của bạn",
+"{0} declined your IGS match request": "{0} đã từ chối lời mời đấu trên IGS của bạn",
+"declined your IGS match request": "đã từ chối lời mời đấu trên IGS của bạn",
 "{0} didn't agree to the game settings": "{0} không đồng ý với thiết lập ván",
 "{0} didn't send the game — it may have ended, or try again": "{0} không gửi ván đấu — có thể ván đã kết thúc, hoặc hãy thử lại",
 "{0} didn't sign in: {1}": "{0} không đăng nhập được: {1}",

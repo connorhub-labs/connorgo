@@ -78,6 +78,8 @@
 "{0} declined the undo": "{0} отклоняет отмену хода",
 "{0} declined the undo — IGS allows no more undos in this game": "{0} отклоняет отмену хода — IGS больше не разрешает отмены в этой партии",
 "{0} declined your invitation": "{0} отклоняет твоё приглашение",
+"{0} declined your IGS match request": "{0} отклоняет твой вызов на партию на IGS",
+"declined your IGS match request": "отклоняет твой вызов на партию на IGS",
 "{0} didn't agree to the game settings": "{0} не соглашается с настройками партии",
 "{0} didn't send the game — it may have ended, or try again": "{0} не прислал партию — возможно, она закончилась, или попробуй ещё раз",
 "{0} didn't sign in: {1}": "Не удалось войти в {0}: {1}",

@@ -15,7 +15,8 @@ GAMELINE = re.compile(r"^7 \[\s*(\d+)\]\s+(\S+) \[\s*([^\]]*?)\s*\] vs\.\s+(\S+)
                       r"\(\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?[\d.]+)\s+(-?\d+)\s+(\w+)\)\s*\(\s*(\d+)\)")
 GAMEHDR = re.compile(r"^15 Game (\d+) I: (\S+) \((-?\d+) (-?\d+) (-?\d+)\) vs (\S+) \((-?\d+) (-?\d+) (-?\d+)\)")
 MOVELINE = re.compile(r"^15\s+(\d+)\((B|W)\): (.+)$")
-MATCHREQ = re.compile(r"Use <(match [^>]+)> or <decline (\S+)> to respond")
+MATCHREQ = re.compile(r"Use <(n?match [^>]+)> or <decline (\S+)> to respond")   # nmatch: handicap / nigiri offers
+WATCHED_UNDO = re.compile(r"^28 Undo in game (\d+):(.*)$")
 MATCHDESC = re.compile(r"Match\[(\d+)x\d+\] in (\d+) minutes requested with (\S+) as (White|Black)")
 RESULT = re.compile(r"^9 \{Game (\d+): (\S+) vs (\S+) : (.+)\}")
 
@@ -54,10 +55,17 @@ def retry_delay(attempt, live):
 def match_desc(cmd):
     """What a match request asks for, from its answer: "match bob B 19 1 10" -> "19×19, 1 min, you play Black"."""
     p = cmd.split()
-    if len(p) < 6 or p[0] != "match":
-        return ""
     def num(s, d):
         return int(s) if s.isdigit() and int(s) else d
+    if len(p) >= 8 and p[0] == "nmatch":
+        # nmatch <opp> <B|W|N> <handicap> <size> <main secs> <byo secs> <stones> ...
+        c, hc, size, stones = p[2].upper(), num(p[3], 0), num(p[4], 19), num(p[7], 0)
+        mins, byo = round(num(p[5], 600) / 60), max(1, round(num(p[6], 600) / 60))
+        parts = [f"{size}×{size}", f"{mins} min", f"{stones} stones / {byo} min" if stones > 0 else f"{byo} min byo-yomi",
+                 f"handicap {hc}" if hc > 1 else "", "Nigiri (random)" if c == "N" else f"you play {'White' if c == 'W' else 'Black'}"]
+        return ", ".join(x for x in parts if x)
+    if len(p) < 6 or p[0] != "match":
+        return ""
     size, mins = num(p[3], 19), num(p[4], 10)
     return f"{size}×{size}, {mins} min, you play {'White' if p[2].upper() == 'W' else 'Black'}"
 
@@ -122,6 +130,7 @@ class IGS:
                 await self.cmd("toggle client true")
                 await self.cmd("toggle quiet true")
                 if not self.guest:
+                    await self.cmd("toggle nmatch on")   # match requests with handicap / nigiri
                     await self.cmd("toggle open true")
                     if self.looking:
                         await self.cmd("toggle looking true")
@@ -328,6 +337,8 @@ class IGS:
                 asyncio.create_task(self.settle_result(cands, who, how))
             return
         m = RESULT.match(line)
+        if m and re.search(r"adjourn", m.group(4), re.I):
+            return   # "{Game 12: opp vs chris : has adjourned.}": put away, not over
         if m:
             gid = int(m.group(1))
             g = self.games.get(gid)
@@ -336,6 +347,30 @@ class IGS:
                 g["result"] = m.group(4)
                 await self.push_game(gid)
                 self.refresh_overview()
+            return
+        m = WATCHED_UNDO.match(line)
+        if m:
+            # a game we watch: its last move came off (the move played instead has the same number)
+            gid = int(m.group(1))
+            last = (m.group(2).split() or [""])[-1].strip("().").upper()
+            g = self.games.get(gid)
+            if g and g["moves"]:
+                n = max(g["moves"])
+                had = (g["moves"][n][1].split() or [""])[0].upper()
+                pt = last if re.fullmatch(r"[A-HJ-T]\d{1,2}", last) else ""
+                if not (pt and re.fullmatch(r"[A-HJ-T]\d{1,2}", had) and had != pt):
+                    del g["moves"][n]
+                    if g.get("loaded") and gid in self.watching:
+                        await self.push_game(gid)
+            return
+        m = re.match(r"^9 (\S+) withdraws the match offer", line)
+        if m:
+            if self.requests.pop(m.group(1), None):
+                await self.hub.broadcast(self.seeks_msg())
+            return
+        m = re.match(r"^9 (\S+) declines your request for a match", line)
+        if m:
+            await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"{m.group(1)} declined your IGS match request"})
             return
         m = MATCHDESC.search(line)
         if m:

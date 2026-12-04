@@ -6,7 +6,7 @@
  */
 import type { Adapter, Hub } from "./hub";
 import type { SocketConn } from "./platform";
-import { Deferred, errText, latin1, Mutex, pyInt, pyStr, same, Signal, sleep, withTimeout, type Json } from "./util";
+import { Deferred, errText, latin1, Mutex, pyInt, pyRound, pyStr, same, Signal, sleep, withTimeout, type Json } from "./util";
 
 export const IGS_HOST = "igs.joyjoy.net";
 export const IGS_PORT = 6969;
@@ -19,19 +19,31 @@ const MOVELINE = /^15\s+(\d+)\((B|W)\): (.+)$/;
 const MATCHDESC = /Match\[(\d+)x\d+\] in (\d+) minutes requested with (\S+) as (White|Black)/;
 const RESULT = /^9 \{Game (\d+): (\S+) vs (\S+) : (.+)\}/;
 
-/** "... Use <match bob B 19 10 10> or <decline bob> to respond." -> [command, name]; a linear scan, no regex. */
+/** "... Use <match bob B 19 10 10> or <decline bob> to respond." -> [command, name]; also the "nmatch" form that
+ *  PandaEgg / GoPanda / glGo send (handicap and nigiri). A linear scan, no regex. */
 export function matchRequest(line: string): [string, string] | null {
-  for (let i = line.indexOf("Use <match "); i >= 0; i = line.indexOf("Use <match ", i + 1)) {
-    const gt = line.indexOf(">", i + 11);
+  for (let i = line.indexOf("Use <"); i >= 0; i = line.indexOf("Use <", i + 1)) {
+    const s = i + 5;
+    const kw = line.startsWith("match ", s) ? 6 : line.startsWith("nmatch ", s) ? 7 : 0;
+    if (!kw) continue;
+    const gt = line.indexOf(">", s + kw);
     if (gt < 0) return null;                        // no '>' after this one: none after the later ones either
-    if (gt > i + 11 && line.startsWith("> or <decline ", gt)) {
+    if (gt > s + kw && line.startsWith("> or <decline ", gt)) {
       const a = gt + 14, b = line.indexOf(">", a);
       const name = b < 0 ? "" : line.slice(a, b);
-      if (name && !/\s/.test(name) && line.startsWith("> to respond", b)) return [line.slice(i + 5, gt), name];
+      if (name && !/\s/.test(name) && line.startsWith("> to respond", b)) return [line.slice(s, gt), name];
     }
-    i = Math.max(i, gt - 11);                       // the next try starts after this '>'
+    i = Math.max(i, gt - 5);                        // the next try starts after this '>'
   }
   return null;
+}
+
+/** "28 Undo in game 207: alice vs bob:  N15" (what watchers get) -> [game, point or ""] */
+export function watchedUndo(line: string): [number, string] | null {
+  const m = /^28 Undo in game (\d+):(.*)$/.exec(line);
+  if (!m) return null;
+  const last = (m[2].trim().split(/\s+/).pop() ?? "").replace(/[().]/g, "");
+  return [parseInt(m[1], 10), /^[A-HJ-T]\d{1,2}$/i.test(last) ? last.toUpperCase() : ""];
 }
 
 export function coordToXy(c: string, size: number): [number, number] | null {
@@ -95,9 +107,12 @@ interface IgsGame {
   seen?: number;
 }
 
-/** "match bob W 19 10 10" -> [color, size, minutes, byo] */
+/** "match bob W 19 10 10" -> [color, size, minutes, byo]; "nmatch bob N 2 19 600 300 25 0 0 0" (colour B/W/N for
+ *  nigiri, handicap, size, main and byo-yomi in seconds, stones per period) the same, in minutes. */
 function matchParams(cmd: string): [string, number, number, number] | null {
   const p = cmd.trim().split(/\s+/);
+  if (p[0] === "nmatch" && p.length >= 8)
+    return [p[2], parseInt(p[4], 10) || 19, pyRound((parseInt(p[5], 10) || 600) / 60), Math.max(1, pyRound((parseInt(p[6], 10) || 600) / 60))];
   if (p[0] !== "match" || p.length < 6) return null;
   return [p[2], parseInt(p[3], 10) || 19, parseInt(p[4], 10) || 10, parseInt(p[5], 10) || 10];
 }
@@ -107,7 +122,14 @@ function matchParams(cmd: string): [string, number, number, number] | null {
 export function matchDesc(cmd: string): string {
   const p = matchParams(cmd);
   if (!p) return "";
-  return `${p[1]}×${p[1]}, ${p[2]} min, you play ${p[0].toUpperCase() === "W" ? "White" : "Black"}`;
+  const c = p[0].toUpperCase();
+  if (cmd.trim().startsWith("nmatch")) {
+    const q = cmd.trim().split(/\s+/), hc = parseInt(q[3], 10) || 0, stones = parseInt(q[7], 10) || 0;
+    const byo = stones > 0 ? `${stones} stones / ${p[3]} min` : `${p[3]} min byo-yomi`;
+    return [`${p[1]}×${p[1]}`, `${p[2]} min`, byo, hc > 1 ? `handicap ${hc}` : "",
+            c === "N" ? "Nigiri (random)" : `you play ${c === "W" ? "White" : "Black"}`].filter(Boolean).join(", ");
+  }
+  return `${p[1]}×${p[1]}, ${p[2]} min, you play ${c === "W" ? "White" : "Black"}`;
 }
 
 /** IGS passes on plain ASCII only (anything else arrives garbled): accents come off, other characters become "?". */
@@ -329,6 +351,7 @@ export class IGS implements Adapter {
         await this.cmd("toggle quiet true");
         if (!this.guest) {
           await this.cmd("toggle newundo on");      // without it the opponent can't ask us for an undo
+          await this.cmd("toggle nmatch on");       // match requests with handicap / nigiri (PandaEgg, GoPanda, glGo)
           // open = others can ask us for a match; off while the person only watches (not taking games on IGS)
           const open = this.hub.available(this.name);
           await this.cmd(`toggle open ${open ? "true" : "false"}`);
@@ -631,12 +654,23 @@ export class IGS implements Adapter {
       }
       return;
     }
-    m = /^28 (\S+) undid the last move/.exec(line);
+    const wu = watchedUndo(line);
+    if (wu) {
+      // a game we watch: its last move came off (the move played instead has the same number, so it must go now)
+      const [gid, pt] = wu, g = this.games.get(gid);
+      if (g && this.undoLast(gid, pt)) {
+        g.undo = null;
+        if (g.loaded && this.watching.has(gid)) await this.pushGame(gid);
+        if (this.mine.has(gid)) this.refreshOverview();
+      }
+      return;
+    }
+    m = /^28 (\S+) undid the last move(?: \((\S+?)\))?/.exec(line);
     if (m) {
       const gid = this.gameOf(m[1]);
       if (gid !== null) {
         const g = this.games.get(gid)!;
-        if (g.moves.size) g.moves.delete(Math.max(...g.moves.keys()));
+        this.undoLast(gid, (m[2] ?? "").toUpperCase());
         g.undo = null;
         await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null, accepted: true });
         await this.pushGame(gid);
@@ -661,6 +695,17 @@ export class IGS implements Adapter {
     if (m) {
       const gid = this.gameOf(m[1]);
       if (gid !== null) await this.addChat(gid, "", `${m[2]} min added to ${m[1]}'s clock`);
+      return;
+    }
+    m = /^9 (\S+) withdraws the match offer/.exec(line);
+    if (m) {
+      if (this.requests.delete(m[1])) await this.hub.broadcast(this.seeksMsg());
+      return;
+    }
+    m = /^9 (\S+) declines your request for a match/.exec(line);
+    if (m) {
+      this.offered.delete(m[1]);
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: `${m[1]} declined your IGS match request` });
       return;
     }
     m = MATCHDESC.exec(line);
@@ -711,6 +756,18 @@ export class IGS implements Adapter {
     if (cands.length === 1) return cands[0];
     if (this.current !== null && cands.includes(this.current)) return this.current;
     return cands.length ? cands[cands.length - 1] : null;
+  }
+
+  /** Take the last move off a game. pt: the point IGS says was undone, when it says; then only if that is the last
+   *  move (the same undo reported twice doesn't take two moves off). */
+  private undoLast(gid: number, pt: string): boolean {
+    const g = this.games.get(gid);
+    if (!g || !g.moves.size) return false;
+    const n = Math.max(...g.moves.keys());
+    const last = (g.moves.get(n)![1].split(/\s+/)[0] || "").toUpperCase();
+    if (pt && /^[A-HJ-T]\d{1,2}$/.test(last) && last !== pt) return false;
+    g.moves.delete(n);
+    return true;
   }
 
   /** Our unfinished game whose opponent is named in this line. */
@@ -924,7 +981,7 @@ export class IGS implements Adapter {
     if (e.komi < 0) parts.push(`komi ${e.komi} (Black gets ${-e.komi})`);
     const me = this.user.username, mine = g.black === me ? "B" : g.white === me ? "W" : null;
     const asked = this.params.get(gid)?.[0]?.toUpperCase();
-    const colour = mine && asked && asked !== mine ? `you play ${mine === "B" ? "Black" : "White"}` : "";
+    const colour = mine && asked && asked !== "N" && asked !== mine ? `you play ${mine === "B" ? "Black" : "White"}` : "";
     if (!parts.length && !colour) return;
     const line = { user: "", t: Date.now(), mine: false,
                    text: `IGS set ${[...parts, colour].filter(Boolean).join(", ")} from the ranks (${e.brank || "?"} Black, ${e.wrank || "?"} White)` };

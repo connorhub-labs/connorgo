@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { IGS, coordToXy, igsRankVal, handicapPoints, matchRequest, igsTell, igsLine, retryDelay } from "../src/igs";
+import { IGS, coordToXy, igsRankVal, handicapPoints, matchRequest, igsTell, igsLine, retryDelay, matchDesc } from "../src/igs";
 import { latin1 } from "../src/util";
 import type { SocketConn } from "../src/platform";
 import { fakePlatform, fakeClient, until } from "./fake";
@@ -40,6 +40,62 @@ test("IGS: the same telnet lines give the page exactly what the Python version g
   for (const [s, n, o] of fx.handicap) assert.deepEqual(handicapPoints(s, n), o, `${s} ${n}`);
   for (const [t, o] of fx.line) assert.equal(igsLine(t), o, JSON.stringify(t));
   for (const [a, live, o] of fx.retry) assert.equal(retryDelay(a, live), o, `${a} ${live}`);
+  for (const [c, o] of fx.desc) assert.equal(matchDesc(c), o, c);
+});
+
+test("IGS: an undo in a game we watch takes the stone off, and the move played instead shows", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const g = new IGS(hub);
+  g.connected = true;
+  (g as any).cmd = async () => [];
+  const page = fakeClient();
+  hub.clients.add(page);
+  for (const l of ["15 Game 207 I: ann (0 600 -1) vs bob (0 600 -1)", "15   0(B): Q16", "15   1(W): D4"]) await g.onLine(l);
+  g.games.get(207)!.loaded = true; g.watching.add(207);
+  page.got.length = 0;
+  await g.onLine("28 Undo in game 207: ann vs bob:  D4");
+  assert.deepEqual(g.norm(207).moves, [[15, 3]]);
+  assert.ok(page.got.some((e: any) => e.ev === "game" && e.game.moves.length === 1), "the board is sent again");
+  // the same undo again (or one for another point) doesn't take a second stone off
+  await g.onLine("28 Undo in game 207: ann vs bob:  D4");
+  assert.equal(g.norm(207).moves.length, 1);
+  // the replacement move has the old number: it's new now, so it goes to the page
+  page.got.length = 0;
+  await g.onLine("15 Game 207 I: ann (0 590 -1) vs bob (0 600 -1)");
+  await g.onLine("15   1(W): C3");
+  assert.ok(page.got.some((e: any) => e.ev === "move" && e.x === 2 && e.y === 16));
+  assert.deepEqual(g.norm(207).moves, [[15, 3], [2, 16]]);
+});
+
+test("IGS: an adjourned game is not read as a result; nmatch offers are listed and answered; withdrawn ones go", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const g = new IGS(hub);
+  g.user = { id: "chris", username: "chris" }; g.guest = false; g.connected = true;
+  const sent: string[] = [];
+  (g as any).cmd = async (text: string) => { sent.push(text); return []; };
+  const page = fakeClient();
+  hub.clients.add(page);
+  // a watched game adjourned: not "finished"
+  for (const l of ["15 Game 9 I: ann (0 600 -1) vs bob (0 600 -1)", "15   0(B): Q16"]) await g.onLine(l);
+  await g.onLine("9 {Game 9: ann vs bob : has adjourned.}");
+  assert.equal(g.norm(9).phase, "play");
+  assert.equal(g.norm(9).outcome, "");
+  // an nmatch offer (handicap 2, nigiri) from GoPanda
+  await g.onLine("9 Use <nmatch bob N 2 19 600 300 25 0 0 0> or <decline bob> to respond.");
+  assert.deepEqual(g.requests.get("bob"), { cmd: "nmatch bob N 2 19 600 300 25 0 0 0", desc: "19×19, 10 min, 25 stones / 5 min, handicap 2, Nigiri (random)" });
+  assert.deepEqual(matchRequest("9 Use <nmatch bob B 0 9 60 30 25 0 0 0> or <decline bob> to respond."), ["nmatch bob B 0 9 60 30 25 0 0 0", "bob"]);
+  await g.act("accept_seek", { challenge_id: "bob" });
+  assert.equal(sent.at(-1), "nmatch bob N 2 19 600 300 25 0 0 0");
+  await g.onLine("9 Creating match [18] with bob.");
+  assert.deepEqual(g.params.get(18), ["N", 19, 10, 5]);
+  // withdrawn: gone from the list
+  await g.onLine("9 Use <match amy W 9 5 10> or <decline amy> to respond.");
+  assert.ok(g.requests.has("amy"));
+  await g.onLine("9 amy withdraws the match offer.");
+  assert.equal(g.requests.has("amy"), false);
+  page.got.length = 0;
+  await g.onLine("9 zed declines your request for a match.");
+  assert.ok(page.got.some((e: any) => e.ev === "notice" && e.text === "zed declined your IGS match request"));
 });
 
 test("IGS: while a game of ours is in play, reconnecting stays well inside IGS's 5-minute forfeit window", async () => {

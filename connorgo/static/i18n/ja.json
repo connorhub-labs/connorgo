@@ -78,6 +78,8 @@
 "{0} declined the undo": "{0}が待ったを断りました",
 "{0} declined the undo — IGS allows no more undos in this game": "{0}が待ったを断りました。パンダネットではこの対局でこれ以上待ったはできません",
 "{0} declined your invitation": "{0}が招待を断りました",
+"{0} declined your IGS match request": "{0}がパンダネットの対局申し込みを断りました",
+"declined your IGS match request": "がパンダネットの対局申し込みを断りました",
 "{0} didn't agree to the game settings": "{0}が対局設定に同意しませんでした",
 "{0} didn't send the game — it may have ended, or try again": "{0}から対局が届きませんでした — 終局したかもしれません。もう一度お試しください",
 "{0} didn't sign in: {1}": "{0}にサインインできませんでした：{1}",

@@ -78,6 +78,8 @@
 "{0} declined the undo": "{0} rechazó deshacer",
 "{0} declined the undo — IGS allows no more undos in this game": "{0} rechazó deshacer: IGS no permite deshacer más en esta partida",
 "{0} declined your invitation": "{0} rechazó tu invitación",
+"{0} declined your IGS match request": "{0} rechazó tu solicitud de partida en IGS",
+"declined your IGS match request": "rechazó tu solicitud de partida en IGS",
 "{0} didn't agree to the game settings": "{0} no aceptó los ajustes de la partida",
 "{0} didn't send the game — it may have ended, or try again": "{0} no envió la partida: puede que haya terminado, o vuelve a intentarlo",
 "{0} didn't sign in: {1}": "{0}: no se inició sesión: {1}",

@@ -78,6 +78,8 @@
 "{0} declined the undo": "{0} hat die Zugrücknahme abgelehnt",
 "{0} declined the undo — IGS allows no more undos in this game": "{0} hat die Zugrücknahme abgelehnt — IGS erlaubt in dieser Partie keine weiteren",
 "{0} declined your invitation": "{0} hat deine Einladung abgelehnt",
+"{0} declined your IGS match request": "{0} hat deine IGS-Spielanfrage abgelehnt",
+"declined your IGS match request": "hat deine IGS-Spielanfrage abgelehnt",
 "{0} didn't agree to the game settings": "{0} hat den Partieeinstellungen nicht zugestimmt",
 "{0} didn't send the game — it may have ended, or try again": "{0} hat die Partie nicht geschickt – vielleicht ist sie vorbei, oder versuch es noch mal",
 "{0} didn't sign in: {1}": "{0}: Anmeldung fehlgeschlagen: {1}",

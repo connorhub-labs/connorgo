@@ -1645,5 +1645,23 @@
    true,
    30
   ]
+ ],
+ "desc": [
+  [
+   "match bob B 19 10 10",
+   "19×19, 10 min, you play Black"
+  ],
+  [
+   "nmatch bob N 2 19 600 300 25 0 0 0",
+   "19×19, 10 min, 25 stones / 5 min, handicap 2, Nigiri (random)"
+  ],
+  [
+   "nmatch bob W 0 9 150 30 0 0 0 0",
+   "9×9, 2 min, 1 min byo-yomi, you play White"
+  ],
+  [
+   "nmatch bob B 1 13",
+   ""
+  ]
  ]
 }
