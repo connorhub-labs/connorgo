@@ -150,6 +150,34 @@ RESULTS = [
 dgs_fx["game_form"] = [[m, inv, dgs.dgs_game_form(m, inv)] for m, inv in FORM_IN]
 dgs_fx["game_form_bad"] = [[m, inv, _bad(m, inv)] for m, inv in FORM_BAD]
 dgs_fx["form_result"] = [[s, u, t, dgs.dgs_form_result(s, u, t)] for s, u, t in RESULTS]
+# Home cards (a game in PASS is ours to answer), finished games and a player's card, from quick-suite shaped rows
+LIST_ROWS = [
+    {"id": 5, "size": 19, "my_id": 11, "move_uid": 11, "status": "PASS", "move_count": 80,
+     "black_user": {"id": 11, "handle": "chris"}, "white_user": {"id": 12, "handle": "bob", "rating": "4k (+3%)"}},
+    {"id": 6, "size": 9, "my_id": 11, "move_uid": 12, "status": "PLAY", "move_count": 3,
+     "black_user": {"id": 12, "handle": "bob", "rating": "4k"}, "white_user": {"id": 11, "handle": "chris"}},
+    {"id": 7, "size": 13, "my_id": 11, "move_uid": 11, "status": "SCORE2",
+     "black_user": {"id": 13, "handle": "ann", "rating": ""}, "white_user": {"id": 11, "handle": "chris"}},
+]
+FINISHED = [
+    {"id": 90, "size": 19, "score": "B+12.5", "time_lastmove": "2026-11-30 10:00:00", "move_count": 201, "rated": 1,
+     "black_user": {"id": 11, "handle": "chris", "rating": "5k"}, "white_user": {"id": 12, "handle": "bob", "rating": "4k (+3%)"}},
+    {"id": 91, "size": 9, "score": "B+R", "time_lastmove": "2026-11-29 09:00:00", "move_count": 40, "rated": 0,
+     "black_user": {"id": 13, "handle": "ann"}, "white_user": {"id": 11, "handle": "chris"}},
+    {"id": 92, "size": 13, "score": 0, "time_lastmove": "2026-11-28 08:00:00",
+     "black_user": {"id": 11, "handle": "chris"}, "white_user": {"id": 14, "handle": "dan", "rating": "1d"}},
+    {"id": 93, "size": 19, "score": "VOID", "time_lastmove": "2026-11-27 07:00:00",
+     "black_user": {"id": 12, "handle": "bob"}, "white_user": {"id": 11, "handle": "chris"}},
+    {"id": 94, "size": 19, "score": "W+T", "black_user": {"id": 20}, "white_user": {"id": 21}},
+]
+USERS = [
+    {"id": 11, "handle": "chris", "name": "Chris C.", "country": "us", "rating": "5k (+46%)", "rank": "4k <b>EGF</b>",
+     "last_access": "2026-12-01 08:15:00", "games_won": "10", "games_lost": 3, "vacation_on": "2d 7h"},
+    {"id": 12, "handle": "bob", "name": "bob", "rating": "", "rank": "", "games_won": "x"},
+]
+dgs_fx["overview_row"] = [[g, dgs.overview_row(g)] for g in LIST_ROWS]
+dgs_fx["finished_rows"] = [FINISHED, 11, dgs.finished_rows(FINISHED, 11)]
+dgs_fx["player_card"] = [[u, f, dgs.player_card(u, f)] for u, f in [(USERS[0], FINISHED), (USERS[1], None)]]
 (OUT / "dgs.json").write_text(json.dumps(dgs_fx, indent=1))
 print("dgs fixtures written")
 
