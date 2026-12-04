@@ -1377,11 +1377,11 @@ function inviteCards(box,list,k){
   const drop=i=>{ S.invites=S.invites.filter(x=>x!==i); renderInvites(); };
   const busy=(b,on)=>{ box.querySelectorAll("button").forEach(x=>x.disabled=on); if(on) b.textContent=tr("Sending…"); };
   box.querySelectorAll("[data-inv]").forEach(b=>b.onclick=async()=>{ const i=list[+b.dataset.inv], lbl=b.textContent; busy(b,true); i._busy=true;
-    try{ const d=await submit("Accepting the invitation","accept_seek",{challenge_id:i.challenge_id,room_id:i.room_id,direct:!!i.direct},i.accepted||"Game accepted ✓");
+    try{ const d=await submit("Accepting the invitation","accept_seek",{server:i.server||S.srv,challenge_id:i.challenge_id,room_id:i.room_id,direct:!!i.direct},i.accepted||"Game accepted ✓");
       b.textContent=tr("Accepted ✓"); drop(i); if(d&&d.game_id) openGame(i.server,d.game_id); }
     catch(e){ i._busy=false; busy(b,false); b.textContent=lbl; if(/isn't open|does not exist|expired/.test(e.message)) drop(i); } });
   box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=()=>{ const i=list[+b.dataset.ign]; busy(b,true); i._busy=true;
-    submit("Declining","decline_invite",{challenge_id:i.challenge_id},"Declined ✓").catch(()=>{}).finally(()=>drop(i)); });
+    submit("Declining","decline_invite",{server:i.server||S.srv,challenge_id:i.challenge_id},"Declined ✓").catch(()=>{}).finally(()=>drop(i)); });
 }
 /* the countdown on time-limited invitation cards; an invitation whose time is up goes (the server answers it) */
 setInterval(()=>{
