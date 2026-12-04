@@ -818,7 +818,7 @@ class PlaySession:
             self.outgoing.pop(frm.nick, None)
             # the Tygem app's challenge box closes after 7 s and then sends the same answer as No
             if (response == 0 and time.time() - out["t"] >= 5.5) or response == 19:
-                await self.notice(f"{frm.nick} didn't answer in time: the Tygem app gives 7 seconds to tap Yes, then closes the challenge. Send it again and ask them to tap Yes straight away")
+                await self.notice(f"{frm.nick} didn't answer in time (Tygem gives about 7 seconds)")
                 await self.o.hub.broadcast(self.o.seeks_msg())
                 return
             why = {0: "declined", 10: "is already playing", 11: "is busy with another request", 12: "doesn't take challenges",

@@ -219,6 +219,9 @@ export interface TygemPlay {
   find(uid: string): Promise<Json>;
   userinfo(): Promise<Uint8Array>;
   close(): Promise<void>;
+  leaveFinished(): Promise<void>;
+  running: boolean;
+  keepOnline: () => boolean;
 }
 
 
@@ -567,7 +570,7 @@ export class Tygem implements Adapter {
              rules: m.rules ?? "Korean", moves: g.moves.map((x) => [...x]), phase: g.phase === "ending" ? "play" : g.phase,
              removed: g.removedSorted(), outcome: g.outcome, winner: g.winner, clock: g.clockMsg(), speed: "live", time: tm,
              me: g.me, url: "https://www.tygem.com/", can_mark: g.phase === "stone removal", score: g.score,
-             caps: TYGEM_CAPS, chat: g.chat, undo: g.undo, draw: g.draw, count: g.count,
+             caps: { ...TYGEM_CAPS, undo: g.undoAllowed }, halted: g.halted, dropped: g.dropped, chat: g.chat, undo: g.undo, draw: g.draw, count: g.count,
              ...(g.phase === "stone removal" ? { score_note: this.marksNote(g), agree_by: g.agreeBy ? Math.round(g.agreeBy * 1000) : null,
                                                  accepted: !!g.resultMine } : {}) };
   }
@@ -598,7 +601,7 @@ export class Tygem implements Adapter {
     const g = this.play.games.get(pyInt(gid.slice(1))) as HumanGame | undefined;
     if (!g) throw new Error("That Tygem game is gone (ConnorGo restarted or the connection dropped)");
     if (op === "open") return this.normHuman(g);
-    if (op === "close") return null;
+    if (op === "close") { if (g.phase === "finished" && this.play.online) await this.play.leaveFinished(); return null; }
     if (!this.play.online) throw new Error("Not connected to Tygem");
     if (op === "move") await g.play(pyInt(m.x), pyInt(m.y));
     else if (op === "pass") await g.play(-1, -1);

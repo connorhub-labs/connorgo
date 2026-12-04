@@ -278,7 +278,13 @@ export class HumanGame {
   stones: number[][];
   resultMine: boolean | null = null; resultPartner: boolean | null = null;
   doneSent = false;
-  expired = false;
+  /** the game stands still: one player's connection dropped (Tygem's "halt"); dropped = it was ours */
+  halted = false;
+  dropped = false;
+  /** the game's undo setting (Tygem's "back allow"): off = "Undo impossible" */
+  undoAllowed = false;
+  /** rejoining the room: its record is played back, our own moves included */
+  replaying = false;
   sending = false;
   started = now();
   /** chat lines, and the open undo / draw / count request ({role, by, state}) */
@@ -302,7 +308,8 @@ export class HumanGame {
     const fis = m.fischer ?? 0;
     this.clocks = { black: new Clock(m.time, m.sec, m.seccnt, fis), white: new Clock(m.time, m.sec, m.seccnt, fis) };
     this.komi = m.komi ?? 6.5;
-    this.clocks[this.toMove()].run();
+    this.undoAllowed = m.backallow === 1;
+    this.runClock();
     this.watchTimer = setInterval(() => void this.clockTick(), 1000);
   }
 
@@ -328,11 +335,18 @@ export class HumanGame {
   toMove() { return this.colourAt(this.moves.length); }
   freshBoard() { const b = new Board(this.n); for (const [x, y] of this.stones) b.b[y][x] = 1; return b; }
   lastTwoPasses() { return this.moves.length >= 2 && this.moves[this.moves.length - 1][0] < 0 && this.moves[this.moves.length - 2][0] < 0; }
+  /** Run the clock of the player to move. As on Tygem, the clocks only start once the first move is on the board,
+   *  and they stand still while the game is halted (a player's connection dropped). */
+  runClock() {
+    for (const c of Object.values(this.clocks)) if (c.start) c.stop();
+    if (this.moves.length >= 1 && !this.halted && this.phase === "play") this.clocks[this.toMove()].run();
+  }
   removedSorted(): number[][] { return [...this.removed.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((p) => [...p]); }
 
   clockMsg(): Json {
     const tm = this.phase === "play" ? this.toMove() : null;
-    const out: Json = { to_move: tm, elapsed: 0, last_move: tm ? 1 : null, paused: this.phase !== "play" };
+    // last_move only while that clock runs: the page counts down from it (not before the first move, nor in a halt)
+    const out: Json = { to_move: tm, elapsed: 0, last_move: tm && this.clocks[tm].start ? 1 : null, paused: this.phase !== "play" || this.halted };
     for (const c of ["black", "white"]) {
       const ck = this.clocks[c];
       const [left, periods, , byo] = ck.left();
@@ -351,7 +365,9 @@ export class HumanGame {
 
   async play(x: number, y: number) {
     if (this.phase !== "play") throw new Error("The game isn't in play");
-    if (this.expired) throw new Error("Your time ran out");
+    if (this.halted) throw new Error(this.dropped ? "Reconnecting to Tygem — the game is paused until you're back in the room"
+                                                  : `The game is paused until ${this.opp.nick} is back`);
+    // (no check of ConnorGo's own clock: Tygem decides a time loss, and its clock may differ by a few seconds)
     if (this.sending) throw new Error("Your last move is still being sent");
     if (this.toMove() !== this.me) throw new Error("It's your opponent's turn");
     this.sending = true;              // claim the turn before any network wait, so a second tap can't send too
@@ -361,7 +377,8 @@ export class HumanGame {
   private async doPlay(x: number, y: number) {
     const c = this.me === "black" ? 1 : 2;
     if (x >= 0) { const err = this.board.copy().play(x, y, c); if (err) throw new Error(err); }
-    if (!this.clocks[this.me].stop()) { this.expired = true; throw new Error("Your time ran out"); }
+    const wasRunning = !!this.clocks[this.me].start;
+    this.clocks[this.me].stop();
     const seq = this.seq + 1;
     try {
       if (x >= 0) {
@@ -374,7 +391,7 @@ export class HumanGame {
       }
       this.seq = seq;
     } catch (e) {
-      this.clocks[this.me].run();     // nothing went out: it's still your turn
+      if (wasRunning) this.clocks[this.me].run();     // nothing went out: it's still your turn
       throw e;
     }
     if (x >= 0) this.board.play(x, y, c);
@@ -384,7 +401,7 @@ export class HumanGame {
       this.board.ko = null;
     }
     this.moves.push([x, y]);
-    this.clocks[this.opp_color].run();
+    this.runClock();
     await this.sendTime();
     await this.s.push(this);
     if (this.lastTwoPasses()) await this.startCounting();
@@ -438,8 +455,7 @@ export class HumanGame {
     }
     this.board = this.freshBoard();
     this.moves.forEach(([x, y], i) => { if (x >= 0) this.board.play(x, y, this.colourAt(i) === "black" ? 1 : 2); else this.board.ko = null; });
-    for (const c of Object.values(this.clocks)) c.stop();
-    this.clocks[this.toMove()].run();
+    this.runClock();
   }
 
   /** The WIT line that tells the other client and the server's record which moves come off; sent before taking them
@@ -453,6 +469,7 @@ export class HumanGame {
 
   async requestUndo() {
     if (this.phase !== "play") throw new Error("The game isn't in play");
+    if (!this.undoAllowed) throw new Error("This game was set up with undo off (Tygem's \"Undo impossible\")");
     if (!this.moves.some((_, i) => this.colourAt(i) === this.me)) throw new Error("You haven't played a move yet");
     if (this.undo) throw new Error("There's already an undo request open");
     await this.userInd(CHILD_WITHDRAW_REQ);
@@ -484,7 +501,11 @@ export class HumanGame {
 
   async applyWit(col: string) {
     if (this.phase !== "play") return;
-    if (col === this.me && this.undo?.role === this.me) { this.undoApplied = true; this.undo = null; await this.s.ev(this, "undo", { undo: null, accepted: true }); }
+    if (col === this.me && this.undo?.role === this.me) {
+      this.undoApplied = true; this.undo = null;
+      await this.s.ev(this, "undo", { undo: null, accepted: true });
+      await this.s.notice(`${this.opp.nick} allowed the undo`);
+    }
     this.takeBack(col);
     await this.s.push(this);
   }
@@ -740,7 +761,7 @@ export class HumanGame {
     this.removed = new Map();
     this.score = null; this.tygemCount = null; this.tygemDead = new Set(); this.countAsked = 0; this.agreeBy = 0;
     this.resultMine = this.resultPartner = null;
-    this.clocks[this.toMove()].run();
+    this.runClock();
     await this.s.notice(why);
     await this.s.push(this);
   }
@@ -748,7 +769,7 @@ export class HumanGame {
   /** Report the opponent's time loss (3 s grace for lag). */
   async clockTick() {
     if (!["play", "stone removal", "ending"].includes(this.phase)) { this.stopWatch(); return; }
-    if (this.phase !== "play") return;
+    if (this.phase !== "play" || this.halted) return;
     const ck = this.clocks[this.opp_color];
     if (this.toMove() === this.opp_color && ck.start) {
       const [, , out] = ck.left(now() - 3);
@@ -765,7 +786,7 @@ export class HumanGame {
   async onMove(seq: number, col: number, x: number, y: number) {
     if (this.phase !== "play" && this.phase !== "stone removal") return;
     const colour = col === 1 ? "black" : "white";
-    if (colour === this.me) return;                // our own move echoed
+    if (colour === this.me && !this.replaying) return;   // our own move echoed (when rejoining, the room's record counts)
     if (seq && seq <= this.seq) return;            // a repeat
     if (seq) this.seq = seq;
     if (this.phase === "stone removal") await this.backToPlay("Your opponent played on — counting cancelled");
@@ -784,9 +805,9 @@ export class HumanGame {
       }
     } else this.board.ko = null;
     this.moves.push([x, y]);
-    this.clocks[this.me].run();
+    this.runClock();
     await this.s.push(this);
-    if (this.lastTwoPasses()) await this.startCounting();
+    if (this.lastTwoPasses() && !this.replaying) await this.startCounting();
   }
 
   /** TIME_IND from the opponent: their clock (we keep our own). As in the Tygem client, the first word's Black bit
@@ -806,6 +827,13 @@ export class HumanGame {
   async onDone(response: number, zipcnt: number) {
     let [winner, how] = RESULTS[response] ?? [null, ""];
     if (response === 0 || response === 1) how = zipcnt ? `${fmtG(zipcnt / 10)} points` : "points";
+    if (response === 9) {
+      // WINCODE_DRAWALL: Tygem's "Invalid" game, e.g. resigned before its minimum number of moves
+      const enough = ({ 9: 10, 13: 50 } as Json)[this.n] ?? 100;
+      // i18n
+      const voided = ["Tygem voided the game (too few moves)", "Tygem voided the game"];
+      how = voided[this.moves.length < enough ? 0 : 1];
+    }
     // Tygem's count is the result; drop ConnorGo's own breakdown if it came out differently, and say so: the marks
     // that counted were the other player's (Tygem doesn't pass dead-stone marks between the players)
     if ((response === 0 || response === 1) && this.score) {
@@ -823,6 +851,8 @@ export class HumanGame {
     for (const c of Object.values(this.clocks)) c.start = null;
     this.stopWatch();
     await this.s.push(this);
+    // leave the finished game's room: while we're in it Tygem shows us as watching it and greys out challenges
+    this.s.leaveSoon();
   }
 
   /** The opponent left the game room during the game (their app closed or lost its connection). */
@@ -868,8 +898,6 @@ export class PlaySession {
   agreedColour = new Map<number, string>();
   fixedSize = 19;
   outgoing = new Map<string, Json>();
-  /** challenges whose time ran out on the other side (a late yes can still start them) */
-  lapsed = new Map<string, Json>();
   fixed: string | null = null;
   pendingSettings = new Map<number, Json>();
   unique = new Map<number, number>();
@@ -894,6 +922,8 @@ export class PlaySession {
   startWaitMs = 25000;
   /** room -> when its last game started */
   startedAt = new Map<number, number>();
+  /** stay signed in even when idle (set by the adapter: the person takes games on Tygem) */
+  keepOnline: () => boolean = () => false;
   private findLock = new Mutex();
   private idleTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -961,7 +991,8 @@ export class PlaySession {
       await this.send(P.LOGIN_REQ, loginBody(cred[0], cred[1]));
       this.idleTimer = setInterval(() => {
         const busy = [...this.games.values()].some((g) => ["play", "stone removal", "ending"].includes(g.phase));
-        if (!busy && !this.outgoing.size && now() - this.lastUse > 20 * 60) { this.log("Tygem play session idle: signing out"); ws.close(); }
+        // taking games on Tygem: stay signed in, so the Tygem app sees us online and can challenge us
+        if (!busy && !this.outgoing.size && !this.keepOnline() && now() - this.lastUse > 20 * 60) { this.log("Tygem play session idle: signing out"); ws.close(); }
       }, 60000);
       await closed;
       await queue;
@@ -1227,7 +1258,6 @@ export class PlaySession {
     if ([...this.games.values()].some((g) => ["play", "stone removal", "ending"].includes(g.phase))) throw new Error("Finish your current Tygem game first");
     const size = settings.size ?? 19;
     if (!(size in POS_FOR_SIZE)) throw new Error("Tygem games are 19×19, 13×13 or 9×9");
-    this.lapsed.delete(u.person.nick);
     this.outgoing.set(u.person.nick, { person: u.person, settings, t: now() });
     await this.send(P.INVITE_REQ, this.inviteBody(u.person, POS_FOR_SIZE[size]));
     await this.o.hub.broadcast(this.o.seeksMsg());
@@ -1277,20 +1307,14 @@ export class PlaySession {
 
   async onInviteRsp(d: Uint8Array) {
     const [, frm, , , response] = this.parseInvite(d);
-    let out = this.outgoing.get(frm.nick);
-    if (!out && response === 1) {
-      // a yes after their box had already closed: if it still comes, start the game after all
-      const late = this.lapsed.get(frm.nick);
-      if (late && now() - late.t < 90) { out = late; this.outgoing.set(frm.nick, late); this.lapsed.delete(frm.nick); }
-    }
+    const out = this.outgoing.get(frm.nick);
     if (!out) return;
     if (response !== 1) {
       this.outgoing.delete(frm.nick);
-      // The Tygem app's Yes / No box for a challenge closes after 7 seconds and then sends the same answer as No.
-      // A "no" that late is that: say so, rather than "declined" (a Yes tapped after it doesn't reach us).
+      // The Tygem app's Yes / No box for a challenge closes after about 7 seconds and then sends the same answer as
+      // No. A "no" that late is that (the challenge is over on their side too): say so, rather than "declined".
       if ((response === 0 && now() - out.t >= INVITE_BOX_SECONDS - 1.5) || response === 19) {
-        this.lapsed.set(frm.nick, out);
-        await this.notice(`${frm.nick} didn't answer in time: the Tygem app gives ${INVITE_BOX_SECONDS} seconds to tap Yes, then closes the challenge. Send it again and ask them to tap Yes straight away`);
+        await this.notice(`${frm.nick} didn't answer in time (Tygem gives about ${INVITE_BOX_SECONDS} seconds)`);
         await this.o.hub.broadcast(this.o.seeksMsg());
         return;
       }
@@ -1317,6 +1341,13 @@ export class PlaySession {
 
   /** A game still being played in this room (room numbers come round again, so a finished one doesn't count). */
   liveGame(room: number) { const g = this.games.get(room); return !!g && g.phase !== "finished"; }
+
+  /** Leave finished games' rooms a moment after the result (the other client may still be sending its DONE). */
+  leaveSoonMs = 3000;
+  leaveSoon() {
+    const t = setTimeout(() => { void this.leaveFinished(); }, this.leaveSoonMs);
+    (t as { unref?: () => void }).unref?.();
+  }
 
   /** Leave the rooms of finished games (the game stays in the list). */
   async leaveFinished() {
@@ -1528,6 +1559,7 @@ export class PlaySession {
     this.outgoing.delete(oppNick);
     if (out) opp.scode = out.person.scode;
     else { const u = this.users.get(oppNick); if (u) opp.scode = u.person.scode; }
+    m.backallow = d.length > 47 ? d[47] : 0;      // after the colour byte: undo allowed (1) or "Undo impossible" (0)
     m.fischer = d.length > 99 ? d[96] : 0;
     m.boardsize = d.length > 99 ? d[99] : 19;
     if (![9, 13, 19].includes(m.boardsize)) m.boardsize = ((this.pendingSettings.get(room) || {}).settings || {}).size ?? 19;

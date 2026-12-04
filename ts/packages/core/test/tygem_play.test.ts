@@ -102,7 +102,8 @@ function countRsp(board: Board, dead: [number, number][], req: Uint8Array): Uint
 }
 
 // The expected log came from the Python version (tools/make_fixtures.py). Its clock words and counting were then
-// changed in the TypeScript version only (little-endian clock words, Tygem's server count): the "game" entries were
+// changed in the TypeScript version only (little-endian clock words, Tygem's server count, no clock before the first
+// move): the "game" entries were
 // re-recorded from this test after checking that only those bytes changed. Regenerate from Python once it has them.
 test("a whole game between two Tygem sessions (challenge, room, settings, moves, passes, counting) sends what Python sends", async () => {
   const { log, A, B, held, settle, server } = await twoSessions();
@@ -151,13 +152,17 @@ test("a whole game between two Tygem sessions (challenge, room, settings, moves,
   for (let i = 0; i < Math.max(log.length, want.length); i++) assert.deepEqual(log[i], want[i], `entry ${i}`);
 });
 
-test("Tygem undo: the WIT line and later moves take the next gibo numbers, and both sides keep the same board", async () => {
+test("Tygem undo: the WIT line and later moves take the next gibo numbers, and both sides keep the same board", async (tc) => {
   const { log, A, B, settle } = await twoSessions();
   await A.challenge("bob", { size: 9, time: "blitz", color: "black", ranked: true });
   await settle();
   await B.answer("alice", true); await settle(1500);
   await B.answerOffer("alice", true); await settle();
   const ga = A.games.get(77) as HumanGame, gb = B.games.get(77) as HumanGame;
+  tc.after(() => { ga.stopWatch(); gb.stopWatch(); });
+  // ConnorGo hosts with undo off ("Undo impossible"): no undo then
+  await assert.rejects(gb.requestUndo(), /undo off/);
+  ga.undoAllowed = gb.undoAllowed = true;     // as in a game set up with undo allowed
   for (const [g, x, y] of [[ga, 2, 2], [gb, 6, 6], [ga, 2, 6], [gb, 6, 2]] as [HumanGame, number, number][]) { await g.play(x, y); await settle(100); }
   assert.equal(ga.seq, 5); assert.equal(gb.seq, 5);
   // bob takes back his move 4 on alice's turn; alice allows it
@@ -266,9 +271,13 @@ test("Tygem's dead-stone guess: a lone stone in the other side's area is dead, w
 
 test("Tygem clock words go little-endian on the wire, as the Tygem client writes them", async (tc) => {
   const { log, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
-  T += 4; await ga.play(2, 2); await settle(100);
-  const time = log.filter((e) => e[0] === "alice" && e[1] === 125).pop()!;
-  const b = Buffer.from(String(time[2]), "hex");
+  // as on Tygem, no clock runs before the first move: Black's first move costs nothing
+  T += 30; await ga.play(2, 2); await settle(100);
+  let b = Buffer.from(String(log.filter((e) => e[0] === "alice" && e[1] === 125).pop()![2]), "hex");
+  assert.deepEqual(decTime(b.readUInt32LE(4)).slice(0, 2), [300, 3], "the first move is untimed");
+  T += 3; await gb.play(6, 6); await settle(100);
+  T += 4; await ga.play(2, 6); await settle(100);
+  b = Buffer.from(String(log.filter((e) => e[0] === "alice" && e[1] === 125).pop()![2]), "hex");
   const [s, p, , blk] = decTime(b.readUInt32LE(4));
   assert.deepEqual([s, p, blk], [296, 3, true], "alice's own word: 4:56 left, 3 periods, Black");
   // what bob shows for alice: 4:56, not "3h 0m"
@@ -277,10 +286,19 @@ test("Tygem clock words go little-endian on the wire, as the Tygem client writes
   // the words that ConnorGo used to show as "3h 0m": 5:00 + 3 periods for Black, little-endian
   gb.onTime(Buffer.from("03000540", "hex").readUInt32LE(0), Buffer.from("03000500", "hex").readUInt32LE(0));
   assert.equal(gb.clocks.black.main, 300);
-  ga.stopWatch(); gb.stopWatch();
 });
 
-test("A Tygem challenge whose 7-second box ran out says so, and a late yes still starts the game", async () => {
+test("ConnorGo never refuses a move because of its own clock (Tygem decides time losses)", async (tc) => {
+  const { log, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
+  ga.moves.length = 0; gb.moves.length = 0;
+  T += 1; await ga.play(2, 2); await settle(100);
+  T += 1; await gb.play(6, 6); await settle(100);
+  T += 3600;                      // ConnorGo's clock says alice's time is long gone
+  await ga.play(2, 6);
+  assert.equal(log.filter((e) => e[0] === "alice" && e[1] === 124).length, 2, "the move went to Tygem");
+});
+
+test("A Tygem challenge whose 7-second box ran out says so (not 'declined'), and it's over: a later yes doesn't start a game", async () => {
   const { log, A, settle } = await twoSessions();
   await A.challenge("bob", { size: 9, time: "live_fast", color: "black" });
   await settle();
@@ -288,10 +306,16 @@ test("A Tygem challenge whose 7-second box ran out says so, and a late yes still
   const rsp = (r: number) => { const body = A.inviteBody(person("alice", 20), 10); body.set(person("bob", 18).block(), 28); body.set(person("alice", 20).block(), 0); body[57] = r; return body; };
   const pk = (body: Uint8Array) => { const p = new Uint8Array(4 + body.length); p[3] = 68; p.set(body, 4); return p; };
   await A.onPacket(68, pk(rsp(0)));
-  assert.ok(log.some((e) => e[0] === "notice" && /didn't answer in time: the Tygem app gives 7 seconds/.test(String(e[1]))));
+  assert.ok(log.some((e) => e[0] === "notice" && /didn't answer in time \(Tygem gives about 7 seconds\)/.test(String(e[1]))));
+  assert.ok(!log.some((e) => e[0] === "notice" && /declined/.test(String(e[1]))));
   assert.equal(A.outgoing.size, 0);
   await A.onPacket(68, pk(rsp(1)));
-  assert.ok(log.some((e) => e[0] === "alice" && e[1] === 54), "the late yes creates the room");
+  assert.ok(!log.some((e) => e[0] === "alice" && e[1] === 54), "no room for a challenge that's over");
+  // a real No (quickly) still says declined
+  await A.challenge("bob", { size: 9, time: "live_fast", color: "black" });
+  T += 2;
+  await A.onPacket(68, pk(rsp(0)));
+  assert.ok(log.some((e) => e[0] === "notice" && /bob declined/.test(String(e[1]))));
 });
 
 test("Tygem handicap points follow the Tygem client's table", () => {
