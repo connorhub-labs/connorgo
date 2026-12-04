@@ -15,8 +15,12 @@ const KGS_JOIN_REFUSED = new Set(["JOIN_DENIED", "CHANNEL_NO_SUCH", "CHANNEL_NON
 export const KGS_OPEN_MS = 12000;
 // i18n: the page shows these
 const KGS_NO_GAME = "KGS didn't send that game — it may have ended or been adjourned";
+// i18n: the page shows this
 const KGS_NOT_LOADED = "KGS didn't load the game — try again in a moment";
+// i18n: the page shows this
 const KGS_LOAD_FAILED = "KGS couldn't load that game from its archive — try again later, or open it on the KGS website";
+// i18n: the page shows this
+const KGS_NO_ANSWER = "KGS didn't answer — try again in a moment";
 /** Game types that are a demonstration or review (no players to move, a viewer is enough). */
 const KGS_REVIEW_TYPES = ["demonstration", "review", "rengo_review"];
 /** Ops the page sends by itself (refreshing lists), which aren't the person doing anything: no WAKE_UP for these. */
@@ -416,7 +420,7 @@ export class KGS implements Adapter {
     const named = (u: Json) => String(isObj(u) ? u.name ?? "" : u ?? "").toLowerCase() === lc;
     const det = await this.ask({ type: "DETAILS_JOIN_REQUEST", name },
       (x) => (x.type === "DETAILS_JOIN" && named(x.user)) || (x.type === "DETAILS_NONEXISTANT" && named(x.name)),
-      12000, "KGS didn't send that player's details");
+      12000, KGS_NO_ANSWER);
     if (det.type === "DETAILS_NONEXISTANT") throw new Error(`There's no KGS player called ${name}`);
     const dch = typeof det.channelId === "number" ? det.channelId : null;
     const [graph, arch] = await Promise.all([
@@ -505,7 +509,7 @@ export class KGS implements Adapter {
     const key = this.nextKey();
     const r = await this.ask({ type: on ? "FRIEND_ADD" : "FRIEND_REMOVE", callbackKey: key, friendType: type, name },
       (x) => (x.type === "FRIEND_ADD_SUCCESS" || x.type === "FRIEND_REMOVE_SUCCESS" || x.type === "FRIEND_CHANGE_NO_USER") && x.callbackKey === key,
-      10000, "KGS didn't confirm the change — try again");
+      10000, KGS_NO_ANSWER);
     if (r.type === "FRIEND_CHANGE_NO_USER") throw new Error(`There's no KGS player called ${name}`);
     this.setFriend(r.user ?? name, type, on);
     return { ok: true };
@@ -1369,7 +1373,7 @@ export class KGS implements Adapter {
         const key = this.nextKey();
         const r = await this.ask({ type: "MESSAGE_CREATE", callbackKey: key, name, text: sent },
           (x) => typeof x.type === "string" && x.type.startsWith("MESSAGE_CREATE_") && x.callbackKey === key, 8000,
-          `KGS didn't answer — the message to ${name} may not have been sent`);
+          KGS_NO_ANSWER);
         if (r.type === "MESSAGE_CREATE_SUCCESS") return { sent, mailbox: true };
         if (r.type === "MESSAGE_CREATE_NO_USER") throw new Error(`There's no KGS player called ${name}`);
         if (r.type === "MESSAGE_CREATE_FULL") throw new Error(`The KGS mailbox is full for ${name}`);
