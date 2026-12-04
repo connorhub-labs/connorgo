@@ -17,8 +17,11 @@ const P = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, WHO_R
   JOIN_RSP: 57, UNJOIN_REQ: 61, MATCH_REQ: 69, MATCH_RSP: 70, MATCH_IND: 113, MOVE: 104, MOVE_EX: 124, PASS: 105,
   DEAD_REQ: 106, DEAD_RSP: 107, LOSE: 112, DONE: 114, TIME: 125, USER_IND: 123, STORE_INFO: 131, USERINFO_REQ: 145, USERINFO_RSP: 146,
   TALK_GAME: 97, SERVER_NOTIFY: 27, LOGIN_KEY: 153, CREATE_INTEGRAL: 71, COUNTING_REQ: 246, COUNTING_RSP: 247,
-  BLOCK_IND: 129, JOIN_INFO: 32, GAMES_REQ: 17 };
-// (cmd 58 is PK_GAME_JOIN_INTEGRAL: the check a Tygem client sends just before its JOIN_REQ, as 71 is before CREATE_REQ)
+  BLOCK_IND: 129, JOIN_INFO: 32, GAMES_REQ: 17, JOIN_INTEGRAL: 58 };
+// cmd 58 is PK_GAME_JOIN_INTEGRAL. With working servers ("integral" mode) the Tygem client doesn't send its JOIN_REQ
+// straight to the room's server: it sends the same body (lobby room number, bok, master key, password) as 58 to the
+// main server, and when the main server sends the 58 back it sends that body on as JOIN_REQ (56), which goes to the
+// room's working server. CREATE_REQ goes the same way as 71 (ConnorGo's CREATE_REQ to the main server works as is).
 /** Rooms numbered 5000 and up live on a "working" server of the room server: room n is room n % 5000 on worker
  *  floor(n / 5000). The room server tells us the workers (PK_SERVER_NOTIFY_IND, type WORKINGINFO). */
 const MODE_GAMEROOMNO = 5000;
@@ -780,6 +783,13 @@ export class HumanGame {
   async clockTick() {
     if (!["play", "stone removal", "ending"].includes(this.phase)) { this.stopWatch(); return; }
     if (this.phase !== "play" || this.halted) return;
+    // Our own turn: TIME every second while our clock runs, as the Tygem client does (its board clock's
+    // BE_LOCALTIME -> SCMD_GameTimeInd; capture 2026-12-04: once a second through the app's own turn, none on the
+    // other's). The other app sets our clock from it (RCMD_GameTimeInd -> SetDaekukTime). Not while a move is going out.
+    if (this.toMove() === this.me && this.clocks[this.me].start && !this.sending && this.s.timeEverySecond) {
+      await this.sendTime().catch((e) => this.s.log(`Tygem game ${this.room}: TIME not sent: ${errText(e)}`));
+      return;
+    }
     const ck = this.clocks[this.opp_color];
     if (this.toMove() === this.opp_color && ck.start && !this.timeCheck) {
       const [, , out] = ck.left(now() - 3);
@@ -1179,12 +1189,52 @@ export class PlaySession {
     } finally { this.reconnecting = false; }
   }
 
+  /** send TIME every second through our own turn, as the Tygem client does (off only in tests that record every packet) */
+  timeEverySecond = true;
+  /** how long the main server may take to send our PK_GAME_JOIN_INTEGRAL (58) back before we send JOIN_REQ directly */
+  joinIntegralMs = 3000;
+  private joinWait = new Map<number, ReturnType<typeof setTimeout>>();
+
+  /** Enter a game room as the Tygem client does: room, 0, master key (1 = back into our own game after a drop), no
+   *  password. With working servers known, first 58 to the main server, then its answer on as JOIN_REQ (onPacket). */
+  async joinRoom(room: number, masterkey: number) {
+    const body = cat(be([room, 2], [0, 1], [masterkey, 1]), new Uint8Array(12));
+    if (!this.workers.size) { await this.send(P.JOIN_REQ, body); return; }
+    const old = this.joinWait.get(room);
+    if (old) clearTimeout(old);
+    // no answer to the 58: join directly (how ConnorGo joined before, which Tygem takes too)
+    const t = setTimeout(() => {
+      if (this.joinWait.get(room) !== t) return;
+      this.joinWait.delete(room);
+      this.log(`Tygem room ${room}: no answer to JOIN_INTEGRAL — joining directly`);
+      void this.send(P.JOIN_REQ, body).catch((e) => this.joinNotSent(room, e));
+    }, this.joinIntegralMs);
+    (t as { unref?: () => void }).unref?.();
+    this.joinWait.set(room, t);
+    try { await this.send(P.JOIN_INTEGRAL, body); }
+    catch (e) { clearTimeout(t); this.joinWait.delete(room); throw e; }
+  }
+
+  /** The main server sent our 58 back: send it on as JOIN_REQ (to the room's working server). */
+  private async onJoinIntegral(d: Uint8Array) {
+    const room = d.length >= 6 ? u16(d, 4) : 0, t = this.joinWait.get(room);
+    if (!t) return;                    // already joined directly
+    clearTimeout(t);
+    this.joinWait.delete(room);
+    await this.send(P.JOIN_REQ, pad(d.slice(4, 4 + 16), 16)).catch((e) => this.joinNotSent(room, e));
+  }
+
+  private joinNotSent(room: number, e: unknown) {
+    this.log(`Tygem room ${room}: JOIN_REQ not sent: ${errText(e)}`);
+    if (this.rejoining.has(room)) { this.rejoining.delete(room); void this.rejoinFailed(room, "ConnorGo couldn't reach its game server").catch(() => {}); }
+  }
+
   /** JOIN_REQ again for a room whose game we're in: room, 0, the "master key" flag 1, no password. */
   async rejoin(room: number) {
     if (this.rejoining.has(room) || this.backIn.has(room)) return;
     this.rejoining.add(room);
     for (let i = 0; i < 5; i++) {
-      try { await this.send(P.JOIN_REQ, cat(be([room, 2], [0, 1], [1, 1]), new Uint8Array(12))); return; }
+      try { await this.joinRoom(room, 1); return; }
       catch (e) { this.log(`Tygem room ${room}: rejoin not sent: ${errText(e)}`); await sleep(1000); }   // e.g. its game server not known yet
     }
     this.rejoining.delete(room);
@@ -1315,6 +1365,8 @@ export class PlaySession {
         else await g.markDropped();
         await this.rejoin(room);
       }
+    } else if (cmd === P.JOIN_INTEGRAL) {
+      await this.onJoinIntegral(d);
     } else if (cmd === P.PING) {
       await this.send(P.PONG, be([pongValue(u32(d, 4)), 4]));
     } else if (cmd === P.SINFO && this.me === null) {
@@ -1564,7 +1616,7 @@ export class PlaySession {
     const [, frm, name, pos, , room] = this.parseInvite(d);
     if (pos === POS_GAMEJOIN) {           // "join my room": only from someone whose challenge we just accepted
       if (this.fixed === frm.nick) await this.leaveFinished();
-      if (this.fixed === frm.nick) await this.send(P.JOIN_REQ, cat(be([room, 2], [0, 1], [0, 1]), new Uint8Array(12)));
+      if (this.fixed === frm.nick) await this.joinRoom(room, 0);
       return;
     }
     if (!(pos in SIZE_FOR_POS)) { await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, 11)); return; }   // REJECT_OTHERINVITE

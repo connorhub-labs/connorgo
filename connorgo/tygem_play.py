@@ -355,6 +355,14 @@ class HumanGame:
                 await asyncio.sleep(1)
                 if self.phase != "play":
                     continue
+                # our own turn: TIME every second while our clock runs, as the Tygem client does (capture
+                # 2026-12-04); the other app sets our clock from it
+                if self.to_move() == self.me and self.clocks[self.me].start and not getattr(self, "sending", False):
+                    try:
+                        await self.send_time()
+                    except Exception:
+                        pass
+                    continue
                 ck = self.clocks[self.opp_color]
                 if self.to_move() == self.opp_color and ck.start:
                     left, periods, out, byo = ck.left(time.time() - 3)     # 3 s grace for lag

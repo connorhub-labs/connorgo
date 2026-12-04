@@ -46,7 +46,8 @@ async function twoSessions() {
     s.me = person(name, geuk);
     s.ws = {} as any;
     s.checkBothDelayMs = 100;
-    s.send = async (cmd: number, body: Uint8Array = new Uint8Array()) => { log.push([name, cmd, hex(body)]); queue.push([name, cmd, body.slice()]); };
+    s.timeEverySecond = false;      // (real-time TIME packets would land anywhere in the recorded log; tested on its own)
+    s.send =async (cmd: number, body: Uint8Array = new Uint8Array()) => { log.push([name, cmd, hex(body)]); queue.push([name, cmd, body.slice()]); };
     sides[name] = s;
     return s;
   };
@@ -386,6 +387,65 @@ test("Tygem rejoin: after a drop ConnorGo keeps trying to sign in, then goes bac
   await B.reconnect(); await settle(300);
   assert.equal(tries, 3);
   assert.ok(log.some((e) => e[0] === "bob" && e[1] === 56 && String(e[2]).startsWith("004d0001")), "rejoined room 77");
+});
+
+test("Tygem TIME every second through our own turn only, as the Tygem app sends it (capture 2026-12-04)", async (tc) => {
+  const { log, A, B, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
+  A.timeEverySecond = B.timeEverySecond = true;
+  ga.moves.length = 0; gb.moves.length = 0;
+  const times = (who: string) => log.filter((e) => e[0] === who && e[1] === 125).length;
+  // before the first move no clock runs: nothing
+  await ga.clockTick(); await gb.clockTick();
+  assert.equal(times("alice") + times("bob"), 0);
+  T += 1; await ga.play(2, 2); await settle(100);
+  const a0 = times("alice"), b0 = times("bob");
+  // bob's turn: bob's TIME each tick (his own clock word first), alice sends none
+  T += 1; await gb.clockTick(); T += 1; await gb.clockTick(); await ga.clockTick();
+  assert.equal(times("bob") - b0, 2);
+  assert.equal(times("alice"), a0);
+  const last = Buffer.from(String(log.filter((e) => e[0] === "bob" && e[1] === 125).pop()![2]), "hex");
+  assert.equal(last.readUInt16BE(0), 77);
+  assert.equal(decTime(last.readUInt32LE(4))[3], false, "bob (White) sends his own clock first");
+  await settle(100);
+  const [left] = ga.clocks.white.left();
+  assert.ok(left < 300 && left > 290, `alice sees bob's clock from it (${left})`);
+  // a halted game: none
+  gb.halted = true; await gb.clockTick(); gb.halted = false;
+  assert.equal(times("bob") - b0, 2);
+  // bob moves: now alice's turn, and alice ticks
+  T += 1; await gb.play(6, 6); await settle(100);
+  const b1 = times("bob"), a1 = times("alice");
+  await gb.clockTick(); await ga.clockTick();
+  assert.equal(times("bob"), b1);
+  assert.equal(times("alice") - a1, 1);
+});
+
+test("Tygem joins a room as the Tygem client does: JOIN_INTEGRAL (58) to the main server, its answer on as JOIN_REQ", async () => {
+  const { log, B } = await twoSessions();
+  const sent = (cmd: number) => log.filter((e) => e[0] === "bob" && e[1] === cmd).map((e) => String(e[2]));
+  // no working servers known: JOIN_REQ straight away (as before)
+  await B.joinRoom(77, 0);
+  assert.deepEqual(sent(56), ["004d0000" + "00".repeat(12)]);
+  assert.deepEqual(sent(58), []);
+  // working servers known: 58 first (lobby room number), then the main server's answer goes on as 56
+  B.workers.set(1, "ws://10.0.0.1:12520");
+  log.length = 0;
+  await B.joinRoom(5077, 0);
+  assert.deepEqual(sent(58), ["13d50000" + "00".repeat(12)]);
+  assert.deepEqual(sent(56), [], "waits for the answer");
+  const back = new Uint8Array(4 + 16); back[3] = 58; back.set(Buffer.from("13d50000" + "00".repeat(12), "hex"), 4);
+  await B.onPacket(58, back);
+  assert.deepEqual(sent(56), ["13d50000" + "00".repeat(12)]);
+  // a rejoin goes the same way, master key 1
+  log.length = 0;
+  B.joinIntegralMs = 30;
+  await B.joinRoom(5077, 1);
+  assert.deepEqual(sent(58), ["13d50001" + "00".repeat(12)]);
+  // no answer: after joinIntegralMs it joins directly, once; a late answer then adds nothing
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(sent(56), ["13d50001" + "00".repeat(12)]);
+  back[7] = 1; await B.onPacket(58, back);
+  assert.equal(sent(56).length, 1);
 });
 
 /** JOIN_RSP for room 77 with this answer (1 = in) */
