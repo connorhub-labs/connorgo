@@ -4,7 +4,7 @@
  * Guests log in with id "+". Joining a room streams the game so far as move packets, then live moves.
  * Playing people (tygem_play) and games against Tygem's AI (tygem_ai) plug in through `play` and `ai`.
  */
-import { HumanGame, PlaySession, TYGEM_CAPS, tygemHandicapPoints, type PlayOwner } from "./tygem_play";
+import { fmtG, fmtResult, HumanGame, PlaySession, TYGEM_CAPS, tygemHandicapPoints, type PlayOwner } from "./tygem_play";
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { cat, hex, utf8 } from "./bytes";
@@ -568,21 +568,24 @@ export class Tygem implements Adapter {
              removed: g.removedSorted(), outcome: g.outcome, winner: g.winner, clock: g.clockMsg(), speed: "live", time: tm,
              me: g.me, url: "https://www.tygem.com/", can_mark: g.phase === "stone removal", score: g.score,
              caps: TYGEM_CAPS, chat: g.chat, undo: g.undo, draw: g.draw, count: g.count,
-             ...(g.phase === "stone removal" ? { score_note: this.marksNote(g) } : {}) };
+             ...(g.phase === "stone removal" ? { score_note: this.marksNote(g), agree_by: g.agreeBy ? Math.round(g.agreeBy * 1000) : null,
+                                                 accepted: !!g.resultMine } : {}) };
   }
 
-  /** While counting: what your marks give. Tygem doesn't pass dead-stone marks between the players, so each side's
-   *  Accept counts its own marks and the first count to reach Tygem is the result. */
+  /** While counting: the count ConnorGo will report, with its breakdown. Normally that's Tygem's own count (the
+   *  server counts the game and both players' apps show it); ConnorGo's own marks only count if Tygem's didn't come. */
   marksNote(g: HumanGame): string {
-    let res = "";
-    try {
-      const s = g.board.score(g.removed.values(), g.komi);
-      const d = Math.round((s.black - s.white) * 10) / 10;
-      res = d > 0 ? `B+${d}` : d < 0 ? `W+${-d}` : "a draw";
-    } catch { return ""; }
-    // i18n
-    const note = `With your marks: ${res}. Your opponent doesn't see your marks on Tygem (and you don't see theirs) — agree on the dead stones in the chat before you both accept.`;
-    return note;
+    const parts = (s: Json) =>
+      `Black ${fmtG(s.black_terr)} territory + ${fmtG(s.black_pris)} prisoners = ${fmtG(s.black)}; White ${fmtG(s.white_terr)} + ${fmtG(s.white_pris)} + komi ${fmtG(s.komi ?? g.komi)} = ${fmtG(s.white)}`;
+    if (g.countAsked && !g.tygemCount) return "Tygem is counting the game…";
+    let mine: Json;
+    try { mine = g.marksScore(); } catch { return ""; }
+    if (g.tygemCount) {
+      const t = g.tygemCount;
+      if (g.marksMatchTygem()) return `Tygem's count: ${fmtResult(t)} (${parts(t)}). Your opponent sees the same count. Accept agrees to it.`;
+      return `Tygem's count: ${fmtResult(t)} (${parts(t)}). Your marks give ${fmtResult(mine)}, but Tygem's count is the one both players agree to, so Accept only works with its dead stones. Tap the stones back, or tap Don't accept to play on.`;
+    }
+    return `Tygem's count didn't come. With ConnorGo's marks: ${fmtResult(mine)} (${parts(mine)}). Check the dead stones (tap to change them): Accept reports this score.`;
   }
 
   async actHuman(op: string, gid: string, m: Json): Promise<Json> {

@@ -1848,8 +1848,10 @@ function renderActions(){
     if(g.me && pc==="agree") h+=`<button class="b pri" id="a-acc">Agree</button><button class="b" id="a-rej">No — keep playing</button>`;
   } else if(g.phase==="stone removal"){
     stt.innerHTML=`<b>Scoring.</b> Dead stones are marked ✕.`+(g.me?(g.server==="dgs"?` Tap a stone to change it: each change goes to your opponent, who accepts or changes it back. Accept when you agree.`:` Tap a stone to mark it dead or alive, then Accept.`):"")
-      +(g.me&&g.score_note?`<div class="sub">${esc(g.score_note)}</div>`:"");
-    if(g.me){ h+=`<button class="b pri" id="a-acc">Accept score</button>`+(g.server==="ogs"||g.server==="tygem"?`<button class="b" id="a-rej">${g.server==="tygem"?"Don't accept — keep playing":"Resume play"}</button>`:""); }
+      +(g.me&&g.score_note?`<div class="sub">${esc(g.score_note)}</div>`:"")
+      +(g.me&&g.accepted?`<div class="sub"><b>You accepted.</b> Waiting for your opponent to agree.</div>`
+        :g.me&&g.agree_by?`<div class="sub" id="agreeleft" data-by="${+g.agree_by}"></div>`:"");
+    if(g.me){ h+=`<button class="b pri" id="a-acc" ${g.accepted?"disabled":""}>Accept score</button>`+(g.server==="ogs"||g.server==="tygem"?`<button class="b" id="a-rej">${g.server==="tygem"?"Don't accept — keep playing":"Resume play"}</button>`:""); }
   } else if(g.phase==="finished"){
     const w=g.winner? (g.winner==="black"?g.black.name:g.white.name):null;
     // with no winner the result reads as its own sentence ("Game over. Cancelled"): translate first, then capitalise
@@ -1879,8 +1881,13 @@ function renderActions(){
   on("a-cancel",()=>{ if(confirm("Cancel this game? It ends with no result (only possible near the start).")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
   on("a-fc",()=>{ if(confirm(`Force a count? ${LABEL[g.server]} has judged the game decided: it ends now and the board is scored automatically.`)) gsubmit("Forcing a count","force_count",{},"Count forced ✓").catch(()=>{}); });
   on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
-  renderUndo(); renderDraw(); renderCount(); renderEmotes(); renderChat();
+  renderUndo(); renderDraw(); renderCount(); renderEmotes(); renderChat(); tickAgree();
 }
+/* Tygem's agree time: the Tygem app's box closes after 20 s (as a no), and ConnorGo does the same */
+function tickAgree(){ const e=document.getElementById("agreeleft"); if(!e) return;
+  const s=Math.max(0,Math.ceil((+e.dataset.by-Date.now())/1000));
+  e.textContent=s>0?tr(`${s} seconds left to accept (Tygem's limit). After that, play continues.`):tr("Time's up: play continues."); }
+setInterval(tickAgree,1000);
 /* emotes (PlayGo): the player's own emote wheel, one emote per cooldown; the other side's show on their name for a few seconds */
 function renderEmotes(){
   const g=S.game, el=$("#gemote"); if(!el) return;

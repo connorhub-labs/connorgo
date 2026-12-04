@@ -75,11 +75,14 @@ export class Board {
     return null;
   }
 
-  /** Territory + prisoners (+ komi for White). dead: stones marked dead. */
-  score(dead: Iterable<[number, number]>, komi: number): Json {
+  /** Territory + prisoners (+ komi for White). dead: stones marked dead. deadPoints: whether the points the dead
+   *  stones stood on count as territory (usual Korean / Japanese counting); Tygem's own count of a game with a person
+   *  counts a dead stone once, as a prisoner only (false). */
+  score(dead: Iterable<[number, number]>, komi: number, deadPoints = true): Json {
     const b = this.b.map((r) => [...r]);
     const pris = { ...this.caps };
-    for (const [dx, dy] of dead) { const x = Math.trunc(Number(dx)), y = Math.trunc(Number(dy)); const c = Number(b[y]?.[x]); if (c) { pris[3 - c] += 1; b[y][x] = 0; } }
+    const deadAt = new Set<string>();
+    for (const [dx, dy] of dead) { const x = Math.trunc(Number(dx)), y = Math.trunc(Number(dy)); const c = Number(b[y]?.[x]); if (c) { pris[3 - c] += 1; b[y][x] = 0; deadAt.add(k(x, y)); } }
     const terr: Record<number, number> = { 1: 0, 2: 0 };
     const seen = new Set<string>();
     for (let y = 0; y < this.n; y++) for (let x = 0; x < this.n; x++) {
@@ -94,7 +97,7 @@ export class Board {
         }
       }
       for (const r of region) seen.add(r);
-      if (border.size === 1) terr[[...border][0]] += region.size;
+      if (border.size === 1) terr[[...border][0]] += region.size - (deadPoints ? 0 : [...region].filter((r) => deadAt.has(r)).length);
     }
     return { black: terr[1] + pris[1], white: terr[2] + pris[2] + komi,
              black_terr: terr[1], white_terr: terr[2], black_pris: pris[1], white_pris: pris[2] };

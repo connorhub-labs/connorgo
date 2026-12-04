@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Clock, decTime, encTime, Person, PlaySession, setClock, tygemHandicapPoints, type HumanGame, type PlayOwner } from "../src/tygem_play";
+import { Clock, decTime, encTime, estimateDead, fmtResult, Person, PlaySession, setClock, tygemCountScore, tygemHandicapPoints, type HumanGame, type PlayOwner } from "../src/tygem_play";
 import { tygemRank } from "../src/tygem";
+import { Board } from "../src/tygem_ai";
 import { hex, utf8 } from "../src/bytes";
 import type { Json } from "../src/util";
 
@@ -58,10 +59,16 @@ async function twoSessions() {
     new DataView(p.buffer).setUint16(0, p.length); p[2] = 19; p[3] = cmd; p.set(body, 4);
     return p;
   };
+  // the dead stones Tygem's server finds when asked to count (null: it never answers)
+  const server: { dead: [number, number][] | null } = { dead: [] };
   const route = async (frm: string, cmd: number, body: Uint8Array) => {
     const other = frm === "alice" ? "bob" : "alice";
     if (held.has(`${frm}:${cmd}`)) return;
-    if (cmd === 54) await sides[frm].onPacket(55, pkt(55, Uint8Array.from([0, 77, 1, 0, 0, 0, 0, 0xa1])));
+    if (cmd === 246) {
+      if (!server.dead) return;
+      const g = sides[frm].games.get((body[0] << 8) | body[1])!;
+      await sides[frm].onPacket(247, pkt(247, countRsp(g.board, server.dead, body)));
+    } else if (cmd === 54) await sides[frm].onPacket(55, pkt(55, Uint8Array.from([0, 77, 1, 0, 0, 0, 0, 0xa1])));
     else if (cmd === 56) {
       const j = new Uint8Array(37); j[1] = 77; j[2] = 1; j[36] = 0xb2;
       await sides[frm].onPacket(57, pkt(57, j));
@@ -79,11 +86,27 @@ async function twoSessions() {
       await new Promise((r) => setTimeout(r, 20));
     }
   };
-  return { log, A, B, held, settle };
+  return { log, A, B, held, settle, server };
 }
 
+/** A PK_COUNTING_RSP body as Tygem's server sends it, for these dead stones (a dead stone counts once). */
+function countRsp(board: Board, dead: [number, number][], req: Uint8Array): Uint8Array {
+  const s = board.score(dead, 0, false);
+  const out = new Uint8Array(28 + 361);
+  const v = new DataView(out.buffer);
+  out.set(req.slice(0, 2), 0); out[2] = 0; out[4] = 2; out[5] = board.n;
+  v.setInt16(12, s.white_terr); v.setInt16(14, s.black_terr); v.setInt16(16, s.black_pris); v.setInt16(18, s.white_pris);
+  out.set(req.slice(8, 12), 24);
+  for (const [x, y] of dead) out[28 + 19 * x + y] = board.b[y][x] === 1 ? 3 : 4;
+  return out;
+}
+
+// The expected log came from the Python version (tools/make_fixtures.py). Its clock words and counting were then
+// changed in the TypeScript version only (little-endian clock words, Tygem's server count): the "game" entries were
+// re-recorded from this test after checking that only those bytes changed. Regenerate from Python once it has them.
 test("a whole game between two Tygem sessions (challenge, room, settings, moves, passes, counting) sends what Python sends", async () => {
-  const { log, A, B, held, settle } = await twoSessions();
+  const { log, A, B, held, settle, server } = await twoSessions();
+  server.dead = [[6, 6]];
   const step = (w: string) => log.push(["step", w]);
 
   step("challenge");
@@ -112,8 +135,8 @@ test("a whole game between two Tygem sessions (challenge, room, settings, moves,
   T += 2; await ga.play(-1, -1); await settle(200);
   log.push(["phase", ga.phase, gb.phase]);
   step("count");
-  ga.toggleDead(6, 6);
-  gb.toggleDead(6, 6);
+  // Tygem's count came with the dead stone already marked on both sides
+  log.push(["marked", ga.removedSorted(), gb.removedSorted(), ga.score, gb.score]);
   await ga.acceptScore();
   await settle(100);
   held.add("bob:123"); held.add("bob:131");
@@ -151,6 +174,123 @@ test("Tygem undo: the WIT line and later moves take the next gibo numbers, and b
   assert.deepEqual(ga.moves.map((m) => [...m]), [[2, 2], [6, 6], [2, 6], [5, 5]]);
   assert.deepEqual(gb.moves.map((m) => [...m]), ga.moves.map((m) => [...m]));
   ga.stopWatch(); gb.stopWatch();
+});
+
+/** Start a 9×9 game between alice (Black, host) and bob, then put this position on both boards. */
+async function gameWith(position: string[], dead: [number, number][] | null) {
+  const t = await twoSessions();
+  t.server.dead = dead;
+  for (const s of [t.A, t.B]) { s.countWaitMs = 150; s.agreeWaitMs = 400; }
+  await t.A.challenge("bob", { size: 9, time: "live_fast", color: "black", ranked: false });
+  await t.settle();
+  await t.B.answer("alice", true); await t.settle(1500);
+  await t.B.answerOffer("alice", true); await t.settle();
+  const ga = t.A.games.get(77) as HumanGame, gb = t.B.games.get(77) as HumanGame;
+  for (const g of [ga, gb]) {
+    g.board = new Board(9);
+    position.forEach((row, y) => [...row].forEach((ch, x) => { g.board.b[y][x] = ch === "X" ? 1 : ch === "O" ? 2 : 0; }));
+    for (let i = 0; i < 20; i++) g.moves.push([i % 9, 8]);    // enough moves for Tygem to count
+  }
+  return { ...t, ga, gb };
+}
+// the live test: Black wall on E, White wall on F, a lone White stone at B5 inside Black's side
+const WALLS = ["....XO...", "....XO...", "....XO...", "....XO...", ".O..XO...", "....XO...", "....XO...", "....XO...", "....XO..."];
+const B5: [number, number] = [1, 4];
+
+test("Tygem counting: the server's count is shown with its dead stones marked, and it is what gets reported (B+2.5)", async () => {
+  const { log, ga, gb, settle } = await gameWith(WALLS, [B5]);
+  assert.equal(ga.host, true);
+  await ga.startCounting(); await gb.startCounting(); await settle(100);
+  for (const g of [ga, gb]) {
+    assert.deepEqual(g.removedSorted(), [B5], "B5 is marked dead before anyone taps");
+    assert.equal(g.score.black, 36); assert.equal(g.score.white, 33.5);
+    assert.equal(g.score.margin, 2.5);
+    assert.equal(fmtResult(g.score), "B+2.5");
+    assert.ok(g.agreeBy > 0);
+  }
+  // ConnorGo's own scoring of the same marks, Tygem's way, agrees
+  assert.equal(fmtResult(ga.marksScore()), "B+2.5");
+  // with B5 unmarked the count would be White's (the live test's W+33.5): ConnorGo won't accept that
+  ga.toggleDead(1, 4);
+  assert.equal(fmtResult(ga.marksScore()), "W+33.5");
+  await assert.rejects(ga.acceptScore(), /aren't Tygem's count \(B\+2\.5\)/);
+  assert.equal(log.some((e) => e[0] === "alice" && e[1] === 114), false);
+  ga.toggleDead(1, 4);
+  await gb.acceptScore(); await settle(100);
+  await ga.acceptScore(); await settle(400);
+  const done = log.filter((e) => e[1] === 114);
+  assert.ok(done.length >= 1);
+  for (const [, , h] of done) {
+    const b = Buffer.from(String(h), "hex");
+    assert.equal(b[20], 0, "Black wins");
+    assert.equal(b.readUInt16BE(22), 25, "by 2.5");
+  }
+  ga.stopWatch(); gb.stopWatch();
+});
+
+test("Tygem counting: no result is ever sent without both players agreeing; not answering in time is a no", async () => {
+  const { log, ga, gb, settle } = await gameWith(WALLS, [B5]);
+  await ga.startCounting(); await gb.startCounting(); await settle(100);
+  await ga.acceptScore(); await settle(900);     // bob never answers; the agree time runs out
+  assert.equal(log.some((e) => e[1] === 114), false, "no DONE from one side's yes");
+  assert.equal(gb.phase, "play", "bob didn't answer in time: his side says no and play continues");
+  const no = log.find((e) => e[0] === "bob" && e[1] === 123);
+  assert.ok(no && Buffer.from(String(no[2]), "hex")[32] === 0, "bob's side answered no (CHILD_RESULT_RSP 0)");
+  assert.equal(ga.phase, "play", "alice hears the no and goes back to play");
+  assert.ok(log.some((e) => e[0] === "notice" && /didn't accept within 20 seconds/.test(String(e[1]))));
+  ga.stopWatch(); gb.stopWatch();
+});
+
+test("Tygem counting: if the server's count doesn't come, ConnorGo marks its own guess and reports it only after Accept", async () => {
+  const { log, ga, gb, settle } = await gameWith(WALLS, null);
+  await ga.startCounting(); await gb.startCounting();
+  await assert.rejects(ga.acceptScore(), /still counting/);
+  await settle(300);
+  assert.equal(ga.tygemCount, null);
+  assert.deepEqual(ga.removedSorted(), [B5]);
+  assert.ok(log.some((e) => e[0] === "notice" && /didn't send its count/.test(String(e[1]))));
+  await ga.acceptScore(); await gb.acceptScore(); await settle(400);
+  const done = log.filter((e) => e[1] === 114);
+  assert.ok(done.length >= 1);
+  assert.equal(Buffer.from(String(done[0][2]), "hex").readUInt16BE(22), 25);
+  ga.stopWatch(); gb.stopWatch();
+});
+
+test("Tygem's dead-stone guess: a lone stone in the other side's area is dead, walls are alive", () => {
+  const b = new Board(9);
+  WALLS.forEach((row, y) => [...row].forEach((ch, x) => { b.b[y][x] = ch === "X" ? 1 : ch === "O" ? 2 : 0; }));
+  assert.deepEqual(estimateDead(b), [B5]);
+  assert.deepEqual(tygemCountScore(35, 27, 0, 1, { gongje: 65, dum: 0 }).margin, 2.5);
+});
+
+test("Tygem clock words go little-endian on the wire, as the Tygem client writes them", async () => {
+  const { log, ga, gb, settle } = await gameWith(Array(9).fill("........."), []);
+  T += 4; await ga.play(2, 2); await settle(100);
+  const time = log.filter((e) => e[0] === "alice" && e[1] === 125).pop()!;
+  const b = Buffer.from(String(time[2]), "hex");
+  const [s, p, , blk] = decTime(b.readUInt32LE(4));
+  assert.deepEqual([s, p, blk], [296, 3, true], "alice's own word: 4:56 left, 3 periods, Black");
+  // what bob shows for alice: 4:56, not "3h 0m"
+  const [left] = gb.clocks.black.left();
+  assert.ok(left <= 300 && left > 290, `bob sees alice's main time as ${left}`);
+  // the words that ConnorGo used to show as "3h 0m": 5:00 + 3 periods for Black, little-endian
+  gb.onTime(Buffer.from("03000540", "hex").readUInt32LE(0), Buffer.from("03000500", "hex").readUInt32LE(0));
+  assert.equal(gb.clocks.black.main, 300);
+  ga.stopWatch(); gb.stopWatch();
+});
+
+test("A Tygem challenge whose 7-second box ran out says so, and a late yes still starts the game", async () => {
+  const { log, A, settle } = await twoSessions();
+  await A.challenge("bob", { size: 9, time: "live_fast", color: "black" });
+  await settle();
+  T += 7.5;
+  const rsp = (r: number) => { const body = A.inviteBody(person("alice", 20), 10); body.set(person("bob", 18).block(), 28); body.set(person("alice", 20).block(), 0); body[57] = r; return body; };
+  const pk = (body: Uint8Array) => { const p = new Uint8Array(4 + body.length); p[3] = 68; p.set(body, 4); return p; };
+  await A.onPacket(68, pk(rsp(0)));
+  assert.ok(log.some((e) => e[0] === "notice" && /didn't answer in time: the Tygem app gives 7 seconds/.test(String(e[1]))));
+  assert.equal(A.outgoing.size, 0);
+  await A.onPacket(68, pk(rsp(1)));
+  assert.ok(log.some((e) => e[0] === "alice" && e[1] === 54), "the late yes creates the room");
 });
 
 test("Tygem handicap points follow the Tygem client's table", () => {

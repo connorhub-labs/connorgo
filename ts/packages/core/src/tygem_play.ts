@@ -16,13 +16,14 @@ const P = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, WHO_R
   USER_WHO_REQ: 29, USER_WHO_RSP: 30, INVITE_REQ: 67, INVITE_RSP: 68, CREATE_REQ: 54, CREATE_RSP: 55, JOIN_REQ: 56,
   JOIN_RSP: 57, UNJOIN_REQ: 61, MATCH_REQ: 69, MATCH_RSP: 70, MATCH_IND: 113, MOVE: 104, MOVE_EX: 124, PASS: 105,
   DEAD_REQ: 106, DEAD_RSP: 107, LOSE: 112, DONE: 114, TIME: 125, USER_IND: 123, STORE_INFO: 131, USERINFO_REQ: 145, USERINFO_RSP: 146,
-  TALK_GAME: 97, SERVER_NOTIFY: 27, LOGIN_KEY: 153, CREATE_INTEGRAL: 71 };
+  TALK_GAME: 97, SERVER_NOTIFY: 27, LOGIN_KEY: 153, CREATE_INTEGRAL: 71, COUNTING_REQ: 246, COUNTING_RSP: 247 };
+// (cmd 58 is PK_GAME_JOIN_INTEGRAL: the check a Tygem client sends just before its JOIN_REQ, as 71 is before CREATE_REQ)
 /** Rooms numbered 5000 and up live on a "working" server of the room server: room n is room n % 5000 on worker
  *  floor(n / 5000). The room server tells us the workers (PK_SERVER_NOTIFY_IND, type WORKINGINFO). */
 const MODE_GAMEROOMNO = 5000;
 const WORKINGINFO = 11;
 /** packets whose body starts with the room number */
-const ROOM_CMDS = new Set([56, 57, 61, 69, 70, 97, 101, 102, 103, 104, 105, 106, 107, 112, 113, 114, 123, 124, 125, 131]);
+const ROOM_CMDS = new Set([56, 57, 61, 69, 70, 97, 101, 102, 103, 104, 105, 106, 107, 112, 113, 114, 123, 124, 125, 131, 246, 247]);
 /** where the room number sits in the body: first, except the settings packets (after both players' ids) */
 const roomAt = (cmd: number) => (cmd === 69 || cmd === 70 ? 32 : 0);
 
@@ -97,6 +98,17 @@ const CHILD_WITHDRAW_REQ = 193, CHILD_WITHDRAW_RSP = 194, CHILD_EQUAL_REQ = 195,
 export const TYGEM_CAPS = { undo: true, draw: true, count: true, chat: true };
 const TYPE_PROCESS = 170;
 const START_DEADSTONE = 1, WHITE_RESULT = 4, BLACK_RESULT = 5, SHOW_AUTOGEGA = 8;
+/** The Tygem client's agree box ("Would you agree on the result?") closes after 20 s and then answers no. */
+export const AGREE_SECONDS = 20;
+/** The Tygem client's challenge box closes after 7 s and then answers no (the same code as tapping No). */
+export const INVITE_BOX_SECONDS = 7;
+/** PK_COUNTING_REQ: action 2 = count a game in a room (the server counts from its own record). */
+const COUNT_ACTION = 2;
+/** board codes in PK_COUNTING_RSP (19 × 19, index 19·x + y) */
+const CB_BLACK_DEAD = 3, CB_WHITE_DEAD = 4;
+
+/** Clock words are little-endian on the wire (the Tygem client swaps them, HTONL, before writing). */
+const le32 = (v: number) => { const o = new Uint8Array(4); new DataView(o.buffer).setUint32(0, v >>> 0, true); return o; };
 
 /** The clock this module reads (tests freeze it). Seconds. */
 let clockFn = () => Date.now() / 1000;
@@ -104,7 +116,7 @@ export const setClock = (fn: () => number) => { clockFn = fn; };
 const now = () => clockFn();
 
 const pad = (b: Uint8Array | null, n: number) => { const o = new Uint8Array(n); if (b) o.set(b.slice(0, n)); return o; };
-const fmtG = (x: number) => String(Number(x.toPrecision(6)));
+export const fmtG = (x: number) => String(Number(x.toPrecision(6)));
 const eq = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 function includes(hay: Uint8Array, needle: Uint8Array): boolean {
   if (!needle.length) return true;
@@ -209,6 +221,46 @@ export function tygemHandicapPoints(n: number, h: number): number[][] {
   return pts.map(([x, y]) => [map(x), map(y)]);
 }
 
+/** Tygem's count as a score: margin = Black's territory + White's dead − White's territory − Black's dead, minus the
+ *  even-game komi (gongje, tenths) or plus the handicap game's dum, as the Tygem client works it out. */
+export function tygemCountScore(bZip: number, wZip: number, bDead: number, wDead: number, k: { gongje: number; dum: number }): Json {
+  const zip10 = 10 * (bZip + wDead + k.dum - (wZip + bDead)) - k.gongje;
+  const komi = k.gongje ? k.gongje / 10 : -k.dum;
+  return { black: bZip + wDead + k.dum, white: wZip + bDead + k.gongje / 10, black_terr: bZip, white_terr: wZip,
+           black_pris: wDead, white_pris: bDead, komi, margin: zip10 / 10, source: "tygem" };
+}
+
+/** "B+2.5", "W+0.5", "a draw" */
+export function fmtResult(s: Json): string {
+  const d = Math.round((s.black - s.white) * 10) / 10;
+  return d > 0 ? `B+${fmtG(d)}` : d < 0 ? `W+${fmtG(-d)}` : "a draw";
+}
+
+/** ConnorGo's own guess at the dead stones, for when Tygem's count doesn't come: a group is dead when, counting its
+ *  own colour as open space, the area it sits in is walled in by the other colour alone, small (under half the
+ *  board) and holds only a few of its stones. The person checks and corrects it before accepting. */
+export function estimateDead(board: Board): [number, number][] {
+  const n = board.n, b = board.b, seen = new Set<string>(), out: [number, number][] = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const c = b[y][x];
+    if (!c || seen.has(`${x},${y}`)) continue;
+    const area = new Set([`${x},${y}`]), stones: [number, number][] = [], border = new Set<number>(), st: [number, number][] = [[x, y]];
+    while (st.length) {
+      const [px, py] = st.pop()!;
+      if (b[py][px] === c) stones.push([px, py]);
+      for (const [nx, ny] of [[px - 1, py], [px + 1, py], [px, py - 1], [px, py + 1]]) {
+        if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
+        const v = b[ny][nx], key = `${nx},${ny}`;
+        if (v !== 0 && v !== c) border.add(v);
+        else if (!area.has(key)) { area.add(key); st.push([nx, ny]); }
+      }
+    }
+    for (const [sx, sy] of stones) seen.add(`${sx},${sy}`);
+    if (border.size === 1 && area.size * 2 < n * n && stones.length <= 6 && stones.length * 4 <= area.size) out.push(...stones);
+  }
+  return out.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+}
+
 export class HumanGame {
   id: string;
   opp_color: string;
@@ -294,7 +346,7 @@ export class HumanGame {
   async sendTime() {
     const mine = this.clocks[this.me].word(this.me === "black");
     const theirs = this.clocks[this.opp_color].word(this.opp_color === "black");
-    await this.s.send(P.TIME, be([this.room, 2], [this.owner, 1], [1, 1], [mine, 4], [theirs, 4]));
+    await this.s.send(P.TIME, cat(be([this.room, 2], [this.owner, 1], [1, 1]), le32(mine), le32(theirs)));
   }
 
   async play(x: number, y: number) {
@@ -364,7 +416,7 @@ export class HumanGame {
       const w = winner === this.me ? this.s.me! : this.opp;
       const wt = this.clocks.white.word(false), bt = this.clocks.black.word(true);
       await this.s.send(P.DONE, cat(be([this.room, 2], [this.owner, 1], [1, 1]), w.raw, Uint8Array.from([w.geuk]),
-        be([code, 1], [0, 1], [Math.round(margin * 10), 2], [this.moves.length, 2], [w.scode, 1], [0, 1], [wt, 4], [bt, 4])));
+        be([code, 1], [0, 1], [Math.round(margin * 10), 2], [this.moves.length, 2], [w.scode, 1], [0, 1]), le32(wt), le32(bt)));
     } catch (e) {
       this.doneSent = false;          // didn't go out: a later notice or the fallback can try again
       throw e;
@@ -486,10 +538,12 @@ export class HumanGame {
     else if (was) await this.s.notice(`${this.opp.nick} wants to keep playing`);
   }
 
-  async rejectScore() {
+  async rejectScore(why = "You didn't accept the count — play continues") {
     if (this.phase !== "stone removal") throw new Error("Not counting");
+    // as the Tygem client's No: its result progress with 0, then the answer to the other player
+    try { await this.process(this.me === "white" ? WHITE_RESULT : BLACK_RESULT, 0); } catch (e) { this.s.log(`Tygem game ${this.room}: ${errText(e)}`); }
     await this.userInd(CHILD_RESULT_RSP, 0);
-    await this.backToPlay("You didn't accept the count — play continues");
+    await this.backToPlay(why);
   }
 
   async sendChat(text: string) {
@@ -511,13 +565,122 @@ export class HumanGame {
   }
 
   // ---------- counting ----------
+  // How the Tygem client counts: after two passes (or an agreed count request) the host announces it (STORE_INFO
+  // START_DEADSTONE, SHOW_AUTOGEGA), and EACH client asks the server to count the position (PK_COUNTING_REQ). The
+  // server counts from its own game record and answers with the territory, the dead stones and a board map of them
+  // (PK_COUNTING_RSP). Both players see that count with a Yes / No box that closes (as No) after 20 s; when both say
+  // yes, both clients report it (DONE_IND) and the first to reach the server is the result. ConnorGo does the same:
+  // it shows Tygem's count with its dead stones marked, and reports nothing else. Only if the server's count doesn't
+  // come does it fall back to its own estimate, which the person checks before accepting.
+
+  /** Tygem's count of this position (from PK_COUNTING_RSP): the count both players agree to */
+  tygemCount: Json | null = null;
+  /** the dead stones in Tygem's count ("x,y") */
+  tygemDead = new Set<string>();
+  /** when we asked the server to count (seconds; 0 = not waiting) */
+  countAsked = 0;
+  /** when the time to agree runs out (seconds; 0 = not running) */
+  agreeBy = 0;
+  private countReq = 0;
+
   async startCounting() {
     if (this.phase !== "play") return;
     this.phase = "stone removal";
     for (const c of Object.values(this.clocks)) c.stop();
     this.resultMine = this.resultPartner = null;
+    this.score = null; this.tygemCount = null; this.tygemDead = new Set(); this.removed = new Map(); this.agreeBy = 0;
     if (this.host) { await this.process(START_DEADSTONE, 1); await this.process(SHOW_AUTOGEGA, 1); }
+    await this.askTygemCount();
     await this.s.push(this);
+  }
+
+  /** Tygem's own komi for its count: an even game has the fixed 6.5 (7.5 with Chinese rules) taken from Black's
+   *  side ("gongje", in tenths); a handicap game has dum points added to Black's. */
+  countKomi(): { gongje: number; dum: number } {
+    const rule = this.m.rule ?? 0;
+    return rule === 0 ? { gongje: this.m.china ? 75 : 65, dum: 0 } : { gongje: 0, dum: this.m.dum ?? 0 };
+  }
+
+  /** PK_COUNTING_REQ: room, client mode, module 1, action, board size, rule, komi byte, our board id, an empty board
+   *  (the server uses its own record), 3 reserved bytes, no SGF. */
+  async askTygemCount() {
+    const { gongje, dum } = this.countKomi();
+    const rule = this.m.rule ?? 0;
+    this.countReq = (this.countReq + 1) & 0xff;
+    const id = ((this.room & 0xffff) << 8) | this.countReq;
+    this.countAsked = now();
+    try {
+      await this.s.send(P.COUNTING_REQ, cat(be([this.room, 2], [0, 1], [1, 1], [COUNT_ACTION, 1], [this.n, 1], [rule, 1], [rule === 0 ? gongje : dum, 1], [id, 4]),
+                                            new Uint8Array(361 + 3), be([0, 4])));
+    } catch (e) {
+      this.s.log(`Tygem game ${this.room}: count request not sent: ${errText(e)}`);
+      await this.countFailed();
+      return;
+    }
+    const asked = this.countAsked;
+    this.later(this.s.countWaitMs, async () => {
+      if (this.phase === "stone removal" && this.countAsked === asked && !this.tygemCount) await this.countFailed();
+    });
+  }
+
+  /** PK_COUNTING_RSP: room, error, mode, action, size, rule, komi, Chinese rule, 3 reserved, then (signed 16-bit)
+   *  White's territory, Black's territory, White's dead, Black's dead, White's and Black's captures, our board id,
+   *  and a 19 × 19 board map (index 19·x + y) where 3 = a dead black stone and 4 = a dead white stone. The dead
+   *  counts include the captures, and a dead stone counts once (its point isn't counted as territory). */
+  async onCountRsp(d: Uint8Array) {
+    if (this.phase !== "stone removal" || this.resultMine || d.length < 32) return;
+    const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+    const err = d[6];
+    if (err !== 0) { this.s.log(`Tygem game ${this.room}: Tygem couldn't count (error ${err})`); await this.countFailed(); return; }
+    const wZip = v.getInt16(16), bZip = v.getInt16(18), wDead = v.getInt16(20), bDead = v.getInt16(22);
+    const dead = new Map<string, [number, number]>();
+    let odd = 0;
+    if (d.length >= 32 + 361) {
+      for (let x = 0; x < this.n; x++) for (let y = 0; y < this.n; y++) {
+        const code = d[32 + 19 * x + y];
+        if (code !== CB_BLACK_DEAD && code !== CB_WHITE_DEAD) continue;
+        if (this.board.b[y][x] === (code === CB_BLACK_DEAD ? 1 : 2)) dead.set(`${x},${y}`, [x, y]);
+        else odd++;
+      }
+    }
+    if (odd) this.s.log(`Tygem game ${this.room}: ${odd} dead stones in Tygem's count aren't on ConnorGo's board`);
+    this.tygemCount = tygemCountScore(bZip, wZip, bDead, wDead, this.countKomi());
+    this.tygemDead = new Set(dead.keys());
+    this.removed = dead;
+    this.score = this.tygemCount;
+    this.countAsked = 0;
+    this.startAgreeTime();
+    await this.s.push(this);
+  }
+
+  /** Tygem's count didn't come: mark what ConnorGo thinks is dead, for the person to check before accepting. */
+  async countFailed() {
+    if (this.phase !== "stone removal" || this.tygemCount || this.resultMine) return;
+    this.countAsked = 0;
+    this.removed = new Map(estimateDead(this.board).map((p) => [`${p[0]},${p[1]}`, p] as [string, [number, number]]));
+    this.score = null;
+    this.startAgreeTime();
+    await this.s.notice("Tygem didn't send its count, so ConnorGo marked the stones it thinks are dead. Check them (tap a stone to change it) before you accept: Accept reports the score your marks give");
+    await this.s.push(this);
+  }
+
+  /** The person has as long as the Tygem app's agree box: then it's a no, and play continues. */
+  private startAgreeTime() {
+    this.agreeBy = now() + AGREE_SECONDS;
+    const by = this.agreeBy;
+    this.later(this.s.agreeWaitMs, async () => {
+      if (this.phase !== "stone removal" || this.agreeBy !== by) return;
+      if (!this.resultMine) await this.rejectScore(`You didn't accept within ${AGREE_SECONDS} seconds, so (as in the Tygem app) that counts as no — play continues`);
+      else if (!this.resultPartner) await this.s.notice(`${this.opp.nick} hasn't answered the count yet. If they don't agree, play continues`);
+    });
+  }
+
+  /** The score ConnorGo would report from the current marks (Tygem's way: a dead stone counts once). */
+  marksScore(): Json { return this.board.score(this.removed.values(), this.komi, false); }
+
+  /** Do the marks match Tygem's count? */
+  marksMatchTygem(): boolean {
+    return this.removed.size === this.tygemDead.size && [...this.removed.keys()].every((k) => this.tygemDead.has(k));
   }
 
   async process(progress: number, result: number) {
@@ -525,7 +688,7 @@ export class HumanGame {
     const mine = this.clocks[this.me].word(!white), theirs = this.clocks[this.opp_color].word(white);
     const [wt, bt] = white ? [mine, theirs] : [theirs, mine];
     await this.s.send(P.STORE_INFO, cat(be([this.room, 2], [TYPE_PROCESS, 1], [1, 1]),
-                                        be([progress, 1], [white ? 2 : 1, 1], [result, 1], [0, 1], [wt, 4], [bt, 4])));
+                                        be([progress, 1], [white ? 2 : 1, 1], [result, 1], [0, 1]), le32(wt), le32(bt)));
   }
 
   toggleDead(x: number, y: number) {
@@ -540,30 +703,30 @@ export class HumanGame {
 
   async acceptScore() {
     if (this.phase !== "stone removal") throw new Error("Not counting yet");
-    this.score = this.board.score(this.removed.values(), this.komi);
+    if (this.resultMine) return;
+    if (!this.tygemCount && this.countAsked) throw new Error("Tygem is still counting — wait a moment");
+    if (this.tygemCount && !this.marksMatchTygem()) {
+      // the other player's app agrees to Tygem's count and reports it: ConnorGo never reports a different one
+      throw new Error(`Your marks aren't Tygem's count (${fmtResult(this.tygemCount)}), and Tygem's count is what both players agree to. Tap the stones back to match it, or tap Don't accept to play on`);
+    }
+    const score = this.tygemCount ?? this.marksScore();
+    this.score = score;
     this.resultMine = true;
-    await this.process(this.me === "white" ? WHITE_RESULT : BLACK_RESULT, 1);
-    await this.s.send(P.USER_IND, this.cvn(this.opp, 1, CHILD_RESULT_RSP, 0, 0));
+    try {
+      await this.process(this.me === "white" ? WHITE_RESULT : BLACK_RESULT, 1);
+      await this.s.send(P.USER_IND, this.cvn(this.opp, 1, CHILD_RESULT_RSP, 0, 0));
+    } catch (e) { this.resultMine = null; throw e; }
     await this.checkBoth();
-    this.countFallback();
   }
 
-  /** If the other client never confirms or reports, report our count so the game doesn't hang. */
-  countFallback() {
-    this.later(45000, async () => {
-      if (this.phase === "stone removal" && this.resultMine) {
-        const diff = this.score.black - this.score.white;
-        await this.sendDone(diff === 0 ? null : diff > 0 ? "black" : "white", "score", Math.abs(diff));
-      }
-    });
-  }
-
+  /** Both players agreed: report the agreed count (the other client usually reports first; then that's it). A result
+   *  is only ever reported after both said yes, and only the count both saw. */
   async checkBoth() {
-    if (this.resultMine && this.resultPartner && this.phase === "stone removal") {
+    if (this.resultMine && this.resultPartner && this.phase === "stone removal" && this.score) {
       await sleep(this.s.checkBothDelayMs);   // usually the other client's DONE_IND arrives first; it decides
-      if (this.phase === "stone removal" && this.resultMine && this.resultPartner) {
-        const s = this.score || this.board.score(this.removed.values(), this.komi);
-        const diff = s.black - s.white;
+      if (this.phase === "stone removal" && this.resultMine && this.resultPartner && this.score) {
+        const s = this.score;
+        const diff = Math.round((s.black - s.white) * 10) / 10;
         await this.sendDone(diff === 0 ? null : diff > 0 ? "black" : "white", "score", Math.abs(diff));
       }
     }
@@ -573,6 +736,7 @@ export class HumanGame {
     this.phase = "play";
     this.count = null;
     this.removed = new Map();
+    this.score = null; this.tygemCount = null; this.tygemDead = new Set(); this.countAsked = 0; this.agreeBy = 0;
     this.resultMine = this.resultPartner = null;
     this.clocks[this.toMove()].run();
     await this.s.notice(why);
@@ -623,12 +787,13 @@ export class HumanGame {
     if (this.lastTwoPasses()) await this.startCounting();
   }
 
-  /** TIME_IND from the opponent: their clock (we keep our own). */
+  /** TIME_IND from the opponent: their clock (we keep our own). As in the Tygem client, the first word's Black bit
+   *  says which word is whose: set = Black's then White's, clear = White's then Black's. */
   onTime(w1: number, w2: number) {
     const t = now();
-    for (const w of [w1, w2]) {
-      const [secs, periods, byo, black] = decTime(w);
-      const colour = black ? "black" : "white";
+    const firstBlack = decTime(w1)[3];
+    for (const [w, colour] of [[w1, firstBlack ? "black" : "white"], [w2, firstBlack ? "white" : "black"]] as [number, string][]) {
+      const [secs, periods, byo] = decTime(w);
       if (colour === this.me) continue;
       const c = this.clocks[colour];
       if (byo) { c.main = 0; c.periods = Math.max(periods, 1); if (c.start) c.start = t - Math.max(0, c.per - secs); }
@@ -701,6 +866,8 @@ export class PlaySession {
   agreedColour = new Map<number, string>();
   fixedSize = 19;
   outgoing = new Map<string, Json>();
+  /** challenges whose time ran out on the other side (a late yes can still start them) */
+  lapsed = new Map<string, Json>();
   fixed: string | null = null;
   pendingSettings = new Map<number, Json>();
   unique = new Map<number, number>();
@@ -716,6 +883,10 @@ export class PlaySession {
   creating: string | null = null;
   creatingT = 0;
   checkBothDelayMs = 1500;
+  /** how long Tygem's count may take before ConnorGo falls back to its own marks */
+  countWaitMs = 10000;
+  /** when the agree time is over (the 20 s, plus a second for the other app's answer to arrive) */
+  agreeWaitMs = (AGREE_SECONDS + 1) * 1000;
   offerWaitMs = 20000;
   /** how long both accepting may go without the game starting before we say it didn't */
   startWaitMs = 25000;
@@ -973,7 +1144,7 @@ export class PlaySession {
           }
         }
       } else if (cmd === P.TIME) {
-        if (d[6] !== g.owner) { g.onTime(u32(d, 8), u32(d, 12)); await this.push(g, true); }
+        if (d[6] !== g.owner && d.length >= 16) { g.onTime(u32le(d, 8), u32le(d, 12)); await this.push(g, true); }
       } else if (cmd === P.LOSE) {
         if (d[6] !== g.owner) await g.onLose();
       } else if (cmd === P.DONE) {
@@ -1013,6 +1184,8 @@ export class PlaySession {
         if (this.me && eq(pad(sender, 15), this.me.raw)) return;       // our own line coming back
         const text = textSc(d.slice(72, 72 + n), scode).slice(1);
         if (text) await g.addChat({ user: tygemText(d.slice(40, 50)), text, mine: false, t: Date.now() });
+      } else if (cmd === P.COUNTING_RSP) {
+        await g.onCountRsp(d);
       } else if (cmd === P.STORE_INFO) {
         if (d[6] === TYPE_PROCESS && d.length >= 20) {
           const progress = d[8], result = d[10];
@@ -1052,6 +1225,7 @@ export class PlaySession {
     if ([...this.games.values()].some((g) => ["play", "stone removal", "ending"].includes(g.phase))) throw new Error("Finish your current Tygem game first");
     const size = settings.size ?? 19;
     if (!(size in POS_FOR_SIZE)) throw new Error("Tygem games are 19×19, 13×13 or 9×9");
+    this.lapsed.delete(u.person.nick);
     this.outgoing.set(u.person.nick, { person: u.person, settings, t: now() });
     await this.send(P.INVITE_REQ, this.inviteBody(u.person, POS_FOR_SIZE[size]));
     await this.o.hub.broadcast(this.o.seeksMsg());
@@ -1101,10 +1275,23 @@ export class PlaySession {
 
   async onInviteRsp(d: Uint8Array) {
     const [, frm, , , response] = this.parseInvite(d);
-    const out = this.outgoing.get(frm.nick);
+    let out = this.outgoing.get(frm.nick);
+    if (!out && response === 1) {
+      // a yes after their box had already closed: if it still comes, start the game after all
+      const late = this.lapsed.get(frm.nick);
+      if (late && now() - late.t < 90) { out = late; this.outgoing.set(frm.nick, late); this.lapsed.delete(frm.nick); }
+    }
     if (!out) return;
     if (response !== 1) {
       this.outgoing.delete(frm.nick);
+      // The Tygem app's Yes / No box for a challenge closes after 7 seconds and then sends the same answer as No.
+      // A "no" that late is that: say so, rather than "declined" (a Yes tapped after it doesn't reach us).
+      if ((response === 0 && now() - out.t >= INVITE_BOX_SECONDS - 1.5) || response === 19) {
+        this.lapsed.set(frm.nick, out);
+        await this.notice(`${frm.nick} didn't answer in time: the Tygem app gives ${INVITE_BOX_SECONDS} seconds to tap Yes, then closes the challenge. Send it again and ask them to tap Yes straight away`);
+        await this.o.hub.broadcast(this.o.seeksMsg());
+        return;
+      }
       const why = ({ 0: "declined", 10: "is already playing", 11: "is busy with another request", 12: "doesn't take challenges",
         13: "doesn't accept those settings", 14: "has blocked you", 19: "didn't answer", 15: "can't play: the game needs a fee", 20: "isn't on Tygem's Global server right now (the Tygem Pro app and Tygem's other servers can't be reached from here)", 21: "can't take more games right now" } as Json)[response] ?? `said no (${response})`;
       await this.notice(`${frm.nick} ${why}`);
