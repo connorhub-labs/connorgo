@@ -62,6 +62,80 @@ export function ogsLiveRow(g: Json): boolean {
   return perMove > 0 && perMove < 3600;
 }
 
+/** The board now (0 empty, 1 black, 2 white) from OGS gamedata: the initial stones, then each move with its captures.
+ *  With free handicap placement Black places all the handicap stones first; a pass is a turn. */
+export function ogsBoard(g: Json): number[][] {
+  const W = pyInt(g?.width ?? 19), H = pyInt(g?.height ?? 19);
+  const b: number[][] = Array.from({ length: H }, () => new Array<number>(W).fill(0));
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H;
+  const init = g?.initial_state || {};
+  for (const [x, y] of decList(init.black ?? "")) if (on(x, y)) b[y][x] = 1;
+  for (const [x, y] of decList(init.white ?? "")) if (on(x, y)) b[y][x] = 2;
+  const freeH = g?.free_handicap_placement ? Math.max(0, pyInt(g?.handicap ?? 0, 0)) : 0;
+  const first = freeH ? 2 : g?.initial_player === "white" ? 2 : 1;
+  const moves: Json[] = Array.isArray(g?.moves) ? g.moves : [];
+  moves.forEach((m, i) => {
+    if (!Array.isArray(m) || m.length < 2) return;
+    const x = Number(m[0]), y = Number(m[1]);
+    if (!on(x, y)) return;                                   // a pass
+    const c = i < freeH ? 1 : (i - freeH) % 2 === 0 ? first : 3 - first;
+    b[y][x] = c;
+    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+      if (on(nx, ny) && b[ny][nx] === 3 - c) { const grp = ogsGroup(b, nx, ny); if (!grp.libs) for (const [px, py] of grp.stones) b[py][px] = 0; }
+    }
+    const own = ogsGroup(b, x, y);
+    if (!own.libs) for (const [px, py] of own.stones) b[py][px] = 0;   // suicide
+  });
+  return b;
+}
+
+/** The stones connected to (x, y) of the same colour, and how many liberties they have. */
+export function ogsGroup(b: number[][], x: number, y: number): { stones: [number, number][]; libs: number } {
+  const c = b[y]?.[x];
+  if (!c) return { stones: [], libs: 0 };
+  const seen = new Set<string>([`${x},${y}`]), libs = new Set<string>(), stones: [number, number][] = [];
+  const todo: [number, number][] = [[x, y]];
+  while (todo.length) {
+    const [px, py] = todo.pop()!;
+    stones.push([px, py]);
+    for (const [nx, ny] of [[px + 1, py], [px - 1, py], [px, py + 1], [px, py - 1]]) {
+      const v = b[ny]?.[nx];
+      if (v === undefined) continue;
+      const k = `${nx},${ny}`;
+      if (v === 0) libs.add(k);
+      else if (v === c && !seen.has(k)) { seen.add(k); todo.push([nx, ny]); }
+    }
+  }
+  return { stones, libs: libs.size };
+}
+
+/** OGS's rating -> rank (rank_utils rating_to_rank: 30 = 1d). */
+export function ogsRatingToRank(rating: number): number {
+  return Math.log(Math.min(6000, Math.max(100, rating)) / 525) * 23.15;
+}
+
+/** OGS's v5-rating-history TSV (a header row, then ended (unix s), rating, deviation, ...) -> [epoch ms, rank value]
+ *  oldest first, rank value on the 1d = 0, 1k = -1 scale, at most 300 points (thinned evenly, newest kept). */
+export function ogsRatingHistory(tsv: string): Json[] {
+  const lines = String(tsv || "").split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length < 2) return [];
+  const head = lines[0].split("\t").map((h) => h.trim());
+  const ie = head.indexOf("ended"), ir = head.indexOf("rating");
+  if (ie < 0 || ir < 0) return [];
+  let pts: [number, number][] = [];
+  for (const l of lines.slice(1)) {
+    const c = l.split("\t"), t = parseInt(c[ie], 10), r = parseFloat(c[ir]);
+    if (!Number.isFinite(t) || !Number.isFinite(r) || t <= 0) continue;
+    pts.push([t * 1000, Math.round((ogsRatingToRank(r) - 30) * 100) / 100]);
+  }
+  pts.sort((a, b) => a[0] - b[0]);
+  if (pts.length > 300) {
+    const step = (pts.length - 1) / 299;
+    pts = Array.from({ length: 300 }, (_, i) => pts[Math.round(i * step)]);
+  }
+  return pts;
+}
+
 export class OGS implements Adapter {
   readonly name = "ogs";
   readonly label = "OGS";
@@ -86,8 +160,15 @@ export class OGS implements Adapter {
   invites = new Map<number, Json>();
   /** players we asked about (user/monitor) -> online now; and username -> player id */
   private onlineIds = new Map<number, boolean>();
+  /** the players user/monitor asks about: sent again on every (re)connect, as the official client does */
+  private monitored = new Set<number>();
   /** private-message ids already passed on (OGS repeats recent ones on every connect) */
   private pmSeen = new Set<string>();
+  /** a private-message history being loaded (chat/pm/load): the player and what came in so far */
+  private pmLoad: { id: number; got: Json[]; last: number } | null = null;
+  /** direct challenges we sent, by game id: who to, for "declined" */
+  private sentTo = new Map<number, { cid: Json; who: string }>();
+  private notesSeen = new Set<string>();
   private idOf = new Map<string, number>();
   private infoOf = new Map<string, Json>();
   /** Players' current OGS ranking (player id -> ranking), the one source every rank shown comes from. Gamedata carries
@@ -102,6 +183,8 @@ export class OGS implements Adapter {
   private pending = new Map<number, Pending>();
   keepalive = new Map<number, [Json, number]>();   // challenge id -> [game id, until (ms)]
   private kaCount = new Map<Json, number>();
+  /** challenges we sent to one player (or bot): withdrawn under /me/challenges */
+  private direct = new Set<Json>();
   private loginGen = 0;
   private tok: string | null = null;
   private stopped = false;
@@ -221,6 +304,7 @@ export class OGS implements Adapter {
           await this.send("seek_graph/connect", { channel: "global" });
           for (const gid of this.watching) await this.send("game/connect", { game_id: gid, chat: true });
           for (const [, [gid]] of this.keepalive) if (gid && !this.watching.has(pyInt(gid))) await this.send("game/connect", { game_id: gid, chat: true });
+          await this.monitor();
           await this.hub.broadcast(this.hub.status());
           if (this.user) void this.refreshOverview();
           const pinger = setInterval(() => {
@@ -242,6 +326,12 @@ export class OGS implements Adapter {
       await this.hub.broadcast(this.hub.status());
       if (this.stopped) break;
       if (this.loginChanged) { this.loginChanged = false; continue; }
+      // OGS drops a live challenge a few seconds after its keepalives stop: come back at once while one is waiting
+      if (this.keepalive.size) {
+        this.hub.platform.log.info(`OGS reconnecting in 0.5 s: ${this.keepalive.size} live challenge(s) waiting`);
+        await this.nap(500);
+        continue;
+      }
       await this.nap(backoff * 1000);
       backoff = Math.min(backoff * 2, 60);
     }
@@ -269,20 +359,39 @@ export class OGS implements Adapter {
    *  does, ChallengeModal active_check) as well as sending challenge/keepalive. */
   private waitForChallenge(cid: Json, gid: Json): void {
     this.keepalive.set(cid, [gid, Date.now() + 900000]);
+    this.hub.platform.log.info(`OGS challenge ${cid} (game ${gid}): keepalive started`);
     if (gid) this.send("game/connect", { game_id: gid, chat: true }).catch((e) => this.hub.platform.log.info(`OGS game/connect: ${errText(e)}`));
+  }
+
+  /** The game started for real (gamedata or phase "play" for a game we keep a challenge alive for, as the official
+   *  ChallengeModal waits for gamedata): stop those keepalives. */
+  private challengeGameStarted(gid: Json, why: string): void {
+    for (const [cid, [g]] of [...this.keepalive]) if (g !== null && g !== undefined && pyInt(g, -1) === pyInt(gid, -2)) this.dropKeepalive(cid, true, why);
   }
 
   /** Stop waiting for a challenge. If no game came of it (cancelled, expired) leave its game too, unless the game
    *  is open on a page; a started game stays connected, the player opens it next. */
-  private dropKeepalive(cid: Json, started = false): void {
+  private dropKeepalive(cid: Json, started = false, why = ""): void {
     const e = this.keepalive.get(cid);
     if (!e) return;
     this.keepalive.delete(cid);
     this.kaCount.delete(cid);
-    this.hub.platform.log.info(`OGS challenge ${cid} (game ${e[0]}): keepalive stopped, ${started ? "game started" : Date.now() > e[1] ? "expired" : "cancelled"}`);
+    const reason = why || (started ? "game started" : Date.now() > e[1] ? "expired" : "cancelled");
+    this.hub.platform.log.info(`OGS challenge ${cid} (game ${e[0]}): keepalive stopped, ${reason}`);
     const gid = e[0];
     if (!started && gid && !this.watching.has(pyInt(gid)) && this.connected)
       this.send("game/disconnect", { game_id: gid }).catch(() => {});
+  }
+
+  /** A notification we've dealt with: OGS stops showing (and resending) it (notification/delete, as the official client). */
+  private deleteNotification(id: Json): void {
+    if (id === undefined || id === null || id === "" || !this.connected) return;
+    this.send("notification/delete", { notification_id: id }).catch(() => {});
+  }
+
+  /** Ask OGS to tell us (user/state) when these players come and go. The message is {user_ids: [...]}. */
+  private async monitor(): Promise<void> {
+    if (this.monitored.size) await this.send("user/monitor", { user_ids: [...this.monitored] });
   }
 
   async send(cmd: string, data?: Json, wantReply = false, timeoutMs = 8000): Promise<Json> {
@@ -390,6 +499,17 @@ export class OGS implements Adapter {
         // old one from a new one; the same id twice in this session isn't passed on at all
         const msg = isObj(data.message) ? data.message : {};
         const id = msg.i !== undefined && msg.i !== null ? String(msg.i).slice(0, 80) : "";
+        // the history we asked for (chat/pm/load) goes back with that request, not as news
+        const col = this.pmLoad;
+        if (col && (Number(from.id) === col.id || Number(to.id) === col.id)) {
+          const t = Number(msg.t);
+          if (!id || !col.got.some((x) => x.id === id))
+            col.got.push({ from: String(from.username), to: String(to.username ?? ""), mine: Boolean(mine), text: text.slice(0, 1000),
+                           at: t > 1e9 && t < 1e11 ? t * 1000 : Date.now(), ...(id ? { id } : {}) });
+          col.last = Date.now();
+          if (id) this.pmSeen.add(id);
+          return;
+        }
         if (id && this.pmSeen.has(id)) return;
         if (id) { this.pmSeen.add(id); if (this.pmSeen.size > 2000) this.pmSeen.delete(this.pmSeen.values().next().value as string); }
         const t = Number(msg.t);
@@ -403,7 +523,7 @@ export class OGS implements Adapter {
       for (const s of data || []) {
         const cid = s.challenge_id;
         if (s.delete || s.game_started) {
-          if (s.game_started) this.dropKeepalive(cid, true);
+          if (s.game_started) this.dropKeepalive(cid, true, "game started (seek graph)");
           changed = this.seeks.delete(cid) || changed;
         } else if (cid) {
           this.seeks.set(cid, s);
@@ -434,6 +554,22 @@ export class OGS implements Adapter {
       }
     } else if (ev === "notification" && isObj(data) && data.type === "challengeAccepted") {
       void this.refreshOverview(500);
+    } else if (ev === "notification" && isObj(data) && data.type === "gameOfferRejected") {
+      // a challenge of ours was declined (the official ChallengeModal matches it by game id, then deletes it)
+      const gid = pyInt(data.game_id, 0);
+      const sent = this.sentTo.get(gid);
+      const nid = String(data.id ?? `g${gid}`);
+      if (this.notesSeen.has(nid)) return;          // OGS sends notifications again on reconnect until deleted
+      this.notesSeen.add(nid);
+      this.hub.platform.log.info(`OGS challenge for game ${gid} declined${data.message ? ` (${String(data.message).slice(0, 100)})` : ""}`);
+      if (gid) for (const [cid, [g]] of [...this.keepalive]) if (pyInt(g, -1) === gid) this.dropKeepalive(cid, false, "declined");
+      this.deleteNotification(data.id);
+      if (sent || gid) {
+        this.sentTo.delete(gid);
+        const who = sent?.who || (isObj(data.user) ? String(data.user.username ?? "") : "");
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: who ? `${who} declined your OGS challenge` : "Your OGS challenge was declined" });
+        void this.refreshOverview(500);
+      }
     } else if (ev === "automatch/start") {
       this.automatch = null;
       await this.hub.broadcast({ ev: "automatch", server: this.name, on: false, game_id: (data || {}).game_id ?? null });
@@ -448,11 +584,15 @@ export class OGS implements Adapter {
       await this.hub.broadcast(this.botsMsg());
     } else if (ev === "active_game") {
       void this.refreshOverview(1000);
-      const gid = (data || {}).id;       // a challenge of ours was accepted -> stop keepalive
+      // active_game is "an active game, or a change to an existing game": OGS can send it for a challenge's game before
+      // anyone accepted. Only a game in play with both players is a start; anything else keeps the challenge alive.
+      const d = isObj(data) ? data : {}, gid = d.id;
       for (const [cid, [g]] of [...this.keepalive]) {
-        if (g !== gid) continue;
-        this.hub.platform.log.info(`OGS active_game ${gid} (phase ${(data || {}).phase ?? "?"}) for our challenge ${cid}`);
-        this.dropKeepalive(cid, true);
+        if (g === null || g === undefined || pyInt(g, -1) !== pyInt(gid, -2)) continue;
+        const both = Boolean((d.black?.id ?? d.black ?? d.players?.black?.id) && (d.white?.id ?? d.white ?? d.players?.white?.id));
+        const started = d.phase === "play" && both;
+        this.hub.platform.log.info(`OGS active_game ${gid} (phase ${d.phase ?? "?"}${both ? "" : ", players not set"}) for our challenge ${cid}: ${started ? "started" : "keepalive continues"}`);
+        if (started) this.dropKeepalive(cid, true, "game started (active_game in play)");
       }
     } else if (ev.startsWith("game/")) {
       const parts = ev.split("/");
@@ -463,6 +603,7 @@ export class OGS implements Adapter {
         const old = this.games.get(gid);
         if (old?.clock && !data.clock) data.clock = old.clock;
         this.games.set(gid, data);
+        if (isObj(data) && ["play", "stone removal", "finished"].includes(data.phase)) this.challengeGameStarted(gid, `game started (gamedata, phase ${data.phase})`);
         await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
         void this.askRanks([(data?.players?.black || {}).id, (data?.players?.white || {}).id]);
       } else if (kind === "reset-chats") {
@@ -513,9 +654,11 @@ export class OGS implements Adapter {
         await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.normClock(data) });
       } else if (kind === "phase") {
         g.phase = data;
+        if (data === "play") this.challengeGameStarted(gid, "game started (phase play)");
         await this.hub.broadcast({ ev: "phase", server: this.name, game_id: gid, phase: data });
       } else if (kind === "removed_stones") {
         // every update counts, our own echo included, so Accept always sends the marks OGS has now
+        if (isObj(data) && "strict_seki_mode" in data) g.strict_seki_mode = Boolean(data.strict_seki_mode);
         if (isObj(data) && "all_removed" in data) {
           g.removed = data.all_removed;
           await this.hub.broadcast({ ev: "removed", server: this.name, game_id: gid, removed: decList(data.all_removed) });
@@ -704,6 +847,103 @@ export class OGS implements Adapter {
     return hit.id;
   }
 
+  /** Everything the player card shows about one OGS player: rank, country, about, online, record against us, recent
+   *  and current games, rank history, and our friend/block state. Each part is optional: a part OGS doesn't answer is
+   *  left out. Editing and reporting happen on OGS's own player page (profile_url). */
+  async playerInfo(m: Json): Promise<Json> {
+    const name = String(m.name ?? "").trim();
+    let id = m.id !== undefined && m.id !== null && m.id !== "" ? pyInt(m.id, 0) : 0;
+    if (!id) {
+      if (!name) throw new Error("Which player?");
+      id = await this.playerId(name);
+    }
+    const quiet = <T>(what: string, p: Promise<T>): Promise<T | null> =>
+      p.catch((e) => { this.hub.platform.log.info(`OGS player ${id} ${what}: ${errText(e)}`); return null; });
+    let d: Json;
+    try { d = await this.rest("GET", `/api/v1/players/${id}/`); }
+    catch (e) { if (/OGS said 404/.test(errText(e))) throw new Error(`There's no OGS player called ${name || id}`); throw e; }
+    const me = this.user ? Number(this.user.id) : null, signed = me !== null && me !== id;
+    const [full, games, hist, friends, blocks, online] = await Promise.all([
+      quiet("full", this.rest("GET", `/api/v1/players/${id}/full`)),
+      quiet("games", this.rest("GET", `/api/v1/players/${id}/games/?ended__isnull=false&ordering=-ended&page_size=15`)),
+      quiet("rating history", this.ratingHistory(id)),
+      signed ? quiet("friends", this.rest("GET", "/api/v1/ui/friends")) : Promise.resolve(null),
+      signed ? quiet("blocks", this.rest("GET", "/api/v1/me/blocks")) : Promise.resolve(null),
+      this.onlineNow(id),
+    ]);
+    const username = String(d.username ?? name);
+    this.learnRank(id, d.ranking);
+    this.idOf.set(username.toLowerCase(), id);
+    const url = `${this.base}/player/${id}`;
+    const out: Json = { name: username, id, profile_url: url, report_url: url, online };
+    if (d.ranking !== undefined && d.ranking !== null) out.rank = d.professional ? "pro" : rankStr(d.ranking);
+    if (d.country && typeof d.country === "string" && !/^_/.test(d.country)) out.country = d.country.toUpperCase();
+    const fu = isObj(full?.user) ? full.user : {};
+    const about = typeof fu.about === "string" ? fu.about : typeof d.about === "string" ? d.about : "";
+    if (about.trim()) out.about = about.trim().slice(0, 2000);
+    const last = fu.last_active ?? d.last_active;
+    if (typeof last === "string" && last) out.last_seen = last.slice(0, 19).replace("T", " ");
+    // the record OGS keeps between this player and us (the "versus" card on their page)
+    const vs = isObj(full?.vs) ? full.vs : null;
+    if (vs && signed && ["wins", "losses", "draws"].every((k) => typeof vs[k] === "number")) {
+      Object.assign(out, { wins: vs.wins, losses: vs.losses, draws: vs.draws, record_vs_me: true });
+    }
+    // current games: from their record's active games
+    const act: Json[] = Array.isArray(full?.active_games) ? full.active_games : [];
+    const playing = act.filter((g) => isObj(g) && g.id && !g.ended && g.phase !== "finished").slice(0, 10).map((g) => {
+      const b = g.players?.black ?? g.black, w = g.players?.white ?? g.white;
+      const opp = isObj(b) && Number(b.id) === id ? w : isObj(w) && Number(w.id) === id ? b : null;
+      const o: Json = { game_id: Number(g.id), opponent: isObj(opp) ? String(opp.username ?? "") : "" };
+      if (isObj(opp) && opp.ranking !== undefined) o.opponent_rank = this.rankOf(opp);
+      return o;
+    });
+    if (playing.length) out.playing = playing;
+    if (Array.isArray(games?.results)) {
+      out.recent = games.results.slice(0, 15).map((g: Json) => {
+        const pl = g.players || {};
+        const black = Number((pl.black || {}).id) === id;
+        const opp = pl[black ? "white" : "black"] || {};
+        const lost = black ? g.black_lost : g.white_lost, otherLost = black ? g.white_lost : g.black_lost;
+        const result = lost && !otherLost ? "lost" : otherLost && !lost ? "won" : lost && otherLost ? "draw" : "";
+        const r: Json = { opponent: String(opp.username ?? ""), color: black ? "B" : "W", result,
+                          ended: String(g.ended || "").slice(0, 19).replace("T", " "), utc: true, game_id: g.id };
+        if (opp.ranking !== undefined && opp.ranking !== null) r.opponent_rank = rankStr(opp.ranking);
+        if (g.width) r.size = g.width === g.height ? g.width : `${g.width}x${g.height}`;
+        return r;
+      });
+    }
+    if (hist && hist.length) out.rank_history = { kind: "rank", points: hist };
+    if (signed) {
+      out.can_friend = true; out.can_block = true;
+      const fl: Json[] = Array.isArray(friends?.friends) ? friends.friends : Array.isArray(friends) ? friends : [];
+      if (friends) out.friend = fl.some((f) => Number(isObj(f) ? f.id : f) === id);
+      const bl: Json[] = Array.isArray(blocks) ? blocks : Array.isArray(blocks?.results) ? blocks.results : [];
+      if (blocks) out.blocked = bl.some((b) => isObj(b) && Number(b.blocked) === id && Boolean(b.block_chat || b.block_games));
+    }
+    return out;
+  }
+
+  /** A player's rating history (OGS's TSV, overall), as [epoch ms, rank] with 1d = 0 and 1k = -1 (OGS's
+   *  rating_to_rank, less 30), oldest first, at most 300 points. */
+  async ratingHistory(id: number): Promise<Json[]> {
+    if (!this.session) throw new Error("OGS is not connected");
+    const r = await this.session.get(`${this.base}/termination-api/player/${id}/v5-rating-history?speed=overall&size=0`);
+    if (r.status !== 200) { this.hub.platform.log.info(`OGS player ${id} rating history: ${r.status}`); return []; }
+    return ogsRatingHistory(r.text);
+  }
+
+  /** Is this player online now (user/state), or null if OGS doesn't say within 2 s. */
+  private async onlineNow(id: number): Promise<boolean | null> {
+    if (!this.connected) return null;
+    if (!this.monitored.has(id)) {
+      this.monitored.add(id);
+      try { await this.monitor(); } catch { return null; }
+    }
+    const t0 = Date.now();
+    while (Date.now() - t0 < 2000 && !this.onlineIds.has(id)) await sleep(100);
+    return this.onlineIds.has(id) ? this.onlineIds.get(id)! : null;
+  }
+
   seeksMsg(): Json {
     const out: Json[] = [];
     for (const s of this.seeks.values()) {
@@ -831,7 +1071,8 @@ export class OGS implements Adapter {
         const want = Object.values(ids).filter((x): x is number => typeof x === "number");
         if (want.length && this.connected) {
           for (const i of want) this.onlineIds.delete(i);
-          await this.send("user/monitor", want);
+          this.monitored = new Set(want);
+          await this.monitor();
           const t0 = Date.now();
           while (Date.now() - t0 < 3000 && want.some((i) => !this.onlineIds.has(i))) await sleep(100);
         }
@@ -844,6 +1085,20 @@ export class OGS implements Adapter {
         }));
         return out;
       }
+      case "player_info":
+        return this.playerInfo(m);
+      case "player_friend":
+      case "player_block": {
+        // the official client: POST me/friends {player_id} (a friend request) or {delete: true, player_id};
+        // PUT players/{id}/block {block_chat, block_games}
+        if (!this.user) throw new Error("Sign in to OGS first");
+        const id = m.id !== undefined && m.id !== null && m.id !== "" ? pyInt(m.id) : await this.playerId(String(m.name ?? "").trim());
+        if (id === Number(this.user.id)) throw new Error("That's you");
+        const on = Boolean(m.on);
+        if (op === "player_friend") await this.rest("POST", "/api/v1/me/friends", on ? { player_id: id } : { delete: true, player_id: id });
+        else await this.rest("PUT", `/api/v1/players/${id}/block`, { block_chat: on ? 1 : 0, block_games: on ? 1 : 0 });
+        return { ok: true };
+      }
       case "pm": {
         if (!this.user) throw new Error("Sign in to OGS first");
         const name = String(m.name ?? "").trim(), text = String(m.text ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
@@ -851,6 +1106,20 @@ export class OGS implements Adapter {
         const id = await this.playerId(name);
         await this.send("chat/pm", { player_id: id, username: name, uid: Math.random().toString(36).slice(2, 10), message: text });
         return null;
+      }
+      case "pm_history": {
+        // earlier private messages with one player, as the official client loads them (chat/pm/load): OGS sends them
+        // as private-message events, which go back here; done when they stop coming (or after 2.5 s)
+        if (!this.user) throw new Error("Sign in to OGS first");
+        const id = await this.playerId(String(m.name ?? "").trim());
+        const col = { id, got: [] as Json[], last: Date.now() };
+        this.pmLoad = col;
+        try {
+          await this.send("chat/pm/load", { player_id: id });
+          const t0 = Date.now();
+          while (Date.now() - t0 < 2500 && !(col.got.length && Date.now() - col.last > 400)) await sleep(50);
+        } finally { if (this.pmLoad === col) this.pmLoad = null; }
+        return { messages: col.got.sort((a, b) => a.at - b.at).slice(-200) };
       }
       case "conditional_moves": {
         // "if they play A, I play B; then if they play C, I play D": OGS plays the replies for you, a line at a time
@@ -920,8 +1189,10 @@ export class OGS implements Adapter {
         return null;
       case "decline_invite": {
         const cid = need("challenge_id");
+        const inv = this.invites.get(cid);
         this.invites.delete(cid);
         await this.rest("DELETE", `/api/v1/me/challenges/${cid}`).catch(() => null);
+        this.deleteNotification(inv?.id);
         return null;
       }
       case "automatch_start": {
@@ -963,19 +1234,23 @@ export class OGS implements Adapter {
       }
       case "accept_score": {
         const g = this.games.get(pyInt(gidRaw)) || {};
-        await this.send("game/removed_stones/accept", { game_id: pyInt(gidRaw), stones: g.removed || "", strict_seki_mode: false });
+        // strict_seki_mode as OGS has it for this game, or our accept may not match the opponent's
+        await this.send("game/removed_stones/accept", { game_id: pyInt(gidRaw), stones: g.removed || "", strict_seki_mode: Boolean(g.strict_seki_mode) });
         return null;
       }
       case "reject_score":
         await this.send("game/removed_stones/reject", { game_id: pyInt(gidRaw) });
         return null;
       case "mark_dead": {
+        // the whole group of the tapped stone, as the official client does (toggleSingleGroupRemoval)
         const g = this.games.get(pyInt(gidRaw)) || {};
-        const pt = enc(need("x"), need("y"));
+        const x = need("x"), y = need("y"), pt = enc(x, y);
         const cur: string = g.removed || "";
         let isDead = false;
         for (let i = 0; i + 1 < cur.length; i += 2) if (cur.slice(i, i + 2) === pt) isDead = true;
-        await this.send("game/removed_stones/set", { game_id: pyInt(gidRaw), removed: !isDead, stones: pt });
+        const grp = ogsGroup(ogsBoard(g), x, y).stones;
+        const stones = grp.length ? grp.map(([a, b]) => enc(a, b)).join("") : pt;
+        await this.send("game/removed_stones/set", { game_id: pyInt(gidRaw), removed: !isDead, stones });
         return null;
       }
       case "games":
@@ -1017,6 +1292,7 @@ export class OGS implements Adapter {
           this.invites.delete(other);
         }
         this.invites.delete(cid);
+        this.deleteNotification(inv?.id);
         void this.refreshOverview(1000);
         return { game_id: (r || {}).game || (r || {}).game_id || null };
       }
@@ -1032,16 +1308,32 @@ export class OGS implements Adapter {
           path = `/api/v1/players/${pid}/challenge`;
         }
         const r = await this.rest("POST", path, body);
-        const cid = r.challenge, g = r.game;
+        // OGS may send the game as an object with its id inside (the official ChallengeModal unwraps it the same way)
+        const cid = isObj(r.challenge) ? r.challenge.id : r.challenge, g = isObj(r.game) ? r.game.id : r.game;
         this.hub.platform.log.info(`OGS created ${opp ? "direct " : op === "challenge_bot" ? "bot " : "open "}challenge ${cid ?? "?"} (game ${g ?? "?"}, ${body.game.time_control_parameters.speed}${this.jwt ? "" : ", no live-game token: OGS may drop it"})`);
+        if (cid && path.includes("/players/")) {
+          this.direct.add(cid);
+          const bot = Object.values<Json>(this.bots || {}).find((b) => isObj(b) && String(b.id) === String(m.bot_id));
+          if (g) this.sentTo.set(pyInt(g), { cid, who: opp || String(bot?.username ?? "") });
+        }
         if (cid && body.game.time_control_parameters.speed !== "correspondence") this.waitForChallenge(cid, g);
         void this.refreshOverview(2000);
         return { challenge_id: cid ?? null, game_id: g ?? null };
       }
       case "cancel_seek": {
+        // a direct challenge (to one player) is withdrawn under /me/challenges, an open one under /challenges
+        // (as the official client does); if we don't know which (made before a restart), try the other on a 404
         const cid = need("challenge_id");
         this.dropKeepalive(cid);
-        await this.rest("DELETE", `/api/v1/challenges/${cid}`);
+        const direct = Boolean(m.direct) || this.direct.has(cid);
+        const paths = [`/api/v1/me/challenges/${cid}`, `/api/v1/challenges/${cid}`];
+        if (!direct) paths.reverse();
+        try { await this.rest("DELETE", paths[0]); }
+        catch (e) {
+          if (!/OGS said 404/.test(errText(e))) throw e;
+          await this.rest("DELETE", paths[1]);
+        }
+        this.direct.delete(cid);
         return null;
       }
       case "relogin":

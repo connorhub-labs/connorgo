@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { OGS } from "../src/ogs";
+import { OGS, ogsBoard, ogsGroup, ogsRatingHistory, ogsRatingToRank } from "../src/ogs";
 import { fakePlatform, fakeClient, until } from "./fake";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "ogs.json"), "utf8"));
@@ -223,7 +223,7 @@ test("OGS live challenges: connect to the challenge's game while waiting, leave 
   const f = fakePlatform([
     (r) => r.url.includes("/api/v1/players/?username=") ? { text: JSON.stringify({ results: [{ id: 42, username: "Xeno" }] }) } : undefined,
     (r) => r.url.endsWith("/api/v1/players/42/challenge") ? { text: JSON.stringify({ challenge: 5, game: 6 }) } : undefined,
-    (r) => r.method === "DELETE" && r.url.endsWith("/api/v1/challenges/5") ? { text: "{}" } : undefined,
+    (r) => r.method === "DELETE" && r.url.endsWith("/api/v1/me/challenges/5") ? { text: "{}" } : undefined,
     (r) => r.url.endsWith("/api/v1/me/challenges/78/accept") ? { status: 404, text: JSON.stringify({ error: "Challenge does not exist" }) } : undefined,
   ]);
   const hub = new Hub(f.platform);
@@ -245,17 +245,241 @@ test("OGS live challenges: connect to the challenge's game while waiting, leave 
   // withdrawn: stop the keepalive and leave the game
   await ogs.act("cancel_seek", { challenge_id: 5 });
   assert.ok(!ogs.keepalive.has(5));
+  // a direct challenge is withdrawn under /me/challenges, as the official client does
+  assert.deepEqual(f.requests.filter((q) => q.method === "DELETE").map((q) => q.url.replace(/^.*\/api\/v1/, "")), ["/me/challenges/5"]);
   assert.deepEqual(sent.at(-1), ["game/disconnect", { game_id: 6 }]);
   // accepted: the game stays connected for the player to open
   await ogs.act("create_seek", { size: 9, opponent: "xeno", time_control: { speed: "blitz", system: "byoyomi", main_time: 60, periods: 5, period_time: 10 } });
   sent.length = 0;
+  // an active_game for the challenge's game before anyone accepted (no phase, or not both players) keeps it alive
   await ogs.onMessage(["active_game", { id: 6 }]);
+  await ogs.onMessage(["active_game", { id: 6, phase: "play", black: { id: 7 } }]);
+  assert.ok(ogs.keepalive.has(5));
+  // the real start: gamedata for the game in play
+  await ogs.onMessage(["game/6/gamedata", { phase: "play", players: { black: { id: 7 }, white: { id: 42 } }, moves: [] }]);
   assert.ok(!ogs.keepalive.has(5));
   assert.ok(!sent.some((m) => m[0] === "game/disconnect"));
+  assert.ok(f.logs.some((l: string) => /challenge 5 \(game 6\): keepalive stopped, game started \(gamedata, phase play\)/.test(l)));
+  assert.ok(f.logs.some((l: string) => /active_game 6 .*keepalive continues/.test(l)));
+  // or an active_game in play with both players
+  await ogs.act("create_seek", { size: 9, opponent: "xeno", time_control: { speed: "blitz", system: "byoyomi", main_time: 60, periods: 5, period_time: 10 } });
+  ogs.games.delete(6);
+  await ogs.onMessage(["active_game", { id: 6, phase: "play", black: { id: 7 }, white: { id: 42 } }]);
+  assert.ok(!ogs.keepalive.has(5));
   // an invite whose challenge OGS no longer has is dropped with the usual "isn't open" message
   await ogs.onMessage(["notification", { type: "challenge", challenge_id: 78, user: { username: "ann" }, game: { width: 9, height: 9, ranked: false } }]);
   await assert.rejects(ogs.act("accept_seek", { challenge_id: 78 }), /isn't open any more/);
   assert.ok(!ogs.invites.has(78));
+});
+
+test("OGS board: captures, free handicap, groups", () => {
+  // white takes black's corner stone (0,0) with (1,0) and (0,1)
+  const g = { width: 5, height: 5, moves: [[0, 0], [1, 0], [4, 4], [0, 1]] };
+  const b = ogsBoard(g);
+  assert.equal(b[0][0], 0);                     // taken
+  assert.equal(b[0][1], 2); assert.equal(b[1][0], 2); assert.equal(b[4][4], 1);
+  // free handicap: black's two stones first, then white
+  const h = ogsBoard({ width: 5, height: 5, handicap: 2, free_handicap_placement: true, moves: [[0, 0], [1, 1], [2, 2]] });
+  assert.deepEqual([h[0][0], h[1][1], h[2][2]], [1, 1, 2]);
+  // initial stones, white to play first, and a pass
+  const i = ogsBoard({ width: 5, height: 5, initial_player: "white", initial_state: { black: "aa", white: "" }, moves: [[3, 3], [-1, -1], [4, 3]] });
+  assert.deepEqual([i[0][0], i[3][3], i[3][4]], [1, 2, 2]);
+  const grp = ogsGroup(i, 3, 3).stones.map(([x, y]) => `${x},${y}`).sort();
+  assert.deepEqual(grp, ["3,3", "4,3"]);
+});
+
+test("OGS stone removal: the whole group is marked, and strict seki mode is echoed", async () => {
+  const ogs = new OGS(new Hub(ogsServer().platform));
+  ogs.user = { id: 7, username: "chris", ranking: 25 };
+  const sent: any[] = [];
+  (ogs as any).send = async (cmd: string, data: any) => { sent.push([cmd, data]); return null; };
+  // black: c3 d3 (2,2) (3,2); white: a1
+  ogs.games.set(3, { phase: "stone removal", width: 9, height: 9, players: { black: { id: 7 }, white: { id: 8 } },
+                     moves: [[2, 2], [0, 0], [3, 2], [-1, -1]], removed: "" });
+  await ogs.act("mark_dead", { game_id: 3, x: 3, y: 2 });
+  const [cmd, d] = sent.at(-1);
+  assert.equal(cmd, "game/removed_stones/set");
+  assert.equal(d.removed, true);
+  assert.deepEqual(d.stones.match(/../g).sort(), ["cc", "dc"]);
+  // OGS echoes the marks; tapping a marked stone brings the group back
+  await ogs.onMessage(["game/3/removed_stones", { removed: true, stones: "dccc" }]);
+  await ogs.act("mark_dead", { game_id: 3, x: 2, y: 2 });
+  assert.equal(sent.at(-1)[1].removed, false);
+  // strict seki mode as OGS has it
+  await ogs.act("accept_score", { game_id: 3 });
+  assert.equal(sent.at(-1)[1].strict_seki_mode, false);
+  await ogs.onMessage(["game/3/removed_stones", { strict_seki_mode: true }]);
+  await ogs.act("accept_score", { game_id: 3 });
+  assert.deepEqual(sent.at(-1), ["game/removed_stones/accept", { game_id: 3, stones: "dccc", strict_seki_mode: true }]);
+});
+
+test("OGS live challenge: an object-valued game is unwrapped, and a dropped socket comes back in under a second", async () => {
+  const f = ogsServer({ password: "pw" });
+  f.files.set("logins/ogs.cred", "chris\npw\n");
+  const routes = f.platform.http.request.bind(f.platform.http);
+  (f.platform.http as any).request = async (r: any) => r.method === "POST" && r.url.endsWith("/api/v1/challenges")
+    ? { status: 200, url: r.url, headers: {}, setCookies: [], text: JSON.stringify({ challenge: 31, game: { id: 32, name: "x" } }) }
+    : routes(r);
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  await ogs.start();
+  try {
+    await until(() => ogs.connected && ogs.status().signed_in);
+    const r = await ogs.act("create_seek", { size: 9, time_control: { speed: "live", system: "byoyomi", main_time: 600, periods: 5, period_time: 30 } });
+    assert.deepEqual(r, { challenge_id: 31, game_id: 32 });
+    assert.deepEqual(ogs.keepalive.get(31)?.[0], 32);
+    await until(() => f.sockets[0].sent.some((m: any) => m[0] === "challenge/keepalive" && m[1].game_id === 32), 2500);
+    const t0 = Date.now();
+    f.sockets[0].close();
+    await until(() => f.sockets.length === 2 && ogs.connected, 1500);
+    assert.ok(Date.now() - t0 < 1500);
+    // the new socket connects to the challenge's game again
+    assert.ok(f.sockets[1].sent.some((m: any) => m[0] === "game/connect" && m[1].game_id === 32));
+  } finally { await ogs.stop(); }
+});
+
+test("OGS rating history: TSV to rank points, oldest first", () => {
+  const tsv = fx_ratingTsv();
+  const pts = ogsRatingHistory(tsv);
+  assert.equal(pts.length, 3);
+  assert.deepEqual(pts.map((p: any) => p[0]), [1600000000000, 1600086400000, 1600172800000]);
+  // 1500 -> about 24.3 (6k on OGS) -> -5.7; 2000 -> ~30.96 (1d) -> 0.96
+  assert.equal(pts[0][1], Math.round((ogsRatingToRank(1500) - 30) * 100) / 100);
+  assert.ok(pts[0][1] < -5 && pts[0][1] > -6.5);
+  assert.ok(pts[2][1] > 0.5 && pts[2][1] < 1.5);
+  assert.deepEqual(ogsRatingHistory(""), []);
+  assert.deepEqual(ogsRatingHistory("a\tb\n1\t2"), []);
+});
+
+function fx_ratingTsv(): string {
+  // OGS sends newest first; columns as RatingEntry reads them
+  return ["ended\tgame_id\tplayed_black\thandicap\trating\tdeviation\tvolatility\topponent_id\topponent_rating\topponent_deviation\toutcome\textra",
+    "1600172800\t3\t1\t0\t2000\t60\t0.06\t9\t1900\t60\t1\t{}",
+    "1600086400\t2\t0\t0\t1700\t70\t0.06\t9\t1900\t60\t0\t{}",
+    "1600000000\t1\t1\t0\t1500\t80\t0.06\t9\t1900\t60\t1\t{}", ""].join("\n");
+}
+
+function playerServer() {
+  const f = ogsServer({ password: "pw" });
+  f.files.set("logins/ogs.cred", "chris\npw\n");
+  const routes = f.platform.http.request.bind(f.platform.http);
+  const json = (r: any, v: unknown) => ({ status: 200, url: r.url, headers: {}, setCookies: [], text: JSON.stringify(v) });
+  (f.platform.http as any).request = async (r: any) => {
+    const u: string = r.url.replace(/^https:\/\/online-go\.com/, "");
+    if (!/ui\/config|v0\/login|ui\/overview/.test(u)) f.requests.push(r);
+    if (u.startsWith("/api/v1/players/?username=")) {
+      const n = decodeURIComponent(u.split("=").pop()!).toLowerCase();
+      return json(r, { results: n === "bo" ? [{ id: 55, username: "Bo", ranking: 27 }] : [] });
+    }
+    if (u === "/api/v1/players/55/") return json(r, { id: 55, username: "Bo", ranking: 27.4, country: "gb", about: "  Hi, I'm Bo  " });
+    if (u === "/api/v1/players/55/full") return json(r, { user: { id: 55, about: "Hi, I'm Bo" }, vs: { wins: 3, losses: 1, draws: 0 },
+      active_games: [{ id: 900, phase: "play", black: { id: 55, username: "Bo" }, white: { id: 66, username: "Cy", ranking: 31 } },
+                     { id: 901, phase: "finished", black: { id: 55 }, white: { id: 67 } }] });
+    if (u.startsWith("/api/v1/players/55/games/")) return json(r, { results: [
+      { id: 800, ended: "2026-11-30T10:00:00.123Z", width: 19, height: 19, black_lost: false, white_lost: true,
+        players: { black: { id: 55, username: "Bo" }, white: { id: 7, username: "chris", ranking: 25 } } },
+      { id: 799, ended: "2026-11-29T09:00:00Z", width: 9, height: 9, black_lost: false, white_lost: true,
+        players: { black: { id: 66, username: "Cy" }, white: { id: 55, username: "Bo" } } }] });
+    if (u.startsWith("/termination-api/player/55/v5-rating-history")) return { status: 200, url: r.url, headers: {}, setCookies: [], text: fx_ratingTsv() };
+    if (u === "/api/v1/ui/friends") return json(r, { friends: [{ id: 55, username: "Bo" }] });
+    if (u === "/api/v1/me/blocks") return json(r, [{ blocked: 56, block_chat: true, block_games: false }]);
+    if (u === "/api/v1/players/404/") return { status: 404, url: r.url, headers: {}, setCookies: [], text: JSON.stringify({ detail: "Not found." }) };
+    if (u === "/api/v1/me/friends" && r.method === "POST") return json(r, {});
+    if (u === "/api/v1/players/55/block" && r.method === "PUT") return json(r, {});
+    return routes(r);
+  };
+  return f;
+}
+
+test("OGS player_info: rank, country, about, online, record, current and recent games, rank history, friend/block", async () => {
+  const f = playerServer();
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  await ogs.start();
+  try {
+    await until(() => ogs.connected && ogs.status().signed_in);
+    const ws = f.sockets[0];
+    const p = ogs.act("player_info", { server: "ogs", name: "bo" });
+    await until(() => ws.sent.some((m: any) => m[0] === "user/monitor"));
+    assert.deepEqual(ws.sent.find((m: any) => m[0] === "user/monitor"), ["user/monitor", { user_ids: [55] }]);
+    ws.push(["user/state", { "55": 1 }]);
+    const r: any = await p;
+    const { rank_history, recent, ...rest } = r;
+    assert.deepEqual(rest, {
+      name: "Bo", id: 55, rank: "3k", country: "GB", about: "Hi, I'm Bo", online: true,
+      wins: 3, losses: 1, draws: 0, record_vs_me: true,
+      playing: [{ game_id: 900, opponent: "Cy", opponent_rank: "2d" }],
+      profile_url: "https://online-go.com/player/55", report_url: "https://online-go.com/player/55",
+      can_friend: true, can_block: true, friend: true, blocked: false,
+    });
+    assert.deepEqual(recent, [
+      { opponent: "chris", opponent_rank: "5k", color: "B", result: "won", ended: "2026-11-30 10:00:00", utc: true, game_id: 800, size: 19 },
+      { opponent: "Cy", color: "W", result: "lost", ended: "2026-11-29 09:00:00", utc: true, game_id: 799, size: 9 },
+    ]);
+    assert.equal(rank_history.kind, "rank"); assert.equal(rank_history.points.length, 3);
+    // by id, without a search
+    const before = f.requests.filter((q) => q.url.includes("username=")).length;
+    ws.push(["user/state", { "55": 0 }]);
+    const r2: any = await ogs.act("player_info", { name: "Bo", id: 55 });
+    assert.equal(r2.online, false);
+    assert.equal(f.requests.filter((q) => q.url.includes("username=")).length, before);
+    // unknown players
+    await assert.rejects(ogs.act("player_info", { name: "nobody" }), /There's no OGS player called nobody/);
+    await assert.rejects(ogs.act("player_info", { name: "ghost", id: 404 }), /There's no OGS player called ghost/);
+    // friend and block, as the official client does
+    assert.deepEqual(await ogs.act("player_friend", { name: "Bo", id: 55, on: true }), { ok: true });
+    assert.deepEqual(await ogs.act("player_friend", { name: "Bo", id: 55, on: false }), { ok: true });
+    assert.deepEqual(await ogs.act("player_block", { name: "Bo", on: true }), { ok: true });
+    const writes = f.requests.filter((q) => q.method === "POST" && q.url.endsWith("/me/friends") || q.method === "PUT")
+      .map((q) => [q.method, q.url.replace(/^.*\/api\/v1/, ""), JSON.parse(q.body!)]);
+    assert.deepEqual(writes, [["POST", "/me/friends", { player_id: 55 }], ["POST", "/me/friends", { delete: true, player_id: 55 }],
+                              ["PUT", "/players/55/block", { block_chat: 1, block_games: 1 }]]);
+    await assert.rejects(ogs.act("player_block", { name: "chris", id: 7, on: true }), /That's you/);
+  } finally { await ogs.stop(); }
+});
+
+test("OGS private-message history loads with the conversation; a declined challenge is told to the challenger", async () => {
+  const f = playerServer();
+  (f.platform.http as any).request = ((orig) => async (r: any) => r.url.endsWith("/api/v1/players/55/challenge")
+    ? { status: 200, url: r.url, headers: {}, setCookies: [], text: JSON.stringify({ challenge: 12, game: 13 }) } : orig(r))(f.platform.http.request);
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  const page = fakeClient();
+  await hub.connect(page);
+  await ogs.start();
+  try {
+    await until(() => ogs.connected && ogs.status().signed_in);
+    const ws = f.sockets[0];
+    // a message seen before (already passed on) still belongs to the history
+    ws.push(["private-message", { from: { id: 55, username: "Bo" }, to: { id: 7, username: "chris" }, message: { i: "m2", t: 1700000100, m: "sure" } }]);
+    await until(() => page.got.some((m) => m.ev === "pm" && m.id === "m2"));
+    const n = page.got.length;
+    const p = ogs.act("pm_history", { name: "bo" });
+    await until(() => ws.sent.some((m: any) => m[0] === "chat/pm/load"));
+    assert.deepEqual(ws.sent.find((m: any) => m[0] === "chat/pm/load"), ["chat/pm/load", { player_id: 55 }]);
+    ws.push(["private-message", { from: { id: 55, username: "Bo" }, to: { id: 7, username: "chris" }, message: { i: "m2", t: 1700000100, m: "sure" } }]);
+    ws.push(["private-message", { from: { id: 7, username: "chris" }, to: { id: 55, username: "Bo" }, message: { i: "m1", t: 1700000000, m: "game?" } }]);
+    const r: any = await p;
+    assert.deepEqual(r.messages, [
+      { from: "chris", to: "Bo", mine: true, text: "game?", at: 1700000000000, id: "m1" },
+      { from: "Bo", to: "chris", mine: false, text: "sure", at: 1700000100000, id: "m2" },
+    ]);
+    // the history isn't news: nothing new went to the page
+    assert.ok(!page.got.slice(n).some((m) => m.ev === "pm"));
+    // challenge Bo; Bo declines
+    await ogs.act("create_seek", { size: 9, opponent: "bo", time_control: { speed: "live", system: "byoyomi", main_time: 600, periods: 5, period_time: 30 } });
+    assert.ok(ogs.keepalive.has(12));
+    ws.push(["notification", { id: "n9", type: "gameOfferRejected", game_id: 13, message: "no thanks" }]);
+    await until(() => page.got.some((m) => m.ev === "notice"));
+    assert.deepEqual(page.got.find((m) => m.ev === "notice"), { ev: "notice", server: "ogs", text: "bo declined your OGS challenge" });
+    assert.ok(!ogs.keepalive.has(12));
+    assert.deepEqual(ws.sent.find((m: any) => m[0] === "notification/delete"), ["notification/delete", { notification_id: "n9" }]);
+    assert.ok(ws.sent.some((m: any) => m[0] === "game/disconnect" && m[1].game_id === 13));
+    // sent again (before the delete got through): told once
+    ws.push(["notification", { id: "n9", type: "gameOfferRejected", game_id: 13 }]);
+    await new Promise((r2) => setTimeout(r2, 50));
+    assert.equal(page.got.filter((m) => m.ev === "notice").length, 1);
+  } finally { await ogs.stop(); }
 });
 
 test("OGS players: who's online (user/monitor -> user/state), private messages both ways", async () => {
@@ -276,14 +500,20 @@ test("OGS players: who's online (user/monitor -> user/state), private messages b
     const ws = f.sockets[0];
     const p = ogs.act("presence", { names: ["bo", "nobody"] });
     await until(() => ws.sent.some((m: any) => m[0] === "user/monitor"));
-    assert.deepEqual(ws.sent.find((m: any) => m[0] === "user/monitor"), ["user/monitor", [55]]);
+    assert.deepEqual(ws.sent.find((m: any) => m[0] === "user/monitor"), ["user/monitor", { user_ids: [55] }]);
     ws.push(["user/state", { "55": 1 }]);
     const pr: any = await p;
     assert.equal(pr.bo.online, true); assert.equal(pr.bo.exists, true); assert.deepEqual(pr.nobody, { online: null, exists: false });
+    // a new socket asks about the same players again
+    ws.close();
+    await until(() => f.sockets.length === 2 && f.sockets[1].sent.some((m: any) => m[0] === "user/monitor"), 4000);
+    assert.deepEqual(f.sockets[1].sent.find((m: any) => m[0] === "user/monitor"), ["user/monitor", { user_ids: [55] }]);
+    await until(() => ogs.connected);
+    const ws2 = f.sockets[1];
     await ogs.act("pm", { name: "bo", text: "fancy a game?" });
-    const pm: any = ws.sent.find((m: any) => m[0] === "chat/pm");
+    const pm: any = ws2.sent.find((m: any) => m[0] === "chat/pm");
     assert.equal(pm[1].player_id, 55); assert.equal(pm[1].message, "fancy a game?");
-    ws.push(["private-message", { from: { id: 55, username: "Bo" }, to: { id: 7, username: "chris" }, message: { i: "x", t: 1, m: "sure!" } }]);
+    ws2.push(["private-message", { from: { id: 55, username: "Bo" }, to: { id: 7, username: "chris" }, message: { i: "x", t: 1, m: "sure!" } }]);
     await until(() => page.got.some((m) => m.ev === "pm" && m.text === "sure!" && m.from === "Bo" && !m.mine));
   } finally { await ogs.stop(); }
 });

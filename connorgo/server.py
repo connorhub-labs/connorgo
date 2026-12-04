@@ -173,6 +173,63 @@ def enc(x, y):
     return chr(97 + x) + chr(97 + y)
 
 
+def ogs_group(b, x, y):
+    """The stones connected to (x, y) of the same colour, and how many liberties they have."""
+    h = len(b)
+    w = len(b[0]) if h else 0
+    if not (0 <= x < w and 0 <= y < h) or not b[y][x]:
+        return [], 0
+    c = b[y][x]
+    seen, libs, stones, todo = {(x, y)}, set(), [], [(x, y)]
+    while todo:
+        px, py = todo.pop()
+        stones.append((px, py))
+        for nx, ny in ((px + 1, py), (px - 1, py), (px, py + 1), (px, py - 1)):
+            if not (0 <= nx < w and 0 <= ny < h):
+                continue
+            v = b[ny][nx]
+            if v == 0:
+                libs.add((nx, ny))
+            elif v == c and (nx, ny) not in seen:
+                seen.add((nx, ny))
+                todo.append((nx, ny))
+    return stones, len(libs)
+
+
+def ogs_board(g):
+    """The board now (0 empty, 1 black, 2 white) from OGS gamedata: the initial stones, then each move with its
+    captures. With free handicap placement Black places all the handicap stones first; a pass is a turn."""
+    g = g or {}
+    w, h = int(g.get("width") or 19), int(g.get("height") or 19)
+    b = [[0] * w for _ in range(h)]
+    init = g.get("initial_state") or {}
+    for c, key in ((1, "black"), (2, "white")):
+        for x, y in dec_list(init.get(key) or ""):
+            if 0 <= x < w and 0 <= y < h:
+                b[y][x] = c
+    free_h = max(0, int(g.get("handicap") or 0)) if g.get("free_handicap_placement") else 0
+    first = 2 if free_h or g.get("initial_player") == "white" else 1
+    for i, mv in enumerate(g.get("moves") or []):
+        if not isinstance(mv, list) or len(mv) < 2:
+            continue
+        x, y = int(mv[0]), int(mv[1])
+        if not (0 <= x < w and 0 <= y < h):
+            continue                                        # a pass
+        c = 1 if i < free_h else first if (i - free_h) % 2 == 0 else 3 - first
+        b[y][x] = c
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if 0 <= nx < w and 0 <= ny < h and b[ny][nx] == 3 - c:
+                stones, libs = ogs_group(b, nx, ny)
+                if not libs:
+                    for px, py in stones:
+                        b[py][px] = 0
+        stones, libs = ogs_group(b, x, y)
+        if not libs:                                        # suicide
+            for px, py in stones:
+                b[py][px] = 0
+    return b
+
+
 class OGS:
     name = "ogs"
     label = "OGS"
@@ -284,6 +341,11 @@ class OGS:
             self.connected = False
             self.ws = None
             await self.hub.broadcast(self.hub.status())
+            if self.keepalive:
+                # OGS drops a live challenge a few seconds after its keepalives stop: come back at once while one waits
+                log.info("OGS reconnecting in 0.5 s: %d live challenge(s) waiting", len(self.keepalive))
+                await asyncio.sleep(0.5)
+                continue
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 60)
 
@@ -299,12 +361,24 @@ class OGS:
             now = time.time()
             for cid, (gid, until) in list(self.keepalive.items()):
                 if now > until:
-                    self.keepalive.pop(cid, None)
+                    self.drop_keepalive(cid, "expired")
                 elif self.connected:
                     try:
                         await self.send("challenge/keepalive", {"challenge_id": cid, "game_id": gid})
                     except Exception as e:      # the socket dropped mid-send: keep the loop for after reconnect
                         log.info("OGS keepalive: %r", e)
+
+    def drop_keepalive(self, cid, why):
+        kept = self.keepalive.pop(cid, None)
+        if kept:
+            log.info("OGS challenge %s (game %s): keepalive stopped, %s", cid, kept[0], why)
+        return kept
+
+    def challenge_game_started(self, gid, why):
+        """The game started for real (gamedata or phase "play", as the official ChallengeModal waits for gamedata)."""
+        for cid, (g, _) in list(self.keepalive.items()):
+            if g is not None and str(g) == str(gid):
+                self.drop_keepalive(cid, why)
 
     async def send(self, cmd, data=None, want_reply=False, timeout=8):
         if not self.ws:
@@ -406,7 +480,7 @@ class OGS:
                 cid = s.get("challenge_id")
                 if s.get("delete") or s.get("game_started"):
                     if s.get("game_started"):
-                        self.keepalive.pop(cid, None)
+                        self.drop_keepalive(cid, "game started (seek graph)")
                     changed |= self.seeks.pop(cid, None) is not None
                 elif cid:
                     self.seeks[cid] = s
@@ -418,11 +492,20 @@ class OGS:
             await self.hub.broadcast(self.bots_msg())
         elif ev == "active_game":
             asyncio.create_task(self.refresh_overview(delay=1))
-            # a challenge of ours was accepted -> stop keepalive
-            gid = (data or {}).get("id")
+            # active_game is "an active game, or a change to an existing game": OGS can send it for a challenge's game
+            # before anyone accepted. Only a game in play with both players is a start.
+            d = data if isinstance(data, dict) else {}
+            gid = d.get("id")
+            def pid(side):
+                v = d.get(side)
+                return v.get("id") if isinstance(v, dict) else v or ((d.get("players") or {}).get(side) or {}).get("id")
+            started = d.get("phase") == "play" and bool(pid("black")) and bool(pid("white"))
             for cid, (g, _) in list(self.keepalive.items()):
-                if g == gid:
-                    self.keepalive.pop(cid, None)
+                if g is not None and str(g) == str(gid):
+                    log.info("OGS active_game %s (phase %s) for our challenge %s: %s", gid, d.get("phase"), cid,
+                             "started" if started else "keepalive continues")
+                    if started:
+                        self.drop_keepalive(cid, "game started (active_game in play)")
         elif ev == "notification":
             pass
         elif ev.startswith("game/"):
@@ -433,6 +516,8 @@ class OGS:
             g = self.games.get(gid)
             if kind == "gamedata":
                 self.games[gid] = data
+                if isinstance(data, dict) and data.get("phase") in ("play", "stone removal", "finished"):
+                    self.challenge_game_started(gid, f"game started (gamedata, phase {data.get('phase')})")
                 await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
             elif g is None:
                 return
@@ -447,8 +532,12 @@ class OGS:
                 await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": gid, "clock": self.norm_clock(data)})
             elif kind == "phase":
                 g["phase"] = data
+                if data == "play":
+                    self.challenge_game_started(gid, "game started (phase play)")
                 await self.hub.broadcast({"ev": "phase", "server": self.name, "game_id": gid, "phase": data})
             elif kind == "removed_stones":
+                if isinstance(data, dict) and "strict_seki_mode" in data:
+                    g["strict_seki_mode"] = bool(data["strict_seki_mode"])
                 if isinstance(data, dict) and "all_removed" in data:
                     g["removed"] = data["all_removed"]
                     await self.hub.broadcast({"ev": "removed", "server": self.name, "game_id": gid,
@@ -637,18 +726,23 @@ class OGS:
             return None
         if op == "accept_score":
             g = self.games.get(int(gid)) or {}
+            # strict_seki_mode as OGS has it for this game, or our accept may not match the opponent's
             await self.send("game/removed_stones/accept", {"game_id": int(gid), "stones": g.get("removed") or "",
-                                                           "strict_seki_mode": False})
+                                                           "strict_seki_mode": bool(g.get("strict_seki_mode"))})
             return None
         if op == "reject_score":
             await self.send("game/removed_stones/reject", {"game_id": int(gid)})
             return None
         if op == "mark_dead":
+            # the whole group of the tapped stone, as the official client does (toggleSingleGroupRemoval)
             g = self.games.get(int(gid)) or {}
-            pt = enc(int(m["x"]), int(m["y"]))
+            x, y = int(m["x"]), int(m["y"])
+            pt = enc(x, y)
             cur = g.get("removed") or ""
             is_dead = any(cur[i:i + 2] == pt for i in range(0, len(cur) - 1, 2))
-            await self.send("game/removed_stones/set", {"game_id": int(gid), "removed": not is_dead, "stones": pt})
+            grp = ogs_group(ogs_board(g), x, y)[0]
+            stones = "".join(enc(a, b) for a, b in grp) if grp else pt
+            await self.send("game/removed_stones/set", {"game_id": int(gid), "removed": not is_dead, "stones": stones})
             return None
         if op == "games":
             await self.refresh_overview()
@@ -671,16 +765,20 @@ class OGS:
             body = challenge_body(m)
             path = "/api/v1/challenges" if op == "create_seek" else f"/api/v1/players/{int(m['bot_id'])}/challenge"
             r = await self.rest("POST", path, body)
+            # OGS may send the game as an object with its id inside (the official ChallengeModal unwraps it the same way)
             cid, g = r.get("challenge"), r.get("game")
+            cid = cid.get("id") if isinstance(cid, dict) else cid
+            g = g.get("id") if isinstance(g, dict) else g
             if cid and body["game"]["time_control_parameters"].get("speed") != "correspondence":
                 self.keepalive[cid] = (g, time.time() + 900)
+                log.info("OGS challenge %s (game %s): keepalive started", cid, g)
                 if g:   # OGS keeps a live challenge only while the challenger is connected to its game
                     await self.send("game/connect", {"game_id": g, "chat": True})
             asyncio.create_task(self.refresh_overview(delay=2))
             return {"challenge_id": cid, "game_id": g}
         if op == "cancel_seek":
             cid = int(m["challenge_id"])
-            kept = self.keepalive.pop(cid, None)
+            kept = self.drop_keepalive(cid, "cancelled")
             if kept and kept[0] and kept[0] not in self.watching and self.connected:
                 await self.send("game/disconnect", {"game_id": kept[0]})
             await self.rest("DELETE", f"/api/v1/challenges/{cid}")

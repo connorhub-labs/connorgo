@@ -3455,7 +3455,7 @@ setTimeout(pmBadge,500);
 function pmDialog(k,name){
   const key=k+"|"+name.toLowerCase();
   const all=pms(); let changed=false; for(const m of all) if(m.server===k&&m.with.toLowerCase()===name.toLowerCase()&&!m.read&&!m.mine){ m.read=true; changed=true; } if(changed){ savePms(all); pmBadge(); }
-  const thread=all.filter(m=>m.server===k&&m.with.toLowerCase()===name.toLowerCase()).slice(-80);
+  const thread=all.filter(m=>m.server===k&&m.with.toLowerCase()===name.toLowerCase()).map((m,i)=>[m,i]).sort((a,b)=>((a[0].at||0)-(b[0].at||0))||a[1]-b[1]).map(x=>x[0]).slice(-80);
   const draft=$("#pmtext")?.value||"";
   const el=sheet("pmdlg","Messages",`<div class="row" style="gap:8px"><b class="grow">${esc(name)} <span class="sub">on ${esc(LABEL[k]||k)}</span></b><button class="b" id="pmx">Close</button></div>
     <div id="pmthread" style="max-height:50vh;overflow:auto;margin:8px 0;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:10px">${thread.map(m=>`<div style="margin:4px 0;text-align:${m.mine?"right":"left"}"><div style="display:inline-block;max-width:85%;padding:6px 10px;border-radius:12px;background:${m.mine?"var(--accent)":"#2a3039"};color:${m.mine?"#0c1a17":"inherit"};white-space:pre-wrap;word-break:break-word;text-align:left">${esc(m.text)}</div><div class="sub" style="font-size:11px">${new Date(m.at).toLocaleString(uiLoc(), {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</div></div>`).join("")||`<div class="sub">No messages yet. ${k==="igs"?"IGS delivers messages only while they're online.":k==="kgs"?"KGS delivers messages only while they're online.":"OGS keeps messages for them if they're away."}</div>`}</div>
@@ -3471,6 +3471,22 @@ function pmDialog(k,name){
       .catch(e=>{ inp.disabled=false; toast("Couldn't send: "+(e.message||e),"bad",6000); }); };
   el.querySelector("#pmsend").onclick=send; inp.onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); send(); } };
   setTimeout(()=>inp.focus(),50);
+  pmHistory(k,name);
+}
+/* OGS keeps the conversation: the first time one is opened (each session), add the earlier messages it has */
+const PMH=new Set();
+function pmHistory(k,name){
+  const key=k+"|"+name.toLowerCase(); if(k!=="ogs"||PMH.has(key)) return; PMH.add(key);
+  call("pm_history",{server:k,name}).then(r=>{
+    const all=pms(); let n=0;
+    for(const m of (r&&Array.isArray(r.messages)?r.messages:[])){
+      const text=String(m.text||"").slice(0,1000), at=+m.at||Date.now(), id=typeof m.id==="string"&&m.id?m.id:null, mine=!!m.mine;
+      // already here: the same id, or (ours, stored without one) the same text at about the same time
+      if(all.some(x=>x.server===k&&x.with.toLowerCase()===name.toLowerCase()&&(id&&x.id?x.id===id:x.text===text&&!!x.mine===mine&&Math.abs((x.at||0)-at)<600000))) continue;
+      all.push({server:k,with:name,text,at,mine,read:true,...(id?{id}:{})}); n++;
+    }
+    if(n){ savePms(all); if($("#pmdlg")&&$("#pmdlg").dataset.k===key) pmDialog(k,name); }
+  }).catch(e=>{ PMH.delete(key); toast("Couldn't load earlier messages: "+(e.message||e),"bad",5000); });
 }
 
 function renderReview(){ renderStudy(); }
