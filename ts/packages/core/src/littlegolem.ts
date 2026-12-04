@@ -42,6 +42,8 @@ const LIMIT_BACKOFF_MIN = [5, 10, 20];   // minutes to wait after each "too many
 /** Little Golem's Go variants ConnorGo plays: square boards with ordinary rules. */
 export const LG_VARIANTS: Record<string, number> = { GO9: 9, GO13: 13, DEFAULT: 19 };
 const SIZE_VARIANT: Record<number, string> = { 9: "GO9", 13: "GO13", 19: "DEFAULT" };
+// i18n: a line on our own player card while the account is on vacation
+const LG_VACATION = "On vacation: Little Golem's clocks are paused";
 
 /** "cc" on a 9×9 board -> [2, 6] (ConnorGo counts rows from the top); "pass" -> [-1, -1]; anything else null. */
 export function lgPoint(jmove: string, size: number): number[] | null {
@@ -95,6 +97,14 @@ export function lgCount(text: string): { winner: string; margin: string } | null
   return m ? { winner: m[1].toLowerCase(), margin: `${m[2]} points` } : null;
 }
 
+/**
+ * What a /games/mygames entry says about a game's state: its list (onmove / waiting / recent) and, where the entry has
+ * them, the status, the player to move, the move deadline and the move count. Equal strings: nothing to fetch.
+ */
+export function lgEntrySig(list: string, g: Json): string {
+  return JSON.stringify([list, g.status ?? null, g.onmove ?? null, g.expire_time ?? null, Array.isArray(g.moves) ? g.moves.length : null]);
+}
+
 /** [2, 6] on 9×9 -> "cc"; a pass -> "pass". */
 export function lgMove(x: number, y: number, size: number): string {
   if (x < 0) return "pass";
@@ -122,6 +132,10 @@ export class LittleGolem implements Adapter {
   private mine = new Set<number>();
   private limitedUntil = 0;        // Little Golem said "too many requests": no sign-in before this (ms)
   private limitStep = 0;
+  /** what /games/mygames last said about each of our games: a game's detail is fetched again only when this changes */
+  private seen = new Map<number, string>();
+  /** from the login reply: the account's country and whether it's on vacation (clocks paused) */
+  private account: { country: string; vacation: boolean } = { country: "", vacation: false };
 
   constructor(private hub: Hub, private api = LG_API) {
     this.http = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 ConnorGo", Origin: LG_WEB });
@@ -166,6 +180,7 @@ export class LittleGolem implements Adapter {
         this.limitStep = 0;
         const p = d.player || {};
         this.user = { id: p.plid, username: p.real_name || cred[0], rank: "" };
+        this.account = { country: typeof p.country === "string" ? p.country : "", vacation: Number(d.vacation) > 0 };
         this.connected = true; this.error = null;
         await this.hub.broadcast(this.hub.status());
         return true;
@@ -268,6 +283,7 @@ export class LittleGolem implements Adapter {
   async pollWatched() {
     for (const gid of [...this.opened]) {
       if (this.mine.has(gid)) continue;
+      if (this.games.get(gid)?.status !== undefined && this.games.get(gid).status !== 0) continue;   // over: nothing changes
       const g = await this.pub(`/games/gamedetail/${gid}`);
       if (!isObj(g)) continue;
       const old = this.games.get(gid);
@@ -277,27 +293,37 @@ export class LittleGolem implements Adapter {
     }
   }
 
-  /** Our games and invitations, checked every minute (games here move in days). */
+  /**
+   * Our games and invitations, checked every minute (games here move in days). /games/mygames is one request; a game's
+   * detail is fetched only when its mygames entry changed (it moved between onmove / waiting / recent, or its move count,
+   * player to move, deadline or status changed), or it's new and still going. A finished game we have is never fetched
+   * again, and one already finished when we first see it isn't fetched at all (until it's opened). Fetching every game
+   * every minute got Little Golem's "too many requests".
+   */
   async refresh() {
     if (!this.token && !(await this.login())) return;
     const mine: Json = await this.call("GET", "/games/mygames");
-    const ids = new Set<number>();
-    for (const k of ["onmove", "waiting", "recent"]) for (const g of (mine || {})[k] || []) if (g && g.gtid === "go19" && LG_VARIANTS[g.variant]) ids.add(g.gid);
-    this.mine = ids;
-    for (const gid of ids) {
+    const entries = new Map<number, string>();
+    for (const k of ["onmove", "waiting", "recent"]) for (const g of (isObj(mine) ? mine[k] : null) || [])
+      if (isObj(g) && g.gtid === "go19" && LG_VARIANTS[g.variant] && !entries.has(g.gid)) entries.set(g.gid, lgEntrySig(k, g));
+    this.mine = new Set(entries.keys());
+    for (const [gid, sig] of entries) {
       const old = this.games.get(gid);
+      const before = this.seen.get(gid);
+      this.seen.set(gid, sig);
+      const finishedBefore = old && old.status !== 0;
+      const skip = finishedBefore || (old && before === sig) || (!old && sig.startsWith('["recent"'));
+      if (skip) {
+        if (this.opened.has(gid) && old) await this.chatCheck(gid, old);   // the chat can move on its own
+        continue;
+      }
       const g = await this.call("GET", `/games/gamedetail/${gid}`);
       if (!isObj(g)) continue;
       this.games.set(gid, g);
       const mineEntry = (g.players || []).find((e: Json) => e?.player?.plid === this.user?.id);
       if (this.user && mineEntry?.rating_available && mineEntry.rating) this.user.rank = String(Math.round(mineEntry.rating));
       const changed = !old || (old.moves || []).length !== (g.moves || []).length || old.status !== g.status;
-      if (this.opened.has(gid) || (changed && g.status !== 0)) {
-        const hadCount = (this.chats.get(gid) || []).some((l) => l.user === "Little Golem");
-        await this.loadChat(gid);
-        if (!hadCount && (this.chats.get(gid) || []).some((l) => l.user === "Little Golem") && old)
-          await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
-      }
+      if (this.opened.has(gid) || (changed && g.status !== 0)) await this.chatCheck(gid, old);
       if (changed && old) await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
       if (!old && g.status === 0 && !(g.moves || []).slice(1).length && !this.announced.has(gid)) {
         this.announced.add(gid);           // a game that just started from an invitation
@@ -306,6 +332,14 @@ export class LittleGolem implements Adapter {
     }
     await this.loadInvitations();
     this.refreshOverview();
+  }
+
+  /** Reload a game's chat; Little Golem's count line arriving there finishes the result on the page. */
+  private async chatCheck(gid: number, old: Json) {
+    const hadCount = (this.chats.get(gid) || []).some((l) => l.user === "Little Golem");
+    await this.loadChat(gid);
+    if (!hadCount && (this.chats.get(gid) || []).some((l) => l.user === "Little Golem") && old)
+      await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
   }
 
   async loadInvitations() {
@@ -415,8 +449,53 @@ export class LittleGolem implements Adapter {
     }
   }
 
+  /**
+   * The shared player card. Little Golem's API has no profile call: the name comes from /players/search (or a game we
+   * have), the rating and country from the players of our games together, and the games are the ones between us.
+   */
+  async playerInfo(m: Json): Promise<Json> {
+    const name = String(m.name ?? "").trim();
+    let plid = Number.isInteger(Number(m.id)) && m.id !== null && m.id !== "" ? Number(m.id) : null;
+    let found: Json = null;                    // the newest players entry we have for them: {player: {plid, real_name, country}, rating…}
+    const ours = [...this.games.values()].filter((g) => (g.players || []).some((e: Json) => e?.player?.plid === this.user?.id));
+    const match = (e: Json) => plid !== null ? e?.player?.plid === plid : String(e?.player?.real_name ?? "").toLowerCase() === name.toLowerCase();
+    for (const g of ours) { const e = (g.players || []).find(match); if (e) found = e; }
+    if (plid === null && found) plid = found.player.plid;
+    if (plid === null && this.user && name.toLowerCase() === this.user.username.toLowerCase()) plid = this.user.id;
+    if (plid === null) {
+      if (!name) throw new Error("Name the Little Golem player");
+      const res = await this.call("POST", "/players/search", { name });
+      const list = Array.isArray(res) ? res.filter(isObj) : [];
+      const p = list.find((x: Json) => String(x.real_name).toLowerCase() === name.toLowerCase());
+      if (!p) throw new Error(`No Little Golem player called ${name}`);
+      plid = Number(p.plid);
+      found = { player: p };
+    }
+    const me = plid === this.user?.id;
+    const out: Json = { name: String(found?.player?.real_name || (me ? this.user?.username : "") || name), id: String(plid),
+                        profile_url: `${LG_WEB}/web/players/${plid}` };
+    if (found?.rating_available && found.rating) out.rank = String(Math.round(found.rating));
+    else if (me && this.user?.rank) out.rank = this.user.rank;
+    const country = me ? this.account.country : found?.player?.country;
+    if (typeof country === "string" && /^[A-Za-z]{2}$/.test(country)) out.country = country.toUpperCase();
+    if (me && this.account.vacation) out.about = LG_VACATION;
+    if (!me && this.user) {
+      const together = ours.filter((g) => (g.players || []).some((e: Json) => e?.player?.plid === plid));
+      out.playing = together.filter((g) => g.status === 0).map((g) => ({ game_id: String(g.gid), opponent: this.user!.username,
+        opponent_rank: this.user!.rank || undefined }));
+      out.recent = together.filter((g) => g.status !== 0).map((g) => {
+        const n = this.norm(g.gid);
+        const color = n.black.id === plid ? "B" : "W";
+        const result = n.winner ? ((n.winner === "black") === (color === "B") ? "won" : "lost") : n.outcome === "draw" ? "draw" : "";
+        return { opponent: this.user!.username, opponent_rank: this.user!.rank || undefined, color, result, game_id: String(g.gid), size: n.width };
+      });
+    }
+    return out;
+  }
+
   async act(op: string, m: Json): Promise<Json> {
     switch (op) {
+      case "player_info": return await this.playerInfo(m);
       case "games": await this.refresh().catch(() => {}); return this.overview;
       case "seeks": return this.seeksMsg().seeks;
       case "bots": return [];

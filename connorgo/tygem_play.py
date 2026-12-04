@@ -529,6 +529,8 @@ class PlaySession:
             for g in list(self.games.values()):
                 if g.phase in ("play", "stone removal", "ending"):
                     # ConnorGo can't rejoin a Tygem room, so end it here; Tygem decides the real result
+                    # TODO(capture): resume packets 0x8e/0x86/0x8d/0x81 (qGo) have unknown bodies on the WebSocket
+                    # servers; see the same note in ts/packages/core/src/tygem_play.ts for the capture needed.
                     g.phase, g.outcome, g.winner = "finished", "connection lost — see the Tygem app for the result", None
                     g.watch.cancel()
                     await self.notice("Lost the connection to Tygem during your game. ConnorGo can't rejoin it: "
