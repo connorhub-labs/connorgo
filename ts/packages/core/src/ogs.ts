@@ -242,6 +242,12 @@ export class OGS implements Adapter {
       await this.hub.broadcast(this.hub.status());
       if (this.stopped) break;
       if (this.loginChanged) { this.loginChanged = false; continue; }
+      // OGS drops a live challenge a few seconds after its keepalives stop: come back at once while one is waiting
+      if (this.keepalive.size) {
+        this.hub.platform.log.info(`OGS reconnecting in 0.5 s: ${this.keepalive.size} live challenge(s) waiting`);
+        await this.nap(500);
+        continue;
+      }
       await this.nap(backoff * 1000);
       backoff = Math.min(backoff * 2, 60);
     }
@@ -269,17 +275,25 @@ export class OGS implements Adapter {
    *  does, ChallengeModal active_check) as well as sending challenge/keepalive. */
   private waitForChallenge(cid: Json, gid: Json): void {
     this.keepalive.set(cid, [gid, Date.now() + 900000]);
+    this.hub.platform.log.info(`OGS challenge ${cid} (game ${gid}): keepalive started`);
     if (gid) this.send("game/connect", { game_id: gid, chat: true }).catch((e) => this.hub.platform.log.info(`OGS game/connect: ${errText(e)}`));
+  }
+
+  /** The game started for real (gamedata or phase "play" for a game we keep a challenge alive for, as the official
+   *  ChallengeModal waits for gamedata): stop those keepalives. */
+  private challengeGameStarted(gid: Json, why: string): void {
+    for (const [cid, [g]] of [...this.keepalive]) if (g !== null && g !== undefined && pyInt(g, -1) === pyInt(gid, -2)) this.dropKeepalive(cid, true, why);
   }
 
   /** Stop waiting for a challenge. If no game came of it (cancelled, expired) leave its game too, unless the game
    *  is open on a page; a started game stays connected, the player opens it next. */
-  private dropKeepalive(cid: Json, started = false): void {
+  private dropKeepalive(cid: Json, started = false, why = ""): void {
     const e = this.keepalive.get(cid);
     if (!e) return;
     this.keepalive.delete(cid);
     this.kaCount.delete(cid);
-    this.hub.platform.log.info(`OGS challenge ${cid} (game ${e[0]}): keepalive stopped, ${started ? "game started" : Date.now() > e[1] ? "expired" : "cancelled"}`);
+    const reason = why || (started ? "game started" : Date.now() > e[1] ? "expired" : "cancelled");
+    this.hub.platform.log.info(`OGS challenge ${cid} (game ${e[0]}): keepalive stopped, ${reason}`);
     const gid = e[0];
     if (!started && gid && !this.watching.has(pyInt(gid)) && this.connected)
       this.send("game/disconnect", { game_id: gid }).catch(() => {});
@@ -403,7 +417,7 @@ export class OGS implements Adapter {
       for (const s of data || []) {
         const cid = s.challenge_id;
         if (s.delete || s.game_started) {
-          if (s.game_started) this.dropKeepalive(cid, true);
+          if (s.game_started) this.dropKeepalive(cid, true, "game started (seek graph)");
           changed = this.seeks.delete(cid) || changed;
         } else if (cid) {
           this.seeks.set(cid, s);
@@ -448,11 +462,15 @@ export class OGS implements Adapter {
       await this.hub.broadcast(this.botsMsg());
     } else if (ev === "active_game") {
       void this.refreshOverview(1000);
-      const gid = (data || {}).id;       // a challenge of ours was accepted -> stop keepalive
+      // active_game is "an active game, or a change to an existing game": OGS can send it for a challenge's game before
+      // anyone accepted. Only a game in play with both players is a start; anything else keeps the challenge alive.
+      const d = isObj(data) ? data : {}, gid = d.id;
       for (const [cid, [g]] of [...this.keepalive]) {
-        if (g !== gid) continue;
-        this.hub.platform.log.info(`OGS active_game ${gid} (phase ${(data || {}).phase ?? "?"}) for our challenge ${cid}`);
-        this.dropKeepalive(cid, true);
+        if (g === null || g === undefined || pyInt(g, -1) !== pyInt(gid, -2)) continue;
+        const both = Boolean((d.black?.id ?? d.black ?? d.players?.black?.id) && (d.white?.id ?? d.white ?? d.players?.white?.id));
+        const started = d.phase === "play" && both;
+        this.hub.platform.log.info(`OGS active_game ${gid} (phase ${d.phase ?? "?"}${both ? "" : ", players not set"}) for our challenge ${cid}: ${started ? "started" : "keepalive continues"}`);
+        if (started) this.dropKeepalive(cid, true, "game started (active_game in play)");
       }
     } else if (ev.startsWith("game/")) {
       const parts = ev.split("/");
@@ -463,6 +481,7 @@ export class OGS implements Adapter {
         const old = this.games.get(gid);
         if (old?.clock && !data.clock) data.clock = old.clock;
         this.games.set(gid, data);
+        if (isObj(data) && ["play", "stone removal", "finished"].includes(data.phase)) this.challengeGameStarted(gid, `game started (gamedata, phase ${data.phase})`);
         await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
         void this.askRanks([(data?.players?.black || {}).id, (data?.players?.white || {}).id]);
       } else if (kind === "reset-chats") {
@@ -513,6 +532,7 @@ export class OGS implements Adapter {
         await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.normClock(data) });
       } else if (kind === "phase") {
         g.phase = data;
+        if (data === "play") this.challengeGameStarted(gid, "game started (phase play)");
         await this.hub.broadcast({ ev: "phase", server: this.name, game_id: gid, phase: data });
       } else if (kind === "removed_stones") {
         // every update counts, our own echo included, so Accept always sends the marks OGS has now
@@ -1032,7 +1052,8 @@ export class OGS implements Adapter {
           path = `/api/v1/players/${pid}/challenge`;
         }
         const r = await this.rest("POST", path, body);
-        const cid = r.challenge, g = r.game;
+        // OGS may send the game as an object with its id inside (the official ChallengeModal unwraps it the same way)
+        const cid = isObj(r.challenge) ? r.challenge.id : r.challenge, g = isObj(r.game) ? r.game.id : r.game;
         this.hub.platform.log.info(`OGS created ${opp ? "direct " : op === "challenge_bot" ? "bot " : "open "}challenge ${cid ?? "?"} (game ${g ?? "?"}, ${body.game.time_control_parameters.speed}${this.jwt ? "" : ", no live-game token: OGS may drop it"})`);
         if (cid && body.game.time_control_parameters.speed !== "correspondence") this.waitForChallenge(cid, g);
         void this.refreshOverview(2000);

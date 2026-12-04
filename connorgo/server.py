@@ -284,6 +284,11 @@ class OGS:
             self.connected = False
             self.ws = None
             await self.hub.broadcast(self.hub.status())
+            if self.keepalive:
+                # OGS drops a live challenge a few seconds after its keepalives stop: come back at once while one waits
+                log.info("OGS reconnecting in 0.5 s: %d live challenge(s) waiting", len(self.keepalive))
+                await asyncio.sleep(0.5)
+                continue
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 60)
 
@@ -299,12 +304,24 @@ class OGS:
             now = time.time()
             for cid, (gid, until) in list(self.keepalive.items()):
                 if now > until:
-                    self.keepalive.pop(cid, None)
+                    self.drop_keepalive(cid, "expired")
                 elif self.connected:
                     try:
                         await self.send("challenge/keepalive", {"challenge_id": cid, "game_id": gid})
                     except Exception as e:      # the socket dropped mid-send: keep the loop for after reconnect
                         log.info("OGS keepalive: %r", e)
+
+    def drop_keepalive(self, cid, why):
+        kept = self.keepalive.pop(cid, None)
+        if kept:
+            log.info("OGS challenge %s (game %s): keepalive stopped, %s", cid, kept[0], why)
+        return kept
+
+    def challenge_game_started(self, gid, why):
+        """The game started for real (gamedata or phase "play", as the official ChallengeModal waits for gamedata)."""
+        for cid, (g, _) in list(self.keepalive.items()):
+            if g is not None and str(g) == str(gid):
+                self.drop_keepalive(cid, why)
 
     async def send(self, cmd, data=None, want_reply=False, timeout=8):
         if not self.ws:
@@ -406,7 +423,7 @@ class OGS:
                 cid = s.get("challenge_id")
                 if s.get("delete") or s.get("game_started"):
                     if s.get("game_started"):
-                        self.keepalive.pop(cid, None)
+                        self.drop_keepalive(cid, "game started (seek graph)")
                     changed |= self.seeks.pop(cid, None) is not None
                 elif cid:
                     self.seeks[cid] = s
@@ -418,11 +435,20 @@ class OGS:
             await self.hub.broadcast(self.bots_msg())
         elif ev == "active_game":
             asyncio.create_task(self.refresh_overview(delay=1))
-            # a challenge of ours was accepted -> stop keepalive
-            gid = (data or {}).get("id")
+            # active_game is "an active game, or a change to an existing game": OGS can send it for a challenge's game
+            # before anyone accepted. Only a game in play with both players is a start.
+            d = data if isinstance(data, dict) else {}
+            gid = d.get("id")
+            def pid(side):
+                v = d.get(side)
+                return v.get("id") if isinstance(v, dict) else v or ((d.get("players") or {}).get(side) or {}).get("id")
+            started = d.get("phase") == "play" and bool(pid("black")) and bool(pid("white"))
             for cid, (g, _) in list(self.keepalive.items()):
-                if g == gid:
-                    self.keepalive.pop(cid, None)
+                if g is not None and str(g) == str(gid):
+                    log.info("OGS active_game %s (phase %s) for our challenge %s: %s", gid, d.get("phase"), cid,
+                             "started" if started else "keepalive continues")
+                    if started:
+                        self.drop_keepalive(cid, "game started (active_game in play)")
         elif ev == "notification":
             pass
         elif ev.startswith("game/"):
@@ -433,6 +459,8 @@ class OGS:
             g = self.games.get(gid)
             if kind == "gamedata":
                 self.games[gid] = data
+                if isinstance(data, dict) and data.get("phase") in ("play", "stone removal", "finished"):
+                    self.challenge_game_started(gid, f"game started (gamedata, phase {data.get('phase')})")
                 await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
             elif g is None:
                 return
@@ -447,6 +475,8 @@ class OGS:
                 await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": gid, "clock": self.norm_clock(data)})
             elif kind == "phase":
                 g["phase"] = data
+                if data == "play":
+                    self.challenge_game_started(gid, "game started (phase play)")
                 await self.hub.broadcast({"ev": "phase", "server": self.name, "game_id": gid, "phase": data})
             elif kind == "removed_stones":
                 if isinstance(data, dict) and "all_removed" in data:
@@ -671,16 +701,20 @@ class OGS:
             body = challenge_body(m)
             path = "/api/v1/challenges" if op == "create_seek" else f"/api/v1/players/{int(m['bot_id'])}/challenge"
             r = await self.rest("POST", path, body)
+            # OGS may send the game as an object with its id inside (the official ChallengeModal unwraps it the same way)
             cid, g = r.get("challenge"), r.get("game")
+            cid = cid.get("id") if isinstance(cid, dict) else cid
+            g = g.get("id") if isinstance(g, dict) else g
             if cid and body["game"]["time_control_parameters"].get("speed") != "correspondence":
                 self.keepalive[cid] = (g, time.time() + 900)
+                log.info("OGS challenge %s (game %s): keepalive started", cid, g)
                 if g:   # OGS keeps a live challenge only while the challenger is connected to its game
                     await self.send("game/connect", {"game_id": g, "chat": True})
             asyncio.create_task(self.refresh_overview(delay=2))
             return {"challenge_id": cid, "game_id": g}
         if op == "cancel_seek":
             cid = int(m["challenge_id"])
-            kept = self.keepalive.pop(cid, None)
+            kept = self.drop_keepalive(cid, "cancelled")
             if kept and kept[0] and kept[0] not in self.watching and self.connected:
                 await self.send("game/disconnect", {"game_id": kept[0]})
             await self.rest("DELETE", f"/api/v1/challenges/{cid}")

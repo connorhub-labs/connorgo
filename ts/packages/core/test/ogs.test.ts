@@ -249,13 +249,50 @@ test("OGS live challenges: connect to the challenge's game while waiting, leave 
   // accepted: the game stays connected for the player to open
   await ogs.act("create_seek", { size: 9, opponent: "xeno", time_control: { speed: "blitz", system: "byoyomi", main_time: 60, periods: 5, period_time: 10 } });
   sent.length = 0;
+  // an active_game for the challenge's game before anyone accepted (no phase, or not both players) keeps it alive
   await ogs.onMessage(["active_game", { id: 6 }]);
+  await ogs.onMessage(["active_game", { id: 6, phase: "play", black: { id: 7 } }]);
+  assert.ok(ogs.keepalive.has(5));
+  // the real start: gamedata for the game in play
+  await ogs.onMessage(["game/6/gamedata", { phase: "play", players: { black: { id: 7 }, white: { id: 42 } }, moves: [] }]);
   assert.ok(!ogs.keepalive.has(5));
   assert.ok(!sent.some((m) => m[0] === "game/disconnect"));
+  assert.ok(f.logs.some((l: string) => /challenge 5 \(game 6\): keepalive stopped, game started \(gamedata, phase play\)/.test(l)));
+  assert.ok(f.logs.some((l: string) => /active_game 6 .*keepalive continues/.test(l)));
+  // or an active_game in play with both players
+  await ogs.act("create_seek", { size: 9, opponent: "xeno", time_control: { speed: "blitz", system: "byoyomi", main_time: 60, periods: 5, period_time: 10 } });
+  ogs.games.delete(6);
+  await ogs.onMessage(["active_game", { id: 6, phase: "play", black: { id: 7 }, white: { id: 42 } }]);
+  assert.ok(!ogs.keepalive.has(5));
   // an invite whose challenge OGS no longer has is dropped with the usual "isn't open" message
   await ogs.onMessage(["notification", { type: "challenge", challenge_id: 78, user: { username: "ann" }, game: { width: 9, height: 9, ranked: false } }]);
   await assert.rejects(ogs.act("accept_seek", { challenge_id: 78 }), /isn't open any more/);
   assert.ok(!ogs.invites.has(78));
+});
+
+test("OGS live challenge: an object-valued game is unwrapped, and a dropped socket comes back in under a second", async () => {
+  const f = ogsServer({ password: "pw" });
+  f.files.set("logins/ogs.cred", "chris\npw\n");
+  const routes = f.platform.http.request.bind(f.platform.http);
+  (f.platform.http as any).request = async (r: any) => r.method === "POST" && r.url.endsWith("/api/v1/challenges")
+    ? { status: 200, url: r.url, headers: {}, setCookies: [], text: JSON.stringify({ challenge: 31, game: { id: 32, name: "x" } }) }
+    : routes(r);
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  await ogs.start();
+  try {
+    await until(() => ogs.connected && ogs.status().signed_in);
+    const r = await ogs.act("create_seek", { size: 9, time_control: { speed: "live", system: "byoyomi", main_time: 600, periods: 5, period_time: 30 } });
+    assert.deepEqual(r, { challenge_id: 31, game_id: 32 });
+    assert.deepEqual(ogs.keepalive.get(31)?.[0], 32);
+    await until(() => f.sockets[0].sent.some((m: any) => m[0] === "challenge/keepalive" && m[1].game_id === 32), 2500);
+    const t0 = Date.now();
+    f.sockets[0].close();
+    await until(() => f.sockets.length === 2 && ogs.connected, 1500);
+    assert.ok(Date.now() - t0 < 1500);
+    // the new socket connects to the challenge's game again
+    assert.ok(f.sockets[1].sent.some((m: any) => m[0] === "game/connect" && m[1].game_id === 32));
+  } finally { await ogs.stop(); }
 });
 
 test("OGS players: who's online (user/monitor -> user/state), private messages both ways", async () => {
