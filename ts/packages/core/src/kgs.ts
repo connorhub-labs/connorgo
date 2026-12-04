@@ -151,17 +151,24 @@ export function upstream(prop: Json): Json {
 }
 
 /**
- * The owner's final offer to a challenger: the terms we posted (colours, nigiri, rules, time), with the open seat given
- * to the challenger. A challenger's client may send changed terms (Shin GoKGS turns nigiri on by default); sending
- * those back unchanged let the challenger decide colours, so ConnorGo's own choice was ignored. Without our posted
- * terms (an older session), their proposal is used as before.
+ * How a challenger's terms differ from the game we posted, in words ([] = the same game). KGS clients may change the
+ * terms when they answer (Shin GoKGS turns nigiri on for unranked players), and they only start the game if the owner
+ * offers back exactly what they sent; so a game whose terms changed is not started by itself, the person decides.
  */
-export function ownerProposal(mine: Json | null, theirs: Json, who: string): Json {
-  if (!mine) return upstream(theirs);
-  const p = structuredClone(mine);
-  const seat = (p.players || []).find((pl: Json) => !pl.name) || (p.players || []).find((pl: Json) => pl.name === who);
-  if (seat) seat.name = who;
-  return p;
+export function kgsTermsDiff(mine: Json | null, theirs: Json, me: string): string[] {
+  if (!mine) return [];
+  const d: string[] = [];
+  const role = (p: Json) => ((p.players || []).find((pl: Json) => (pl.user ? pl.user.name : pl.name) === me) || {}).role;
+  const mr = mine.rules || {}, tr = theirs.rules || {};
+  if (Boolean(mine.nigiri) !== Boolean(theirs.nigiri)) d.push(theirs.nigiri ? "random colours" : `you play ${role(theirs) || "a fixed colour"}`);
+  else if (!mine.nigiri && role(mine) && role(theirs) && role(mine) !== role(theirs)) d.push(`you play ${role(theirs)}`);
+  if ((mine.gameType || "free") !== (theirs.gameType || "free")) d.push(`${theirs.gameType} game`);
+  if (mr.size !== tr.size) d.push(`${tr.size}×${tr.size}`);
+  if ((mr.handicap || 0) !== (tr.handicap || 0)) d.push(`handicap ${tr.handicap || 0}`);
+  if (mr.komi !== tr.komi) d.push(`komi ${tr.komi}`);
+  if ((mr.rules || "japanese") !== (tr.rules || "japanese")) d.push(`${tr.rules} rules`);
+  if (["timeSystem", "mainTime", "byoYomiTime", "byoYomiPeriods", "byoYomiStones"].some((k) => mr[k] !== tr[k])) d.push("other time settings");
+  return d;
 }
 
 export function kgsRankVal(r: Json): number {
@@ -943,10 +950,21 @@ export class KGS implements Adapter {
       if (this.invitee && who !== this.invitee) {
         await this.post({ type: "CHALLENGE_DECLINE", channelId: cid, name: who });     // not the player we invited
       } else if (this.autoAccept || this.invitee) {
-        await this.post({ type: "CHALLENGE_PROPOSAL", channelId: cid, ...ownerProposal(this.myProposal, m.proposal || {}, who) });
-        await this.hub.broadcast({ ev: "notice", server: this.name, text: `${who} answered your KGS game — starting` });
+        const diff = kgsTermsDiff(this.myProposal, m.proposal || {}, this.user.username);
+        if (!diff.length) {
+          await this.post({ type: "CHALLENGE_PROPOSAL", channelId: cid, ...upstream(m.proposal || {}) });
+          await this.hub.broadcast({ ev: "notice", server: this.name, text: `${who} answered your KGS game — starting` });
+        } else {
+          // their terms aren't the game we posted: offering ours back makes their client leave, accepting theirs
+          // silently would ignore what was chosen here (the colour, usually). The person decides in Play.
+          this.answers.set(who, { name: who, rank: (m.user || {}).rank ?? "", proposal: m.proposal || {}, diff });
+          await this.hub.broadcast(this.answersMsg());
+          await this.hub.broadcast({ ev: "notice", server: this.name,
+            text: `${who} answered your KGS game with different terms (${diff.join(", ")}) — play or decline in the Play tab` });
+        }
       } else {
-        this.answers.set(who, { name: who, rank: (m.user || {}).rank ?? "", proposal: m.proposal || {} });
+        this.answers.set(who, { name: who, rank: (m.user || {}).rank ?? "", proposal: m.proposal || {},
+                                diff: kgsTermsDiff(this.myProposal, m.proposal || {}, this.user.username) });
         await this.hub.broadcast(this.answersMsg());
       }
     } else if (ty === "CHALLENGE_CANT_PLAY_RANKED" || ty === "CHALLENGE_NOT_CREATED" || ty === "AUTOMATCH_CREATE_FAILED") {
@@ -1227,7 +1245,7 @@ export class KGS implements Adapter {
 
   answersMsg(): Json {
     return { ev: "seek_answers", server: this.name, challenge_id: this.myChallenge,
-             answers: [...this.answers.values()].map((a) => ({ name: a.name, rank: a.rank })) };
+             answers: [...this.answers.values()].map((a) => ({ name: a.name, rank: a.rank, ...(a.diff?.length ? { diff: a.diff } : {}) })) };
   }
 
   botsMsg(): Json {
@@ -1539,7 +1557,7 @@ export class KGS implements Adapter {
       case "answer_accept": {
         const a = this.answers.get(String(m.name ?? ""));
         if (!this.myChallenge || !a) throw new Error("That player isn't waiting any more");
-        await this.post({ type: "CHALLENGE_PROPOSAL", channelId: this.myChallenge, ...ownerProposal(this.myProposal, a.proposal, a.name) });
+        await this.post({ type: "CHALLENGE_PROPOSAL", channelId: this.myChallenge, ...upstream(a.proposal) });
         this.answers.clear();
         await this.hub.broadcast(this.answersMsg());
         return null;

@@ -147,15 +147,26 @@ test("KGS: when someone answers our open game we send the owner's CHALLENGE_PROP
     assert.equal(r.challenge_id, 555);
     // the challenger's client changed the terms (Shin GoKGS turns nigiri on and may swap the seats): the final offer
     // must still be the game we posted, ConnorGo black
-    const proposal = { gameType: "free", nigiri: true, rules: { rules: "japanese", size: 9, komi: 6.5 },
+    const proposal = { gameType: "free", nigiri: true,
+                       rules: { rules: "japanese", size: 9, komi: 6.5, timeSystem: "byo_yomi", mainTime: 600, byoYomiTime: 30, byoYomiPeriods: 5 },
                        players: [{ role: "black", user: { name: "xenograph" } }, { role: "white", user: { name: "chris" } }] };
     queue.push([{ type: "CHALLENGE_SUBMIT", channelId: 555, user: { name: "xenograph" }, proposal }]);
     const posted = () => f.requests.filter((q) => q.method === "POST").map((q) => JSON.parse(q.body!));
-    await until(() => posted().some((m) => m.type === "CHALLENGE_PROPOSAL"));
+    // different terms: nothing starts by itself; the person sees what changed and decides
+    await until(() => k.answers.has("xenograph"));
+    assert.deepEqual(k.answers.get("xenograph").diff, ["random colours"]);
+    assert.ok(!posted().some((m) => m.type === "CHALLENGE_PROPOSAL"), "a changed game doesn't start by itself");
+    // playing them gives them back exactly their terms (their client leaves on anything else)
+    await k.act("answer_accept", { name: "xenograph" });
     const p = posted().find((m) => m.type === "CHALLENGE_PROPOSAL");
-    assert.equal(p.channelId, 555);
-    assert.deepEqual(p.players, [{ role: "black", name: "chris" }, { role: "white", name: "xenograph" }]);
-    assert.equal(p.nigiri, false, "our colour choice stands");
+    assert.equal(p.channelId, 555); assert.equal(p.nigiri, true);
+    assert.deepEqual(p.players, [{ role: "black", name: "xenograph" }, { role: "white", name: "chris" }]);
+    // the same terms as posted start at once
+    queue.push([{ type: "CHALLENGE_SUBMIT", channelId: 555, user: { name: "bob" }, proposal: { ...proposal, nigiri: false,
+      rules: { rules: "japanese", size: 9, komi: 6.5, timeSystem: "byo_yomi", mainTime: 600, byoYomiTime: 30, byoYomiPeriods: 5 },
+      players: [{ role: "black", user: { name: "chris" } }, { role: "white", user: { name: "bob" } }] } }]);
+    await until(() => posted().filter((m) => m.type === "CHALLENGE_PROPOSAL").length === 2);
+    assert.equal(posted().filter((m) => m.type === "CHALLENGE_PROPOSAL")[1].players[1].name, "bob");
     assert.ok(!posted().some((m) => m.type === "CHALLENGE_SUBMIT"), "the owner never sends the challenger's message");
   } finally {
     await k.stop();
@@ -305,7 +316,7 @@ test("KGS: choosing who plays your open game, and automatch on/off", async () =>
   await k.onMessage({ type: "CHALLENGE_SUBMIT", channelId: 77, user: { name: "ann", rank: "4k" }, proposal: prop("ann") });
   await k.onMessage({ type: "CHALLENGE_SUBMIT", channelId: 77, user: { name: "bob", rank: "9k" }, proposal: prop("bob") });
   assert.notEqual(posted.at(-1).type, "CHALLENGE_PROPOSAL");      // nothing starts by itself
-  assert.deepEqual(page.got.filter((e: any) => e.ev === "seek_answers").at(-1).answers, [{ name: "ann", rank: "4k" }, { name: "bob", rank: "9k" }]);
+  assert.deepEqual(page.got.filter((e: any) => e.ev === "seek_answers").at(-1).answers.map((x: any) => [x.name, x.rank]), [["ann", "4k"], ["bob", "9k"]]);
   await k.act("answer_decline", { name: "ann" });
   assert.deepEqual(posted.at(-1), { type: "CHALLENGE_DECLINE", channelId: 77, name: "ann" });
   await k.act("answer_accept", { name: "bob" });
@@ -344,7 +355,7 @@ test("KGS: inviting one player (private game + access + a private message), and 
   assert.equal(msg.type, "CHAT"); assert.equal(msg.channelId, 500);
   assert.match(msg.text, /chris invites you to a 13x13 free game.*\(KGS challenge 88 in room 13\)/);
   // someone else answering is turned away; the invited player starts at once
-  const prop = (who: string) => ({ gameType: "free", rules: { size: 13 }, players: [{ role: "black", user: { name: "chris" } }, { role: "white", user: { name: who } }] });
+  const prop = (who: string) => ({ ...create.proposal, players: [{ role: "black", user: { name: "chris" } }, { role: "white", user: { name: who } }] });
   await k.onMessage({ type: "CHALLENGE_SUBMIT", channelId: 88, user: { name: "bob" }, proposal: prop("bob") });
   assert.deepEqual(posted.at(-1), { type: "CHALLENGE_DECLINE", channelId: 88, name: "bob" });
   await k.onMessage({ type: "CHALLENGE_SUBMIT", channelId: 88, user: { name: "xeno" }, proposal: prop("xeno") });
