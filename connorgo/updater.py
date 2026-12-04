@@ -192,11 +192,91 @@ except Exception as e:
 '''
 
 
-def start_update(home):
+# ---------- moving to the TypeScript version ----------
+# From the release that publishes them, ConnorGo's downloads are the TypeScript version. "Update now" then installs
+# that instead of a newer Python copy: the installer stops this copy, removes the uv tool and starts the new one, with
+# the same data folder (~/.connorgo: logins, settings, game logs) and the same login items.
+def ts_installer(version):
+    """(file name, URL) of the TypeScript version's installer for this computer in release v<version>, or None."""
+    if not version:
+        return None
+    name = "ConnorGo-Setup.exe" if os.name == "nt" else "ConnorGo.pkg" if sys.platform == "darwin" else "get-connorgo.sh"
+    url = f"https://github.com/{REPO}/releases/download/v{version}/{name}"
+    import urllib.request
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "ConnorGo"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return (name, url) if r.status == 200 else None
+    except Exception:
+        return None
+
+
+MIGRATE_HELPER = r'''
+import json, os, subprocess, sys, tempfile, time, urllib.request
+a = json.loads(sys.argv[1])
+log = open(a["log"], "a", encoding="utf-8")
+def say(m):
+    log.write(time.strftime("%Y-%m-%d %H:%M:%S ") + m + "\n"); log.flush()
+try:
+    d = tempfile.mkdtemp(prefix="connorgo-next-")
+    path = os.path.join(d, a["name"])
+    say("downloading " + a["url"])
+    req = urllib.request.Request(a["url"], headers={"User-Agent": "ConnorGo"})
+    with urllib.request.urlopen(req, timeout=300) as r, open(path, "wb") as f:
+        f.write(r.read())
+    if a["name"].endswith(".exe"):
+        # per-user setup, no admin prompt: it stops this copy, installs the new one and starts it
+        r = subprocess.run([path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"], creationflags=0x08000000)
+        say("setup exit %d" % r.returncode)
+    elif a["name"].endswith(".pkg"):
+        # the Mac installer needs the person's password: open it for them
+        dest = os.path.join(os.path.expanduser("~/Downloads"), "ConnorGo.pkg")
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        os.replace(path, dest)
+        subprocess.run(["open", dest])
+        say("opened the installer: " + dest)
+    else:
+        if a.get("pid"):
+            try: os.kill(a["pid"], 15)
+            except OSError: pass
+            time.sleep(2)
+        env = dict(os.environ, CONNORGO_DOWNLOAD=a["url"].rsplit("/", 1)[0])
+        r = subprocess.run(["sh", path], env=env, capture_output=True, text=True)
+        say("install exit %d: %s" % (r.returncode, (r.stdout + r.stderr).strip()[-1500:]))
+except Exception as e:
+    say("moving to the new version FAILED: %r" % (e,))
+'''
+
+
+def start_migration(home, version, found):
+    name, url = found
+    home = pathlib.Path(home)
+    home.mkdir(parents=True, exist_ok=True)
+    fd, script = tempfile.mkstemp(prefix="connorgo-migrate-", suffix=".py")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(MIGRATE_HELPER)
+    args = {"name": name, "url": url, "log": str(home / "update.log"), "pid": os.getpid() if os.name != "nt" else None}
+    with open(home / "update.log", "a", encoding="utf-8") as f:
+        f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + f"moving to the TypeScript version {version} ({name})\n")
+    base = getattr(sys, "_base_executable", None) or sys.executable
+    flags = (0x00000008 | 0x00000200 | 0x08000000) if os.name == "nt" else 0
+    env = dict(os.environ)
+    env.pop("PYTHONHOME", None)
+    env.pop("VIRTUAL_ENV", None)
+    subprocess.Popen([base, "-I", script, json.dumps(args)], creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, start_new_session=(os.name != "nt"))
+    # Windows: quit so the setup can replace things; Mac: keep running until the person finishes the installer
+    return True, "", os.name == "nt"
+
+
+def start_update(home, latest=None):
     """Spawn the helper. Returns (ok, error, exit_self) — exit_self means the caller should quit so files unlock."""
     can, why = how_installed()
     if not can:
         return False, why, False
+    found = None if os.environ.get("CONNORGO_STAY_PYTHON") == "1" else ts_installer(latest)
+    if found:
+        return start_migration(home, latest, found)
     mode = restart_mode()
     home = pathlib.Path(home)
     home.mkdir(parents=True, exist_ok=True)

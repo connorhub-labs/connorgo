@@ -1,0 +1,789 @@
+{
+ "crc": [
+  [
+   "0005130100",
+   0,
+   "000c1301000c130100000000"
+  ],
+  [
+   "000a13a5414141414141",
+   305419896,
+   "001013a5390766f6390727b700004141"
+  ],
+  [
+   "00041311",
+   4294967295,
+   "0008131100000000"
+  ]
+ ],
+ "pong": [
+  [
+   0,
+   2481911635
+  ],
+  [
+   1,
+   2465134419
+  ],
+  [
+   123456789,
+   787962960
+  ],
+  [
+   4294967295,
+   2565863510
+  ],
+  [
+   2147483648,
+   2473523027
+  ]
+ ],
+ "login": [
+  "2b00000000000000000000000000000000000f0000000000000000000000000000000000",
+  "612d766572792d6c6f6e672d7573650000000f0070772d6c6f6e6765722d746861000000"
+ ],
+ "games_rsp": "0105131200030003006500000100020b000003006b696d0000000000000000000000001eb1e8c3b6bcf6000000000000c0ee000000000000000000000000001cc0eecac0caaf00000000000200000000000113193132333435363738393031204c47204375702066696e616c20006600000100000000000300616d617465757200000000000000000a616d00000000000000000000626f620000000000000000000000000c626f62000000000000000000000000000001090000670100010000000000030068696400000000000000000000000005680000000000000000000000780000000000000000000000000000057800000000000000000000000000000000011300",
+ "games": [
+  3,
+  [
+   {
+    "room": 101,
+    "mode": 0,
+    "setup": 0,
+    "type": 1,
+    "dolcolor": 0,
+    "watchers": 523,
+    "hidden": 0,
+    "channel": 3,
+    "notify": 0,
+    "white_id": "kim",
+    "white_rank": 30,
+    "white_nick": "김철수",
+    "black_id": "李",
+    "black_rank": 28,
+    "black_nick": "李世石",
+    "status": 1,
+    "board": 19,
+    "comment": "LG Cup final"
+   },
+   {
+    "room": 102,
+    "mode": 0,
+    "setup": 0,
+    "type": 1,
+    "dolcolor": 0,
+    "watchers": 0,
+    "hidden": 0,
+    "channel": 3,
+    "notify": 0,
+    "white_id": "amateur",
+    "white_rank": 10,
+    "white_nick": "am",
+    "black_id": "bob",
+    "black_rank": 12,
+    "black_nick": "bob",
+    "status": 1,
+    "board": 9,
+    "comment": ""
+   }
+  ]
+ ],
+ "match": {
+  "room": 101,
+  "bet": 0,
+  "broad": 1,
+  "r_id": "recv",
+  "r_geuk": 30,
+  "s_id": "send",
+  "s_geuk": 28,
+  "time": 1800,
+  "sec": 40,
+  "seccnt": 3,
+  "rule": 0,
+  "dum": 0,
+  "dolsel": 1,
+  "china": 0,
+  "r_nick": "김철수",
+  "s_nick": "李世石",
+  "komi": 6.5,
+  "handicap": 0,
+  "time_text": "30 min + 3×40s",
+  "rules": "Korean"
+ },
+ "userinfo_in": "000000006368726973000000000000000000000c436872697300000000000000000000640000003c00000026000000020000000100000001000000000000000000000001000000010000000000000000000000010000000100000000000000000000000a00000007000000030000000000000309000000000000000000000000000000000000000000000000fffffffb0000000000000000000000000000000000000000000000000000dc050400000002000000000000000000000000000000",
+ "userinfo": {
+  "id": "chris",
+  "geuk": 12,
+  "nick": "Chris",
+  "tot": [
+   100,
+   60,
+   38,
+   2
+  ],
+  "up": [
+   1,
+   1,
+   0,
+   0
+  ],
+  "eq": [
+   1,
+   1,
+   0,
+   0
+  ],
+  "dn": [
+   1,
+   1,
+   0,
+   0
+  ],
+  "cu": [
+   10,
+   7,
+   3,
+   0
+  ],
+  "rank_no": 777,
+  "point": -5,
+  "rp9": 1500,
+  "w9": 4,
+  "l9": 2,
+  "cash": 0
+ },
+ "texts": [
+  [
+   "b1e8c3b6bcf6",
+   "김철수"
+  ],
+  [
+   "c0eecac0caaf",
+   "李世石"
+  ],
+  [
+   "ac5fbce4",
+   "琠间"
+  ],
+  [
+   "706c61696e0072657374",
+   "plain"
+  ],
+  [
+   "",
+   ""
+  ],
+  [
+   "93fa967b",
+   "擔杮"
+  ]
+ ],
+ "text_sc": [
+  [
+   "ac5fbce4",
+   4,
+   "柯潔"
+  ],
+  [
+   "93fa967b",
+   1,
+   "日本"
+  ],
+  [
+   "616263",
+   2,
+   "abc"
+  ]
+ ],
+ "ranks": [
+  [
+   null,
+   ""
+  ],
+  [
+   0,
+   "18k"
+  ],
+  [
+   17,
+   "1k"
+  ],
+  [
+   18,
+   "1d"
+  ],
+  [
+   26,
+   "9d"
+  ],
+  [
+   27,
+   "1p"
+  ],
+  [
+   35,
+   "9p"
+  ]
+ ],
+ "pkts": [
+  "000c139801000000d4c3b2a1",
+  "0008134d075bcd15",
+  "004c136800650000000000000000000053544f203020312031203320330a53544f2030203220322031352031350d0a53544f2030203220322031352031350a534b49203020330a006a756e6b",
+  "0010137c006581290000000700010004",
+  "001a136800650000000000000000000057495420302035203200",
+  "0010137c006502030000000700010005",
+  "00581371006500017265637600000000000000000000001e73656e6400000000000000000000001c070828030000010000000000000000000000000000000000b1e8c3b6bcf6000000000000c0eecac0caaf000000000000",
+  "0008137d00650102",
+  "002e1370006500000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "00281372006500000000000000000000000000000000000001000041000000000000000a00000014",
+  "00281372006500000000000000000000000000000000000003000000000000000000000a00000014"
+ ],
+ "per": [
+  [
+   {
+    "ev": "status"
+   }
+  ],
+  [],
+  [
+   {
+    "ev": "move",
+    "server": "tygem",
+    "game_id": 101,
+    "x": 3,
+    "y": 3
+   },
+   {
+    "ev": "clock",
+    "server": "tygem",
+    "game_id": 101,
+    "clock": {
+     "to_move": "white",
+     "elapsed": 0,
+     "last_move": null,
+     "paused": false,
+     "black": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0,
+      "text": "—"
+     },
+     "white": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0,
+      "text": "—"
+     }
+    }
+   },
+   {
+    "ev": "move",
+    "server": "tygem",
+    "game_id": 101,
+    "x": 15,
+    "y": 15
+   },
+   {
+    "ev": "clock",
+    "server": "tygem",
+    "game_id": 101,
+    "clock": {
+     "to_move": "black",
+     "elapsed": 0,
+     "last_move": null,
+     "paused": false,
+     "black": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0,
+      "text": "—"
+     },
+     "white": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0,
+      "text": "—"
+     }
+    }
+   },
+   {
+    "ev": "move",
+    "server": "tygem",
+    "game_id": 101,
+    "x": -1,
+    "y": -1
+   },
+   {
+    "ev": "clock",
+    "server": "tygem",
+    "game_id": 101,
+    "clock": {
+     "to_move": "white",
+     "elapsed": 0,
+     "last_move": null,
+     "paused": false,
+     "black": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0,
+      "text": "—"
+     },
+     "white": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0,
+      "text": "—"
+     }
+    }
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "tygem",
+    "game_id": 101,
+    "x": 9,
+    "y": 9
+   },
+   {
+    "ev": "clock",
+    "server": "tygem",
+    "game_id": 101,
+    "clock": {
+     "to_move": "black",
+     "elapsed": 0,
+     "last_move": null,
+     "paused": false,
+     "black": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0,
+      "text": "—"
+     },
+     "white": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0,
+      "text": "—"
+     }
+    }
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "tygem",
+    "game": {
+     "server": "tygem",
+     "id": 101,
+     "name": "LG Cup final",
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": "李世石",
+      "name": "李世石",
+      "rank": "2p",
+      "display": "李"
+     },
+     "white": {
+      "id": "김철수",
+      "name": "김철수",
+      "rank": "4p",
+      "display": "kim"
+     },
+     "initial": {
+      "black": [],
+      "white": []
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": null,
+     "rules": "",
+     "moves": [
+      [
+       3,
+       3
+      ],
+      [
+       15,
+       15
+      ],
+      [
+       -1,
+       -1
+      ]
+     ],
+     "phase": "play",
+     "removed": [],
+     "outcome": "",
+     "winner": null,
+     "clock": {
+      "to_move": "white",
+      "elapsed": 0,
+      "last_move": null,
+      "paused": false,
+      "black": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0,
+       "text": "—"
+      },
+      "white": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0,
+       "text": "—"
+      }
+     },
+     "speed": "live",
+     "time": "",
+     "me": null,
+     "url": "https://www.tygem.com/",
+     "can_mark": false
+    }
+   }
+  ],
+  [
+   {
+    "ev": "move",
+    "server": "tygem",
+    "game_id": 101,
+    "x": 16,
+    "y": 3
+   },
+   {
+    "ev": "clock",
+    "server": "tygem",
+    "game_id": 101,
+    "clock": {
+     "to_move": "white",
+     "elapsed": 0,
+     "last_move": null,
+     "paused": false,
+     "black": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0,
+      "text": "—"
+     },
+     "white": {
+      "main": 0,
+      "periods": 0,
+      "period_time": 0,
+      "text": "—"
+     }
+    }
+   }
+  ],
+  [
+   {
+    "ev": "game",
+    "server": "tygem",
+    "game": {
+     "server": "tygem",
+     "id": 101,
+     "name": "LG Cup final",
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": "李世石",
+      "name": "李世石",
+      "rank": "2p",
+      "display": "李"
+     },
+     "white": {
+      "id": "김철수",
+      "name": "김철수",
+      "rank": "4p",
+      "display": "kim"
+     },
+     "initial": {
+      "black": [],
+      "white": []
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": 6.5,
+     "rules": "Korean",
+     "moves": [
+      [
+       3,
+       3
+      ],
+      [
+       15,
+       15
+      ],
+      [
+       -1,
+       -1
+      ],
+      [
+       16,
+       3
+      ]
+     ],
+     "phase": "play",
+     "removed": [],
+     "outcome": "",
+     "winner": null,
+     "clock": {
+      "to_move": "white",
+      "elapsed": 0,
+      "last_move": null,
+      "paused": false,
+      "black": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0,
+       "text": "—"
+      },
+      "white": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0,
+       "text": "—"
+      }
+     },
+     "speed": "live",
+     "time": "30 min + 3×40s",
+     "me": null,
+     "url": "https://www.tygem.com/",
+     "can_mark": false
+    }
+   }
+  ],
+  [],
+  [],
+  [
+   {
+    "ev": "game",
+    "server": "tygem",
+    "game": {
+     "server": "tygem",
+     "id": 101,
+     "name": "LG Cup final",
+     "width": 19,
+     "height": 19,
+     "black": {
+      "id": "李世石",
+      "name": "李世石",
+      "rank": "2p",
+      "display": "李"
+     },
+     "white": {
+      "id": "김철수",
+      "name": "김철수",
+      "rank": "4p",
+      "display": "kim"
+     },
+     "initial": {
+      "black": [],
+      "white": []
+     },
+     "initial_player": "black",
+     "handicap": 0,
+     "free_handicap": false,
+     "komi": 6.5,
+     "rules": "Korean",
+     "moves": [
+      [
+       3,
+       3
+      ],
+      [
+       15,
+       15
+      ],
+      [
+       -1,
+       -1
+      ],
+      [
+       16,
+       3
+      ]
+     ],
+     "phase": "finished",
+     "removed": [],
+     "outcome": "6.5 points",
+     "winner": "white",
+     "clock": {
+      "to_move": null,
+      "elapsed": 0,
+      "last_move": null,
+      "paused": false,
+      "black": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0,
+       "text": "—"
+      },
+      "white": {
+       "main": 0,
+       "periods": 0,
+       "period_time": 0,
+       "text": "—"
+      }
+     },
+     "speed": "live",
+     "time": "30 min + 3×40s",
+     "me": null,
+     "url": "https://www.tygem.com/",
+     "can_mark": false
+    }
+   }
+  ],
+  []
+ ],
+ "sent": [
+  "000c134efa38fdbf2ef75c50"
+ ],
+ "key": 2712847316,
+ "connected": true,
+ "norm": {
+  "server": "tygem",
+  "id": 101,
+  "name": "LG Cup final",
+  "width": 19,
+  "height": 19,
+  "black": {
+   "id": "李世石",
+   "name": "李世石",
+   "rank": "2p",
+   "display": "李"
+  },
+  "white": {
+   "id": "김철수",
+   "name": "김철수",
+   "rank": "4p",
+   "display": "kim"
+  },
+  "initial": {
+   "black": [],
+   "white": []
+  },
+  "initial_player": "black",
+  "handicap": 0,
+  "free_handicap": false,
+  "komi": 6.5,
+  "rules": "Korean",
+  "moves": [
+   [
+    3,
+    3
+   ],
+   [
+    15,
+    15
+   ],
+   [
+    -1,
+    -1
+   ],
+   [
+    16,
+    3
+   ]
+  ],
+  "phase": "finished",
+  "removed": [],
+  "outcome": "6.5 points",
+  "winner": "white",
+  "clock": {
+   "to_move": null,
+   "elapsed": 0,
+   "last_move": null,
+   "paused": false,
+   "black": {
+    "main": 0,
+    "periods": 0,
+    "period_time": 0,
+    "text": "—"
+   },
+   "white": {
+    "main": 0,
+    "periods": 0,
+    "period_time": 0,
+    "text": "—"
+   }
+  },
+  "speed": "live",
+  "time": "30 min + 3×40s",
+  "me": null,
+  "url": "https://www.tygem.com/",
+  "can_mark": false
+ },
+ "watchlist": [
+  {
+   "total": 2,
+   "games": [
+    {
+     "id": 101,
+     "name": "LG Cup final",
+     "size": "19x19",
+     "black": {
+      "name": "李世石",
+      "rank": "2p"
+     },
+     "white": {
+      "name": "김철수",
+      "rank": "4p"
+     },
+     "moves": null,
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": "Championship server · 523 watching"
+    },
+    {
+     "id": 102,
+     "name": null,
+     "size": "9x9",
+     "black": {
+      "name": "bob",
+      "rank": "6k"
+     },
+     "white": {
+      "name": "am",
+      "rank": "8k"
+     },
+     "moves": null,
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": "Championship server"
+    }
+   ]
+  },
+  {
+   "total": 1,
+   "games": [
+    {
+     "id": 102,
+     "name": null,
+     "size": "9x9",
+     "black": {
+      "name": "bob",
+      "rank": "6k"
+     },
+     "white": {
+      "name": "am",
+      "rank": "8k"
+     },
+     "moves": null,
+     "bot": false,
+     "ranked": true,
+     "handicap": 0,
+     "stage": "Championship server"
+    }
+   ]
+  },
+  {
+   "total": 0,
+   "games": []
+  }
+ ]
+}

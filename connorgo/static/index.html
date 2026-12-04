@@ -45,6 +45,12 @@ h2{font-size:15px;margin:14px 2px 8px;color:var(--dim);font-weight:600;text-tran
 #game{display:none}
 .players{display:flex;gap:8px;margin-bottom:8px}
 .pl{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+.pl{position:relative}
+.pl .emo{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:var(--panel);border:1px solid var(--accent);border-radius:14px;padding:1px 9px;font-size:20px;white-space:nowrap;animation:emo 4s forwards}
+.pl .emo small{font-size:12px;color:var(--dim);margin-left:4px;vertical-align:middle}
+@keyframes emo{0%{opacity:0}8%{opacity:1}85%{opacity:1}100%{opacity:0}}
+#gemote{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+#gemote .b{padding:4px 10px}
 .pl.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
 .pl .n{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl .c{font-variant-numeric:tabular-nums;font-size:18px}
@@ -92,6 +98,7 @@ main{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 button.b{border-radius:12px;min-height:44px}
 .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
 .seg button{background:none;border:0;color:var(--dim);border-radius:9px;padding:8px;font:inherit;font-weight:500;min-height:40px}
+.seg button:disabled{opacity:.35}
 .seg button.on{background:#2f3945;color:var(--text);font-weight:600}
 #playseg{max-width:760px;margin:0 auto;padding:4px 12px 0}
 .sect{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin:16px 2px 8px}
@@ -110,6 +117,16 @@ button.b{border-radius:12px;min-height:44px}
 .pl.me{background:#1f3a33}
 #pbtm{margin:8px 0 0}
 .actions.g2{display:grid;grid-template-columns:1fr 1fr}
+.undo-ask{margin-top:10px;padding:10px 12px;border:1px solid var(--accent);border-radius:12px;background:rgba(127,208,189,.08)}
+details.more{margin-top:10px}details.more summary{cursor:pointer;color:var(--accent);margin-bottom:8px}details.more input[type=number],details.more input:not([type]){width:100%}
+#gchat{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+#gchatlog{max-height:170px;overflow-y:auto;font-size:14px;line-height:1.4}
+#gchatlog .cl{padding:2px 0;word-wrap:break-word}
+#gchatlog .cl b{color:var(--dim);font-weight:600}
+#gchatlog .cl.mine b{color:var(--accent)}
+#gchatlog .cl .st{color:var(--dim);font-size:12px;margin-left:6px}
+#gchatform{display:flex;gap:8px;margin-top:8px}
+#gchatform input{flex:1;min-width:0}
 button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height:40px;margin-top:2px}
 .card[role=button]{cursor:pointer}.card[role=button]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
@@ -145,6 +162,12 @@ button.b.quiet{background:none;border-color:transparent;color:#f0a0a0;min-height
     <div class="gnav" id="gnav"></div>
     <div id="gstatus" class="sub"></div>
     <div class="actions" id="gactions"></div>
+    <div id="gundo"></div>
+    <div id="gdraw"></div>
+    <div id="gcount"></div>
+    <div id="gemote"></div>
+    <div id="gchat" hidden><div id="gchatlog" aria-live="polite"></div>
+      <form id="gchatform" autocomplete="off"><input id="gchatin" maxlength="1000" placeholder="Message your opponent" aria-label="Chat message"><button class="b" id="gchatsend">Send</button></form></div>
   </section>
 </main>
 <div id="toast"></div>
@@ -192,12 +215,19 @@ function play(kind,n){
 function sndButton(){ const b=document.getElementById("snd"); if(b){ b.textContent=SND.on?"🔊":"🔇"; b.title=SND.on?"Game sounds on — tap to mute":"Game sounds off — tap to turn on"; } }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const ALL_SERVERS=[["ogs","OGS"],["kgs","KGS"],["igs","IGS"],["dgs","DGS"],["playgo","PlayGo"],["fox","Fox"],["tygem","Tygem"]];
-const EXP=new Set(["playgo","fox","tygem"]);   // experimental: off until turned on under Me
+// every server ConnorGo knows; the core's status replaces this with its catalog (kinds, play/watch, the person's choice)
+let ALL_SERVERS=[["ogs","OGS"],["kgs","KGS"],["igs","IGS"],["dgs","DGS"],["playgo","PlayGo"],["fox","Fox"],["tygem","Tygem"]];
+const EXP=new Set(["playgo","fox","tygem"]);   // experimental: hidden until turned on under Me
+let CAT=new Map();                                    // server -> {label,kinds,play,watch,experimental,mode,on}
+// servers you play on (Play, Bots, Games)
 let SERVERS=ALL_SERVERS.filter(([k])=>!EXP.has(k));
-// servers you can save a login for
-let LOGINS=SERVERS;
+// servers in the Watch tab: the ones you play on and the ones you only watch
+let WATCHERS=SERVERS;
+// running servers you can save a login for, and every running server
+let LOGINS=SERVERS, ONLINE=SERVERS;
 const LABEL=Object.fromEntries(ALL_SERVERS);
+const modeOf=k=>CAT.get(k)?.mode||"play";
+const tabServers=t=>(t||S.tab)==="watch"?WATCHERS:SERVERS;
 const SOON=new Set();
 const SIGNUP={ogs:["https://online-go.com/register","Free, instant. Signed up with Google, GitHub or Facebook? Use “Connect with OGS” below instead of a password."],
   kgs:["https://www.gokgs.com/register","Free. Needed even just to watch on KGS."],
@@ -205,11 +235,15 @@ const SIGNUP={ogs:["https://online-go.com/register","Free, instant. Signed up wi
   dgs:["https://www.dragongoserver.net/register.php","Free. Turn-based games only."],
   playgo:["https://www.playgo.gg/","Free. Email + password works directly; signed up with Google? Paste your PlayGo session instead (steps below). Guests can watch."],
   fox:["https://www.foxwq.com/","Make the account in the Fox app with email or phone + a password. Signed up with WeChat, QQ or Apple? Set a password in the Fox app first. Watching works without one."],
+  littlegolem:["https://www.littlegolem.net/web/login","Free: sign up with your email (Little Golem emails you a PIN), then set a password under Account settings. ConnorGo signs in with your <b>email address</b> (Little Golem no longer takes the login name) and that password."],
+  playok:["https://www.playok.com/en/register.phtml","Free. Watching works without one. New PlayOK accounts can't chat at first."],
   tygem:["http://www.tygemgo.com/emember/member.asp?pn=2","Free, on Tygem's international site (no Korean phone check). User ID and password: 10 characters or fewer each. The site is plain http, so use a password you don't use anywhere else."]};
 const signupLink=(k,txt)=>`<a href="${SIGNUP[k][0]}" target="_blank" rel="noopener" style="color:var(--accent)">${txt||"Create a free "+LABEL[k]+" account"}</a>`;
 function accountsCard(){
   return `<div class="card" id="accts"><b>Accounts</b>`+LOGINS.map(([k,l])=>{const [s,txt]=SOON.has(k)?["off",""]:srvState(k);
-    return `<div class="row" style="margin-top:8px;align-items:flex-start"><span class="sd ${s}" style="margin-top:6px"></span><div class="grow"><b>${l}</b> <span class="sub">${SOON.has(k)?"connection coming soon":s==="ok"?"signed in as "+esc(txt):s==="guest"?"guest":"not signed in"}</span>
+    const away=!!S.status?.servers?.[k]?.elsewhere;
+    return `<div class="row" style="margin-top:8px;align-items:flex-start"><span class="sd ${s}" style="margin-top:6px"></span><div class="grow"><b>${l}</b> <span class="sub">${SOON.has(k)?"connection coming soon":away?"in use on another device":s==="ok"?"signed in as "+esc(txt):s==="guest"?"guest":"not signed in"}</span>
+      ${away?`<div class="sub">${esc(l)} allows one sign-in at a time, so this device stepped aside. <button class="b" data-useit="${k}" style="min-height:32px;padding:3px 10px;margin-left:4px">Use it here</button></div>`:""}
       <div class="sub">${signupLink(k,"Sign up for "+l)} · ${esc(SIGNUP[k][1])}</div></div></div>`}).join("")+
     `<div class="actions"><button class="b pri" id="manage">Manage logins</button></div></div>`;
 }
@@ -228,7 +262,7 @@ async function openLogins(){
   $("#llist").innerHTML=LOGINS.map(([k,l])=>{const v=saved[k]||{}, [s,txt]=SOON.has(k)?["off",""]:srvState(k);
     return `<div class="card" data-l="${k}"><div class="row"><span class="sd ${s}"></span><b class="grow">${l}</b><span class="sub">${SOON.has(k)?"saved for when the connection is ready":s==="ok"?"signed in":s==="guest"?"guest":"not signed in"}</span></div>
       <div class="sub" style="margin:4px 0 8px">${v.saved?"Saved login: <b>"+esc(v.username)+"</b>":"No login saved."} ${s!=="ok"&&s!=="guest"&&v.saved?" · "+esc(txt):""}</div>
-      <div class="grid2"><label class="f">${k==="playgo"?"Email or username":"Username"}<input id="u_${k}" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(v.username||"")}"></label>
+      <div class="grid2"><label class="f">${k==="playgo"?"Email or username":k==="littlegolem"?"Email":"Username"}<input id="u_${k}" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(v.username||"")}"></label>
       <label class="f">Password<input id="p_${k}" type="password" autocomplete="current-password" placeholder="${v.saved?"unchanged":""}"></label></div>
       <div class="actions"><button class="b pri" data-save="${k}">${v.saved?"Update":"Save"}</button>${v.saved?`<button class="b danger" data-del="${k}">Remove</button>`:""}</div>
       <div class="sub">${signupLink(k,"No account? Sign up for "+l)}${SOON.has(k)?" · "+esc(SIGNUP[k][1]):""}</div>${altLogin(k)}</div>`}).join("");
@@ -251,7 +285,7 @@ function bindAltLogins(){
     box.innerHTML = (d.connected?`<div style="margin-bottom:6px"><b>Connected with OGS OAuth ✓</b> <button class="b danger" id="oa_rm" style="min-height:34px;padding:4px 10px">Disconnect</button></div>`:"")+
       `1. On OGS, open <a href="https://online-go.com/oauth2/applications/" target="_blank" rel="noopener" style="color:var(--accent)">your OAuth applications</a> and register one: any name, Client type <b>Public</b>, Authorization grant type <b>Authorization code</b>, Redirect URI exactly:
       <div style="margin:6px 0;font-weight:600;word-break:break-all;color:var(--text)">${esc(d.redirect_uri)}</div>
-      If you open ConnorGo at more than one address (for example on your phone through Tailscale), add each one's /oauth/ogs/callback, one per line.<br>
+      If you use ConnorGo at more than one address (for example the phone app as well), add each one's Redirect URI, one per line.<br>
       2. Paste its Client ID and tap Connect. OGS asks you to allow ConnorGo, then sends you back here.
       <label class="f" style="margin-top:6px">Client ID<input id="oa_cid" autocomplete="off" spellcheck="false" value="${esc(d.client_id||"")}"></label>
       <div class="actions"><button class="b pri" id="oa_go">Connect with OGS</button></div>`;
@@ -282,7 +316,7 @@ async function saveLogin(k,remove,btn){
     const back=()=>{ if($("#llist")) openLogins(); };          // don't pull the person back if they moved on
     if(remove){ toast(LABEL[k]+" login removed ✓","ok"); setTimeout(back,1500); return; }
     if(SOON.has(k)){ toast(LABEL[k]+" login saved ✓ — ConnorGo will use it once the "+LABEL[k]+" connection is ready","ok",7000); back(); return; }
-    toast("Saved ✓ — signing in to "+LABEL[k]+"…","wait",0);
+    toast("Saved ✓ — "+(d.mode==="play"?LABEL[k]+" switched from Watch to Play, ":"")+"signing in to "+LABEL[k]+"…","wait",0);
     const ok=await waitSignIn(k,25000);
     if(ok) toast("Signed in to "+LABEL[k]+" as "+srvState(k)[1]+" ✓","ok",5000);
     else toast(LABEL[k]+" didn't sign in: "+(S.status?.servers?.[k]?.error||"no answer yet — check the username and password"),"bad",9000);
@@ -334,7 +368,7 @@ function connect(){
     onEvent(m);};
   const me=ws;
   ws.onclose=()=>{ if(ws!==me) return; $("#srv").textContent="ConnorGo offline – retrying"; $("#srv").className="pill bad"; clearTimeout(S.reT); S.reT=setTimeout(connect,2500)};
-  ws.onopen=()=>{ if(S.game && !S.game.archived) gcall("open").catch(()=>{}); };
+  ws.onopen=()=>{ if(S.game && !S.game.archived) gcall("open").catch(()=>{}); if(!document.hidden) takeBack(); };
 }
 /* phones can leave a socket half-dead after sleep or a network change (no close event): check it, and redial if it doesn't answer */
 async function heartbeat(){
@@ -346,7 +380,9 @@ async function heartbeat(){
     $("#srv").textContent="Reconnecting…"; $("#srv").className="pill bad"; clearTimeout(S.reT); connect(); }
 }
 setInterval(heartbeat, 20000);
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden) heartbeat(); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ heartbeat(); takeBack(); } });
+/* this device is the one being used: servers that allow one sign-in come back here (the other device steps aside) */
+function takeBack(){ call("take_back",{server:"all"}).then(r=>{ if(r?.taken?.length) toast("Signing in here: "+r.taken.map(k=>LABEL[k]||k).join(", "),"ok",4000); }).catch(()=>{}); }
 window.addEventListener("online",()=>heartbeat());
 window.addEventListener("pageshow",e=>{ if(e.persisted) heartbeat(); });
 const isCur=(m,id)=>S.game && !S.game.loading && S.game.server===m.server && S.game.id==id;
@@ -354,9 +390,20 @@ function onEvent(m){
   // only known server names are used as keys (no "__proto__" from a stray message)
   if(m.server!==undefined && !Object.prototype.hasOwnProperty.call(LABEL,m.server)) return;
   switch(m.ev){
-    case "status": S.status=m; SERVERS=LOGINS=ALL_SERVERS.filter(([k])=>m.servers&&m.servers[k]);
-      if(!LABEL[S.srv]||!m.servers[S.srv]) { if(S.srv!=="all") S.srv="ogs"; }
-      renderStatus(); updDot(); if(S.tab==="profile"&&!S.game&&!$("#llist")&&!S.updating&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
+    case "status": { S.status=m;
+      if(Array.isArray(m.catalog)){ CAT=new Map(); for(const c of m.catalog) if(c&&typeof c.key==="string") CAT.set(c.key,c);
+        ALL_SERVERS=[...CAT.values()].map(c=>[c.key,c.label]); for(const [k,l] of ALL_SERVERS) LABEL[k]=l;
+        for(const k of EXP) if(!CAT.get(k)?.experimental) EXP.delete(k); for(const c of CAT.values()) if(c.experimental) EXP.add(c.key); }
+      const run=ALL_SERVERS.filter(([k])=>m.servers&&m.servers[k]);
+      LOGINS=run.filter(([k])=>CAT.get(k)?.play!==false);           // watch-only servers have no login
+      ONLINE=run;
+      SERVERS=run.filter(([k])=>modeOf(k)==="play");
+      WATCHERS=run.filter(([k])=>modeOf(k)!=="hidden"&&CAT.get(k)?.watch!==false);
+      for(const k of Object.keys(S.games)) if(!m.servers?.[k]) delete S.games[k];     // a server just hidden: its games go
+      const list=tabServers();
+      if(S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=list[0]?.[0]||SERVERS[0]?.[0]||"ogs";
+    }
+      renderStatus(); updDot(); if(S.tab==="profile"&&!S.game&&!$("#llist")&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
     case "games": {
         // a game of mine that wasn't there before (automatch found someone, a seek or challenge was accepted): open it
         S.seenGames=S.seenGames||new Set(); const first=!S.gamesLoaded?.[m.server];
@@ -373,6 +420,14 @@ function onEvent(m){
     case "seeks": S.seeks[m.server]=m.seeks; if(S.tab==="play"&&!S.game&&S.srv===m.server) renderSeeks(); break;
     case "bots": S.bots[m.server]=m.bots; if(S.tab==="bots"&&!S.game&&S.srv===m.server) renderBots(); break;
     case "notice": toast(m.text,"wait",6000); break;
+    case "emote": if(isCur(m,m.game_id)) showEmote(m); break;
+    case "seek_answers": (S.answers=S.answers||new Map()).set(m.server,m); renderAnswers();
+      if((m.answers||[]).length && !(S.tab==="play"&&S.srv===m.server)) toast(`${m.answers[m.answers.length-1].name} wants to play your ${LABEL[m.server]} game — see Play`,"wait",8000);
+      break;
+    case "invite": S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&i.challenge_id===m.challenge_id)).concat([m]);
+      play("start"); toast(`${m.from} invites you to a game on ${LABEL[m.server]} — see Play`,"wait",10000); renderInvites(); break;
+    case "automatch": { const sv=Object.entries(S.status?.servers||{}).find(([k])=>k===m.server)?.[1]; if(sv) sv.automatch=m.on;
+      if(S.tab==="play"&&S.srv===m.server&&!S.game&&$("#amcard")){ $("#amcard").outerHTML=automatchHTML(m.server); wireAutomatch(m.server); } } break;
     case "game":
       if(m.game && m.game.phase==="finished" && m.game.me) markHistStale();
       if(S.game && S.game.server===m.server && S.game.id==m.game.id){
@@ -399,12 +454,34 @@ function onEvent(m){
     case "clock": if(isCur(m,m.game_id)){ S.game.clock=m.clock; S.clockT=Date.now(); renderPlayers(); renderActions(); } break;
     case "phase": if(m.phase==="finished") markHistStale(); if(isCur(m,m.game_id)){ if(m.phase==="finished"&&S.game.phase!=="finished") play("end"); S.game.phase=m.phase; renderGame(); gcall("open").catch(()=>{}); } break;
     case "removed": if(isCur(m,m.game_id)){ S.game.removed=m.removed; renderGame(); } break;
+    case "chat": if(isCur(m,m.game_id)){ const c=S.game.chat||(S.game.chat=[]);
+        // our own line comes back from the server: replace the one shown as "sending"
+        const i=m.line.mine?c.findIndex(x=>x.pending&&x.text===m.line.text):-1;
+        if(i>=0) c[i]=m.line; else c.push(m.line); renderChat(); if(!m.line.mine) play("stone"); }
+      else if(m.line && !m.line.mine) toast(`${LABEL[m.server]} · ${m.line.user}: ${m.line.text}`,"wait",6000);
+      break;
+    case "undo": if(isCur(m,m.game_id)){ const was=S.game.undo; S.game.undo=m.undo; renderUndo();
+        if(m.undo&&m.undo.state==="asked"&&m.undo.role!==S.game.me) toast(`${m.undo.by||"Your opponent"} asks to undo their last move`,"wait",8000);
+        else if(!m.undo&&was&&was.role===S.game.me&&was.state==="asked") toast("Undo request closed","wait",4000); }
+      else if(m.undo&&m.undo.state==="asked") toast(`${LABEL[m.server]}: ${m.undo.by||"your opponent"} asks for an undo — open the game to answer`,"wait",8000);
+      break;
+    case "draw": if(isCur(m,m.game_id)){ const was=S.game.draw; S.game.draw=m.draw; renderDraw();
+        if(m.draw&&m.draw.state==="asked"&&m.draw.role!==S.game.me) toast(`${m.draw.by||"Your opponent"} offers a draw`,"wait",8000);
+        else if(!m.draw&&was&&was.role===S.game.me&&was.state==="asked") toast(m.declined?"Draw offer declined":"Draw offer closed","wait",4000); }
+      else if(m.draw&&m.draw.state==="asked") toast(`${LABEL[m.server]}: ${m.draw.by||"your opponent"} offers a draw — open the game to answer`,"wait",8000);
+      break;
+    case "count": if(isCur(m,m.game_id)){ S.game.count=m.count; renderCount();
+        if(m.count&&m.count.state==="asked"&&m.count.role!==S.game.me) toast(`${m.count.by||"Your opponent"} asks to count the game`,"wait",8000);
+        else if(m.count&&m.count.state==="result") toast(m.count.text||"Fox's count is ready","wait",8000); }
+      else if(m.count&&(m.count.state==="asked"||m.count.state==="result")) toast(`${LABEL[m.server]}: counting in one of your games — open it to answer`,"wait",8000);
+      break;
     case "gameerror": if(isCur(m,m.game_id)){ toast("Server: "+m.error,"bad",6000); if(S.pending){clearTimeout(S.pending.t);S.pending=null;} } break;
   }
 }
 function srvState(k){
   const o=S.status?.servers?.[k];
   if(!o) return ["off","…"];
+  if(o.elsewhere) return ["guest","in use on another device"];
   if(o.connected && o.signed_in) return ["ok", o.user?.username||""];
   if(o.connected) return ["guest", o.note||"not signed in"];
   return ["off", o.error||"offline"];
@@ -412,9 +489,9 @@ function srvState(k){
 function renderStatus(){
   const p=$("#srv");
   if(!S.status){p.textContent="…";return}
-  const n=SERVERS.filter(([k])=>srvState(k)[0]==="ok").length;
-  p.title=SERVERS.map(([k,l])=>{const s=srvState(k)[0]; return l+(s==="ok"?" ✓":s==="guest"?" ◐":" ✕");}).join("  ");
-  p.textContent=`${SERVERS.filter(([k])=>srvState(k)[0]!=="off").length} of ${SERVERS.length} online`;
+  const n=ONLINE.filter(([k])=>srvState(k)[0]!=="off").length;
+  p.title=ONLINE.map(([k,l])=>{const s=srvState(k)[0]; return l+(s==="ok"?" ✓":s==="guest"?" ◐":" ✕");}).join("  ");
+  p.textContent=`${n} of ${ONLINE.length} online`;
   p.className="pill "+(n?"ok":"bad");
   renderSrvBar();
   if(S.tab==="games"&&!S.game&&!$("#llist")) renderGames();
@@ -426,7 +503,7 @@ function renderSrvBar(){
   const bar=$("#srvbar");
   const watch=S.tab==="watch", cnt=k=>{const c=W.counts[k]; return watch&&c&&c.total!=null?` <span class="sub">${c.total.toLocaleString()}</span>`:""};
   bar.innerHTML=(watch?`<button data-s="all" class="${S.srv==="all"?"on":""}">All live</button>`:"")+
-    SERVERS.map(([k,l])=>{const [s]=srvState(k); return `<button data-s="${k}" class="${k===S.srv?"on":""}"><span class="sd ${s}"></span>${l}${S.status?.servers?.[k]?.experimental?'<span class="sub" title="Experimental"> β</span>':""}${cnt(k)}</button>`}).join("");
+    tabServers().map(([k,l])=>{const [s]=srvState(k); return `<button data-s="${k}" class="${k===S.srv?"on":""}"><span class="sd ${s}"></span>${l}${S.status?.servers?.[k]?.experimental?'<span class="sub" title="Experimental"> β</span>':""}${cnt(k)}</button>`}).join("");
   bar.querySelectorAll("button").forEach(b=>b.onclick=()=>{ S.srv=b.dataset.s; if(S.srv!=="all"){ W.lastReal=S.srv; try{localStorage.setItem("cg_srv",S.srv)}catch(e){} } renderSrvBar(); showTab(S.tab); });
 }
 function srvNote(k, need){
@@ -442,6 +519,7 @@ $("#playseg").onclick=e=>{const b=e.target.closest("button"); if(!b) return; S.p
 function showTab(t){
   S.tab=t; closeGame(true);
   if(t!=="watch" && S.srv==="all") S.srv=W.lastReal||"ogs";     // "All servers" is only for watching
+  { const list=tabServers(t); if(S.srv!=="all" && list.length && !list.some(([k])=>k===S.srv)) S.srv=list[0][0]; }   // this tab doesn't show that server
   const nav=t==="bots"?"play":t;
   document.querySelectorAll("#tabs button").forEach(b=>{ b.classList.toggle("on",b.dataset.t===nav); if(b.dataset.t===nav) b.setAttribute("aria-current","page"); else b.removeAttribute("aria-current"); });
   $("#playseg").hidden = nav!=="play";
@@ -538,8 +616,8 @@ function bindUpdate(){
 function meExtras(){
   return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
       <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div></div>
-    <div class="sect">Phone or tablet</div><div class="card" id="phone"><div class="sub">Checking Tailscale…</div></div>
-    <div class="sect">Servers</div>`+accountsCard()+expCard()+reportCard();
+    <div class="sect">Another device</div>${copyCard()}
+    <div class="sect">Servers</div>`+serversCard()+accountsCard()+reportCard();
 }
 function reportCard(){
   return `<div class="sect">Help</div><div class="card" id="report"><b>Report a problem</b>
@@ -570,51 +648,89 @@ function bindReport(){
     catch(x){ toast("Report not sent: "+x.message,"bad",9000); $("#rres").textContent="Not sent: "+x.message; }
     sd.disabled=false; sd.textContent="Send report"; };
 }
-function expCard(){
-  const ex=S.status?.experimental||{};
-  return `<div class="sect">Experimental servers</div><div class="card"><div class="sub" style="margin-bottom:8px">
+const KIND_LABEL={live:"Live",correspondence:"Correspondence"};
+const MODE_LABEL={play:"Play",watch:"Watch",hidden:"Hidden"};
+function serversCard(){
+  const cat=[...CAT.values()];
+  if(!cat.length) return "";                       // an older core: no choices to offer
+  const row=c=>{ const guest=c.guest!==false&&c.watch, can={play:c.play,watch:guest,hidden:true};
+    const what=[c.kinds.map(x=>KIND_LABEL[x]||x).join(" + "), !c.play?"watch only, no account needed":!guest?"needs an account even to watch":"watch as a guest or sign in to play"].join(" · ");
+    return `<div class="srow" style="margin-top:12px"><div class="row" style="margin-bottom:6px"><div class="grow"><b>${esc(c.label)}</b>${c.experimental?' <span class="sub" title="Experimental">β</span>':""}
+      <div class="sub">${esc(what)}</div>${c.play===false&&S.status?.servers?.[c.key]?.elsewhere?`<div class="sub">Watching on another device right now, so this one stepped aside. <button class="b" data-useit="${esc(c.key)}" style="min-height:32px;padding:3px 10px;margin-left:4px">Use it here</button></div>`:""}</div></div>
+      <div class="seg" role="radiogroup" aria-label="${esc(c.label)}" style="grid-template-columns:repeat(3,minmax(0,1fr))">${["play","watch","hidden"].map(md=>
+        `<button data-smode="${esc(c.key)}" data-m="${md}" role="radio" aria-checked="${c.mode===md}" class="${c.mode===md?"on":""}"${can[md]?"":` disabled title="${md==="watch"?esc(c.label)+" needs an account even to watch":"ConnorGo only watches on "+esc(c.label)}"`}>${MODE_LABEL[md]}</button>`).join("")}</div></div>`; };
+  const main=cat.filter(c=>!c.experimental), exp=cat.filter(c=>c.experimental);
+  return `<div class="card"><div class="sub"><b>Play</b>: signs in with your login, for everything (playing, your games, watching). <b>Watch</b>: watches as a guest; your saved login isn't used and the server only shows up under Watch. <b>Hidden</b>: ConnorGo doesn't connect to it at all.</div>
+    ${main.map(row).join("")}
+    ${exp.length?`<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><b>Experimental</b><div class="sub" style="margin-top:4px">
     These servers have no public way for other apps to connect, so ConnorGo talks to them the way their own apps do.
     That can stop working whenever they update their apps, and they <b>may suspend accounts</b> that sign in this way.
     <b>Fox and Tygem connections aren't encrypted</b> (their apps connect the same way): use a password you don't use anywhere else.
-    Turn one on only if you accept that for your account. Turning one off takes effect after ConnorGo restarts.</div>
-    ${Object.entries(ex).map(([k,v])=>`<div class="row" style="margin-top:8px"><div class="grow"><b>${esc(v.label)}</b> <span class="sub">${v.on?"on":"off"}</span></div>
-      <button class="sw${v.on?" on":""}" data-exp="${k}" role="switch" aria-checked="${!!v.on}" aria-label="${esc(v.label)} (experimental)"></button></div>`).join("")}</div>`;
+    They stay hidden unless you choose Play or Watch.</div>${exp.map(row).join("")}</div>`:""}</div>`;
 }
-async function loadPhone(){
-  const el=$("#phone"); if(!el) return;
-  let d; try{ d=await (await fetch("/api/phone",{cache:"no-store"})).json(); }catch(e){ el.innerHTML=`<div class="sub">Couldn't check Tailscale.</div>`; return; }
-  if($("#phone")!==el) return;                 // Me was redrawn meanwhile: that card isn't this one
-  const steps=`<div class="sub" style="margin-top:6px">To use ConnorGo on your phone away from home: install <a href="https://tailscale.com/download" target="_blank" rel="noopener" style="color:var(--accent)">Tailscale</a> on this computer and on the phone, and sign in to both with the same account (Google works). Nothing is opened to the internet.</div>`;
-  if(d.already){ const u=location.origin; el.innerHTML=`<b>Phone access already works</b><div class="sub" style="margin-top:4px">You opened ConnorGo at this address, so your other devices can use it too:</div>
-      <div style="margin:6px 0;font-weight:600;word-break:break-all">${esc(u)}</div><div class="qr"><img alt="QR code: scan it with the phone's camera" src="/api/qr?u=${encodeURIComponent(u)}"><div class="sub">Or scan this with the phone's camera.</div></div><div class="actions"><button class="b" id="pcopy">Copy link</button></div>`;
-    el.querySelector("#pcopy").onclick=()=>{ navigator.clipboard?.writeText(u).then(()=>toast("Link copied ✓","ok"),()=>toast("Copy it from the screen","bad")); }; return; }
-  if(!d.installed){ el.innerHTML=`<b>Use ConnorGo away from home</b>`+steps; return; }
-  if(!d.running){ el.innerHTML=`<b>Tailscale is installed but not connected</b><div class="sub">Open Tailscale on this computer and sign in.</div>`+steps; return; }
-  if(d.serving && d.url){ el.innerHTML=`<b>Phone access is on</b><div class="sub" style="margin-top:4px">On your phone (with Tailscale on), open:</div>
-      <div style="margin:6px 0;font-weight:600;word-break:break-all">${esc(d.url)}</div><div class="qr"><img alt="QR code: scan it with the phone's camera" src="/api/qr?u=${encodeURIComponent(d.url)}"><div class="sub">Or scan this with the phone's camera.</div></div><div class="actions"><button class="b" id="pcopy">Copy link</button></div>`;
-    el.querySelector("#pcopy").onclick=()=>{ navigator.clipboard?.writeText(d.url).then(()=>toast("Link copied ✓","ok"),()=>toast("Copy it from the screen","bad")); }; return; }
-  el.innerHTML=`<b>Turn on phone access</b><div class="sub" style="margin-top:4px">Tailscale is connected as <b>${esc(d.dns_name||"this computer")}</b>. This shares ConnorGo with your own Tailscale devices only (it runs <code>${esc(d.command)}</code>).</div>
-    <div class="actions"><button class="b pri" id="pserve">Turn on phone access</button></div>`;
-  el.querySelector("#pserve").onclick=async(e)=>{ const b=e.target; b.disabled=true; b.textContent="Sending…"; toast("Turning on phone access…","wait",0);
-    try{ const r=await (await fetch("/api/phone/serve",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
-      if(!r.ok) throw new Error(r.error); toast("Phone access is on ✓","ok"); loadPhone(); }
-    catch(x){ toast("Couldn't turn it on: "+x.message,"bad",9000); b.disabled=false; b.textContent="Turn on phone access"; } };
+function bindServers(){
+  document.querySelectorAll("[data-smode]").forEach(b=>b.onclick=async()=>{
+    const k=b.dataset.smode, md=b.dataset.m, c=CAT.get(k); if(!c||c.mode===md||b.disabled) return;
+    const l=c.label;
+    if(c.experimental && c.mode==="hidden" && !confirm(`Turn on ${l}? ConnorGo connects to ${l} the unofficial way. It can break without notice, and ${l} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${l}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
+    const btns=document.querySelectorAll(`[data-smode="${k}"]`); btns.forEach(x=>x.disabled=true);
+    S.srvBusy=true; toast(`${l}: ${md==="hidden"?"hiding":"switching to "+MODE_LABEL[md]}…`,"wait",0);
+    try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({server_modes:{[k]:md}})})).json();
+      if(!r.ok) throw new Error(r.error||"failed");
+      c.mode=md;
+      toast(md==="hidden"?((r.restart_needed||[]).includes(k)?`${l} is hidden ✓ Restart ConnorGo to disconnect it`:`${l} is hidden and disconnected ✓`):md==="watch"?`${l}: watching as a guest ✓`:`${l}: signing in to play ✓`,"ok",5000); }
+    catch(x){ toast(`${l} not changed: `+x.message,"bad",8000); }
+    S.srvBusy=false; if(S.tab==="profile"&&!S.game) renderProfile();
+  });
+}
+function copyCard(){
+  const app=!!window.CONNORGO_APP;
+  return `<div class="card" id="copycard">${app?"":`<b>Copy to another device</b>
+    <div class="sub" style="margin-top:4px">Puts your saved logins and settings on your phone or another computer: show a code here, then scan it in the ConnorGo app (Me → Receive from another device). It works once, for 5 minutes, and only on your home network.</div>
+    <div id="cpout"></div><div class="actions"><button class="b pri" id="cpstart">Show copy code</button></div>`}
+    <div style="${app?"":"margin-top:14px;border-top:1px solid var(--line);padding-top:12px"}"><b>Receive from another device</b>
+    <div class="sub" style="margin-top:4px">On the device that has your logins, open ConnorGo → Me → Copy to another device. ${app?"Then scan its code here.":"Then paste its code here."} Logins you've saved here for the same servers are replaced.</div>
+    <label class="f" style="margin-top:6px">Copy code<input id="cpcode" autocomplete="off" spellcheck="false" placeholder="https://…/api/copy/…#k=…"></label>
+    <div class="actions">${app?`<button class="b pri" id="cpscan">Scan code</button>`:""}<button class="b${app?"":" pri"}" id="cprecv">Receive</button></div><div class="sub" id="cpres"></div></div></div>`;
+}
+function bindCopy(){
+  const st=$("#cpstart"), rv=$("#cprecv"), sc=$("#cpscan");
+  if(st) st.onclick=async()=>{ st.disabled=true; st.textContent="Making the code…"; toast("Making a copy code…","wait",0);
+    try{ const r=await (await fetch("/api/copy/start",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
+      if(!r.ok) throw new Error(r.error||"failed");
+      const what=(r.servers.length?r.servers.map(s=>s.toUpperCase()).join(", "):"no logins")+(r.ogs_oauth?" + OGS sign-in":"");
+      $("#cpout").innerHTML=`<div class="qr"><div style="width:180px;height:180px;flex:none;background:#fff;border-radius:8px;overflow:hidden">${r.svg.replace("<svg",'<svg width="180" height="180"')}</div>
+        <div class="sub">Scan it in the ConnorGo app. Contains: ${esc(what)} and settings. <b>Only scan it with your own device.</b><br><span id="cptime"></span></div></div>
+        <div class="actions"><button class="b" id="cpcopy">Copy code as text</button></div>`;
+      $("#cpcopy").onclick=()=>navigator.clipboard?.writeText(r.code).then(()=>toast("Code copied ✓","ok"),()=>toast("Couldn't copy it","bad"));
+      const end=Date.now()+r.expires_in*1000; clearInterval(S.cpT);
+      S.cpT=setInterval(()=>{ const t=$("#cptime"); if(!t){ clearInterval(S.cpT); return; } const left=Math.max(0,Math.round((end-Date.now())/1000));
+        t.textContent=left?`Expires in ${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}`:"Expired: make a new one if it wasn't scanned";
+        if(!left){ clearInterval(S.cpT); const q=$("#cpout .qr div"); if(q) q.style.opacity=".15"; } },1000);
+      toast("Copy code ready ✓","ok"); st.textContent="Make a new code"; }
+    catch(x){ toast("Couldn't make a code: "+x.message,"bad",8000); st.textContent="Show copy code"; }
+    st.disabled=false; };
+  const receive=async(code)=>{ code=(code||"").trim(); if(!code){ toast("Paste or scan a copy code first","bad"); return; }
+    rv.disabled=true; rv.textContent="Receiving…"; toast("Receiving your logins…","wait",0); $("#cpres").textContent="";
+    try{ const r=await (await fetch("/api/copy/receive",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})})).json();
+      if(!r.ok) throw new Error(r.error||"failed");
+      $("#cpcode").value=""; toast(`Copied ✓ ${r.servers.length} login${r.servers.length===1?"":"s"}`,"ok",5000);
+      $("#cpres").textContent=`Copied: ${r.servers.map(s=>s.toUpperCase()).join(", ")||"no logins"}${r.ogs_oauth?" + OGS sign-in":""}${r.settings?" and settings":""}. Signing in now.`; }
+    catch(x){ toast("Not copied: "+x.message,"bad",9000); $("#cpres").textContent="Not copied: "+x.message; }
+    rv.disabled=false; rv.textContent="Receive"; };
+  if(rv) rv.onclick=()=>receive($("#cpcode").value);
+  if(sc) sc.onclick=async()=>{ try{ const c=await window.ConnorGoScan(); if(c){ $("#cpcode").value=c; receive(c); } }
+    catch(x){ toast("Couldn't scan: "+x.message,"bad",7000); } };
 }
 function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   const m=$("#manage"); if(m) m.onclick=openLogins;
-  loadPhone(); bindReport(); bindUpdate();
+  document.querySelectorAll("[data-useit]").forEach(b=>b.onclick=async()=>{ const k=b.dataset.useit, l=LABEL[k]||k;
+    b.disabled=true; b.textContent="Signing in…"; toast(`Signing in to ${l} here…`,"wait",0);
+    try{ await call("take_back",{server:k}); toast(`${l}: signing in here ✓ (the other device steps aside)`,"ok",5000); }
+    catch(x){ toast(`Couldn't take ${l} back: `+x.message,"bad",7000); b.disabled=false; b.textContent="Use it here"; } });
+  bindCopy(); bindReport(); bindUpdate();
   if(S.updChecks===undefined){ S.updChecks=null; fetch("/api/settings",{cache:"no-store"}).then(r=>r.json()).then(d=>{ S.updChecks=d.update_check!==false; const a=$("#uAuto"); if(a){ a.classList.toggle("on",S.updChecks); a.setAttribute("aria-checked",S.updChecks); } }).catch(()=>{}); }
-  document.querySelectorAll("[data-exp]").forEach(b=>b.onclick=async()=>{
-    const k=b.dataset.exp, ex=S.status?.experimental||{}, on=Object.keys(ex).filter(x=>ex[x].on&&x!==k);
-    const turnOn=!ex[k]?.on;
-    if(turnOn && !confirm(`Turn on ${LABEL[k]}? ConnorGo connects to ${LABEL[k]} the unofficial way. It can break without notice, and ${LABEL[k]} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${LABEL[k]}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
-    if(turnOn) on.push(k);
-    b.disabled=true; toast((turnOn?"Turning on ":"Turning off ")+LABEL[k]+"…","wait",0);
-    try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({experimental_set:{[k]:turnOn}})})).json();
-      if(!r.ok) throw new Error(r.error||"failed");
-      toast(turnOn?LABEL[k]+" is on ✓":LABEL[k]+" is off — restart ConnorGo to disconnect it ✓","ok",6000); }
-    catch(x){ toast("Failed: "+x.message,"bad",7000); b.disabled=false; }
-  });
+  bindServers();
   const s=$("#msnd"); if(s) s.onclick=()=>{ SND.on=!SND.on; try{localStorage.setItem("cg_snd",SND.on?"1":"0")}catch(e){} sndButton(); s.classList.toggle("on",SND.on); s.setAttribute("aria-checked",SND.on); if(SND.on){ sndCtx(); play("stone"); } };
 }
 async function loadProfiles(loud){
@@ -683,22 +799,46 @@ function renderGames(){
   el.innerHTML=h; bindGamesTabs(el);
   el.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>{ const t=b.dataset.go; if(t!=="watch"){ S.playMode=t==="bots"?"bots":"people"; } if(t==="watch") S.srv="all"; showTab(t); });
   $("#refresh").onclick=async()=>{ toast("Refreshing games…","wait",0);
-    const r=await Promise.allSettled(SERVERS.filter(([k])=>srvState(k)[0]==="ok").map(([k])=>call("games",{server:k})));
+    const r=await Promise.allSettled(LOGINS.filter(([k])=>srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games[k]?.length)).map(([k])=>call("games",{server:k})));
     const bad=r.filter(x=>x.status==="rejected"); bad.length?toast("Some servers didn't answer: "+bad.map(b=>b.reason.message).join("; "),"bad",6000):toast("Games refreshed ✓","ok"); };
   el.querySelectorAll("[data-g]").forEach(c=>c.onclick=()=>openGame(c.dataset.s, c.dataset.g));
 }
 
 const SIZES=[19,13,9];
 const TIMES=[["live","Live ~10 min"],["live_fast","Live ~5 min"],["blitz","Blitz"],["correspondence","Correspondence / slow"]];
-function formHTML(prefix){
+function playCaps(k){ return S.status?.servers?.[k]?.play_caps||null; }
+function formHTML(prefix,k){
+  const c=k?playCaps(k):null;
+  const more=c?`<details class="more" id="${prefix}more"><summary>More options</summary><div class="grid2">
+    ${c.handicap?`<label class="f">Handicap<select id="${prefix}handicap">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?n+" stones":"None"}</option>`).join("")}</select></label>`:""}
+    ${c.komi?`<label class="f">Komi<input id="${prefix}komi" type="number" step="0.5" min="-100" max="100" placeholder="6.5"></label>`:""}
+    ${c.rules?`<label class="f">Rules<select id="${prefix}rules">${c.rules.map(r=>`<option value="${r}">${({japanese:"Japanese",chinese:"Chinese",aga:"AGA",new_zealand:"New Zealand"})[r]||r}</option>`).join("")}</select></label>`:""}
+    ${c.custom_time?`<label class="f">Main time (min)<input id="${prefix}main" type="number" min="0" max="600" placeholder="as Time"></label>
+      <label class="f">Byo-yomi (s × periods)<span class="row" style="gap:4px"><input id="${prefix}byo" type="number" min="0" max="600" placeholder="30" style="width:50%"><input id="${prefix}per" type="number" min="1" max="25" placeholder="5" style="width:50%"></span></label>`:""}
+    </div>
+    ${c.invite?`<label class="f" style="margin-top:8px">Invite a player (optional)<input id="${prefix}opp" placeholder="their ${esc(LABEL[k])} name" autocomplete="off" autocapitalize="off"></label>`:""}
+    ${c.private?`<label class="sub"><input type="checkbox" id="${prefix}private"> Private (not listed; private games can't be ranked)</label>`:""}
+    ${c.choose?`<label class="sub"><input type="checkbox" id="${prefix}choose"> Let me choose who plays (otherwise the first to answer starts)</label>`:""}
+    ${c.ranked_19_only?`<div class="sub">Ranked needs 19×19 and at most 6 handicap stones; otherwise the game is posted as free.</div>`:""}
+    ${c.ranked_sizes?`<div class="sub">Ranked needs ${c.ranked_sizes.map(n=>n+"×"+n).join(", ")} and isn't possible for private games; otherwise the game is free.</div>`:""}
+    </details>`:"";
   return `<div class="grid2">
     <label class="f">Board<select id="${prefix}size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
     <label class="f">Time<select id="${prefix}time">${TIMES.map(([v,l])=>`<option value="${v}">${l}</option>`).join("")}</select></label>
     <label class="f">Your colour<select id="${prefix}color"><option value="automatic">Automatic</option><option value="black">Black</option><option value="white">White</option></select></label>
-    <label class="f">Ranked<select id="${prefix}ranked"><option value="0">No</option><option value="1">Yes</option></select></label></div>`;
+    <label class="f">Ranked<select id="${prefix}ranked"><option value="0">No</option><option value="1">Yes</option></select></label></div>${more}`;
 }
 function formVals(prefix){
-  return {size:+$("#"+prefix+"size").value, time:$("#"+prefix+"time").value, color:$("#"+prefix+"color").value, ranked:$("#"+prefix+"ranked").value==="1"};
+  const v={size:+$("#"+prefix+"size").value, time:$("#"+prefix+"time").value, color:$("#"+prefix+"color").value, ranked:$("#"+prefix+"ranked").value==="1"};
+  const val=id=>{ const e=$("#"+prefix+id); return e?e.value.trim():""; }, chk=id=>{ const e=$("#"+prefix+id); return !!(e&&e.checked); };
+  if($("#"+prefix+"handicap")) v.handicap=+val("handicap");
+  if(val("komi")!=="") v.komi=+val("komi");
+  if($("#"+prefix+"rules")) v.rules=val("rules");
+  if(val("main")!==""||val("byo")!==""){ v.main_time=Math.round(+(val("main")||10)*60); v.byo_time=+(val("byo")||0); v.byo_periods=+(val("per")||5); }
+  if(val("opp")) v.opponent=val("opp");
+  if($("#"+prefix+"private")) v.private=chk("private");
+  if($("#"+prefix+"choose")) v.auto_accept=!chk("choose");
+  return v;
 }
 let playFilter={size:"all",speed:"all"};
 let igsFilter={near:false,looking:false,active:false,ranked:false};
@@ -730,21 +870,51 @@ const PULL=new Set(["igs","dgs","tygem"]);   // servers whose open-game list is 
 function renderPlay(){
   const el=$("#v-play"), k=S.srv, l=LABEL[k];
   let top="";
-  if(k==="ogs"||k==="kgs") top=`<div class="card" id="np"><b>Post an open game</b><div class="sub" style="margin-bottom:8px">Anyone on ${l} can accept it.${k==="kgs"?" Your KGS games are live: keep this page open while you wait.":""}</div>${formHTML("s_")}
-      <div class="actions"><button class="b pri" id="post">Post game</button></div></div>`;
+  if(k==="ogs"||k==="kgs") top=`<div id="invites"></div><div id="answers"></div><div class="card" id="np"><b>Post an open game</b><div class="sub" style="margin-bottom:8px">Anyone on ${l} can accept it${playCaps(k)?.invite?", or invite one player under More options":""}.${k==="kgs"?" Your KGS games are live: keep this page open while you wait.":""}</div>${formHTML("s_",k)}
+      <div class="actions"><button class="b pri" id="post">Post game</button></div></div>${playCaps(k)?.automatch?automatchHTML(k):""}`;
   else if(k==="fox") top=`<div class="card"><b>Automatch on Fox</b><div class="sub" style="margin-bottom:8px">Fox pairs you with someone near your rank (Chinese rules). The match is accepted automatically. Keep this page open while it searches — and don't have the Fox app open at the same time, or Fox will sign one of them out.</div>
       <div class="grid2"><label class="f">Board<select id="s_size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
       <label class="f">Time<select id="s_time"><option value="live">19×19: 5 min + 3×30s · 13×13: 15 min</option><option value="correspondence">19×19: 20 min + 3×60s</option><option value="blitz">1 min + 3×20s</option></select></label></div>
-      <div class="actions"><button class="b pri" id="post">Find opponent</button></div></div>`;
+      <div class="actions"><button class="b pri" id="post">Find opponent</button></div></div>
+      <div id="invites"></div><div class="card"><b>Invite a player</b><div class="sub" style="margin-bottom:8px">A friendly (unranked) game, Chinese rules. They get the invitation in Fox and have about 30 seconds to accept.</div>
+      <div class="grid2"><label class="f">Their Fox name<input id="fi_opp" autocomplete="off" autocapitalize="off"></label>
+      <label class="f">Board<select id="fi_size">${[19,13,9].map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
+      <label class="f">Main time (min)<input id="fi_main" type="number" min="0" max="120" value="5"></label>
+      <label class="f">Byo-yomi (s × periods)<span class="row" style="gap:4px"><input id="fi_byo" type="number" min="10" max="120" value="30" style="width:50%"><input id="fi_per" type="number" min="1" max="10" value="3" style="width:50%"></span></label>
+      <label class="f">Your colour<select id="fi_color"><option value="automatic">Random</option><option value="black">Black</option><option value="white">White</option></select></label>
+      <label class="f">Handicap<select id="fi_hc">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?n+" stones":"None"}</option>`).join("")}</select></label></div>
+      <div class="actions"><button class="b pri" id="finv">Send invitation</button></div></div>`;
   else if(k==="playgo") top=`<div class="card"><b>Automatch on PlayGo</b><div class="sub" style="margin-bottom:8px">PlayGo pairs you with someone near your rank. Keep this page open while it searches.</div>
       <div class="grid2"><label class="f">Board<select id="s_size">${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
       <label class="f">Time<select id="s_time"><option value="live">5 min +20s</option><option value="blitz">1 min +10s</option></select></label></div>
-      <div class="actions"><button class="b pri" id="post">Find opponent</button></div></div>`;
-  else if(k==="igs") top=`<div class="card"><b>Play on IGS</b><div class="sub" style="margin-bottom:8px">IGS has no open-game board. Either challenge someone below (players marked “looking for a game” are listed first), or tap <b>Put me up for a game</b> to show a ! by your name so others challenge you — their requests appear at the top. Choose the game settings first; they're used for challenges you send.</div>${formHTML("s_")}
+      <div class="actions"><button class="b pri" id="post">Find opponent</button></div></div>
+      <div id="invites"></div><div class="card"><b>Challenge a player</b><div class="sub" style="margin-bottom:8px">A friendly game: undo and pausing are allowed. They get the challenge in PlayGo (or ConnorGo) and can accept it any time; you can withdraw it below.</div>
+      <div class="grid2"><label class="f">Their PlayGo name<input id="fi_opp" autocomplete="off" autocapitalize="off"></label>
+      <label class="f">Board<select id="fi_size">${[19,13,9].map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
+      <label class="f">Main time (min)<input id="fi_main" type="number" min="1" max="120" value="5"></label>
+      <label class="f">Added per move (s)<input id="fi_inc" type="number" min="0" max="120" value="20"></label>
+      <label class="f">Your colour<select id="fi_color"><option value="automatic">Random</option><option value="black">Black</option><option value="white">White</option></select></label>
+      <label class="f">Handicap<select id="fi_hc">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?n+" stones":"None"}</option>`).join("")}</select></label></div>
+      <div class="actions"><button class="b pri" id="finv">Send challenge</button></div></div>`;
+  else if(k==="littlegolem") top=`<div id="invites"></div><div class="card"><b>Invite a player on Little Golem</b><div class="sub" style="margin-bottom:8px">Turn-based: each move has days, not minutes. Little Golem counts the game itself after two passes, with every stone on the board counted as alive, so capture dead stones before you pass.</div>
+      <div class="grid2"><label class="f">Their Little Golem name<input id="lg_opp" autocomplete="off" autocapitalize="off"></label>
+      <label class="f">Board<select id="lg_size">${[19,13,9].map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
+      <label class="f">Your colour<select id="lg_color"><option value="black">Black (you move first)</option><option value="white">White</option></select></label>
+      <label class="f">Message (optional)<input id="lg_msg" maxlength="200"></label></div>
+      <label class="f" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="lg_rated" style="width:auto"> Rated</label>
+      <div class="actions"><button class="b pri" id="lginv">Send invitation</button></div></div>`;
+  else if(k==="playok") top=`<div id="invites"></div><div class="card"><b>Open a table on PlayOK</b><div class="sub" style="margin-bottom:8px">PlayOK games are played at tables. ConnorGo opens one and sits you at it; the game starts when someone sits in the other seat (and presses start in PlayOK). Name a player to make the table private and invite them. AGA rules, komi 5.5; after the main time, 25 stones in each byo-yomi period. Keep this page open while you wait.</div>
+      <div class="grid2"><label class="f">Board<select id="pk_size">${[19,13,9].map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
+      <label class="f">Main time<select id="pk_main">${[1,2,3,5,7,10,15,20,30,60].map(m=>`<option value="${m}"${m===15?" selected":""}>${m} min</option>`).join("")}</select></label>
+      <label class="f">Byo-yomi (25 stones in)<select id="pk_byo">${[1,2,3,5,7,10,20].map(m=>`<option value="${m}"${m===5?" selected":""}>${m} min</option>`).join("")}</select></label>
+      <label class="f">Invite (PlayOK name, optional)<input id="pk_opp" autocomplete="off" autocapitalize="off"></label></div>
+      <label class="f" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="pk_rated" checked style="width:auto"> Rated</label>
+      <div class="actions"><button class="b pri" id="pkopen">Open table</button></div></div>`;
+  else if(k==="igs") top=`<div class="card"><b>Play on IGS</b><div class="sub" style="margin-bottom:8px">IGS has no open-game board. Either challenge someone below (players marked “looking for a game” are listed first), or tap <b>Put me up for a game</b> to show a ! by your name so others challenge you — their requests appear at the top. Choose the game settings first; they're used for challenges you send. When your ranks differ, IGS gives Black to the weaker player whatever colour you pick.</div>${formHTML("s_")}
       <div class="actions"><button class="b pri" id="post">Put me up for a game</button></div></div>`;
   else if(k==="tygem") top=`<div class="card"><b>Play people on Tygem</b><div class="sub" style="margin-bottom:8px">Pick the settings, then tap <b>Challenge</b> next to a player. Challenges from others show at the top for only a few seconds — Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.</div>${formHTML("s_")}</div>`;
   else top=`<div class="card"><b>DGS waiting room</b><div class="sub">Turn-based game offers. Tap Join to start one. (New offers can only be posted on dragongoserver.net.)</div></div>`;
-  el.innerHTML=srvNote(k,true)+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":"Open games"} on ${l}</h2>
+  el.innerHTML=srvNote(k,true)+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
       ${k==="igs"||k==="tygem"?igsFilterHTML():""}<div class="row" style="gap:8px;margin-bottom:8px${k==="igs"||k==="tygem"?";display:none":""}"><select id="fs"><option value="all">All sizes</option>${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select>
       ${k==="ogs"||k==="kgs"?`<select id="fsp"><option value="all">All speeds</option><option>live</option><option>blitz</option><option>rapid</option><option>correspondence</option></select>`:""}
       ${PULL.has(k)&&k!=="igs"?`<button class="b" id="sref">Refresh</button>`:""}</div>
@@ -752,7 +922,21 @@ function renderPlay(){
   if($("#fs")) $("#fs").value=playFilter.size;
   if($("#post")) $("#post").onclick=()=>(k==="playgo"||k==="fox")
       ? submit("Starting search","create_seek",{size:+$("#s_size").value,time:$("#s_time").value},"Searching ✓ — the game opens in My games when "+l+" finds someone").catch(()=>{})
-      : submit(k==="igs"?"Marking you as looking":"Posting game","create_seek",formVals("s_"),k==="igs"?"You're up ✓ — challenges will show at the top":"Game posted ✓ — waiting for an opponent").then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{});
+      : (()=>{ const v=formVals("s_");
+          return submit(k==="igs"?"Marking you as looking":v.opponent?"Sending invitation":"Posting game","create_seek",v,
+            k==="igs"?"You're up ✓ — challenges will show at the top":v.opponent?`Invitation sent ✓ — the game starts when ${v.opponent} accepts`:"Game posted ✓ — waiting for an opponent"); })()
+          .then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{});
+  if($("#lginv")) $("#lginv").onclick=()=>{ const opp=$("#lg_opp").value.trim(); if(!opp){ toast("Enter their Little Golem name","bad",4000); return; }
+      submit("Inviting "+opp,"create_seek",{opponent:opp,size:+$("#lg_size").value,color:$("#lg_color").value,rated:$("#lg_rated").checked,message:$("#lg_msg").value.trim()},
+        `Invitation sent ✓ — the game appears in My games once ${opp} accepts`).catch(()=>{}); };
+  if($("#pkopen")) $("#pkopen").onclick=()=>{ const opp=$("#pk_opp").value.trim();
+      submit(opp?"Opening a table and inviting "+opp:"Opening a table","create_seek",{size:+$("#pk_size").value,main_time:+$("#pk_main").value*60,byo_minutes:+$("#pk_byo").value,rated:$("#pk_rated").checked,opponent:opp||undefined},
+        opp?`Table open ✓ — ${opp} is invited; the game opens when they sit down`:"Table open ✓ — waiting for an opponent").catch(()=>{}); };
+  if($("#finv")) $("#finv").onclick=()=>{ const opp=$("#fi_opp").value.trim(); if(!opp){ toast(`Enter their ${l} name`,"bad",4000); return; }
+      const v={opponent:opp,size:+$("#fi_size").value,main_time:Math.round(+($("#fi_main").value||5)*60),color:$("#fi_color").value,handicap:+$("#fi_hc").value};
+      if($("#fi_inc")) v.increment=+($("#fi_inc").value||0); else { v.byo_time=+($("#fi_byo").value||30); v.byo_periods=+($("#fi_per").value||3); }
+      submit(k==="playgo"?"Sending challenge":"Sending invitation","create_seek",v,
+        `${k==="playgo"?"Challenge":"Invitation"} sent ✓ — the game opens in My games if ${opp} accepts`).then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{}); };
   $("#fs").onchange=e=>{playFilter.size=e.target.value; renderSeeks()};
   if($("#fsp")){ $("#fsp").value=playFilter.speed; $("#fsp").onchange=e=>{playFilter.speed=e.target.value; renderSeeks()}; }
   if($("#sref")) $("#sref").onclick=()=>pullSeeks(true);
@@ -763,7 +947,70 @@ function renderPlay(){
       el.onchange=()=>{ igsFilter[key]=chk?el.checked:el.value; save(); };
     }
   }
+  if($("#s_opp")) $("#s_opp").oninput=()=>{ $("#post").textContent=$("#s_opp").value.trim()?"Send invitation":"Post game"; };
+  if(playCaps(k)?.automatch) wireAutomatch(k);
+  renderAnswers(); renderInvites();
   if(PULL.has(k)) pullSeeks(false); else renderSeeks();
+}
+/* people who answered our open game, when we chose to pick the opponent ourselves */
+function renderAnswers(){
+  const box=$("#answers"); if(!box) return; const k=S.srv;
+  const my=S.answers?.get(k) ?? S.status?.servers?.[k]?.my_seek ?? null;
+  const list=(my&&my.answers)||[];
+  if(!list.length){ box.innerHTML=""; return; }
+  box.innerHTML=`<div class="card"><b>Who wants to play your game</b><div class="sub" style="margin-bottom:6px">Pick one to start; declining tells them no.</div>
+    ${list.map(a=>`<div class="row" style="gap:6px;margin-top:6px"><div class="grow"><b>${esc(a.name)}</b> <span class="sub">${esc(a.rank||"")}</span></div>
+      <button class="b pri" data-ans="${esc(a.name)}">Play</button><button class="b" data-dec="${esc(a.name)}">Decline</button></div>`).join("")}</div>`;
+  box.querySelectorAll("[data-ans]").forEach(b=>b.onclick=()=>{ b.disabled=true; submit("Starting the game","answer_accept",{name:b.dataset.ans},"Starting ✓ — the game opens in a moment").catch(()=>{ b.disabled=false; }); });
+  box.querySelectorAll("[data-dec]").forEach(b=>b.onclick=()=>{ b.disabled=true; submit("Declining","answer_decline",{name:b.dataset.dec},"Declined ✓").catch(()=>{ b.disabled=false; }); });
+}
+/* game invitations from other players */
+function renderInvites(){
+  const box=$("#invites"); if(!box) return; const k=S.srv;
+  const list=(S.invites||[]).filter(i=>i.server===k);
+  if(!list.length){ box.innerHTML=""; return; }
+  box.innerHTML=list.map((i,n)=>`<div class="card"><b>${esc(i.from)} invites you to play</b><div class="sub">${esc(i.text||"")}</div>
+    <div class="actions"><button class="b pri" data-inv="${n}">Accept</button><button class="b" data-ign="${n}">Ignore</button></div></div>`).join("");
+  const drop=i=>{ S.invites=S.invites.filter(x=>x!==i); renderInvites(); };
+  box.querySelectorAll("[data-inv]").forEach(b=>b.onclick=async()=>{ const i=list[+b.dataset.inv]; b.disabled=true;
+    try{ const d=await submit("Accepting the invitation","accept_seek",{challenge_id:i.challenge_id,room_id:i.room_id,direct:!!i.direct},"Game accepted ✓"); drop(i); if(d&&d.game_id) openGame(k,d.game_id); }
+    catch(e){ b.disabled=false; if(/isn't open/.test(e.message)) drop(i); } });
+  box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=()=>{ const i=list[+b.dataset.ign]; b.disabled=true;
+    submit("Declining","decline_invite",{challenge_id:i.challenge_id},"Declined ✓").catch(()=>{}).finally(()=>drop(i)); });
+}
+function automatchHTML(k){
+  const on=!!S.status?.servers?.[k]?.automatch;
+  let saved={}; try{ saved=JSON.parse(localStorage.getItem("cg_am_"+k)||"{}"); }catch(e){}
+  if(k==="ogs") return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
+    <div class="sub" style="margin-bottom:8px">OGS pairs you with someone near your rank. The game opens here when it starts; keep this page open.</div>
+    <div class="row" style="gap:10px;flex-wrap:wrap">${["9x9","13x13","19x19"].map(v=>`<label class="sub"><input type="checkbox" class="am_sz" value="${v}" ${(saved.sizes||["19x19"]).includes(v)?"checked":""}> ${v.replace("x","×")}</label>`).join("")}</div>
+    <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">${[["blitz","Blitz"],["rapid","Rapid"],["live","Live"],["correspondence","Correspondence"]].map(([v,l])=>`<label class="sub"><input type="checkbox" class="am_sp" value="${v}" ${(saved.speeds||["rapid"]).includes(v)?"checked":""}> ${l}</label>`).join("")}</div>
+    <div class="grid2" style="margin-top:6px"><label class="f">Opponent within<select id="am_rr">${[1,2,3,5,9].map(n=>`<option value="${n}"${n===(saved.rank_range??3)?" selected":""}>±${n} ranks</option>`).join("")}</select></label>
+    <label class="f">Handicap<select id="am_hc"><option value="1">Allowed</option><option value="0"${saved.handicap===false?" selected":""}>Even games only</option></select></label></div>
+    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`;
+  const rk=saved.rank||"20k";
+  return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
+    <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near the rank you give. The game opens here when it starts; keep this page open.</div>
+    <div class="grid2"><label class="f">Your rank<select id="am_rank">${[...Array(30)].map((_,i)=>(30-i)+"k").map(r=>`<option${r===rk?" selected":""}>${r}</option>`).join("")}</select></label>
+    <label class="f">Most handicap<select id="am_hc">${[0,1,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}"${n===(saved.max_handicap??3)?" selected":""}>${n}</option>`).join("")}</select></label></div>
+    <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">
+    ${[["blitz","Blitz"],["fast","Fast"],["medium","Medium"]].map(([v,l])=>`<label class="sub"><input type="checkbox" class="am_sp" value="${v}" ${(saved.speeds||["fast","medium"]).includes(v)?"checked":""}> ${l}</label>`).join("")}
+    <label class="sub"><input type="checkbox" id="am_rk" ${saved.ranked!==false?"checked":""}> Ranked OK</label>
+    <label class="sub"><input type="checkbox" id="am_fr" ${saved.free!==false?"checked":""}> Free OK</label>
+    <label class="sub"><input type="checkbox" id="am_bot" ${saved.robots?"checked":""}> Bots OK</label></div>
+    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`;
+}
+function wireAutomatch(k){
+  const b=$("#am_go"); if(!b) return;
+  b.onclick=()=>{
+    const on=!!S.status?.servers?.[k]?.automatch;
+    if(on) return submit("Stopping automatch","automatch_stop",{},"Automatch stopped ✓").catch(()=>{});
+    const sp=[...document.querySelectorAll(".am_sp:checked")].map(x=>x.value);
+    const o = k==="ogs" ? {sizes:[...document.querySelectorAll(".am_sz:checked")].map(x=>x.value),speeds:sp,rank_range:+$("#am_rr").value,handicap:$("#am_hc").value==="1"}
+      : {rank:$("#am_rank").value,max_handicap:+$("#am_hc").value,speeds:sp,ranked:$("#am_rk").checked,free:$("#am_fr").checked,robots:$("#am_bot").checked};
+    try{ localStorage.setItem("cg_am_"+k,JSON.stringify(o)); }catch(e){}
+    submit("Starting automatch","automatch_start",o,"Searching ✓ — the game opens here when "+LABEL[k]+" finds someone").catch(()=>{});
+  };
 }
 async function pullSeeks(loud){
   const k=S.srv; if(srvState(k)[0]==="off") { renderSeeks(); return; }
@@ -796,10 +1043,11 @@ function renderSeeks(){
   box.innerHTML=igsCount+ss.slice(0,pl?200:80).map(s=>{
     const can = s.can!==false && (s.mine || mr==null || s.min_rank==null || (mr>=s.min_rank-0.5 && mr<=s.max_rank+0.5));
     let btn;
-    if(s.mine) btn=`<button class="b danger" data-cancel="${esc(s.id)}">Cancel</button>`;
+    if(s.mine && s.can_cancel===false) btn=`<span class="sub">waiting</span>`;
+    else if(s.mine) btn=`<button class="b danger" data-cancel="${esc(s.id)}">${k==="playok"?"Leave table":"Cancel"}</button>`;
     else if(s.request) btn=`<button class="b pri" data-acc="${esc(s.id)}">Accept</button><button class="b" data-cancel="${esc(s.id)}">Decline</button>`;
     else if(s.player) btn=`<button class="b pri" data-acc="${esc(s.id)}">Challenge</button>`;
-    else btn=`<button class="b pri" data-acc="${esc(s.id)}" ${can?"":"disabled"}>${k==="dgs"?"Join":"Accept"}</button>`;
+    else btn=`<button class="b pri" data-acc="${esc(s.id)}" ${can?"":"disabled"}>${k==="dgs"?"Join":k==="playok"?"Sit down":"Accept"}</button>`;
     const sub = (s.player||s.id==="looking") ? `${esc(s.time)}` : s.request ? `${esc(s.size)}` : `${esc(s.size)} · ${esc(s.speed)} · ${esc(s.time)}${s.rules?" · "+esc(s.rules):""}${s.handicap>0?" · H"+s.handicap:""}${s.name?" · "+esc(s.name):""}`;
     return `<div class="card row"><div class="grow"><div><b>${esc(s.user)}</b> <span class="sub">${esc(s.rank)}</span>${s.ranked&&!s.player&&!s.request?' <span class="pill">ranked</span>':""}${s.request?(s.offer?' <span class="pill ok">game settings — accept?</span>':' <span class="pill ok">wants to play you</span>'):""}</div>
       <div class="sub">${sub}</div></div><div class="row" style="gap:6px">${btn}</div></div>`}).join("");
@@ -920,7 +1168,7 @@ function drawWatch(){
     :`${d.total}${ph?what:` ${k==="ogs"?(W.list==="live"?"live":"correspondence"):""} games`} on ${LABEL[k]}${k==="dgs"?" with a move in the last day · newest move first":k==="fox"?" · featured broadcasts first":" · strongest players first"}`;
   const cs=d.counts||{};
   $("#wsrvs").innerHTML=Object.keys(cs).length||d.errors&&Object.keys(d.errors).length?
-    "Going on now: "+SERVERS.filter(([s])=>cs[s]||(d.errors||{})[s]).map(([s,l])=>{const c=cs[s];
+    "Going on now: "+WATCHERS.filter(([s])=>cs[s]||(d.errors||{})[s]).map(([s,l])=>{const c=cs[s];
       if(!c) return `${esc(l)} <span style="color:var(--bad,#e66)">unavailable</span>`;
       let t=`<b>${esc(l)}</b> ${c.total.toLocaleString()}`;
       if(ph) t+= (W.phase!=="finished"&&!c.moves_known)?" (no move counts)":` · ${c.match}${c.fetched<c.total?` of the first ${c.fetched}`:""} match`;
@@ -1028,6 +1276,7 @@ function renderGame(){
     if(dead) s+=`<path d="M${pad+x*c-6} ${pad+y*c-6}L${pad+x*c+6} ${pad+y*c+6}M${pad+x*c+6} ${pad+y*c-6}L${pad+x*c-6} ${pad+y*c+6}" stroke="#e33" stroke-width="2"/>`;
   }
   if(st.last){const [x,y]=st.last; s+=`<circle cx="${pad+x*c}" cy="${pad+y*c}" r="${c*0.18}" fill="none" stroke="${st.b[y][x]===1?"#fff":"#000"}" stroke-width="2"/>`;}
+  if(live&&g.setup_handicap&&S.hsel&&S.hsel.gid===g.id) for(const [x,y] of S.hsel) s+=`<circle cx="${pad+x*c}" cy="${pad+y*c}" r="${c*0.47}" fill="url(#gk)" opacity=".6"/>`;
   if(S.sel&&live){const [x,y]=S.sel; const col=(g.me==="white")?"gw":"gk"; s+=`<circle cx="${pad+x*c}" cy="${pad+y*c}" r="${c*0.47}" fill="url(#${col})" opacity=".55"/><circle cx="${pad+x*c}" cy="${pad+y*c}" r="${c*0.12}" fill="var(--accent)"/>`;}
   s+=`<rect id="hit" width="${vw}" height="${vh}" fill="transparent"/></svg>`;
   $("#boardwrap").innerHTML=s;
@@ -1075,6 +1324,12 @@ function boardTap(ev,pad,c){
     if(!g._st.b[y][x]){ toast("Tap a stone to mark it dead or alive","wait"); return; }
     gsubmit("Marking "+coord(g,x,y),"mark_dead",{x,y},"Marked "+coord(g,x,y)+" ✓").catch(()=>{}); return;
   }
+  if(g.setup_handicap && g.me==="black"){
+    const hs=S.hsel=(S.hsel&&S.hsel.gid===g.id)?S.hsel:Object.assign([], {gid:g.id});
+    const i=hs.findIndex(p=>p[0]===x&&p[1]===y);
+    if(i>=0) hs.splice(i,1); else if(hs.length<g.setup_handicap) hs.push([x,y]); else { toast(`That's all ${g.setup_handicap} — tap one to take it back`,"wait"); return; }
+    renderGame(); return;
+  }
   if(!myTurn(g)){ toast(g.me?"Not your turn":"You're watching this game","wait"); return; }
   if(g._st.b[y][x]){ toast("That point is taken","wait"); return; }
   if(S.sel && S.sel[0]===x && S.sel[1]===y){ playMove(x,y); return; }
@@ -1091,19 +1346,44 @@ async function playMove(x,y){
 function renderActions(){
   const g=S.game, a=$("#gactions"), stt=$("#gstatus");
   let h="";
-  if(g.phase==="play"){
+  if(g.phase==="play" && g.setup_handicap && g.me){
+    const k=(S.hsel&&S.hsel.gid===g.id)?S.hsel.length:0;
+    if(g.me==="black"){
+      stt.innerHTML=`<b>Place your ${g.setup_handicap} handicap stones.</b> Tap the points (${k} of ${g.setup_handicap}), or use the standard points.`;
+      h+=`<button class="b pri" id="a-hplace" ${k===g.setup_handicap?"":"disabled"}>Place ${g.setup_handicap} stones</button><button class="b" id="a-hstd">Standard points</button>`;
+    } else stt.innerHTML=`Waiting for Black to place ${g.setup_handicap} handicap stones…`;
+    if(g.caps&&g.caps.cancel&&g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
+  } else if(g.phase==="play"){
     if(g.me){
-      stt.innerHTML = myTurn(g) ? `<span class="turn">Your move</span> — tap a point, then tap again (or Confirm) to play`+(S.sel?` · <b>${coord(g,S.sel[0],S.sel[1])}</b>`:"") : "Waiting for opponent…";
+      stt.innerHTML = (g.clock&&g.clock.paused&&g.undo&&g.undo.state==="asked") ? `<b>Clock stopped</b> while the undo request is open.` : (g.clock&&g.clock.paused) ? `<b>Clock paused.</b> Either player can resume it.` : myTurn(g) ? `<span class="turn">Your move</span> — tap a point, then tap again (or Confirm) to play`+(S.sel?` · <b>${coord(g,S.sel[0],S.sel[1])}</b>`:"") : "Waiting for opponent…";
+      if(g.server==="igs" && g.moves.length && g.moves[g.moves.length-1][0]<0) stt.innerHTML+=`<div class="sub">IGS starts counting after three passes in a row.</div>`;
+      if(g.server==="fox" && g.moves.length && g.moves[g.moves.length-1][0]<0) stt.innerHTML+=`<div class="sub">If you pass too, the game ends and Fox counts it.</div>`;
       h+=`<button class="b pri" id="a-conf" ${S.sel&&myTurn(g)?"":"disabled"}>Confirm${S.sel?" "+coord(g,S.sel[0],S.sel[1]):""}</button>`;
       h+=`<button class="b" id="a-pass" ${myTurn(g)?"":"disabled"}>Pass</button>`;
+      const caps=g.caps||{};
+      if(caps.undo && (caps.undo_my_turn ? myTurn(g) && g.moves.length>1 : !myTurn(g) && g.moves.length) && !(g.undo&&g.undo.state==="asked")) h+=`<button class="b" id="a-undo">Ask for undo</button>`;
+      if(caps.add_time) h+=`<button class="b" id="a-time">Give 1 min</button>`;
+      if(caps.draw && (!caps.draw_my_turn||myTurn(g)) && !(g.draw&&g.draw.state==="asked")) h+=`<button class="b" id="a-draw">Offer draw</button>`;
+      if(caps.count && !g.count) h+=`<button class="b" id="a-count">Ask to count</button>`;
+      if(caps.force_count && g.force_count) h+=`<button class="b" id="a-fc">Force count</button>`;
+      if(caps.pause && !(g.undo&&g.undo.state==="asked")){ const cl=g.clock||{}; h+= cl.paused ? `<button class="b" id="a-resume">Resume clock</button>`
+          : `<button class="b" id="a-pause" ${cl.pauses_left===0?"disabled":""}>Pause${cl.pauses_left!=null?` (${cl.pauses_left} left)`:""}</button>`; }
+      if(caps.cancel && g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
       h+=`<button class="b quiet" id="a-res" style="grid-column:1/-1">Resign…</button>`;
     } else stt.innerHTML=`Watching live · move ${g.moves.length}`+(g.clock&&g.clock.to_move?` · ${g.clock.to_move==="black"?esc(g.black.name):esc(g.white.name)} to play`:"");
+  } else if(g.phase==="stone removal" && g.server==="playok"){
+    const pc=g.pok_count;
+    stt.innerHTML=`<b>Counting.</b> Dead stones are marked ✕. `+(!g.me?"":pc==="mark"?`Your turn: tap your opponent's dead groups, then <b>Done</b>. <b>Keep playing</b> goes back to the game.`
+      :pc==="agree"?`Your opponent marked the dead groups. Agree, or say no to go back to the game.`:`Waiting for your opponent.`);
+    if(g.me && pc==="mark") h+=`<button class="b pri" id="a-acc">Done</button><button class="b" id="a-rej">Keep playing</button>`;
+    if(g.me && pc==="agree") h+=`<button class="b pri" id="a-acc">Agree</button><button class="b" id="a-rej">No — keep playing</button>`;
   } else if(g.phase==="stone removal"){
-    stt.innerHTML=`<b>Scoring.</b> Dead stones are marked ✕.`+(g.me?` Tap a stone to mark it dead or alive, then Accept.`:"");
-    if(g.me){ h+=`<button class="b pri" id="a-acc">Accept score</button>`+(g.server==="ogs"?`<button class="b" id="a-rej">Resume play</button>`:""); }
+    stt.innerHTML=`<b>Scoring.</b> Dead stones are marked ✕.`+(g.me?(g.server==="dgs"?` Tap a stone to change it: each change goes to your opponent, who accepts or changes it back. Accept when you agree.`:` Tap a stone to mark it dead or alive, then Accept.`):"");
+    if(g.me){ h+=`<button class="b pri" id="a-acc">Accept score</button>`+(g.server==="ogs"||g.server==="tygem"?`<button class="b" id="a-rej">${g.server==="tygem"?"Don't accept — keep playing":"Resume play"}</button>`:""); }
   } else if(g.phase==="finished"){
     const w=g.winner? (g.winner==="black"?g.black.name:g.white.name):null;
     stt.innerHTML=`<b>Game over.</b> ${w?esc(w)+" wins":""} ${g.outcome?("by "+esc(g.outcome)):""}`;
+    if(g.me && (g.caps||{}).rematch && !g.archived) h+=`<button class="b" id="a-rematch">Rematch</button>`;
   }
   a.innerHTML=h; a.classList.toggle("g2", g.phase==="play" && !!g.me);
   const on=(id,f)=>{const e=$("#"+id); if(e) e.onclick=f};
@@ -1112,7 +1392,103 @@ function renderActions(){
   on("a-res",()=>{ if(confirm("Resign this game?")) gsubmit("Resigning","resign",{},"Resigned ✓").catch(()=>{}); });
   on("a-acc",()=>gsubmit("Accepting score","accept_score",g.done_id!=null?{done_id:g.done_id}:{},"Score accepted ✓ — waiting for opponent").catch(()=>{}));
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
+  on("a-undo",()=>gsubmit("Asking for an undo","undo_request",{},"Undo requested ✓ — waiting for your opponent").catch(()=>{}));
+  on("a-draw",()=>{ if(confirm("Offer your opponent a draw?")) gsubmit("Offering a draw","draw_offer",{},"Draw offered ✓ — waiting for your opponent").catch(()=>{}); });
+  on("a-count",()=>{ if(confirm(g.server==="fox"?"Ask your opponent to count the game? If they agree, Fox counts the board and you both accept its count.":"Ask your opponent to count the game? If they agree, you both mark the dead stones and accept the score.")) gsubmit("Asking to count","count_request",{},"Asked ✓ — waiting for your opponent").catch(()=>{}); });
+  on("a-rematch",()=>gsubmit("Inviting to a rematch","rematch",{},"Rematch invitation sent ✓ — the game starts when they accept").catch(()=>{}));
+  on("a-hplace",()=>gsubmit("Placing the handicap stones","set_handicap",{points:[...S.hsel]},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
+  on("a-hstd",()=>gsubmit("Placing the handicap stones","set_handicap",{std:true},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
+  on("a-pause",()=>gsubmit("Pausing the clock","pause",{},"Clock paused ✓").catch(()=>{}));
+  on("a-resume",()=>gsubmit("Resuming the clock","resume",{},"Clock running again ✓").catch(()=>{}));
+  on("a-cancel",()=>{ if(confirm("Cancel this game? It ends with no result (only possible near the start).")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
+  on("a-fc",()=>{ if(confirm("Force a count? "+LABEL[g.server]+" has judged the game decided: it ends now and the board is scored automatically.")) gsubmit("Forcing a count","force_count",{},"Count forced ✓").catch(()=>{}); });
+  on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
+  renderUndo(); renderDraw(); renderCount(); renderEmotes(); renderChat();
 }
+/* emotes (PlayGo): the player's own emote wheel, one emote per cooldown; the other side's show on their name for a few seconds */
+function renderEmotes(){
+  const g=S.game, el=$("#gemote"); if(!el) return;
+  const list=g&&!g.loading&&g.me&&!g.archived?(g.emotes||[]):[];
+  if(!list.length){ el.innerHTML=g&&g.me&&g.emotes_off&&g.phase==="play"?`<span class="sub">Emotes are turned off in this game.</span>`:""; return; }
+  const key=g.server+":"+g.id, cd=S.emoteCd||(S.emoteCd={});
+  if(g.emote_wait>0) cd[key]=Math.max(cd[key]||0, Date.now()+g.emote_wait*1000);
+  const wait=Math.ceil(((cd[key]||0)-Date.now())/1000);
+  el.innerHTML=`<span class="sub">Emote:</span>`+list.map(e=>`<button class="b" data-emo="${esc(e.id)}" title="${esc(e.label)}" ${wait>0?"disabled":""}>${esc(e.icon)} ${esc(e.label)}</button>`).join("")
+    +(wait>0?`<span class="sub">${wait}s</span>`:"");
+  if(wait>0){ clearTimeout(S.emoteT); S.emoteT=setTimeout(()=>{ if(S.game&&S.game.server+":"+S.game.id===key) renderEmotes(); },1000); }
+  el.querySelectorAll("[data-emo]").forEach(b=>b.onclick=()=>{
+    cd[key]=Date.now()+10000; renderEmotes();
+    gsubmit("Sending the emote","emote",{emote:b.dataset.emo},"Emote sent ✓").catch(()=>{ cd[key]=0; renderEmotes(); });
+  });
+}
+function showEmote(m){
+  const g=S.game; if(!g||g.loading) return;
+  const under=g.me==="white"?"white":"black", el=$("#"+(m.color===under?"pbtm":"ptop")); if(!el) return;
+  el.querySelectorAll(".emo").forEach(x=>x.remove());
+  const b=document.createElement("span"); b.className="emo"; b.append(String(m.emote?.icon??"")); const sm=document.createElement("small"); sm.textContent=String(m.emote?.label??""); b.append(sm);
+  el.appendChild(b); setTimeout(()=>b.remove(),4000);
+  if(m.color!==g.me) play("stone");
+}
+/* counting where the server counts (Fox): someone asks, then both accept the server's count */
+function renderCount(){
+  const g=S.game, el=$("#gcount"); if(!el) return;
+  const c=g&&!g.loading&&g.phase==="play"&&g.me?g.count:null;
+  if(!c){ el.innerHTML=""; return; }
+  const yesno=(yes,no)=>`<div class="actions" style="margin-top:8px"><button class="b pri" id="c-yes">${yes}</button><button class="b" id="c-no">${no}</button></div>`;
+  if(c.state==="asked" && c.role===g.me) el.innerHTML=`<div class="undo-ask sub">You asked to count — waiting for your opponent.</div>`;
+  else if(c.state==="asked") el.innerHTML=`<div class="undo-ask"><b>${esc(c.by||"Your opponent")} asks to count the game.</b> ${g.server==="fox"?"If you agree, Fox counts the board.":"If you agree, you both mark the dead stones and accept the score."}${yesno("Count now","Keep playing")}</div>`;
+  else if(c.state==="counting") el.innerHTML=`<div class="undo-ask sub">Counting…</div>`;
+  else if(c.state==="result" && c.accepted) el.innerHTML=`<div class="undo-ask sub"><b>${esc(c.text||"")}</b> — you accepted; waiting for your opponent.</div>`;
+  else el.innerHTML=`<div class="undo-ask"><b>${esc(c.text||"The count is ready")}.</b> Accept it to end the game, or keep playing.${yesno("Accept count","Keep playing")}</div>`;
+  if($("#c-yes")){ $("#c-yes").onclick=()=>{ $("#c-yes").disabled=$("#c-no").disabled=true; gsubmit("Answering","count_accept",{},"Answered ✓").catch(()=>renderCount()); };
+    $("#c-no").onclick=()=>{ $("#c-yes").disabled=$("#c-no").disabled=true; gsubmit("Answering","count_decline",{},"Answered ✓ — play goes on").catch(()=>renderCount()); }; }
+}
+/* draw offer card, same shape as the undo card */
+function renderDraw(){
+  const g=S.game, el=$("#gdraw"); if(!el) return;
+  const d=g&&!g.loading&&g.phase==="play"?g.draw:null;
+  if(!d||d.state!=="asked"){ el.innerHTML=""; return; }
+  if(d.role===g.me){ el.innerHTML=`<div class="undo-ask sub">You offered a draw — waiting for your opponent.</div>`; return; }
+  el.innerHTML=`<div class="undo-ask"><b>${esc(d.by||"Your opponent")} offers a draw.</b>
+    <div class="actions" style="margin-top:8px"><button class="b pri" id="d-yes">Accept draw</button><button class="b" id="d-no">Decline</button></div></div>`;
+  $("#d-yes").onclick=()=>{ $("#d-yes").disabled=$("#d-no").disabled=true; gsubmit("Accepting the draw","draw_accept",{},"Draw accepted ✓").catch(()=>{ renderDraw(); }); };
+  $("#d-no").onclick=()=>{ $("#d-yes").disabled=$("#d-no").disabled=true; gsubmit("Declining the draw","draw_decline",{},"Draw declined ✓").catch(()=>{ renderDraw(); }); };
+}
+/* undo request card: our own request waiting, or the opponent's request to answer */
+function renderUndo(){
+  const g=S.game, el=$("#gundo"); if(!el) return;
+  const u=g&&!g.loading&&g.phase==="play"?g.undo:null;
+  if(!u||u.state!=="asked"){ el.innerHTML=""; return; }
+  if(u.role===g.me){ el.innerHTML=`<div class="undo-ask sub">You asked to undo your last move — waiting for your opponent.${(g.caps||{}).undo_cancel?` <button class="b" id="u-cancel">Withdraw</button>`:""}</div>`;
+    if($("#u-cancel")) $("#u-cancel").onclick=()=>{ $("#u-cancel").disabled=true; gsubmit("Withdrawing the undo request","undo_cancel",{},"Undo request withdrawn ✓").catch(()=>renderUndo()); };
+    return; }
+  el.innerHTML=`<div class="undo-ask"><b>${esc(u.by||"Your opponent")} asks to undo their last move.</b>
+    <div class="actions" style="margin-top:8px"><button class="b pri" id="u-yes">Allow undo</button><button class="b" id="u-no">Decline</button></div></div>`;
+  $("#u-yes").onclick=()=>{ $("#u-yes").disabled=$("#u-no").disabled=true; gsubmit("Allowing the undo","undo_accept",{},"Undo allowed ✓").catch(()=>{ renderUndo(); }); };
+  $("#u-no").onclick=()=>{ $("#u-yes").disabled=$("#u-no").disabled=true; gsubmit("Declining the undo","undo_decline",{},"Undo declined ✓").catch(()=>{ renderUndo(); }); };
+}
+/* chat under the board, where the server has game chat */
+function renderChat(){
+  const g=S.game, box=$("#gchat"); if(!box) return;
+  const on=!!(g&&!g.loading&&(g.caps||{}).chat&&!g.archived);
+  box.hidden=!on; if(!on) return;
+  const log=$("#gchatlog"), atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-8;
+  const lines=g.chat||[];
+  log.innerHTML=lines.length?lines.map(l=>`<div class="cl${l.mine?" mine":""}"><b>${esc(l.user||"")}</b> ${esc(l.text)}${l.pending?`<span class="st">${l.failed?"failed — not sent":l.queued?"goes with your next move":"sending…"}</span>`:""}</div>`).join("")
+    :`<div class="sub">${(g.caps||{}).chat_send_only?"Messages you send go to this game's chat on "+LABEL[g.server]+"; your opponent's replies show there, not here.":g.me?"No messages yet. Say hello, or gg at the end.":"No messages yet."}</div>`;
+  if(atEnd) log.scrollTop=log.scrollHeight;
+  $("#gchatin").placeholder=(g.caps||{}).chat_with_move?"Message (sent with your next move)":g.me?"Message your opponent":"Message the players and watchers";
+  $("#gchatform").hidden=!!(g.server==="dgs"&&!((g.caps||{}).chat_with_move));
+}
+$("#gchatform").onsubmit=async e=>{ e.preventDefault();
+  const g=S.game, inp=$("#gchatin"), text=inp.value.trim(); if(!g||!text) return;
+  const line={user:(S.status?.servers?.[g.server]?.user?.username)||"me",text,mine:true,pending:true,t:Date.now()};
+  (g.chat||(g.chat=[])).push(line); inp.value=""; renderChat();
+  try{ const d=await call("chat",{server:g.server,game_id:g.id,text});
+    if(d&&d.queued){ line.queued=true; renderChat(); toast("Message saved ✓ — it goes with your next move","ok"); }
+    else setTimeout(()=>{ if(line.pending&&!line.failed){ line.pending=false; renderChat(); } },8000); }   // shown once the server echoes it
+  catch(x){ line.failed=true; renderChat(); toast("Message not sent: "+x.message,"bad",7000); inp.value=inp.value||text; }
+};
 async function passMove(){
   const g=S.game;
   S.pending={x:-1,y:-1,t:setTimeout(()=>{ if(S.pending){ toast("No confirmation from "+LABEL[g.server]+" yet","bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000)};
@@ -1149,11 +1525,11 @@ function renderPlayers(){
   }
 }
 setInterval(()=>{ if(S.game && !S.game.loading && S.game.phase==="play") renderPlayers(); },1000);
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.tab==="games" && !S.game) for(const [k] of SERVERS) if(srvState(k)[0]==="ok") call("games",{server:k}).catch(()=>{}); });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.tab==="games" && !S.game) for(const [k] of LOGINS) if(srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games[k]?.length)) call("games",{server:k}).catch(()=>{}); });
 connect(); showTab("games");
 { const o=location.hash.match(/^#ogs-oauth=(\w+)/); if(o){ history.replaceState(null,"",location.pathname);
     setTimeout(()=>{ toast({ok:"Connected to OGS ✓ — signing in…",denied:"OGS sign-in was cancelled",expired:"That OGS sign-in took too long — try again",failed:"OGS didn't accept the sign-in — check the Client ID and Redirect URI"}[o[1]]||"OGS: "+o[1], o[1]==="ok"?"ok":"bad", 8000); showTab("profile"); },400); } }
-{ const h=location.hash.match(/^#(ogs|kgs|igs|dgs|playgo|fox|tygem)\/([0-9a-z-]+)$/i);
+{ const h=location.hash.match(/^#(ogs|kgs|igs|dgs|playgo|fox|tygem|playok|littlegolem)\/([0-9a-z-]+)$/i);
   if(h){ const go=(n=0)=>{ const on=S.status&&S.status.servers&&S.status.servers[h[1]];
       if(on) openGame(h[1],h[2]); else if(n<20) setTimeout(()=>go(n+1),500); };   // wait for status: Tygem only if it's on
     setTimeout(go,700); } }

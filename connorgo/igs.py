@@ -306,7 +306,7 @@ class IGS:
             await self.hub.broadcast(self.seeks_msg())
             await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"{opp} wants to play you on IGS"})
             return
-        m = re.match(r"^9 Creating match \[(\d+)\] with (\S+)", line)
+        m = re.match(r"^9 Creating match \[(\d+)\] with ([^\s.]+)", line)   # "with bob." : no full stop
         if m:
             gid = int(m.group(1))
             self.requests.pop(m.group(2), None)

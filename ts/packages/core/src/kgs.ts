@@ -1,0 +1,1142 @@
+/**
+ * KGS, using the KGS JSON protocol (https://www.gokgs.com/json/). Port of kgs.py.
+ * One long-poll GET is kept open at all times; upstream messages are POSTed. Games are SGF trees that change through
+ * sgfEvents; the main line is the path from the root to the ACTIVATED node. KGS has no guest access over JSON.
+ */
+import type { Adapter, Hub } from "./hub";
+import { HttpSession, parseJson } from "./session";
+import { toSnapshot } from "./sgf";
+import { Deferred, errText, isObj, pyInt, pyStr, pyTitle, same, Signal, sleep, withTimeout, type Json } from "./util";
+
+export const KGS_URL = "https://www.gokgs.com/json/access";
+
+/** Minimal KGS SGF tree: nodes with props, parent links and the active node. */
+export class Tree {
+  props = new Map<Json, Json[]>();
+  parent = new Map<Json, Json>();
+  root: Json = null;
+  active: Json = null;
+
+  private propsOf(nid: Json): Json[] {
+    let p = this.props.get(nid);
+    if (!p) { p = []; this.props.set(nid, p); }
+    return p;
+  }
+
+  apply(events: Json[] | null | undefined): void {
+    for (const e of events || []) {
+      const nid = e.nodeId ?? null;
+      if (this.root === null) this.root = nid;
+      const ty = e.type;
+      const p = this.propsOf(nid);
+      if (ty === "PROP_ADDED") {
+        const i = e.prop?.name === "COMMENT" ? p.findIndex((q) => q.name === "COMMENT") : -1;
+        if (i >= 0) p[i] = e.prop; else p.push(e.prop);
+      }
+      else if (ty === "PROP_GROUP_ADDED") p.push(...(e.props || []));
+      else if (ty === "PROP_REMOVED" || ty === "PROP_GROUP_REMOVED") {
+        const rm = ty === "PROP_REMOVED" ? [e.prop] : (e.props || []);
+        for (const r of rm) {
+          const i = p.findIndex((q) => q.name === r.name && same(q.loc, r.loc));
+          if (i >= 0) p.splice(i, 1);
+        }
+      } else if (ty === "PROP_CHANGED") {
+        const r = e.prop;
+        const i = p.findIndex((q) => q.name === r.name && (same(q.loc, r.loc) || !("loc" in r)));
+        if (i >= 0) p[i] = r; else p.push(r);
+      } else if (ty === "CHILD_ADDED") {
+        this.parent.set(e.childNodeId, nid);
+        this.propsOf(e.childNodeId);
+      } else if (ty === "ACTIVATED") {
+        this.active = nid;
+      }
+    }
+  }
+
+  path(): Json[] {
+    let n = this.active !== null ? this.active : this.root;
+    const out: Json[] = [];
+    const seen = new Set<Json>();
+    while (n !== null && n !== undefined && !seen.has(n)) {
+      seen.add(n);
+      out.push(n);
+      n = this.parent.has(n) ? this.parent.get(n) : null;
+    }
+    return out.reverse();
+  }
+
+  find(name: string): Json {
+    for (const nid of this.path()) for (const q of this.props.get(nid) || []) if (q.name === name) return q;
+    return null;
+  }
+}
+
+export function isBot(u: Json): boolean {
+  u = u || {};
+  return u.authLevel === "robot_ranked" || String(u.flags || "").includes("r") || String(u.name || "").toLowerCase().includes("bot");
+}
+
+const locXy = (loc: Json): [Json, Json] => (isObj(loc) ? [loc.x ?? -1, loc.y ?? -1] : [-1, -1]);
+
+export const KGS_TIMES: Record<string, Json> = {
+  blitz: { timeSystem: "byo_yomi", mainTime: 60, byoYomiTime: 10, byoYomiPeriods: 5 },
+  live: { timeSystem: "byo_yomi", mainTime: 600, byoYomiTime: 30, byoYomiPeriods: 5 },
+  live_fast: { timeSystem: "byo_yomi", mainTime: 300, byoYomiTime: 20, byoYomiPeriods: 5 },
+  correspondence: { timeSystem: "byo_yomi", mainTime: 1800, byoYomiTime: 60, byoYomiPeriods: 5 },
+};
+
+const KGS_RULES = ["japanese", "chinese", "aga", "new_zealand"];
+
+/**
+ * The proposal for a new KGS game from the page's options. Ranked needs 19x19, at most 6 handicap stones and no private
+ * flag (KGS's own rules); anything else falls back to a free game rather than being refused by the server.
+ */
+export function kgsProposal(me: string, m: Json): Json {
+  const size = Math.max(2, Math.min(38, pyInt(m.size, 19)));
+  const handicap = Math.max(0, Math.min(9, pyInt(m.handicap, 0)));
+  const priv = Boolean(m.private);
+  let komi = Number(m.komi ?? (handicap > 0 ? 0.5 : 6.5));
+  if (!Number.isFinite(komi)) komi = 6.5;
+  komi = Math.max(-100, Math.min(100, Math.round(komi * 2) / 2));
+  const rulesName = KGS_RULES.includes(m.rules) ? m.rules : "japanese";
+  let time = KGS_TIMES[m.time ?? "live"] || KGS_TIMES.live;
+  if (m.main_time !== undefined || m.byo_time !== undefined) {
+    const main = Math.max(0, Math.min(2147483, pyInt(m.main_time, 600)));
+    const byo = Math.max(0, Math.min(2147483, pyInt(m.byo_time, 30)));
+    const periods = Math.max(1, Math.min(255, pyInt(m.byo_periods, 5)));
+    time = byo > 0 ? { timeSystem: "byo_yomi", mainTime: main, byoYomiTime: byo, byoYomiPeriods: periods }
+                   : main > 0 ? { timeSystem: "absolute", mainTime: main } : { timeSystem: "none" };
+  }
+  const ranked = Boolean(m.ranked) && size === 19 && handicap <= 6 && !priv;
+  const color = handicap > 0 ? (m.color === "white" ? "white" : m.color === "black" ? "black" : "automatic") : (m.color ?? "automatic");
+  const meRole = color === "black" ? "black" : "white";
+  const other: Json = { role: meRole === "black" ? "white" : "black" };
+  const opp = String(m.opponent ?? "").trim();
+  if (opp) other.name = opp;
+  const rules: Json = { rules: rulesName, size, komi, ...time };
+  if (handicap > 0) rules.handicap = handicap;
+  const prop: Json = { gameType: ranked ? "ranked" : "free", nigiri: color === "automatic" && handicap === 0, rules,
+                       players: [{ role: meRole, name: me }, other] };
+  if (priv) prop.private = true;
+  return prop;
+}
+
+/** Downstream proposals carry 'user' objects; upstream ones need 'name'. */
+export function upstream(prop: Json): Json {
+  const p = structuredClone(prop);
+  for (const pl of p.players || []) {
+    const u = pl.user;
+    delete pl.user;
+    if (u && !pl.name) pl.name = u.name ?? null;
+  }
+  return p;
+}
+
+export function kgsRankVal(r: Json): number {
+  if (!r || typeof r !== "string") return -50;
+  let s = r;
+  while (s.endsWith("?")) s = s.slice(0, -1);
+  while (s && "kdp".includes(s[s.length - 1])) s = s.slice(0, -1);
+  let n: number;
+  try { n = pyInt(s); } catch { return -50; }
+  if (r.includes("p")) return 20 + n;
+  if (r.includes("d")) return n;
+  return -n;
+}
+
+export function kgsTime(r: Json): string {
+  const ts = r.timeSystem;
+  const d = (s: Json) => { const n = Math.trunc(Number(s) || 0); return n >= 60 && n % 60 === 0 ? `${n / 60}m` : `${n}s`; };
+  if (ts === "byo_yomi") return `${d(r.mainTime)} + ${pyStr(r.byoYomiPeriods)}x${d(r.byoYomiTime)}`;
+  if (ts === "canadian") return `${d(r.mainTime)} + ${pyStr(r.byoYomiStones)}/${d(r.byoYomiTime)}`;
+  if (ts === "absolute") return d(r.mainTime);
+  return ts === "none" ? "no clock" : (ts || "");
+}
+
+export function kgsSpeed(r: Json): string {
+  const total = (r.mainTime || 0) + (r.byoYomiTime || 0) * 10;
+  if (r.timeSystem === "none") return "untimed";
+  return total < 400 ? "blitz" : "live";
+}
+
+/** Python's f"{x:g}" for the scores KGS sends. */
+const fmtG = (x: number) => (Number.isInteger(x) ? String(x) : String(Number(x.toPrecision(6))));
+
+interface KgsChatLine { user: string; text: string; t: number; mine: boolean }
+interface KgsGame {
+  tree: Tree; summary: Json; state: Json; score?: Json; chat?: KgsChatLine[]; undo?: Json | null;
+  /** the COMMENT text already read, per sgf node */
+  seenComments?: Map<Json, string>;
+}
+
+/** What a KGS game lets a player do in ConnorGo (the page shows only these controls). */
+export const KGS_CAPS = { undo: true, chat: true, add_time: true, rematch: true };
+
+export class KGS implements Adapter {
+  readonly name = "kgs";
+  readonly label = "KGS";
+  session: HttpSession | null = null;
+  connected = false;
+  user: Json = null;
+  error: string | null = null;
+  games = new Map<number, KgsGame>();      // channelId -> game
+  watching = new Set<number>();
+  actives = new Map<number, Json>();       // channelId -> game channel (global ACTIVES list)
+  rejoining = new Set<number>();           // our games we asked to join again after signing in
+  challenges = new Map<number, Json>();    // channelId -> challenge channel (global CHALLENGES list)
+  listChannels = new Map<number, string>();
+  rooms = new Map<number, Json>();
+  roomId: number | null = null;
+  myChallenge: number | null = null;
+  /** answer our open game ourselves (false) or start with whoever answers first (true) */
+  autoAccept = true;
+  /** people who answered our open game and are waiting for us, when autoAccept is off */
+  answers = new Map<string, Json>();
+  /** the one player invited to our open game (private challenge), if any */
+  invitee: string | null = null;
+  /** challenges listed in rooms we're in (private invitations show up only there) */
+  roomChallenges = new Map<number, Json>();
+  /** private conversation channel per user name */
+  convos = new Map<string, number>();
+  private convoKey = 1000;
+  /** automatch is on with these preferences */
+  automatch: Json | null = null;
+  pendingAccept = new Map<number, Deferred<Json>>();
+  waiters = new Map<string, Deferred<Json>[]>();
+  archive = new Map<string, Json>();
+  overview: Json[] = [];
+  private kick = new Signal();
+  private displaced = false;
+  private loginFailed = false;
+  private createKey = 0;
+  private stopped = false;
+  private loginChanged = false;
+  /** Stepped aside: the account signed in on another device. */
+  elsewhere = false;
+
+  constructor(private hub: Hub) {}
+
+  status(): Json {
+    const st: Json = { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
+    if (this.elsewhere) st.elsewhere = true;
+    if (this.user) {
+      // what the page can offer for starting games here
+      st.play_caps = { handicap: true, komi: true, rules: KGS_RULES, private: true, invite: true, choose: true,
+                       custom_time: true, automatch: true, rematch: true, ranked_19_only: true };
+      st.automatch = Boolean(this.automatch);
+      st.my_seek = this.myChallenge ? { challenge_id: this.myChallenge, invitee: this.invitee, choose: !this.autoAccept,
+                                        answers: [...this.answers.values()].map((x) => ({ name: x.name, rank: x.rank })) } : null;
+    }
+    return st;
+  }
+
+  async takeBack() { this.elsewhere = false; await this.relogin(); }
+
+  async relogin() {
+    this.loginChanged = true;          // reconnect straight away when this session ends (the Python one waited 5 s)
+    this.kick.set();
+    if (this.connected && this.session) {
+      try { await this.post({ type: "LOGOUT" }); } catch { /* it's going anyway */ }
+    }
+  }
+
+  async start() { this.stopped = false; void this.run(); }
+
+  async stop() {
+    this.stopped = true;
+    this.kick.set();
+    if (this.connected && this.session) await this.post({ type: "LOGOUT" }).catch(() => {});
+  }
+
+  private wait(type: string): Deferred<Json> {
+    const d = new Deferred<Json>();
+    if (!this.waiters.has(type)) this.waiters.set(type, []);
+    this.waiters.get(type)!.push(d);
+    return d;
+  }
+
+  private unwait(type: string, d: Deferred<Json>) {
+    const l = this.waiters.get(type);
+    if (l && l.includes(d)) l.splice(l.indexOf(d), 1);
+  }
+
+  async history(): Promise<Json[]> {
+    if (!this.user) return [];
+    const types = ["ARCHIVE_JOIN", "ARCHIVE_NONEXISTANT", "ARCHIVE_JOIN_FAILED"];
+    const futs = types.map((t) => [t, this.wait(t)] as const);
+    let m: Json;
+    try {
+      await this.post({ type: "JOIN_ARCHIVE_REQUEST", name: this.user.username });
+      m = await withTimeout(Promise.race(futs.map(([, f]) => f.promise)), 15000, "KGS didn't send the game archive");
+    } finally {
+      for (const [t, f] of futs) this.unwait(t, f);
+    }
+    if (m.type !== "ARCHIVE_JOIN") return [];
+    if (m.channelId !== undefined && m.channelId !== null)
+      void this.post({ type: "UNJOIN_REQUEST", channelId: m.channelId }).catch(() => {});
+    const meName = String(this.user.username).toLowerCase();
+    const out: Json[] = [];
+    for (const g of m.games || []) {
+      if (g.inPlay) continue;
+      const pl = g.players || {};
+      const w = pl.white || {}, b = pl.black || {};
+      if (!w.name || !b.name) continue;                 // reviews, demos, rengo
+      const me = String(w.name).toLowerCase() === meName ? "white" : String(b.name).toLowerCase() === meName ? "black" : null;
+      if (!me) continue;
+      const opp = me === "white" ? b : w;
+      const score = g.score;
+      let winner: string | null = null, outcome = "";
+      if (typeof score === "number") {
+        winner = score > 0 ? "black" : score < 0 ? "white" : null;
+        outcome = score ? `${fmtG(Math.abs(score))} points` : "Jigo";
+      } else if (typeof score === "string") {
+        const s = score.toUpperCase();
+        winner = s.startsWith("B+") ? "black" : s.startsWith("W+") ? "white" : null;
+        outcome = ({ RESIGN: "Resignation", TIME: "Time", FORFEIT: "Forfeit" } as Json)[s.slice(2)] ?? pyTitle(s);
+      }
+      const ts = g.timestamp || "";
+      const hid = `${ts}|${w.name}|${b.name}`;
+      this.archive.set(hid, g);
+      out.push({ server: this.name, id: hid, ended: String(ts).slice(0, 19).replace("T", " "), t: null, color: me,
+                 opponent: opp.name ?? null, opponent_rank: opp.rank ?? "",
+                 result: winner === me ? "won" : winner ? "lost" : "", outcome,
+                 size: `${g.size ?? 19}x${g.size ?? 19}`, moves: null,
+                 ranked: g.gameType === "ranked", speed: "", name: g.gameType ?? null, utc: true });
+    }
+    out.sort((a, b) => (a.ended < b.ended ? 1 : a.ended > b.ended ? -1 : 0));
+    return out;
+  }
+
+  async profile(): Promise<Json> {
+    const r = (this.user || {}).rank;
+    return { rank: r && r !== "?" ? r : "unranked (KGS shows ?)",
+             url: `https://www.gokgs.com/gameArchives.jsp?user=${this.user.username}` };
+  }
+
+  async historyGame(gid: Json): Promise<Json> {
+    const id = String(gid);
+    if (!id.includes("|")) return null;     // a live channel id from the game log, not an archive entry
+    const [ts, w, ...rest] = id.split("|");
+    const b = rest.join("|");
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(ts);
+    if (!m) throw new Error(`time data '${ts.slice(0, 19)}' does not match format '%Y-%m-%dT%H:%M:%S'`);
+    const base = `https://files.gokgs.com/games/${+m[1]}/${+m[2]}/${+m[3]}/${w}-${b}`;
+    let rev = 0;
+    try { rev = pyInt((this.archive.get(id) || {}).revision || 0); } catch { rev = 0; }
+    const me = (this.user || {}).username;
+    const s = this.session ?? new HttpSession(this.hub.platform.http);
+    if (rev > 1) {                          // KGS numbers repeat games -2, -3...: open this one, not the first
+      const r = await s.get(`${base}-${rev}.sgf`);
+      if (r.status === 200) return toSnapshot(r.text, this.name, gid, me, `${base}-${rev}.sgf`);
+    }
+    for (const suffix of ["", "-2", "-3", "-4", "-5"]) {
+      const r = await s.get(base + suffix + ".sgf");
+      if (r.status !== 200) break;
+      return toSnapshot(r.text, this.name, gid, me, base + suffix + ".sgf");
+    }
+    throw new Error("KGS archive file not found");
+  }
+
+  async post(msg: Json): Promise<void> {
+    if (isObj(msg) && msg.channelId !== undefined && msg.channelId !== null)
+      this.hub.gamelog.raw(this.name, msg.channelId, "out", { msg });
+    const s = this.session;
+    if (!s) throw new Error("KGS is not connected");
+    for (const attempt of [1, 2, 3]) {
+      let r;
+      try {
+        r = await s.request("POST", KGS_URL, { body: JSON.stringify(msg), headers: { "Content-Type": "application/json;charset=UTF-8" } });
+      } catch (e) {
+        // a kept-alive connection KGS had already closed: try again on a fresh one
+        this.hub.platform.log.info(`KGS post ${msg.type} attempt ${attempt}: ${errText(e)}`);
+        if (attempt === 3) throw e;
+        await sleep(300);
+        continue;
+      }
+      if (r.status !== 200) {
+        const a = r.text.indexOf("Message</b> ");
+        const b = a >= 0 ? r.text.indexOf("</p>", a) : -1;
+        throw new Error(`KGS said ${r.status}: ${a >= 0 && b >= 0 ? r.text.slice(a + 12, b) : r.text.slice(0, 200)}`);
+      }
+      return;
+    }
+  }
+
+  async run() {
+    let backoff = 5;
+    while (!this.stopped) {
+      const cred = await this.hub.loginFor(this.name);
+      if (!cred) {
+        this.error = "no KGS login saved yet";
+        this.connected = false;
+        this.kick.clear();
+        await this.kick.wait(30000);
+        continue;
+      }
+      let waker: ReturnType<typeof setInterval> | null = null;
+      this.loginChanged = false;
+      try {
+        this.session = new HttpSession(this.hub.platform.http);
+        this.games.clear(); this.actives.clear(); this.challenges.clear(); this.rejoining.clear();
+        this.roomId = null; this.myChallenge = null; this.answers.clear(); this.automatch = null; this.invitee = null;
+        this.roomChallenges.clear(); this.convos.clear();      // room membership and challenges end with a session
+        await this.post({ type: "LOGIN", name: cred[0], password: cred[1], locale: "en_US" });
+        waker = setInterval(() => { if (this.connected) this.post({ type: "WAKE_UP" }).catch(() => {}); }, 240000);
+        while (!this.stopped) {
+          const r = await this.session.request("GET", KGS_URL, { timeoutMs: 90000 });
+          if (r.status !== 200) break;
+          const d = r.text.trim() ? parseJson(r.text) : {};
+          if (!isObj(d)) throw new Error("KGS sent something unexpected");
+          let stop = false;
+          for (const m of d.messages || []) {
+            try {
+              if ((await this.onMessage(m)) === "logout") stop = true;
+            } catch (e) { this.hub.platform.log.error(`KGS message ${m?.type}`, e); }
+          }
+          if (stop) break;
+        }
+      } catch (e) {
+        this.hub.platform.log.warn(`KGS connection: ${errText(e)}`);
+        this.error = `connection: ${errText(e)}`.slice(0, 200);
+      } finally {
+        if (waker) clearInterval(waker);
+      }
+      const was = this.connected;
+      this.connected = false;
+      this.user = null;
+      if (was) await this.hub.broadcast(this.hub.status());
+      if (this.stopped) break;
+      if (this.loginChanged) { this.loginChanged = false; this.displaced = false; continue; }
+      if (this.displaced) {
+        // another device took the account: wait until this one is used again (take_back) or the login is saved
+        this.displaced = false;
+        this.elsewhere = true;
+        await this.hub.broadcast(this.hub.status());
+        this.kick.clear();
+        while (!this.stopped && !(await this.kickedWithin(3600000))) { /* keep waiting */ }
+        this.elsewhere = false;
+        continue;
+      }
+      if (this.loginFailed) {
+        // don't hammer KGS with a bad password; wait for the login file to change
+        this.loginFailed = false;
+        const was = await this.hub.loginFor(this.name);
+        for (let i = 0; i < 120 && !this.stopped; i++) {
+          this.kick.clear();
+          await this.kick.wait(10000);
+          if (!same(await this.hub.loginFor(this.name), was)) break;
+        }
+        continue;
+      }
+      this.kick.clear();
+      if (await this.kickedWithin(backoff * 1000)) backoff = 5;
+      else backoff = Math.min(backoff * 2, 300);
+    }
+  }
+
+  private kickedWithin(ms: number): Promise<boolean> {
+    return this.kick.wait(ms);
+  }
+
+  // ---------- incoming ----------
+  async onMessage(m: Json): Promise<string | void> {
+    const ty: string = m.type || "";
+    const cid = m.channelId ?? null;
+    if (cid !== null && this.hub.gamelog.isMine(this.name, cid)) this.hub.gamelog.raw(this.name, cid, "in", { msg: m });
+    const ws = this.waiters.get(ty);
+    if (ws) { this.waiters.delete(ty); for (const f of ws) f.resolve(m); }
+    if (this.pendingAccept.has(cid) || ty.startsWith("CHALLENGE") || ["GAME_NOTIFY", "JOIN_COMPLETE", "PRIVATE_KEEP_OUT"].includes(ty))
+      this.hub.platform.log.info(`KGS ${ty} ${JSON.stringify(m).slice(0, 700)}`);
+    if (ty === "LOGIN_SUCCESS") {
+      const you = m.you || {};
+      this.user = { id: you.name ?? null, username: you.name ?? null, rank: you.rank ?? null };
+      this.connected = true; this.error = null;
+      const rooms = (m.rooms || []).filter((r: Json) => r.category === "MAIN").map((r: Json) => r.channelId);
+      if (rooms.length) await this.post({ type: "ROOM_NAMES_REQUEST", rooms });
+      await this.post({ type: "GLOBAL_LIST_JOIN_REQUEST", list: "ACTIVES" });
+      await this.post({ type: "GLOBAL_LIST_JOIN_REQUEST", list: "CHALLENGES" });
+      await this.hub.broadcast(this.hub.status());
+    } else if (ty === "LOGIN_FAILED_NO_SUCH_USER" || ty === "LOGIN_FAILED_BAD_PASSWORD") {
+      this.error = "KGS login failed: " + (ty.includes("USER") ? "no such user" : "wrong password");
+      this.user = null;
+      this.loginFailed = true;
+      await this.hub.broadcast(this.hub.status());
+      return "logout";
+    } else if (ty === "LOGOUT" || ty === "RECONNECT") {
+      if (m.text) this.error = String(m.text).slice(0, 200);
+      if (ty === "RECONNECT") {
+        // another client signed in with this account; signing in again would throw that one off
+        this.displaced = true;
+        this.error = "In use on another device (KGS allows one sign-in at a time)";
+      }
+      return "logout";
+    } else if (ty === "ROOM_NAMES") {
+      for (const r of m.rooms || []) this.rooms.set(r.channelId, r.name ?? null);
+      if (this.roomId === null) {
+        for (const [rid, nm] of this.rooms) if (nm && String(nm).toLowerCase().includes("english")) this.roomId = rid;
+        if (this.roomId === null && this.rooms.size) this.roomId = this.rooms.keys().next().value!;
+        await this.post({ type: "JOIN_REQUEST", channelId: this.roomId });
+      }
+    } else if (ty === "GLOBAL_GAMES_JOIN") {
+      const kind = m.containerType;
+      this.listChannels.set(cid, kind);
+      const target = kind === "ACTIVES" ? this.actives : kind === "CHALLENGES" ? this.challenges : null;
+      if (target) {
+        for (const g of m.games || []) target.set(g.channelId, g);
+        if (kind === "ACTIVES") await this.rejoinMine(m.games || []);
+        if (kind === "CHALLENGES") {
+          await this.hub.broadcast(this.seeksMsg());
+          await this.hub.broadcast(this.botsMsg());
+        }
+      }
+    } else if (ty === "GAME_LIST") {
+      const kind = this.listChannels.get(cid);
+      const target = kind === "ACTIVES" ? this.actives : kind === "CHALLENGES" ? this.challenges : null;
+      for (const g of m.games || []) {
+        if (target) target.set(g.channelId, g);
+        else if (g.gameType === "challenge") this.roomChallenges.set(g.channelId, g);
+        const mine = this.games.get(g.channelId);
+        if (mine) Object.assign(mine.summary, g);
+      }
+      if (kind === "ACTIVES") await this.rejoinMine(m.games || []);
+      if (kind === "CHALLENGES") await this.hub.broadcast(this.seeksMsg());
+    } else if (ty === "GAME_CONTAINER_REMOVE_GAME") {
+      const kind = this.listChannels.get(cid);
+      const gid = m.gameId;
+      if (kind === "ACTIVES") this.actives.delete(gid);
+      else if (kind === "CHALLENGES" && this.challenges.delete(gid)) await this.hub.broadcast(this.seeksMsg());
+      else this.roomChallenges.delete(gid);
+    } else if (ty === "GAME_JOIN") {
+      let g = this.games.get(cid);
+      if (!g) { g = { tree: new Tree(), summary: {}, state: {} }; this.games.set(cid, g); }
+      g.tree = new Tree();
+      g.tree.apply(m.sgfEvents);
+      g.seenComments = new Map();
+      g.chat = [];
+      for (const line of this.commentLines(g, m.sgfEvents)) g.chat.push(line);
+      if (g.chat.length > 200) g.chat.splice(0, g.chat.length - 200);
+      const gs = m.gameSummary || {};
+      Object.assign(g.summary, { players: gs.players || {}, gameType: gs.gameType ?? null });
+      if (this.actives.has(cid)) Object.assign(g.summary, this.actives.get(cid));
+      this.updateState(g, m);
+      await this.gameChanged(cid);
+      this.refreshOverview();
+    } else if (ty === "GAME_UNDO_REQUEST" && this.games.has(cid)) {
+      // the opponent asks to take back their last move; we answer with undo_accept or just don't (KGS has no "no")
+      const g = this.games.get(cid)!;
+      const role = m.role === "black" || m.role === "white" ? m.role : this.oppRole(g);   // KGS says whose undo it is
+      const by = (m.user || {}).name ?? ((g.summary.players || {})[role ?? ""] || {}).name ?? null;
+      g.undo = { by, role, state: "asked" };
+      await this.hub.broadcast({ ev: "undo", server: this.name, game_id: cid, undo: g.undo });
+    } else if ((ty === "CHAT" || ty === "ANNOUNCE" || ty === "ANNOUNCE_TO_PLAYERS" || ty === "MODERATED_CHAT") && this.games.has(cid)) {
+      const g = this.games.get(cid)!;
+      const user = (m.user || {}).name ?? "";
+      const line = { user, text: String(m.text ?? ""), t: Date.now(), mine: user === this.user?.username };
+      (g.chat ||= []).push(line);
+      if (g.chat.length > 200) g.chat.splice(0, g.chat.length - 200);
+      await this.hub.broadcast({ ev: "chat", server: this.name, game_id: cid, line });
+    } else if (ty === "GAME_UPDATE" && this.games.has(cid)) {
+      const g0 = this.games.get(cid)!;
+      const before = this.moves(cid);
+      g0.tree.apply(m.sgfEvents);
+      const mv = this.moves(cid);
+      // players' chat arrives as the COMMENT on the current move, not as CHAT
+      for (const line of this.commentLines(g0, m.sgfEvents)) {
+        (g0.chat ||= []).push(line);
+        if (g0.chat.length > 200) g0.chat.splice(0, g0.chat.length - 200);
+        await this.hub.broadcast({ ev: "chat", server: this.name, game_id: cid, line });
+      }
+      // a move (or a take-back) answers any open undo request; a chat line doesn't
+      if (g0.undo && !same(mv, before)) { g0.undo = null; await this.hub.broadcast({ ev: "undo", server: this.name, game_id: cid, undo: null }); }
+      if (mv.length === before.length + 1 && same(mv.slice(0, -1), before)) {
+        await this.hub.broadcast({ ev: "move", server: this.name, game_id: cid, x: mv[mv.length - 1][0], y: mv[mv.length - 1][1] });
+        await this.hub.broadcast({ ev: "removed", server: this.name, game_id: cid, removed: this.dead(cid) });
+      } else {
+        await this.gameChanged(cid);
+      }
+      this.refreshOverview();
+    } else if (ty === "GAME_STATE" && this.games.has(cid)) {
+      const g = this.games.get(cid)!;
+      const oldPhase = this.phase(g);
+      this.updateState(g, m);
+      if (this.phase(g) !== oldPhase) await this.gameChanged(cid);
+      else await this.hub.broadcast({ ev: "clock", server: this.name, game_id: cid, clock: this.clock(cid) });
+      this.refreshOverview();
+    } else if (ty === "GAME_OVER" && this.games.has(cid)) {
+      const g = this.games.get(cid)!;
+      g.state.over = true;
+      g.score = m.score ?? null;
+      await this.gameChanged(cid);
+      this.refreshOverview();
+    } else if (ty === "GAME_TIME_EXPIRED") {
+      await this.post({ type: "GAME_TIME_EXPIRED", channelId: cid });
+    } else if (ty === "CHALLENGE_JOIN" || (ty === "CHANNEL_ALREADY_JOINED" && this.pendingAccept.has(cid))) {
+      // ALREADY_JOINED: answering again after being declined (we're still in the challenge), so submit again
+      if (ty === "CHALLENGE_JOIN") {
+        if (!this.challenges.has(cid)) this.challenges.set(cid, {});
+        Object.assign(this.challenges.get(cid)!, m.gameSummary || {});
+      }
+      const fut = this.pendingAccept.get(cid);
+      if (fut && !fut.done) {
+        const prop = (this.challenges.get(cid) || {}).initialProposal || (this.roomChallenges.get(cid) || {}).initialProposal
+          || m.initialProposal;
+        if (!prop) fut.reject(new Error("challenge has no proposal"));
+        else {
+          this.hub.platform.log.info(`KGS submitting ${JSON.stringify(this.fillMe(prop))}`);
+          await this.post({ type: "CHALLENGE_SUBMIT", channelId: cid, ...this.fillMe(prop) });
+        }
+      }
+    } else if (ty === "AUTOMATCH_STATUS") {
+      // the server's word on whether automatch is on (it turns itself off once it finds a game)
+      const on = Boolean(m.enabled);
+      if (on !== Boolean(this.automatch)) {
+        this.automatch = on ? (this.automatch || {}) : null;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on, prefs: this.automatch });
+      }
+    } else if (ty === "CONVO_JOIN") {
+      const who = (m.user || {}).name;
+      if (who) this.convos.set(who, cid);
+    } else if (ty === "CHAT" && [...this.convos.values()].includes(cid)) {
+      // a private message; game invitations from ConnorGo carry the challenge and room so the app can open them
+      const who = pyStr((m.user || {}).name);
+      if (who !== this.user?.username) {
+        const inv = /\(KGS challenge (\d+) in room (\d+)\)/.exec(String(m.text ?? ""));
+        if (inv) await this.hub.broadcast({ ev: "invite", server: this.name, from: who, challenge_id: Number(inv[1]),
+                                             room_id: Number(inv[2]), text: String(m.text).replace(inv[0], "").trim() });
+        else await this.hub.broadcast({ ev: "notice", server: this.name, text: `KGS message from ${who}: ${pyStr(m.text)}` });
+      }
+    } else if (ty === "CHALLENGE_CREATED" && m.callbackKey === this.createKey) {
+      this.myChallenge = (m.game || {}).channelId ?? null;
+      this.hub.platform.log.info(`KGS our challenge is channel ${this.myChallenge}`);
+    } else if (ty === "CHALLENGE_SUBMIT" && cid === this.myChallenge) {
+      // someone answered our open game: offer them the game as proposed; they answer with CHALLENGE_ACCEPT.
+      // Only the owner sends CHALLENGE_PROPOSAL; CHALLENGE_SUBMIT is the challenger's message, and KGS ignores it
+      // from the owner (open games posted from ConnorGo never started until this was fixed).
+      const who = pyStr((m.user || {}).name);
+      if (this.invitee && who !== this.invitee) {
+        await this.post({ type: "CHALLENGE_DECLINE", channelId: cid, name: who });     // not the player we invited
+      } else if (this.autoAccept || this.invitee) {
+        await this.post({ type: "CHALLENGE_PROPOSAL", channelId: cid, ...upstream(m.proposal || {}) });
+        await this.hub.broadcast({ ev: "notice", server: this.name, text: `${who} answered your KGS game — starting` });
+      } else {
+        this.answers.set(who, { name: who, rank: (m.user || {}).rank ?? "", proposal: m.proposal || {} });
+        await this.hub.broadcast(this.answersMsg());
+      }
+    } else if (ty === "CHALLENGE_CANT_PLAY_RANKED" || ty === "CHALLENGE_NOT_CREATED" || ty === "AUTOMATCH_CREATE_FAILED") {
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: `KGS refused: ${ty.toLowerCase().replace(/_/g, " ")}` });
+    } else if (ty === "CHALLENGE_PROPOSAL" && this.pendingAccept.has(cid)) {
+      // the owner offered us their final proposal: accept it
+      await this.post({ type: "CHALLENGE_ACCEPT", channelId: cid, ...upstream(m.proposal || {}) });
+    } else if (ty === "CHALLENGE_DECLINE") {
+      const fut = this.pendingAccept.get(cid);
+      this.pendingAccept.delete(cid);
+      fut?.reject(new Error("the challenge owner declined"));
+    } else if (ty === "CHALLENGE_FINAL") {
+      const gid = m.gameChannelId ?? null;
+      const fut = this.pendingAccept.get(cid);
+      this.pendingAccept.delete(cid);
+      fut?.resolve(gid);
+      if (cid === this.myChallenge) { this.myChallenge = null; this.answers.clear(); this.invitee = null; }
+      if (gid) this.watching.add(gid);
+      this.refreshOverview();
+    } else if (ty === "UNJOIN" || ty === "CLOSE") {
+      if (this.games.has(cid) && !this.watching.has(cid)) this.games.delete(cid);
+    }
+  }
+
+  updateState(g: KgsGame, m: Json) {
+    for (const k of ["actions", "clocks", "doneId", "whiteDoneSent", "blackDoneSent", "over", "adjourned", "paused", "score"])
+      if (k in m) g.state[k] = m[k];
+    if ("score" in m) g.score = m.score;
+  }
+
+  // ---------- normalising ----------
+  phase(g: KgsGame): string {
+    const st = g.state;
+    if (st.over || (g.score !== undefined && g.score !== null)) return "finished";
+    if ((st.actions || []).some((a: Json) => a.action === "SCORE")) return "stone removal";
+    return "play";
+  }
+
+  moves(cid: number): Json[][] {
+    const t = this.games.get(cid)!.tree;
+    const out: Json[][] = [];
+    for (const nid of t.path()) for (const q of t.props.get(nid) || []) if (q.name === "MOVE") out.push([...locXy(q.loc), q.color ?? null]);
+    return out;
+  }
+
+  dead(cid: number): Json[][] {
+    const t = this.games.get(cid)!.tree;
+    const path = t.path();
+    if (!path.length) return [];
+    return (t.props.get(path[path.length - 1]) || []).filter((q) => q.name === "DEAD").map((q) => [...locXy(q.loc)]);
+  }
+
+  /** Our unfinished games in KGS's active list that we haven't joined (after a restart or reconnect): join them, so
+   *  they show up in My games and their clocks and moves come in. */
+  async rejoinMine(games: Json[]) {
+    for (const g of games) {
+      const cid = g.channelId;
+      if (!cid || this.games.has(cid) || this.rejoining.has(cid) || !this.meRole(g.players)) continue;
+      this.rejoining.add(cid);
+      this.watching.add(cid);
+      this.hub.platform.log.info(`KGS rejoining our game ${cid}`);
+      await this.post({ type: "JOIN_REQUEST", channelId: cid });
+    }
+  }
+
+  /**
+   * New chat lines in these sgfEvents. KGS keeps a game's chat as the COMMENT of the move it was said on, re-sending the
+   * whole comment ("name [rank]: text\n" per line) each time it grows, so only the part not seen before is new.
+   */
+  commentLines(g: KgsGame, events: Json[] | null | undefined): KgsChatLine[] {
+    const seen = (g.seenComments ||= new Map());
+    const out: KgsChatLine[] = [];
+    for (const e of events || []) {
+      const props = e.type === "PROP_GROUP_ADDED" ? (e.props || []) : (e.type === "PROP_ADDED" || e.type === "PROP_CHANGED") ? [e.prop] : [];
+      for (const p of props) {
+        if (p?.name !== "COMMENT" || typeof p.text !== "string") continue;
+        const was = seen.get(e.nodeId) ?? "";
+        if (p.text === was) continue;
+        const fresh = p.text.startsWith(was) ? p.text.slice(was.length) : p.text;
+        seen.set(e.nodeId, p.text);
+        for (const raw of fresh.split("\n")) {
+          if (!raw.trim()) continue;
+          const mm = /^(\S+) \[[^\]]*\]: ?([\s\S]*)$/.exec(raw);
+          const user = mm ? mm[1] : "";
+          out.push({ user, text: mm ? mm[2] : raw, t: Date.now(), mine: !!user && user === this.user?.username });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** The opponent's role in one of our games. */
+  oppRole(g: KgsGame): string | null {
+    const me = this.meRole(g.summary.players);
+    return me === "black" ? "white" : me === "white" ? "black" : null;
+  }
+
+  meRole(players: Json): string | null {
+    if (!this.user) return null;
+    for (const [role, u] of Object.entries<Json>(players || {}))
+      if ((u || {}).name === this.user.username && (role === "black" || role === "white")) return role;
+    return null;
+  }
+
+  toMove(g: KgsGame): string | null {
+    const players = g.summary.players || {};
+    for (const a of g.state.actions || []) {
+      if (a.action === "MOVE") {
+        const nm = (a.user || {}).name;
+        for (const [role, u] of Object.entries<Json>(players))
+          if ((u || {}).name === nm && (role === "black" || role === "white")) return role;
+      }
+    }
+    for (const [role, c] of Object.entries<Json>(g.state.clocks || {})) if (c.running) return role;
+    return null;
+  }
+
+  rules(cid: number): Json {
+    return this.games.get(cid)!.tree.find("RULES") || {};
+  }
+
+  clock(cid: number): Json {
+    const g = this.games.get(cid)!;
+    const rules = this.rules(cid);
+    const side = (c: Json) => {
+      c = c || {};
+      let per = c.periodsLeft ?? null;
+      // KGS sends periodsLeft 0 (or nothing) while main time lasts; in byo-yomi it counts down from the full number
+      if ((per === null || per === 0) && rules.timeSystem === "byo_yomi" && (c.time ?? 0) > 0) per = rules.byoYomiPeriods ?? 0;
+      const pt = per ? (rules.byoYomiTime ?? 0) : 0;
+      return { main: c.time ?? 0, periods: per || 0, period_time: pt };
+    };
+    const cl = g.state.clocks || {};
+    if (!Object.keys(cl).length) return { to_move: this.toMove(g), black: null, white: null, elapsed: 0 };
+    return { to_move: this.toMove(g), black: side(cl.black), white: side(cl.white), elapsed: 0,
+             paused: Boolean(g.state.paused || g.state.adjourned),
+             last_move: Object.values<Json>(cl).some((c) => c.running) ? 1 : null };
+  }
+
+  norm(cid: number): Json {
+    const g = this.games.get(cid)!;
+    const t = g.tree;
+    const rules = this.rules(cid);
+    const size = rules.size || g.summary.size || 19;
+    const init: Json = { black: [], white: [] };
+    for (const q of t.props.get(t.root) || [])
+      if (q.name === "ADDSTONE" && (q.color === "black" || q.color === "white")) init[q.color].push([...locXy(q.loc)]);
+    const players = g.summary.players || {};
+    const pl = (role: string) => { const u = players[role] || {}; return { id: u.name ?? null, name: u.name ?? null, rank: u.rank ?? "" }; };
+    const mv = this.moves(cid);
+    const hc = rules.handicap || 0;
+    // KGS handicap stones are placed as Black's first moves
+    const freeHc = hc > 1 && mv.length >= 1 && mv.slice(0, Math.min(hc, mv.length)).every((x) => x[2] === "black");
+    const first = mv.length ? mv[0][2] : (hc && !freeHc ? "white" : "black");
+    const score = g.score;
+    let winner: string | null = null, outcome: string | null = null;
+    if (typeof score === "number") {
+      winner = score > 0 ? "black" : score < 0 ? "white" : null;
+      outcome = `${Math.abs(score)} points`;
+    } else if (typeof score === "string" && score.includes("+")) {
+      winner = score.startsWith("B") ? "black" : "white";
+      outcome = score.slice(score.indexOf("+") + 1).toLowerCase();
+    }
+    return {
+      server: this.name, id: cid, name: g.summary.name ?? null,
+      width: size, height: size, black: pl("black"), white: pl("white"),
+      initial: init, initial_player: first, handicap: hc, free_handicap: freeHc,
+      komi: rules.komi ?? null, rules: rules.rules ?? null,
+      moves: mv.map((x) => [x[0], x[1]]), phase: this.phase(g), removed: this.dead(cid),
+      outcome, winner, clock: this.clock(cid),
+      speed: g.summary.gameType ?? null, time: kgsTime(rules),
+      me: this.meRole(players), url: "", can_mark: true,
+      done_id: g.state.doneId ?? 0,       // which dead-stone marks this board shows
+      caps: KGS_CAPS, chat: (g.chat || []).slice(-100), undo: g.undo ?? null,
+    };
+  }
+
+  async gameChanged(cid: number) {
+    await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(cid) });
+  }
+
+  refreshOverview() {
+    const games: Json[] = [];
+    for (const [cid, g] of this.games) {
+      const players = g.summary.players || {};
+      const me = this.meRole(players);
+      if (!me) continue;
+      const ph = this.phase(g);
+      if (ph === "finished") continue;
+      const opp = players[me === "black" ? "white" : "black"] || {};
+      const sz = this.rules(cid).size ?? 19;
+      games.push({ server: this.name, id: cid, name: g.summary.name ?? null, size: `${sz}x${sz}`,
+                   opponent: opp.name ?? null, opponent_rank: opp.rank ?? "", color: me,
+                   my_turn: ph === "play" && this.toMove(g) === me, phase: ph,
+                   speed: g.summary.gameType ?? null, moves: this.moves(cid).length });
+    }
+    if (!same(games, this.overview)) {
+      this.overview = games;
+      void this.hub.broadcast({ ev: "games", server: this.name, games });
+    }
+  }
+
+  seeksMsg(robots = false): Json {
+    const out: Json[] = [];
+    for (const [cid, c] of this.challenges) {
+      const prop = c.initialProposal || {};
+      const rules = prop.rules || {};
+      const owner = (c.players || {}).challengeCreator || {};
+      if (robots !== isBot(owner)) continue;
+      out.push({ id: cid, user: owner.name ?? null, rank: owner.rank ?? "",
+                 size: `${rules.size ?? 19}x${rules.size ?? 19}`, width: rules.size ?? 19,
+                 ranked: prop.gameType === "ranked", handicap: rules.handicap ?? 0,
+                 rules: rules.rules ?? null, speed: kgsSpeed(rules), time: kgsTime(rules),
+                 mine: Boolean(this.user && owner.name === this.user.username),
+                 name: c.name ?? null, min_rank: null, max_rank: null });
+    }
+    return robots ? { ev: "bots", server: this.name, bots: out } : { ev: "seeks", server: this.name, seeks: out };
+  }
+
+  /** Send a private message, opening the conversation first. */
+  async message(name: string, text: string): Promise<void> {
+    let ch = this.convos.get(name);
+    if (!ch) {
+      const types = ["CONVO_JOIN", "CONVO_NO_SUCH_USER", "CONVO_NO_CHATS"];
+      const futs = types.map((t) => [t, this.wait(t)] as const);
+      this.convoKey = (this.convoKey % 60000) + 1;
+      let joined: Json;
+      try {
+        await this.post({ type: "CONVO_REQUEST", callbackKey: this.convoKey, name });
+        joined = await withTimeout(Promise.race(futs.map(([, f]) => f.promise)), 8000, `couldn't reach ${name} on KGS`);
+      } finally {
+        for (const [t, f] of futs) this.unwait(t, f);
+      }
+      if (joined?.type === "CONVO_NO_SUCH_USER") throw new Error(`There's no KGS player called ${name}`);
+      if (joined?.type !== "CONVO_JOIN") throw new Error(`${name} isn't taking messages on KGS`);
+      ch = joined.channelId;
+      if (ch) this.convos.set(name, ch);
+      if (!ch) throw new Error(`couldn't reach ${name} on KGS`);
+    }
+    await this.post({ type: "CHAT", channelId: ch, text: text.slice(0, 1000) });
+  }
+
+  answersMsg(): Json {
+    return { ev: "seek_answers", server: this.name, challenge_id: this.myChallenge,
+             answers: [...this.answers.values()].map((a) => ({ name: a.name, rank: a.rank })) };
+  }
+
+  botsMsg(): Json {
+    const m = this.seeksMsg(true);
+    // bots tab expects id/name/rank; accepting a bot is accepting its open challenge
+    m.bots = m.bots.map((b: Json) => ({ id: b.id, name: b.user, rank: b.rank, sizes: [b.width],
+                                         detail: `${b.size} · ${b.time} · ${pyStr(b.rules)}`, challenge: true }));
+    return m;
+  }
+
+  fillMe(prop: Json): Json {
+    const p = upstream(prop);
+    for (const x of p.players || []) {
+      if (!x.name && (x.role === "black" || x.role === "white")) { x.name = this.user.username; break; }
+    }
+    return p;
+  }
+
+  // ---------- actions ----------
+  async act(op: string, m: Json): Promise<Json> {
+    if (!this.connected) throw new Error(this.error || "KGS is not connected");
+    const gidRaw = m.game_id;
+    switch (op) {
+      case "open": {
+        const gid = pyInt(gidRaw);
+        this.watching.add(gid);
+        if (this.games.has(gid)) return this.norm(gid);
+        await this.post({ type: "JOIN_REQUEST", channelId: gid });
+        return null;
+      }
+      case "close": {
+        const gid = pyInt(gidRaw);
+        this.watching.delete(gid);
+        const g = this.games.get(gid);
+        if (g && !this.meRole(g.summary.players)) {
+          await this.post({ type: "UNJOIN_REQUEST", channelId: gid });
+          this.games.delete(gid);
+        }
+        return null;
+      }
+      case "move":
+        await this.post({ type: "GAME_MOVE", channelId: pyInt(gidRaw), loc: { x: pyInt(m.x), y: pyInt(m.y) } });
+        return null;
+      case "pass":
+        await this.post({ type: "GAME_MOVE", channelId: pyInt(gidRaw), loc: "PASS" });
+        return null;
+      case "resign":
+        await this.post({ type: "GAME_RESIGN", channelId: pyInt(gidRaw) });
+        return null;
+      case "undo_request": {
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        if (!g || this.phase(g) !== "play") throw new Error("You can only ask for an undo while the game is being played");
+        const me = this.meRole(g.summary.players);
+        if (!me) throw new Error("You're not playing in this game");
+        if (!this.moves(gid).some((x) => x[2] === me)) throw new Error("There's no move of yours to take back yet");
+        g.undo = { by: this.user?.username ?? null, role: me, state: "asked" };
+        try { await this.post({ type: "GAME_UNDO_REQUEST", channelId: gid }); } catch (e) { g.undo = null; throw e; }
+        if (g.undo) await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: g.undo });
+        return null;
+      }
+      case "undo_accept": {
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        if (!g?.undo || g.undo.by === this.user?.username) throw new Error("No undo request to answer");
+        // mark it first: KGS can deliver the take-back before post() returns, and that clears the request
+        const was = g.undo;
+        g.undo = { ...g.undo, state: "accepted" };
+        try { await this.post({ type: "GAME_UNDO_ACCEPT", channelId: gid }); } catch (e) { g.undo = was; throw e; }
+        if (g.undo) await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: g.undo });
+        return null;
+      }
+      case "undo_decline": {
+        // KGS has no "no": not accepting is declining. Tell the opponent in the chat so they aren't left waiting.
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        if (!g?.undo) return null;
+        g.undo = null;
+        await this.post({ type: "CHAT", channelId: gid, text: "(declined the undo request)" });
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
+        return null;
+      }
+      case "chat": {
+        const gid = pyInt(gidRaw);
+        const text = String(m.text ?? "").trim().slice(0, 1000);
+        if (!text) throw new Error("Nothing to send");
+        const g = this.games.get(gid);
+        if (!g) throw new Error("Open the game first");
+        await this.post({ type: "CHAT", channelId: gid, text });
+        return null;
+      }
+      case "add_time": {
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        if (!g || this.phase(g) !== "play") throw new Error("Time can only be added while the game is being played");
+        const role = this.oppRole(g);
+        if (!role) throw new Error("You're not playing in this game");
+        const secs = Math.max(1, Math.min(3600, pyInt(m.seconds, 60)));
+        await this.post({ type: "GAME_ADD_TIME", channelId: gid, role, time: secs });
+        return null;
+      }
+      case "mark_dead": {
+        const gid = pyInt(gidRaw);
+        const x = pyInt(m.x), y = pyInt(m.y);
+        const alive = this.dead(gid).some((d) => d[0] === x && d[1] === y);
+        await this.post({ type: "GAME_MARK_LIFE", channelId: gid, x, y, alive });
+        return null;
+      }
+      case "accept_score": {
+        const gid = pyInt(gidRaw);
+        const now = this.games.get(gid)?.state.doneId ?? 0;
+        const seen = m.done_id;
+        if (seen !== undefined && seen !== null && pyInt(seen) !== now) {
+          // the marks changed after this board was drawn: approving now would approve marks not reviewed
+          await this.gameChanged(gid);
+          throw new Error("The dead stones just changed — check the board and Accept again");
+        }
+        await this.post({ type: "GAME_SCORING_DONE", channelId: gid, doneId: now });
+        return null;
+      }
+      case "reject_score":
+        throw new Error("On KGS, tap stones to change which are dead, then Accept");
+      case "games":
+        this.refreshOverview();
+        return this.overview;
+      case "seeks":
+        return this.seeksMsg().seeks;
+      case "bots":
+        return this.botsMsg().bots;
+      case "accept_seek":
+      case "challenge_bot": {
+        const cid = pyInt(m.challenge_id || m.bot_id);
+        const old = this.pendingAccept.get(cid);
+        if (old && !old.done) throw new Error("Already answering that game — wait a moment");
+        if (m.room_id && !this.challenges.has(cid) && !this.roomChallenges.has(cid)) {
+          // an invitation: the private game is only listed in the inviter's room
+          await this.post({ type: "JOIN_REQUEST", channelId: pyInt(m.room_id) });
+          for (let i = 0; i < 20 && !this.roomChallenges.has(cid); i++) await sleep(250);
+          if (!this.roomChallenges.has(cid)) throw new Error("That invitation isn't open any more");
+        }
+        const fut = new Deferred<Json>();
+        this.pendingAccept.set(cid, fut);
+        try {
+          await this.post({ type: "JOIN_REQUEST", channelId: cid });
+          const game = await withTimeout(fut.promise, 45000, "no answer from the challenge owner yet — try another game");
+          return { game_id: game };
+        } finally {
+          if (this.pendingAccept.get(cid) === fut) this.pendingAccept.delete(cid);
+        }
+      }
+      case "create_seek": {
+        if (!this.roomId) throw new Error("not in a KGS room yet, try again in a moment");
+        if (this.myChallenge) throw new Error("You already have an open KGS game — cancel it first");
+        const prop = kgsProposal(this.user.username, m);
+        // KGS drops the connection if a seat is named at creation: invite by making the game private, giving the
+        // opponent access, and telling them in a private message
+        const invitee = String(m.opponent ?? "").trim() || null;
+        if (invitee) { for (const p of prop.players) if (p.name === invitee) delete p.name; prop.private = true; }
+        this.autoAccept = m.auto_accept !== false;
+        this.answers.clear();
+        this.invitee = invitee;
+        this.createKey += 1;
+        const fut = this.wait("CHALLENGE_CREATED");
+        await this.post({ type: "CHALLENGE_CREATE", channelId: this.roomId, callbackKey: this.createKey,
+                          global: !prop.private, text: String(m.name || "ConnorGo game").slice(0, 80), proposal: prop });
+        try {
+          await withTimeout(fut.promise, 10000, "KGS didn't confirm the game was posted");
+        } finally {
+          this.unwait("CHALLENGE_CREATED", fut);
+        }
+        if (this.myChallenge && invitee) {
+          await this.post({ type: "CHANNEL_ADD_ACCESS", channelId: this.myChallenge, name: invitee });
+          const r = prop.rules, kind = prop.gameType === "ranked" ? "ranked" : "free";
+          const cid = this.myChallenge;
+          try {
+            await this.message(invitee, `${this.user.username} invites you to a ${r.size}x${r.size} ${kind} game`
+              + `${r.handicap ? `, ${r.handicap} stones` : ""}, komi ${r.komi} (KGS challenge ${cid} in room ${this.roomId})`);
+          } catch (e) {
+            // nobody to invite: take the private game down again
+            await this.post({ type: "UNJOIN_REQUEST", channelId: cid }).catch(() => {});
+            this.myChallenge = null; this.invitee = null;
+            throw e;
+          }
+        }
+        return this.myChallenge ? { challenge_id: this.myChallenge } : {};
+      }
+      case "cancel_seek":
+        if (m.challenge_id === undefined) throw new Error("'challenge_id'");
+        await this.post({ type: "UNJOIN_REQUEST", channelId: pyInt(m.challenge_id) });
+        if (pyInt(m.challenge_id) === this.myChallenge) { this.myChallenge = null; this.answers.clear(); }
+        return null;
+      case "seek_answers":
+        return this.answersMsg();
+      case "decline_invite":
+        return null;         // KGS invitations are private messages: ignoring is declining
+      case "answer_accept": {
+        const a = this.answers.get(String(m.name ?? ""));
+        if (!this.myChallenge || !a) throw new Error("That player isn't waiting any more");
+        await this.post({ type: "CHALLENGE_PROPOSAL", channelId: this.myChallenge, ...upstream(a.proposal) });
+        this.answers.clear();
+        await this.hub.broadcast(this.answersMsg());
+        return null;
+      }
+      case "answer_decline": {
+        const name = String(m.name ?? "");
+        if (!this.myChallenge || !this.answers.has(name)) throw new Error("That player isn't waiting any more");
+        await this.post({ type: "CHALLENGE_DECLINE", channelId: this.myChallenge, name });
+        this.answers.delete(name);
+        await this.hub.broadcast(this.answersMsg());
+        return null;
+      }
+      case "automatch_start": {
+        const speeds = Array.isArray(m.speeds) ? m.speeds : ["fast", "medium"];
+        const prefs = {
+          maxHandicap: Math.max(0, Math.min(9, pyInt(m.max_handicap, 3))),
+          estimatedRank: String(m.rank ?? "20k"),
+          freeOk: m.free !== false, rankedOk: m.ranked !== false,
+          robotOk: Boolean(m.robots), humanOk: m.humans !== false, unrankedOk: m.unranked !== false,
+          blitzOk: speeds.includes("blitz"), fastOk: speeds.includes("fast"), mediumOk: speeds.includes("medium"),
+        };
+        const kyu = /^(\d{1,2})k$/.exec(prefs.estimatedRank);
+        if (!kyu || Number(kyu[1]) < 1 || Number(kyu[1]) > 30)
+          throw new Error("Automatch needs a rank from 30k to 1k");
+        if (!prefs.blitzOk && !prefs.fastOk && !prefs.mediumOk) throw new Error("Pick at least one speed");
+        // the KGS docs spell it "estiamtedRank"; send both spellings
+        await this.post({ type: "AUTOMATCH_CREATE", ...prefs, estiamtedRank: prefs.estimatedRank });
+        this.automatch = prefs;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: true, prefs });
+        return null;
+      }
+      case "automatch_stop":
+        await this.post({ type: "AUTOMATCH_CANCEL" });
+        this.automatch = null;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: false });
+        return null;
+      case "rematch": {
+        // a new game with the same opponent and rules, colours swapped
+        const gid = pyInt(gidRaw), g = this.games.get(gid);
+        if (!g || this.phase(g) !== "finished") throw new Error("Rematch is for a finished game");
+        const me = this.meRole(g.summary.players);
+        if (!me) throw new Error("You didn't play in this game");
+        const opp = ((g.summary.players || {})[me === "black" ? "white" : "black"] || {}).name;
+        const r = this.rules(gid);
+        return this.act("create_seek", {
+          size: r.size ?? 19, handicap: r.handicap ?? 0, komi: r.komi ?? 6.5, rules: r.rules,
+          main_time: r.mainTime ?? 0, byo_time: r.byoYomiTime ?? 0, byo_periods: r.byoYomiPeriods ?? 5,
+          ranked: g.summary.gameType === "ranked", color: (r.handicap ?? 0) > 0 ? me : (me === "black" ? "white" : "black"),
+          opponent: opp, name: `Rematch with ${opp}`.slice(0, 80),
+        });
+      }
+      case "watchlist":
+        return this.watchlist(m);
+    }
+    throw new Error(`${op} isn't available on KGS yet`);
+  }
+
+  watchlist(m: Json): Json {
+    const size = String(m.size ?? "all");
+    const out: (Json & { _r: number })[] = [];
+    for (const [cid, g] of this.actives) {
+      if (!["ranked", "free", "tournament", "rengo", "teaching", "simul"].includes(g.gameType)) continue;
+      const sz = g.size ?? 19;
+      if (size !== "all" && (size !== "other" ? `${sz}x${sz}` !== size : [9, 13, 19].includes(sz))) continue;
+      const players = g.players || {};
+      const bot = ["black", "white"].some((r) => isBot(players[r]));
+      if ((m.hide_bots ?? true) && bot) continue;
+      const b = players.black || {}, w = players.white || {};
+      out.push({ id: cid, name: g.name ?? null, size: `${sz}x${sz}`,
+                 black: { name: b.name ?? null, rank: b.rank ?? "" }, white: { name: w.name ?? null, rank: w.rank ?? "" },
+                 moves: g.moveNum ?? 0, bot, ranked: g.gameType === "ranked",
+                 handicap: g.handicap ?? 0, stage: g.gameType ?? null, finished: Boolean(g.over),
+                 _r: Math.max(kgsRankVal(b.rank), kgsRankVal(w.rank)) + (g.event ? 100 : 0) });
+    }
+    out.sort((a, b) => b._r - a._r);
+    for (const x of out) delete x._r;
+    const start = pyInt(m.from, 0);
+    return { total: out.length, games: out.slice(start, start + pyInt(m.limit, 50)) };
+  }
+}

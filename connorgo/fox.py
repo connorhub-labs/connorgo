@@ -408,7 +408,7 @@ class Fox:
             return
         if msg_id == 100 and svr == SVR_FGW:   # kicked out: the account signed in somewhere else
             self.kicked = True
-            self.error = "Fox signed this account in somewhere else (the Fox app?) — retrying in a few minutes"
+            self.error = "In use on another device (Fox allows one sign-in at a time)"
             if self.writer:
                 self.writer.close()
             return
@@ -422,6 +422,8 @@ class Fox:
                     self.syn[gid] = pd(d[5]).get(1, self.syn.get(gid, 0))
                 if msg_id == 206 and 2 in d:
                     self.syn[gid] = pd(d[2]).get(1, self.syn.get(gid, 0))
+                if msg_id == 213 and 4 in d:      # the undo counts as a step too
+                    self.syn[gid] = pd(d[4]).get(1, self.syn.get(gid, 0))
                 await self.apply_op(gid, {2: msg_id, 3: payload}, live=True)
                 if msg_id in (402, 403, 405):
                     self.mine.pop(gid, None)
@@ -450,7 +452,7 @@ class Fox:
                 self.seeking = None
                 await self.hub.broadcast(self.seeks_msg())
                 await self.start_my_game(gid, d[2], d.get(3, 0), users=pl(payload, 5))
-                await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "Fox found you a game — it's in My games"})
+                await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "Your Fox game has started — it's in My games"})
             return
         if msg_id in (100132, 100141):          # automatch timed out / cancelled
             self.seeking = None
@@ -492,7 +494,9 @@ class Fox:
             g["size"] = rule.get(1, g["size"])
             g["handicap"] = rule.get(3, 0)
             if 4 in rule:
-                g["komi"] = rule[4] / 100
+                # Chinese rules (9 = 1, Fox's default) count in stones: komi 375 = 3.75 stones = 7.5 points
+                g["chinese"] = rule.get(9, 1) != 2
+                g["komi"] = rule[4] / 100 * (2 if g["chinese"] else 1)
             g["main_time"], g["period_time"], g["periods"] = rule.get(6, 0), rule.get(7, 0), rule.get(8, 0)
             for u in pl(data, 9):
                 u = pd(u)
@@ -526,11 +530,10 @@ class Fox:
                 await self.hub.broadcast({"ev": "move", "server": self.name, "game_id": gid, "x": -1, "y": -1})
         elif t == 213:                          # undo
             d = pd(data)
+            # step = how many moves come off (a game against a person: 2, your move and the reply to it)
             step = d.get(2)
-            if step is not None and 0 <= step < len(g["moves"]):
-                del g["moves"][step:]
-            elif g["moves"]:
-                g["moves"].pop()
+            n = step if step is not None and step > 0 else 1
+            del g["moves"][max(0, len(g["moves"]) - n):]
             if live:
                 await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
         elif t == 108:                          # clock update
@@ -544,9 +547,14 @@ class Fox:
             pts, reason = d.get(3), d.get(4)
             pts = s64(pts) if isinstance(pts, int) else None   # -1 (sent as 2^64-1) = no score, e.g. a resignation
             if pts and pts > 0:
-                g["outcome"] = f"{pts / 100:g} points" if pts > 50 else f"{pts} points"
+                v = pts / 100 * (2 if g.get("chinese", True) else 1)
+                g["outcome"] = f"{v:g} points" if pts > 50 else f"{pts} points"
             elif reason is not None:
                 g["outcome"] = {1: "resignation", 2: "time", 3: "resignation", 7: "time"}.get(reason, "")
+            if reason == 4:
+                g["winner"], g["outcome"] = None, "draw (agreed)"
+            elif reason == 8:
+                g["winner"], g["outcome"] = None, "no result (Fox voids very short games)"
             if live:
                 await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
 
