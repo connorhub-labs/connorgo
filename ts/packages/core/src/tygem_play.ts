@@ -18,6 +18,11 @@ const P = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, WHO_R
   DEAD_REQ: 106, DEAD_RSP: 107, LOSE: 112, DONE: 114, TIME: 125, USER_IND: 123, STORE_INFO: 131, USERINFO_REQ: 145, USERINFO_RSP: 146,
   TALK_GAME: 97, SERVER_NOTIFY: 27, LOGIN_KEY: 153, CREATE_INTEGRAL: 71, COUNTING_REQ: 246, COUNTING_RSP: 247,
   BLOCK_IND: 129, JOIN_INFO: 32, GAMES_REQ: 17, JOIN_INTEGRAL: 58, IMMEDIATE_IND: 220 };
+// The Tygem client also sends these, which ConnorGo leaves out on purpose (client-only; research/TYGEM.md):
+// 217 PK_DB_NOTIFY_IND (sign-in: AUTOMATCH_SETUP and USERNUMBER, auto-match options and event counts), 83
+// PK_SERVER_INFO_REQ (the server list for its server picker), 149 PK_GET_FRIENDLIST_REQ (its friends list), 198
+// PK_GET_NEGITYPE_REQ (the host's settings dialog asks which game-money stakes the two players may bet, to fill its
+// stake box; ConnorGo offers no stakes).
 // cmd 58 is PK_GAME_JOIN_INTEGRAL. With working servers ("integral" mode) the Tygem client doesn't send its JOIN_REQ
 // straight to the room's server: it sends the same body (lobby room number, bok, master key, password) as 58 to the
 // main server, and when the main server sends the 58 back it sends that body on as JOIN_REQ (56), which goes to the

@@ -128,6 +128,24 @@ itself after ~4.6 s and the app sent **cmd 220**, not 68. Body (XOR key 02 39 90
   before.
 - Handicap stones (daekukrule > 1) are always Black's.
 
+## 2026-12-04: the official app's other packets (217, 149, 83, 198)
+
+Capture of the official app (client → server). It keeps two WebSockets: the lobby (101.33.79.65:12420) and, per game,
+a game server (e.g. 43.155.210.181:12420). Lobby at sign-in: 165 LOGIN_REQ, 17 GAMES_REQ, 217 ×2 (12 bytes), 20
+WHO_REQ, 145 USERINFO_REQ, 149 (8 bytes), 83 (8 bytes). Opening a profile: 163 FIND_REQ, 67 INVITE_REQ, 71
+CREATE_INTEGRAL. Game server: 153 LOGIN_KEY, 54 CREATE_REQ, 198 (44 bytes) ~3 s later, 69 MATCH_REQ, 113 MATCH_IND.
+
+| cmd | name (web client) | what and when | ConnorGo |
+|---|---|---|---|
+| 217 | PK_DB_NOTIFY_IND | a general "DB notify" with a type: at sign-in `SCMD_DBNotifyInd(AUTOMATCH_SETUP)` (with GAMES_REQ, after login: asks for its auto-match options) and `SCMD_DBNotifyInd(USERNUMBER)` (after its own user info: event user number); also used for gibo upload, hongbao, auto-match setup changes. Types: 0 ANALYZER_COUNT, 1 EVENTREWARD_INFO, 2 EVENTACQUIRE_INFO, 3 USERNUMBER, 4 PCBANG, 5 MEMBER_NOTIFY, 6 IMMEDIATEMATCH_INFO, 7 MANNERBADGE, 8 MATCHMONEY, 9 CHATLIMIT, 10 USERCASH_INFO, 11 GIBOUPLOAD_IND, 12 ZEN6_INFO, 13 SERVER_OCCUPY, 14 ITEMPERIOD_INFO, 15 AUTOMATCH_SETUP, 17 HONGBAO_IND, 18 HONGBAO_WIN | not sent: client options, events, cash |
+| 149 | PK_GET_FRIENDLIST_REQ | its friends list | not sent: client UI |
+| 83 | PK_SERVER_INFO_REQ | the server list (`RCMD_ServerInfoRsp` → `OnServerInfo`) for its server picker | not sent: client UI |
+| 198 | PK_GET_NEGITYPE_REQ | sent by the host's game-settings dialog (`SCMD_GetNegiTypeReq`, type 2) when the two players have the same server code: room u16, type, rsvd, host id[15] + rank, partner id[15] + rank (36-byte body; 44 with header and CRC). The answer (PK_GET_NEGITYPE_RSP: result, `nNagiRestMoney`) only adjusts the dialog's "negi" (내기, a game-money stake) box (`OnAdjustNegiType`) | not sent: neither the server nor the opponent needs it for the game (ConnorGo hosts without it, verified live), and ConnorGo offers no game-money stakes |
+
+So nothing to add: the packets that matter for a game (163, 67, 68, 58, 56, 101, 69, 70, 113, 125…) ConnorGo already
+sends as the client does; 71 before CREATE_REQ is the one difference left (round 5: ConnorGo's direct CREATE_REQ
+works).
+
 ### Accepting a challenge from the Tygem app
 App: 68 INVITE_RSP -> 58 -> 56 -> 101 GAME_WHO_REQ -> 70 MATCH_RSP. ConnorGo: 68 (answer) -> on the host's "join my
 room" invitation (INVITE_REQ pos GAMEJOIN), 58 -> 56 (after the main server's answer) -> on JOIN_RSP, 101 -> 70 when the
