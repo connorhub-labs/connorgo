@@ -171,6 +171,19 @@ export function storedGames(lines: string[], me: string): [string, string][] {
   return out;
 }
 
+/** 'seek config_list' -> the time settings IGS's automatch offers ("63 CONFIG_LIST <n> <main s> <byo s> <stones>") */
+export function seekConfigs(lines: string[]): { id: number; main: number; period: number; stones: number }[] {
+  const out: { id: number; main: number; period: number; stones: number }[] = [];
+  for (const line of lines) {
+    const m = /^63 CONFIG_LIST (\d+) (\d+) (\d+) (\d+)/.exec(line);
+    if (m) out.push({ id: +m[1], main: +m[2], period: +m[3], stones: +m[4] });
+  }
+  return out;
+}
+
+/** Automatch "opponent within n ranks" -> the strength fields of 'seek entry' (as qGo sends them; unverified) */
+const SEEK_RANGE: Record<number, string> = { 1: "1 1 0", 2: "2 2 0", 5: "5 5 0", 9: "9 9 0" };
+
 /** 'who' rows, two players per line split by '|': Info flags (may be blank) | observing | playing | Name | Idle | Rank.
  *  -> name -> { name, rank, idle, info, playing: game number or null } */
 export function parseWho(lines: string[]): Map<string, { name: string; rank: string; idle: string; info: string; playing: number | null }> {
@@ -231,6 +244,9 @@ export class IGS implements Adapter {
   players: Json[] = [];
   overview: Json[] = [];
   looking = false;                      // our 'toggle looking' flag: shows '!' to other players
+  /** IGS automatch ('seek'): the time settings it offers, and our entry while searching */
+  seekConfigs: { id: number; main: number; period: number; stones: number }[] = [];
+  seeking: Json | null = null;
   current: number | null = null;
   private rawGid: number | null = null;
   private lastDesc = "";
@@ -270,6 +286,12 @@ export class IGS implements Adapter {
     const st: Json = { label: this.label, connected: this.connected, user: this.user, error: this.error,
                        signed_in: Boolean(this.user) && !this.guest };
     if (this.connected && this.guest) st.note = "watching as guest — save an IGS login to play";
+    if (this.connected && !this.guest) {
+      // handicap: 'nmatch' challenges; automatch: IGS's 'seek', when it sent its time settings
+      st.play_caps = { handicap: true, automatch: this.seekConfigs.length > 0 };
+      st.automatch = Boolean(this.seeking);
+      st.seek_configs = this.seekConfigs.map((c) => ({ ...c }));
+    }
     if (this.elsewhere) st.elsewhere = true;
     return st;
   }
@@ -390,6 +412,10 @@ export class IGS implements Adapter {
         if (!this.guest) {
           await this.cmd("toggle newundo on");      // without it the opponent can't ask us for an undo
           await this.cmd("toggle nmatch on");       // match requests with handicap / nigiri (PandaEgg, GoPanda, glGo)
+          // automatch: IGS forgets an entry when the connection drops; its time settings are asked for again
+          this.seeking = null;
+          await this.cmd("toggle seek on");
+          this.seekConfigs = seekConfigs(await this.cmd("seek config_list"));
           // open = others can ask us for a match; off while the person only watches (not taking games on IGS)
           const open = this.hub.available(this.name);
           await this.cmd(`toggle open ${open ? "true" : "false"}`);
@@ -417,6 +443,7 @@ export class IGS implements Adapter {
       }
       if (keep) clearInterval(keep);
       this.connected = false;
+      this.seeking = null;              // IGS drops an automatch entry with the connection
       this.conn?.close();
       this.prompt?.resolve(false);
       await this.hub.broadcast(this.hub.status());
@@ -735,6 +762,20 @@ export class IGS implements Adapter {
       if (gid !== null) await this.addChat(gid, "", `${m[2]} min added to ${m[1]}'s clock`);
       return;
     }
+    if (line.startsWith("63 ")) {
+      // automatch ('seek'): paired (the game then starts like any match), cancelled, or refused
+      const [, what = "", ...rest] = line.split(/\s+/);
+      if (what === "CONFIG_LIST" && this.collect === null) {
+        const c = seekConfigs([line])[0];
+        if (c && !this.seekConfigs.some((x) => x.id === c.id)) this.seekConfigs.push(c);
+      } else if (["OPPONENT_FOUND", "ENTRY_CANCEL", "ERROR"].includes(what) && this.seeking) {
+        this.seeking = null;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: false });
+        if (what === "ERROR" && this.collect === null)
+          await this.hub.broadcast({ ev: "notice", server: this.name, text: "IGS: " + rest.join(" ") });
+      }
+      return;
+    }
     m = /^9 (\S+) withdraws the match offer/.exec(line);
     if (m) {
       if (this.requests.delete(m[1])) await this.hub.broadcast(this.seeksMsg());
@@ -778,6 +819,7 @@ export class IGS implements Adapter {
       this.watching.add(gid);
       void this.fetchInfo(gid).catch(() => {});
       if (this.looking) void this.setLooking(false).catch(() => {});
+      if (this.seeking) { this.seeking = null; await this.hub.broadcast({ ev: "automatch", server: this.name, on: false }); }
       await this.hub.broadcast(this.seeksMsg());
       return;
     }
@@ -1235,7 +1277,7 @@ export class IGS implements Adapter {
   // ---------- actions ----------
   async act(op: string, m: Json): Promise<Json> {
     if (!this.connected) throw new Error(this.error || "IGS is not connected");
-    if (["move", "pass", "resign", "mark_dead", "accept_score", "accept_seek", "create_seek"].includes(op) && this.guest)
+    if (["move", "pass", "resign", "mark_dead", "accept_score", "accept_seek", "create_seek", "automatch_start"].includes(op) && this.guest)
       throw new Error("IGS guests can only watch — save an IGS login to play");
     const fail = (out: string[], dflt?: string) => { const e = this.errOf(out); if (e !== null) throw new Error(e.trim() || dflt || ""); };
     switch (op) {
@@ -1363,6 +1405,14 @@ export class IGS implements Adapter {
           if (!/^[A-Za-z0-9_.-]{1,20}$/.test(opp)) throw new Error("That isn't a valid IGS player name");
           const size = pyInt(m.size, 19);
           const mins = ({ blitz: 1, live_fast: 5, live: 10, correspondence: 30 } as Json)[m.time ?? "live"] ?? 10;
+          const hc = Math.max(0, Math.min(9, pyInt(m.handicap, 0)));
+          if (hc >= 2) {
+            // a handicap game: 'nmatch' (times in seconds; 10 min Canadian byo-yomi, 25 stones; colour N = nigiri)
+            const nc = ({ black: "B", white: "W" } as Json)[m.color] ?? "N";
+            this.offered.set(opp, [nc, size, mins, 10]);
+            this.matchFail(opp, await this.cmd(`nmatch ${opp} ${nc} ${hc} ${size} ${mins * 60} 600 25 0 0 0`));
+            return { sent: true };
+          }
           const color = ({ black: "B", white: "W" } as Json)[m.color] ?? "B";
           this.offered.set(opp, [color, size, mins, 10]);
           this.matchFail(opp, await this.cmd(`match ${opp} ${color} ${size} ${mins} 10`));
@@ -1398,6 +1448,25 @@ export class IGS implements Adapter {
       }
       case "player_info":
         return this.playerInfo(String(m.name ?? m.id ?? "").trim());
+      case "automatch_start": {
+        // IGS's automatch ('seek entry <time setting> 19 <strength range>'); the game starts like any match
+        const cfg = this.seekConfigs.find((c) => c.id === pyInt(m.config, -1)) ?? this.seekConfigs[0];
+        if (!cfg) throw new Error("IGS didn't send its automatch settings — try again after signing in again");
+        const rr = [1, 2, 5, 9].find((n) => n >= pyInt(m.rank_range, 2)) ?? 9;
+        if (this.seeking) await this.cmd("seek entry_cancel").catch(() => []);
+        const out = await this.cmd(`seek entry ${cfg.id} 19 ${SEEK_RANGE[rr]}`);
+        const bad = out.find((l) => /^63 ERROR/.test(l))?.replace(/^63 ERROR\s*/, "") ?? this.errOf(out);
+        if (bad !== null && bad !== undefined) throw new Error(bad.trim() || "IGS refused the automatch");
+        if (out.some((l) => l.startsWith("63 OPPONENT_FOUND"))) return { searching: false };   // paired at once
+        this.seeking = { config: cfg.id, rank_range: rr };
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: true, prefs: this.seeking });
+        return { searching: true };
+      }
+      case "automatch_stop":
+        if (this.seeking) await this.cmd("seek entry_cancel");
+        this.seeking = null;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: false });
+        return null;
       case "pm": {
         const name = String(m.name ?? "").trim(), text = String(m.text ?? "").replace(/[\s\x00-\x1f\x7f]+/g, " ").trim().slice(0, 240);
         if (!/^[A-Za-z0-9_.-]{1,20}$/.test(name)) throw new Error("That isn't a valid IGS player name");

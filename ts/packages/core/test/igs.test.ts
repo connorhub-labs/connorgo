@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { IGS, coordToXy, igsRankVal, handicapPoints, matchRequest, igsTell, igsLine, retryDelay, matchDesc } from "../src/igs";
+import { IGS, coordToXy, igsRankVal, handicapPoints, matchRequest, igsTell, igsLine, retryDelay, matchDesc, seekConfigs } from "../src/igs";
 import { latin1 } from "../src/util";
 import type { SocketConn } from "../src/platform";
 import { fakePlatform, fakeClient, until } from "./fake";
@@ -361,6 +361,49 @@ test("IGS: player_info gives a card from stats and who (Watch with the game numb
   assert.deepEqual(page.got.at(-1), { re: 2, ok: false, error: "No such player on IGS" });
   await assert.rejects(g.act("player_info", { name: "bad name\r\nresign" }), /No such player on IGS/);
   assert.ok(!sent.some((s) => /resign/.test(s)));
+});
+
+test("IGS: automatch with 'seek' (time settings from IGS, entry, paired, cancel) and handicap challenges with 'nmatch'", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const g = new IGS(hub);
+  g.user = { id: "chris", username: "chris" }; g.guest = false; g.connected = true;
+  const answers: Record<string, string[]> = {
+    "seek config_list": ["63 CONFIG_LIST_START 3", "63 CONFIG_LIST 0 60 600 25", "63 CONFIG_LIST 1 600 600 25", "63 CONFIG_LIST 2 1800 600 25", "63 CONFIG_LIST_END"],
+    "seek entry 1 19 2 2 0": ["63 ENTRY_LIST_START 1", "63 ENTRY_LIST chris 600 600 25 2 2 0", "63 ENTRY_LIST_END"],
+    "seek entry 0 19 9 9 0": ["63 ERROR You are not allowed to seek now."],
+  };
+  const sent: string[] = [];
+  (g as any).cmd = async (text: string) => { sent.push(text); return [...(answers[text] ?? [])]; };
+  const page = fakeClient();
+  hub.clients.add(page);
+  g.seekConfigs = seekConfigs(await g.cmd("seek config_list"));
+  assert.deepEqual(g.seekConfigs.map((c) => [c.id, c.main, c.period, c.stones]), [[0, 60, 600, 25], [1, 600, 600, 25], [2, 1800, 600, 25]]);
+  assert.deepEqual(g.status().play_caps, { handicap: true, automatch: true });
+  assert.deepEqual(await g.act("automatch_start", { config: 1, rank_range: 2 }), { searching: true });
+  assert.equal(sent.at(-1), "seek entry 1 19 2 2 0");
+  assert.equal(g.status().automatch, true);
+  assert.ok(page.got.some((e: any) => e.ev === "automatch" && e.on === true));
+  // paired: the search is over (the game itself arrives as a normal match)
+  page.got.length = 0;
+  await g.onLine("63 OPPONENT_FOUND xeno");
+  assert.equal(g.status().automatch, false);
+  assert.ok(page.got.some((e: any) => e.ev === "automatch" && e.on === false));
+  // refused: said, not searching
+  await assert.rejects(g.act("automatch_start", { config: 0, rank_range: 9 }), /not allowed to seek/);
+  assert.equal(g.status().automatch, false);
+  // stop
+  await g.act("automatch_start", { config: 1, rank_range: 2 });
+  await g.act("automatch_stop", {});
+  assert.equal(sent.at(-1), "seek entry_cancel");
+  assert.equal(g.status().automatch, false);
+  // a handicap challenge goes out as nmatch (seconds; nigiri when no colour is picked); an even one as match
+  await g.act("accept_seek", { challenge_id: "player:zed", size: 19, time: "live", color: "automatic", handicap: 3 });
+  assert.equal(sent.at(-1), "nmatch zed N 3 19 600 600 25 0 0 0");
+  await g.act("accept_seek", { challenge_id: "player:zed", size: 9, time: "blitz", color: "white", handicap: 0 });
+  assert.equal(sent.at(-1), "match zed W 9 1 10");
+  // guests can't
+  g.guest = true;
+  await assert.rejects(g.act("automatch_start", { config: 1 }), /guests can only watch/);
 });
 
 test("IGS tells are private messages; the system's lines aren't", () => {

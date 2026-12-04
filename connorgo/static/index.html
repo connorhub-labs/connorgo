@@ -1266,8 +1266,8 @@ function renderPlay(){
       <label class="f">Invite (PlayOK name, optional)<input id="pk_opp" autocomplete="off" autocapitalize="off"></label></div>
       <label class="f" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" id="pk_rated" checked style="width:auto"> Rated</label>
       <div class="actions"><button class="b pri" id="pkopen">Open table</button></div></div>`;
-  else if(k==="igs") top=`<div class="card"><b>Play on IGS</b><div class="sub" style="margin-bottom:8px">IGS has no open-game board. Either challenge someone below (players marked “looking for a game” are listed first), or tap <b>Put me up for a game</b> to show a ! by your name so others challenge you — their requests appear at the top. Choose the game settings first; they're used for challenges you send. When your ranks differ, IGS gives Black to the weaker player whatever colour you pick.</div>${formHTML("s_")}
-      <div class="actions"><button class="b pri" id="post">Put me up for a game</button></div></div>`;
+  else if(k==="igs") top=`<div class="card"><b>Play on IGS</b><div class="sub" style="margin-bottom:8px">IGS has no open-game board. Either challenge someone below (players marked “looking for a game” are listed first), or tap <b>Put me up for a game</b> to show a ! by your name so others challenge you — their requests appear at the top. Choose the game settings first; they're used for challenges you send. When your ranks differ, IGS gives Black to the weaker player whatever colour you pick.</div>${formHTML("s_",k)}
+      <div class="actions"><button class="b pri" id="post">Put me up for a game</button></div></div>${playCaps(k)?.automatch?automatchHTML(k):""}`;
   else if(k==="tygem") top=`<div class="card"><b>Play people on Tygem</b><div class="sub" style="margin-bottom:8px">Pick the settings, then tap <b>Challenge</b> next to a player. Challenges from others show at the top for only a few seconds — Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.</div>${formHTML("s_")}</div>`;
   else top=`<div class="card"><b>Post an offer on DGS</b><div class="sub" style="margin-bottom:8px">Turn-based: days per move. Anyone on DGS can join your offer from the waiting room, or name a player to send them an invitation instead.</div>${dgsFormHTML("dg_",true)}
       <div class="actions"><button class="b pri" id="dgpost">Post offer</button></div></div>`;
@@ -1357,6 +1357,12 @@ function automatchHTML(k){
     <div class="grid2" style="margin-top:6px"><label class="f">Opponent within<select id="am_rr">${[1,2,3,5,9].map(n=>`<option value="${n}"${n===(saved.rank_range??3)?" selected":""}>±${n} ranks</option>`).join("")}</select></label>
     <label class="f">Handicap<select id="am_hc"><option value="1">Allowed</option><option value="0"${saved.handicap===false?" selected":""}>Even games only</option></select></label></div>
     <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`;
+  if(k==="igs"){ const cf=S.status?.servers?.igs?.seek_configs||[], min=s=>Math.round(s/60);
+    return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
+    <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near your rank. The game opens here when it starts; keep this page open.</div>
+    <div class="grid2"><label class="f">Time<select id="am_cf">${cf.map(c=>`<option value="${c.id}"${c.id===saved.config?" selected":""}>${esc(c.stones>0?trT("{0} min + {1} stones / {2} min",min(c.main),c.stones,min(c.period)):trT("{0} min",min(c.main)))}</option>`).join("")}</select></label>
+    <label class="f">Opponent within<select id="am_rr">${[1,2,5,9].map(n=>`<option value="${n}"${n===(saved.rank_range??2)?" selected":""}>±${n} ranks</option>`).join("")}</select></label></div>
+    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`; }
   const rk=saved.rank||"20k";
   return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
     <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near the rank you give. The game opens here when it starts; keep this page open.</div>
@@ -1375,7 +1381,7 @@ function wireAutomatch(k){
     const on=!!S.status?.servers?.[k]?.automatch;
     if(on) return submit("Stopping automatch","automatch_stop",{},"Automatch stopped ✓").catch(()=>{});
     const sp=[...document.querySelectorAll(".am_sp:checked")].map(x=>x.value);
-    const o = k==="ogs" ? {sizes:[...document.querySelectorAll(".am_sz:checked")].map(x=>x.value),speeds:sp,rank_range:+$("#am_rr").value,handicap:$("#am_hc").value==="1"}
+    const o = k==="igs" ? {config:+$("#am_cf").value,rank_range:+$("#am_rr").value} : k==="ogs" ? {sizes:[...document.querySelectorAll(".am_sz:checked")].map(x=>x.value),speeds:sp,rank_range:+$("#am_rr").value,handicap:$("#am_hc").value==="1"}
       : {rank:$("#am_rank").value,max_handicap:+$("#am_hc").value,speeds:sp,ranked:$("#am_rk").checked,free:$("#am_fr").checked,robots:$("#am_bot").checked};
     try{ localStorage.setItem("cg_am_"+k,JSON.stringify(o)); }catch(e){}
     submit("Starting automatch","automatch_start",o,`Searching ✓ — the game opens here when ${LABEL[k]} finds someone`).catch(()=>{});
