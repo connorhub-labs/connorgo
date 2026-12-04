@@ -888,7 +888,7 @@ function bindUpdate(){
     catch(x){ toast("Failed: "+x.message,"bad",7000); } auto.disabled=false; };
   if(run) run.onclick=async()=>{
     const want=S.status.update.latest;
-    if(!confirm(`Update ConnorGo to ${want}? It restarts, so any game you're playing disconnects for about 30 seconds.`)) return;
+    if(!await askConfirm(`Update ConnorGo to ${want}? It restarts, so any game you're playing disconnects for about 30 seconds.`,"Update now")) return;
     run.disabled=true; run.textContent="Updating…"; S.updating=true; toast("Updating — ConnorGo will restart…","wait",0);
     try{ const r=await (await fetch("/api/update/run",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
       if(!r.ok) throw new Error(r.error||"failed"); }
@@ -986,7 +986,7 @@ function bindServers(){
   document.querySelectorAll("[data-smode]").forEach(b=>b.onclick=async()=>{
     const k=b.dataset.smode, md=b.dataset.m, c=CAT.get(k); if(!c||c.mode===md||b.disabled) return;
     const l=c.label;
-    if(c.experimental && c.mode==="hidden" && md==="play" && !confirm(`Turn on ${l}? ConnorGo connects to ${l} the unofficial way. It can break without notice, and ${l} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${l}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
+    if(c.experimental && c.mode==="hidden" && md==="play" && !await askConfirm(`Turn on ${l}? ConnorGo connects to ${l} the unofficial way. It can break without notice, and ${l} may suspend accounts that sign in this way.`+(k==="fox"||k==="tygem"?` ${l}'s connection also isn't encrypted, so use a password you don't use anywhere else.`:""))) return;
     const btns=document.querySelectorAll(`[data-smode="${k}"]`); btns.forEach(x=>x.disabled=true);
     S.srvBusy=true; toast(`${l}: ${md==="hidden"?"hiding":md==="watch"?"signing out":"signing in"}…`,"wait",0);
     try{ const r=await (await fetch("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({server_modes:{[k]:md}})})).json();
@@ -1047,7 +1047,7 @@ function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   const mai=$("#maich"); if(mai) mai.onclick=()=>aiChooser(null);
   const mh=$("#mehid"); if(mh) mh.onclick=()=>{ S.meHidden=!S.meHidden; renderProfile(); };
   document.querySelectorAll("#v-profile [data-save]").forEach(b=>b.onclick=()=>saveLogin(b.dataset.save,false,b));
-  document.querySelectorAll("#v-profile [data-del]").forEach(b=>b.onclick=()=>{ if(confirm(`Remove the saved ${LABEL[b.dataset.del]} login?`)) saveLogin(b.dataset.del,true,b); });
+  document.querySelectorAll("#v-profile [data-del]").forEach(b=>b.onclick=async()=>{ if(await askConfirm(`Remove the saved ${LABEL[b.dataset.del]} login?`,"Remove")) saveLogin(b.dataset.del,true,b); });
   bindAltLogins();
   bindLook(); bindNotify(); bindFriends(); bindProfile();
   const s=$("#msnd"); if(s) s.onclick=()=>{ SND.on=!SND.on; try{localStorage.setItem("cg_snd",SND.on?"1":"0")}catch(e){} sndButton(); s.classList.toggle("on",SND.on); s.setAttribute("aria-checked",SND.on); if(SND.on){ sndCtx(); play("stone"); } };
@@ -1862,24 +1862,24 @@ function renderActions(){
   a.innerHTML=h; a.classList.toggle("g2", g.phase==="play" && !!g.me);
   const on=(id,f)=>{const e=$("#"+id); if(e) e.onclick=f};
   on("a-conf",()=>S.sel&&playMove(S.sel[0],S.sel[1]));
-  on("a-pass",()=>{ if(confirm("Pass?")) passMove(); });
+  on("a-pass",async()=>{ if(await askConfirm("Pass?","Pass")) passMove(); });
   on("a-plan",()=>planMoves(S.game));
-  on("a-res",()=>{ if(confirm("Resign this game?")) gsubmit("Resigning","resign",{},"Resigned ✓").catch(()=>{}); });
+  on("a-res",async()=>{ if(await askConfirm("Resign this game?","Resign")) gsubmit("Resigning","resign",{},"Resigned ✓").catch(()=>{}); });
   // the second player to accept ends the game: then the result, not "waiting"
   on("a-acc",()=>gsubmit("Accepting score","accept_score",g.done_id!=null?{done_id:g.done_id}:{},()=>{ const c=S.game;
     return ready(c)&&c.server===g.server&&c.id==g.id&&c.phase==="finished" ? resultText(c) : "Score accepted ✓ — waiting for opponent"; }).catch(()=>{}));
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
   on("a-undo",()=>gsubmit("Asking for an undo","undo_request",{},"Undo requested ✓ — waiting for your opponent").catch(()=>{}));
-  on("a-draw",()=>{ if(confirm("Offer your opponent a draw?")) gsubmit("Offering a draw","draw_offer",{},"Draw offered ✓ — waiting for your opponent").catch(()=>{}); });
-  on("a-count",()=>{ if(confirm(g.server==="fox"?"Ask your opponent to count the game? If they agree, Fox counts the board and you both accept its count.":"Ask your opponent to count the game? If they agree, you both mark the dead stones and accept the score.")) gsubmit("Asking to count","count_request",{},"Asked ✓ — waiting for your opponent").catch(()=>{}); });
+  on("a-draw",async()=>{ if(await askConfirm("Offer your opponent a draw?","Offer draw")) gsubmit("Offering a draw","draw_offer",{},"Draw offered ✓ — waiting for your opponent").catch(()=>{}); });
+  on("a-count",async()=>{ if(await askConfirm(g.server==="fox"?"Ask your opponent to count the game? If they agree, Fox counts the board and you both accept its count.":g.server==="tygem"?"Ask your opponent to count the game? If they agree, Tygem counts the board and you both have 20 seconds to accept its count.":"Ask your opponent to count the game? If they agree, you both mark the dead stones and accept the score.","Ask to count")) gsubmit("Asking to count","count_request",{},"Asked ✓ — waiting for your opponent").catch(()=>{}); });
   on("a-rematch",()=>gsubmit("Inviting to a rematch","rematch",{},r=>r&&r.note?tr("Rematch invitation sent ✓ — the game starts when they accept")+" · "+tr(r.note):"Rematch invitation sent ✓ — the game starts when they accept").catch(()=>{}));
   on("a-hplace",()=>gsubmit("Placing the handicap stones","set_handicap",{points:[...S.hsel]},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
   on("a-hstd",()=>gsubmit("Placing the handicap stones","set_handicap",{std:true},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
   on("a-pause",()=>gsubmit("Pausing the clock","pause",{},"Clock paused ✓").catch(()=>{}));
   on("a-resume",()=>gsubmit("Resuming the clock","resume",{},"Clock running again ✓").catch(()=>{}));
   on("a-kresume",()=>gsubmit("Resuming the game","resume",{},"Asked to resume ✓ — the game goes on once both players are back").catch(()=>{}));
-  on("a-cancel",()=>{ if(confirm("Cancel this game? It ends with no result (only possible near the start).")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
-  on("a-fc",()=>{ if(confirm(`Force a count? ${LABEL[g.server]} has judged the game decided: it ends now and the board is scored automatically.`)) gsubmit("Forcing a count","force_count",{},"Count forced ✓").catch(()=>{}); });
+  on("a-cancel",async()=>{ if(await askConfirm("Cancel this game? It ends with no result (only possible near the start).","Cancel game","Keep playing")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
+  on("a-fc",async()=>{ if(await askConfirm(`Force a count? ${LABEL[g.server]} has judged the game decided: it ends now and the board is scored automatically.`)) gsubmit("Forcing a count","force_count",{},"Count forced ✓").catch(()=>{}); });
   on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
   renderUndo(); renderDraw(); renderCount(); renderEmotes(); renderChat(); tickAgree();
 }
@@ -2036,9 +2036,9 @@ function aiChooser(src,o){
   const close=()=>el.remove();
   el.onclick=e=>{ if(e.target===el) close(); };
   $("#aicancel").onclick=close;
-  $("#aiset").onclick=()=>{ const url=prompt("The website's address (where you upload games):",aiPref().url||"https://"); if(!url) return;
+  $("#aiset").onclick=async()=>{ const url=((await askText("The website's address (where you upload games):",aiPref().url||"https://"))||"").trim(); if(!url) return;
     if(!/^https:\/\/[^\s/]+\.[^\s]+/.test(url)){ toast("Use a full https:// address","bad",5000); return; }
-    const name=(prompt("A short name for it:",aiPref().name||new URL(url).hostname)||new URL(url).hostname).slice(0,30);
+    const name=((await askText("A short name for it:",aiPref().name||new URL(url).hostname))||new URL(url).hostname).slice(0,30);
     aiSetPref({...aiPref(),svc:"custom",url,name}); close(); toast(`Saved: ${name} ✓`,"ok"); if(src) analyzeWith("custom",src); else if(S.tab==="profile") renderProfile(); };
   el.querySelectorAll("[data-ai]").forEach(b=>b.onclick=()=>{ const k=b.dataset.ai; if($("#airem").checked||!k) aiSetPref({...aiPref(),svc:k||null}); close();
     if(src) analyzeWith(k,src); else { toast(`AI analysis: ${aiLabel(aiPref())} ✓`,"ok"); if(S.tab==="profile") renderProfile(); } });
@@ -2448,7 +2448,7 @@ function renderLocalGame(el,chips,rv){
   if(by("lppass")) by("lppass").onclick=()=>{ if(!mine()) return; if(localMove(rv,[-1,-1])){ if(L.kind==="net") netSend(rv,{t:"move",m:[-1,-1],n:pos.n+1}); renderReview(); if(L.kind==="bot") setTimeout(()=>botTurn(rv),350); } };
   if(by("lpundo")) by("lpundo").onclick=()=>{ if(!rv.path.length) return; const steps=L.kind==="bot"&&rv.path.length>=2&&c===L.me?2:1;
     for(let i=0;i<steps;i++){ const par=rvNode(rv,rv.path.slice(0,-1)); par.ch.splice(rv.path[rv.path.length-1],1); rv.path=rv.path.slice(0,-1); } L.passes=0; rvSave(); renderReview(); };
-  if(by("lpres")) by("lpres").onclick=()=>{ if(!confirm("Resign this game?")) return; const loser=L.kind==="two"?c:L.me; L.resigned=loser; localEnd(rv,loser); rvSave(); renderReview(); };
+  if(by("lpres")) by("lpres").onclick=async()=>{ if(!await askConfirm("Resign this game?","Resign")) return; const loser=L.kind==="two"?c:L.me; L.resigned=loser; localEnd(rv,loser); rvSave(); renderReview(); };
   if(by("lpagain")) by("lpagain").onclick=()=>{ if(L.kind==="net"){ S.playMode="local"; return showTab("local"); } startLocal(rv.W,L.kind,L.me); };
   if(by("lpreview")) by("lpreview").onclick=()=>{ rv.local=null; rv.title=(rv.title||"")+" (review)"; rvSave(); renderReview(); };
   by("rvpic").onclick=()=>saveBoardPicture($("#rsvg"),`connorgo-${rv.W}x${rv.H}-move${pos.n}.png`,"save");
@@ -2906,12 +2906,12 @@ async function shareProfileDialog(){
     <div id="pfqr" class="qr"><div class="sub">Making a code to scan…</div></div>
     <div class="actions"><button class="b pri" id="pfsend">Send it…</button><button class="b" id="pfcopy">Copy</button><button class="b" id="pfx">Close</button></div>`);
   el.querySelector("#pfx").onclick=()=>el.remove();
-  el.querySelector("#pfcopy").onclick=async()=>{ try{ await navigator.clipboard.writeText(msg); toast("Copied: paste it into a message ✓","ok",4000); }catch(e){ prompt("Copy this and send it:",msg); } };
+  el.querySelector("#pfcopy").onclick=async()=>{ try{ await navigator.clipboard.writeText(msg); toast("Copied: paste it into a message ✓","ok",4000); }catch(e){ showCopy("Copy this and send it:",msg); } };
   el.querySelector("#pfsend").onclick=async()=>{
     try{ if(window.ConnorGoShareText){ await window.ConnorGoShareText(msg,"My ConnorGo profile"); return; }
       if(navigator.share){ await navigator.share({title:"My ConnorGo profile",text:msg}); toast("Shared ✓","ok"); return; } }
     catch(e){ if(e&&e.name==="AbortError") return; }
-    try{ await navigator.clipboard.writeText(msg); toast("This browser can't open a share menu: copied instead, paste it into a message ✓","ok",6000); }catch(e){ prompt("Copy this and send it:",msg); } };
+    try{ await navigator.clipboard.writeText(msg); toast("This browser can't open a share menu: copied instead, paste it into a message ✓","ok",6000); }catch(e){ showCopy("Copy this and send it:",msg); } };
   try{ const r=await (await fetch("/api/qr",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:code})})).json();
     if(!r.ok) throw new Error(r.error||"no code");
     const q=el.querySelector("#pfqr"); if(q) q.innerHTML=`<div style="width:200px;height:200px;flex:none;background:#fff;border-radius:8px;overflow:hidden">${r.svg.replace("<svg",'<svg width="200" height="200"')}</div>
@@ -2959,7 +2959,7 @@ function bindProfile(){
     document.querySelectorAll("[data-pfs]").forEach(c=>PROF.share[c.dataset.pfs]=c.checked); saveProf(); toast("Profile saved ✓","ok"); renderProfile(); };
   $("#pfshare").onclick=()=>shareProfileDialog();
   $("#pfadd").onclick=()=>addContactDialog();
-  document.querySelectorAll("[data-pdel]").forEach(b=>b.onclick=()=>{ const ps=people(), p=ps.find(x=>x.pid===b.dataset.pdel); if(!p||!confirm(`Remove ${p.name}?`)) return;
+  document.querySelectorAll("[data-pdel]").forEach(b=>b.onclick=async()=>{ const ps=people(), p=ps.find(x=>x.pid===b.dataset.pdel); if(!p||!await askConfirm(`Remove ${p.name}?`,"Remove")) return;
     savePeople(ps.filter(x=>x!==p)); toast("Removed","ok"); renderProfile(); });
 }
 
@@ -3054,7 +3054,7 @@ function bindLocal(){
   qa("[data-ljoin]",b=>submit("Joining","lan_join",{lobby:b.dataset.ljoin},"Joined ✓").then(s=>{LANS.st=s;renderLocal();clubsReload();}).catch(()=>{}));
   on("laddrgo",()=>{ const m=/^\s*(\d{1,3}(?:\.\d{1,3}){3}):(\d{2,5})\s*$/.exec($("#laddr").value||""); if(!m) return toast("Type the address the host shows, like 192.168.1.20:40123","wait",4000);
     submit("Joining","lan_join",{ip:m[1],port:+m[2]},"Joined ✓").then(s=>{LANS.st=s;renderLocal();clubsReload();}).catch(()=>{}); });
-  on("lleave",()=>{ if(!confirm("Leave the lobby?")) return; submit("Leaving","lan_leave",{},"Left the lobby").then(s=>{LANS.st=s;renderLocal();}).catch(()=>{}); });
+  on("lleave",async()=>{ if(!await askConfirm("Leave the lobby?","Leave")) return; submit("Leaving","lan_leave",{},"Left the lobby").then(s=>{LANS.st=s;renderLocal();}).catch(()=>{}); });
   on("lmatch",()=>submit("Looking for a match","lan_match",{size:+$("#lsize").value},"Looking ✓ You'll be paired with the next person who asks").catch(()=>{}));
   on("lunmatch",()=>submit("Stopping","lan_unmatch",{},"Stopped looking").catch(()=>{}));
   on("lseek",()=>submit("Posting your offer","lan_seek",{size:+$("#lsize").value,color:$("#lcolor").value},"Offer posted ✓").catch(()=>{}));
@@ -3074,12 +3074,12 @@ function bindLocal(){
     const found=(LANS.st?.lobbies||[]).find(l=>l.club?.id===b.dataset.chost);
     if(found) return submit("Joining the club lobby","lan_join",{lobby:found.id},"Joined ✓").then(s=>{LANS.st=s;renderLocal();}).catch(()=>{});
     submit("Opening the club lobby","lan_host",{club:b.dataset.chost},`${c?.name||"Club"} lobby open ✓`).then(s=>{LANS.st=s;renderLocal();}).catch(()=>{}); });
-  qa("[data-cforget]",b=>{ if(!confirm("Leave this club? Your copy of it is removed from this device; you can rejoin through its lobby.")) return;
+  qa("[data-cforget]",async b=>{ if(!await askConfirm("Leave this club? Your copy of it is removed from this device; you can rejoin through its lobby.","Leave")) return;
     submit("Leaving the club","club_forget",{club:b.dataset.cforget},"Left the club").then(()=>{LANS.clubOpen=null;clubsReload();}).catch(()=>{}); });
   on("cpostgo",()=>{ const text=($("#cpost").value||"").trim(), when=($("#cwhen").value||"").trim(), where=($("#cwhere").value||"").trim();
     if(!text) return toast("Write something first","wait",2500);
     submit("Posting","club_post",{club:LANS.clubOpen,kind:when?"meeting":"news",text,when,where},"Posted ✓").then(clubsReload).catch(()=>{}); });
-  qa("[data-cdel]",b=>{ if(!confirm("Remove this post?")) return; submit("Removing","club_post",{club:LANS.clubOpen,post:b.dataset.cdel,gone:true,text:""},"Removed").then(clubsReload).catch(()=>{}); });
+  qa("[data-cdel]",async b=>{ if(!await askConfirm("Remove this post?","Remove")) return; submit("Removing","club_post",{club:LANS.clubOpen,post:b.dataset.cdel,gone:true,text:""},"Removed").then(clubsReload).catch(()=>{}); });
   qa("[data-corg]",b=>{ const c=(LANS.clubs?.clubs||[]).find(x=>x.id===LANS.clubOpen); if(!c) return;
     const orgs=c.organizers.includes(b.dataset.corg)?c.organizers.filter(p=>p!==b.dataset.corg):c.organizers.concat(b.dataset.corg);
     submit("Updating organizers","club_update",{club:c.id,organizers:orgs.filter(p=>p!==c.founder)},"Organizers updated ✓").then(clubsReload).catch(()=>{}); });
@@ -3460,6 +3460,36 @@ function sheet(id,label,html){
   el.addEventListener("click",e=>{ if(e.target===el) el.remove(); });
   document.body.appendChild(el); return el;
 }
+/* In-page questions instead of the browser's confirm() / prompt() / alert(): those stop all of the page's scripts
+   while they're open, and a game's connection can drop meanwhile (a Tygem game was lost that way). Each resolves
+   when answered; closing it (tapping outside) is a no. */
+function askBox(id,label,html,focusSel){ return new Promise(res=>{
+  const el=sheet(id,label,html); let done=false;
+  const fin=v=>{ if(done) return; done=true; el.remove(); res(v); };
+  el.addEventListener("click",e=>{ if(e.target===el) fin(null); });
+  new MutationObserver((_,o)=>{ if(!el.isConnected){ o.disconnect(); fin(null); } }).observe(document.body,{childList:true});
+  el._fin=fin; const f=focusSel&&el.querySelector(focusSel); if(f) setTimeout(()=>f.focus(),0);
+  return el; }); }
+function askConfirm(text,yes="Yes",no="Cancel"){
+  const p=askBox("askdlg","Confirm",`<div style="margin:2px 0 14px;white-space:pre-line">${esc(text)}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="b" data-a="0">${esc(no)}</button><button class="b pri" data-a="1">${esc(yes)}</button></div>`,'[data-a="1"]');
+  const el=$("#askdlg"); el.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>el._fin(b.dataset.a==="1"));
+  return p.then(v=>v===true); }
+function askText(label,value=""){
+  const p=askBox("askdlg",label,`<label style="display:block;margin:2px 0 8px">${esc(label)}</label>
+    <input id="askin" style="width:100%;box-sizing:border-box" value="${esc(value)}">
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="b" data-a="0">Cancel</button><button class="b pri" data-a="1">Save</button></div>`,"#askin");
+  const el=$("#askdlg"), inp=el.querySelector("#askin");
+  el.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>el._fin(b.dataset.a==="1"?inp.value:null));
+  inp.addEventListener("keydown",e=>{ if(e.key==="Enter") el._fin(inp.value); });
+  return p; }
+/* for "copy this" when the clipboard isn't allowed: the text, selected, to copy by hand */
+function showCopy(label,text){
+  const p=askBox("askdlg",label,`<label style="display:block;margin:2px 0 8px">${esc(label)}</label>
+    <textarea id="askin" readonly rows="4" style="width:100%;box-sizing:border-box">${esc(text)}</textarea>
+    <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="b pri" data-a="1">Close</button></div>`,"#askin");
+  const el=$("#askdlg"); el.querySelector("#askin").select(); el.querySelector("[data-a]").onclick=()=>el._fin(true);
+  return p; }
 function challengeDialog(k,name,pid){
   const corr=k==="littlegolem"||k==="dgs", times=k==="ogs"||k==="kgs"?[["live","Live (about 10 min each)"],["blitz","Blitz"],["correspondence","Correspondence"]]:k==="igs"||k==="tygem"?[["live","Live (10 min)"],["live_fast","Faster (5 min)"],["blitz","Blitz (1 min)"]]:[];
   const el=sheet("chdlg","Challenge",`<b>Challenge ${esc(name)} ${k==="wifi"?"on this Wi-Fi":"on "+esc(LABEL[k]||k)}</b>
@@ -3583,7 +3613,7 @@ function renderReviewInner(head){
 function rvGo(rv,path){ rv.path=path; rvSave(); renderReview(); }
 function rvBind(rv,pos){
   document.querySelectorAll("[data-rv]").forEach(b=>b.onclick=()=>{ RV.cur=b.dataset.rv; RV.est=false; rvSave(); renderReview(); });
-  document.querySelectorAll("[data-rvx]").forEach(b=>b.onclick=()=>{ const r=RV.list.find(x=>x.id===b.dataset.rvx); if(!r||!confirm(`Close the review “${rvTitle(r)}”? Its variations and notes go with it (save it as SGF first to keep them).`)) return;
+  document.querySelectorAll("[data-rvx]").forEach(b=>b.onclick=async()=>{ const r=RV.list.find(x=>x.id===b.dataset.rvx); if(!r||!await askConfirm(`Close the review “${rvTitle(r)}”? Its variations and notes go with it (save it as SGF first to keep them).`,"Close review")) return;
     RV.list=RV.list.filter(x=>x!==r); if(RV.cur===r.id) RV.cur=RV.list[RV.list.length-1]?.id||null; rvSave(); renderReview(); toast("Review closed","ok"); });
   const nw=$("#rvnew"); if(nw) nw.onclick=()=>{ RV.cur="__new"; RV.est=false; renderReview(); };
   document.querySelectorAll("[data-rvb]").forEach(b=>b.onclick=()=>{ const n=+b.dataset.rvb; rvAdd(newReview({W:n,H:n,komi:n===19?6.5:n===13?6.5:5.5,title:`Empty ${n}×${n}`})); renderReview(); });
@@ -3613,8 +3643,8 @@ function rvBind(rv,pos){
   document.querySelectorAll("[data-rvt]").forEach(b=>b.onclick=()=>{ RV.tool=b.dataset.rvt; renderReview(); });
   $("#rvpass").onclick=()=>rvPlay(rv,node,[-1,-1]);
   $("#rvest").onclick=()=>{ RV.est=!RV.est; renderReview(); };
-  $("#rvdel").onclick=()=>{ if(!rv.path.length){ toast("Nothing to delete at the start","wait"); return; }
-    if((node.main||node.ch.length)&&!confirm(node.main?"Delete this move of the actual game and everything after it, here in the review?":"Delete this move and everything after it?")) return;
+  $("#rvdel").onclick=async()=>{ if(!rv.path.length){ toast("Nothing to delete at the start","wait"); return; }
+    if((node.main||node.ch.length)&&!await askConfirm(node.main?"Delete this move of the actual game and everything after it, here in the review?":"Delete this move and everything after it?")) return;
     const par=rvNode(rv,rv.path.slice(0,-1)); par.ch.splice(rv.path[rv.path.length-1],1); rvGo(rv,rv.path.slice(0,-1)); toast("Deleted ✓","ok"); };
   $("#rvcm").oninput=e=>{ node.cm=e.target.value.slice(0,5000); rvSave(); };
   $("#rvsave").onclick=()=>saveText(sgfName(rv.src?.server,rv.src?.id,rv.black.name,rv.white.name).replace(/\.sgf$/,"-review.sgf"),reviewSgf(rv),"save");
