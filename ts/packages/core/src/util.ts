@@ -242,10 +242,15 @@ export class Mutex {
   }
 }
 
-/** Bytes <-> text one byte per character (Python's latin-1), for telnet-style servers. */
+/** Bytes <-> text one byte per character (Python's latin-1), for telnet-style servers. A character latin-1 has no byte
+ *  for becomes "?": never its low byte, which would turn U+010A / U+010D into LF / CR (a second command line). */
 export const latin1 = {
   decode: (b: Uint8Array) => { let s = ""; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return s; },
-  encode: (s: string) => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 0xff; return b; },
+  encode: (s: string) => {
+    const b = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); b[i] = c > 0xff ? 0x3f : c; }
+    return b;
+  },
 };
 
 /** Python's round(): halves go to the even neighbour (round(2.5) == 2). */

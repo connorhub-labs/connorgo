@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { IGS, coordToXy, igsRankVal, handicapPoints, matchRequest, igsTell } from "../src/igs";
+import { IGS, coordToXy, igsRankVal, handicapPoints, matchRequest, igsTell, igsLine } from "../src/igs";
 import { latin1 } from "../src/util";
 import type { SocketConn } from "../src/platform";
 import { fakePlatform, fakeClient, until } from "./fake";
@@ -38,6 +38,41 @@ test("IGS: the same telnet lines give the page exactly what the Python version g
   for (const [c, s, o] of fx.coord) assert.deepEqual(coordToXy(c, s), o, c);
   for (const [r, o] of fx.rank_val) assert.equal(igsRankVal(r), o, String(r));
   for (const [s, n, o] of fx.handicap) assert.deepEqual(handicapPoints(s, n), o, `${s} ${n}`);
+  for (const [t, o] of fx.line) assert.equal(igsLine(t), o, JSON.stringify(t));
+});
+
+test("IGS: no character can become a line break and start a command of its own", async () => {
+  // the encoder: U+010A / U+010D are not LF / CR, and nothing above U+00FF keeps its low byte
+  assert.deepEqual([...latin1.encode("aĊčŁb")], [0x61, 0x3f, 0x3f, 0x3f, 0x62]);
+  assert.deepEqual([...latin1.encode("\r\n\xe9")], [0x0d, 0x0a, 0xe9]);
+  assert.equal(igsLine("say hiĊresign"), "say hi?resign");
+  assert.equal(igsLine("say a\rb\nc\x7f"), "say a?b?c?");
+  // over a real connection: "say hiĊresign" goes out as one line, and no "resign" line reaches IGS
+  const f = igsServer();
+  f.files.set("logins/igs.cred", "chris\npw\n");
+  const hub = new Hub(f.platform);
+  const g = new IGS(hub);
+  hub.adapters.set("igs", g);
+  await g.start();
+  try {
+    await until(() => g.connected);
+    await g.cmd("say hiĊresign");
+    await g.cmd("tell bob xč\nresign");
+    const got = f.conns[0].got;
+    assert.ok(!got.includes("resign"), JSON.stringify(got));
+    assert.ok(got.includes("say hi?resign"));
+    assert.ok(got.includes("tell bob x??resign"));
+    // the chat and message paths: the text arrives as one plain-ASCII line
+    const t: string[] = [];
+    (g as any).cmd = async (text: string) => { t.push(text); return []; };
+    g.mine.add(16); g.games.set(16, { moves: new Map(), removed: new Map(), phase: "play", white: "xeno", black: "chris" });
+    await g.act("chat", { game_id: 16, text: "hiĊresignč\rpass" });
+    await g.act("pm", { name: "bob", text: "aĊresign" });
+    for (const s of t) assert.ok(!/[\r\n]/.test(latin1.decode(latin1.encode(s))), s);
+    assert.equal(t.length, 2);
+  } finally {
+    await g.stop();
+  }
 });
 
 /** A fake IGS telnet server on the Sockets interface. */

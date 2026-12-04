@@ -32,6 +32,16 @@ def xy_to_coord(x, y, size):
     return f"{LET[x]}{size - y}"
 
 
+def igs_line(text):
+    """One command line as IGS gets it: control characters (CR, LF, tab, DEL, ...) and anything latin-1 has no byte
+    for become "?", so nothing typed can end the line early and add a command of its own (and it never throws)."""
+    return re.sub(r"[\x00-\x1f\x7f]|[^\x00-\xff]", "?", text)
+
+
+def no_ctl(s):
+    return re.sub(r"[\x00-\x1f\x7f]", "", s)
+
+
 def match_desc(cmd):
     """What a match request asks for, from its answer: "match bob B 19 1 10" -> "19×19, 1 min, you play Black"."""
     p = cmd.split()
@@ -141,11 +151,11 @@ class IGS:
         cred = self.read_cred(self.name)
         await self.read_until(["Login:"])
         if cred:
-            self.w.write((cred[0] + "\r\n").encode())
+            self.w.write((no_ctl(cred[0]) + "\r\n").encode())
             # in client mode IGS asks for the password with a bare "1 1" prompt
             p, buf = await self.read_until(["Password:", "1 1", "#>", "1 5", "Invalid"])
             if p in ("Password:", "1 1"):
-                self.w.write((cred[1] + "\r\n").encode())
+                self.w.write((no_ctl(cred[1]) + "\r\n").encode())
                 p, buf = await self.read_until(["#>", "1 5", "Invalid password", "Login:"])
                 if p in ("Invalid password", "Login:"):
                     self.error = "IGS login failed: wrong password"
@@ -192,7 +202,7 @@ class IGS:
         async with self.lock:
             self.collect = []
             self.prompt = asyncio.get_running_loop().create_future()
-            self.w.write((text + "\r\n").encode("latin-1"))
+            self.w.write((igs_line(text) + "\r\n").encode("latin-1"))
             await self.w.drain()
             try:
                 await asyncio.wait_for(asyncio.shield(self.prompt), timeout)

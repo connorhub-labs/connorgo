@@ -1537,5 +1537,31 @@
     ]
    ]
   ]
+ ],
+ "line": [
+  [
+   "say hiĊresign",
+   "say hi?resign"
+  ],
+  [
+   "tell bob ačb",
+   "tell bob a?b"
+  ],
+  [
+   "say café",
+   "say café"
+  ],
+  [
+   "say 你好",
+   "say ??"
+  ],
+  [
+   "say a\rb\nc\td\u007fe\u0000f",
+   "say a?b?c?d?e?f"
+  ],
+  [
+   "match bob B 19 10 10",
+   "match bob B 19 10 10"
+  ]
  ]
 }

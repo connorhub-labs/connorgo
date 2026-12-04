@@ -108,6 +108,12 @@ export function igsAscii(text: string): string {
   return text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\x20-\x7e]/g, "?");
 }
 
+/** One command line as IGS gets it: control characters (CR, LF, tab, DEL, …) and anything latin-1 has no byte for
+ *  become "?", so nothing typed can end the line early and add a command of its own. */
+export function igsLine(text: string): string {
+  return text.replace(/[\x00-\x1f\x7f]|[^\x00-\xff]/g, "?");
+}
+
 /** Text from IGS is read byte for byte (latin-1); another client may have sent UTF-8: read it as that when it is. */
 export function igsText(s: string): string {
   if (!/[\x80-\xff]/.test(s) || /[^\x00-\xff]/.test(s)) return s;
@@ -269,11 +275,13 @@ export class IGS implements Adapter {
     const cred = await this.hub.loginFor(this.name);
     await this.readUntil(["Login:"]);
     if (cred) {
-      this.write(cred[0] + "\r\n", true);
+      // no control characters in the login: a line break there would start a command of its own
+      const noCtl = (s: string) => s.replace(/[\x00-\x1f\x7f]/g, "");
+      this.write(noCtl(cred[0]) + "\r\n", true);
       // in client mode IGS asks for the password with a bare "1 1" prompt
       let [p] = await this.readUntil(["Password:", "1 1", "#>", "1 5", "Invalid"]);
       if (p === "Password:" || p === "1 1") {
-        this.write(cred[1] + "\r\n", true);
+        this.write(noCtl(cred[1]) + "\r\n", true);
         [p] = await this.readUntil(["#>", "1 5", "Invalid password", "Login:"]);
         if (p === "Invalid password" || p === "Login:") {
           this.error = "IGS login failed: wrong password";
@@ -370,7 +378,7 @@ export class IGS implements Adapter {
       if (!this.conn || this.closedWhy !== null) throw new Error("IGS is not connected");
       this.collect = [];
       const prompt = (this.prompt = new Deferred<boolean>());
-      this.write(text + "\r\n");
+      this.write(igsLine(text) + "\r\n");
       try {
         await withTimeout(prompt.promise, timeoutMs);
       } catch {
@@ -1174,7 +1182,7 @@ export class IGS implements Adapter {
       }
       case "chat": {
         const gid = pyInt(m.game_id), g = this.games.get(gid);
-        const text = String(m.text ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 300);
+        const text = String(m.text ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 300);
         if (!text) throw new Error("Nothing to send");
         if (!g || !this.mine.has(gid)) throw new Error("On IGS you can only talk to your opponent in your own game");
         if (g.phase === "finished") throw new Error("The game is over, so IGS won't pass on the message");
@@ -1263,7 +1271,7 @@ export class IGS implements Adapter {
         return out;
       }
       case "pm": {
-        const name = String(m.name ?? "").trim(), text = String(m.text ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
+        const name = String(m.name ?? "").trim(), text = String(m.text ?? "").replace(/[\s\x00-\x1f\x7f]+/g, " ").trim().slice(0, 240);
         if (!/^[A-Za-z0-9_.-]{1,20}$/.test(name)) throw new Error("That isn't a valid IGS player name");
         if (!text) throw new Error("Nothing to send");
         const safe = this.asciiOnly(text);
