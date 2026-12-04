@@ -2385,5 +2385,17 @@
 "other time settings": "другие настройки времени",
 "random colours": "случайные цвета",
 "Their terms: {0}": "Их условия: {0}",
-"you play {0}": "ты играешь {0}"
+"you play {0}": "ты играешь {0}",
+"'s app didn't answer the request to count (its box gives": "— его приложение не ответило на запрос подсчёта (окно открыто",
+"{0} agreed to count": "{0} согласен на подсчёт",
+"{0} has asked to count — answer that first": "{0} просит подсчёт — сначала ответь",
+"{0}'s app didn't answer the request to count (its box gives {1} seconds) — you can ask again": "Приложение {0} не ответило на запрос подсчёта (его окно открыто {1} секунд) — можно спросить снова",
+"agreed to count": "согласен на подсчёт",
+"has asked to count — answer that first": "просит подсчёт — сначала ответь",
+"No request of yours to withdraw": "У тебя нет запроса, который можно отозвать",
+"On Tygem you can ask to count only on your own turn": "На Tygem подсчёт можно просить только в свой ход",
+"Request withdrawn ✓": "Запрос отозван ✓",
+"seconds) — you can ask again": "секунд) — можно спросить снова",
+"Withdrawing the request": "Отзываем запрос",
+"You've already asked — wait for the answer, or withdraw the request": "Ты уже спросил — дождись ответа или отзови запрос"
 }

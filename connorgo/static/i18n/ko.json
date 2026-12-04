@@ -2385,5 +2385,17 @@
 "other time settings": "다른 시간 설정",
 "random colours": "무작위 흑백",
 "Their terms: {0}": "상대 조건: {0}",
-"you play {0}": "당신은 {0}"
+"you play {0}": "당신은 {0}",
+"'s app didn't answer the request to count (its box gives": "님의 앱이 계가 요청에 답하지 않았어요 (확인 창은",
+"{0} agreed to count": "{0}님이 계가에 동의했어요",
+"{0} has asked to count — answer that first": "{0}님이 계가를 요청했어요 — 먼저 답하세요",
+"{0}'s app didn't answer the request to count (its box gives {1} seconds) — you can ask again": "{0}님의 앱이 계가 요청에 답하지 않았어요 (확인 창은 {1}초 동안 열려요) — 다시 요청할 수 있어요",
+"agreed to count": "님이 계가에 동의했어요",
+"has asked to count — answer that first": "님이 계가를 요청했어요 — 먼저 답하세요",
+"No request of yours to withdraw": "취소할 요청이 없어요",
+"On Tygem you can ask to count only on your own turn": "타이젬에서는 자기 차례에만 계가를 요청할 수 있어요",
+"Request withdrawn ✓": "요청을 취소했어요 ✓",
+"seconds) — you can ask again": "초 동안 열려요) — 다시 요청할 수 있어요",
+"Withdrawing the request": "요청을 취소하는 중",
+"You've already asked — wait for the answer, or withdraw the request": "이미 요청했어요 — 답을 기다리거나 요청을 취소하세요"
 }

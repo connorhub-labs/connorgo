@@ -430,9 +430,12 @@ class KGS:
             g = self.games[cid]
             old_phase = self.phase(g)
             was_halted = bool(g["state"].get("adjourned") or g["state"].get("paused"))
+            done_sent = lambda: (bool(g["state"].get("whiteDoneSent")), bool(g["state"].get("blackDoneSent")))
+            old_sent = done_sent()
             self.update_state(g, m)
             halted = bool(g["state"].get("adjourned") or g["state"].get("paused"))
-            if self.phase(g) != old_phase or halted != was_halted:
+            # (an accepted score, or KGS clearing it after a re-mark: the view's "You accepted" changes)
+            if self.phase(g) != old_phase or halted != was_halted or done_sent() != old_sent:
                 await self.game_changed(cid, full=True)
             else:
                 await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": cid,
@@ -620,6 +623,9 @@ class KGS:
             "speed": g["summary"].get("gameType"), "time": kgs_time(rules),
             "me": self.me_role(players), "url": "", "can_mark": True,
             "done_id": g.get("state", {}).get("doneId", 0),       # which dead-stone marks this board shows
+            # we accepted these marks (KGS's whiteDoneSent / blackDoneSent; cleared when the marks change)
+            "accepted": self.phase(g) == "stone removal" and bool(self.me_role(players))
+                        and bool(g.get("state", {}).get(f"{self.me_role(players)}DoneSent")),
         }
 
     async def game_changed(self, cid, full=True):

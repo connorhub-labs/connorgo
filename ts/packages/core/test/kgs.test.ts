@@ -9,7 +9,7 @@ import { fakePlatform, fakeClient, until } from "./fake";
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "kgs.json"), "utf8"));
 const tick = () => new Promise((r) => setImmediate(r));
 /** Features only the TypeScript version has (the Python version is being replaced): left out of the comparison. */
-const TS_ONLY = new Set(["caps", "chat", "undo"]);
+const TS_ONLY = new Set(["caps", "chat", "undo", "accepted"]);   // (accepted: newer than the Python fixtures)
 const pyView = (x: any): any => Array.isArray(x) ? x.map(pyView)
   : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => !TS_ONLY.has(k)).map(([k, v]) => [k, pyView(v)])) : x;
 
@@ -458,6 +458,28 @@ test("KGS: a new doneId (our own mark included) reaches the page, so Accept appr
   assert.ok(marks, "a marks event");
   assert.equal(marks.done_id, 42);
   assert.equal(k.norm(join.channelId).done_id, 42);
+});
+
+test("KGS: after Accept score the view says we accepted; KGS clearing it (marks changed) takes it back", async () => {
+  const { k, page } = await signedIn();
+  const join = structuredClone(fx.in.find((m: any) => m.type === "GAME_JOIN"));
+  await k.onMessage(join);
+  const me = k.norm(join.channelId).me as string;
+  assert.ok(me === "black" || me === "white", "the fixture's game is ours");
+  const scoring = { type: "GAME_STATE", channelId: join.channelId, doneId: 7, actions: [{ action: "SCORE", user: { name: "x" } }] };
+  await k.onMessage(scoring);
+  assert.equal(k.norm(join.channelId).phase, "stone removal");
+  assert.equal(k.norm(join.channelId).accepted, false);
+  // KGS records our GAME_SCORING_DONE: the game is sent again, and it says we accepted
+  page.got.length = 0;
+  await k.onMessage({ ...scoring, [`${me}DoneSent`]: true });
+  const ev = page.got.find((e: any) => e.ev === "game");
+  assert.ok(ev, "the view is sent again");
+  assert.equal(ev.game.accepted, true);
+  // a re-mark: KGS's next state has a new doneId and no DoneSent: accepted goes
+  page.got.length = 0;
+  await k.onMessage({ ...scoring, doneId: 8 });
+  assert.equal(page.got.find((e: any) => e.ev === "game").game.accepted, false);
 });
 
 test("KGS: an adjourned game from the archive is on Home with Resume, and resuming loads it again", async () => {

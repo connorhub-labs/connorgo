@@ -2385,5 +2385,17 @@
 "other time settings": "thiết lập thời gian khác",
 "random colours": "màu ngẫu nhiên",
 "Their terms: {0}": "Điều kiện của họ: {0}",
-"you play {0}": "bạn cầm {0}"
+"you play {0}": "bạn cầm {0}",
+"'s app didn't answer the request to count (its box gives": "— ứng dụng của họ không trả lời yêu cầu đếm điểm (hộp thoại mở",
+"{0} agreed to count": "{0} đồng ý đếm điểm",
+"{0} has asked to count — answer that first": "{0} yêu cầu đếm điểm — hãy trả lời trước",
+"{0}'s app didn't answer the request to count (its box gives {1} seconds) — you can ask again": "Ứng dụng của {0} không trả lời yêu cầu đếm điểm (hộp thoại mở {1} giây) — bạn có thể yêu cầu lại",
+"agreed to count": "đồng ý đếm điểm",
+"has asked to count — answer that first": "yêu cầu đếm điểm — hãy trả lời trước",
+"No request of yours to withdraw": "Bạn không có yêu cầu nào để rút lại",
+"On Tygem you can ask to count only on your own turn": "Trên Tygem bạn chỉ có thể yêu cầu đếm điểm trong lượt của mình",
+"Request withdrawn ✓": "Đã rút yêu cầu ✓",
+"seconds) — you can ask again": "giây) — bạn có thể yêu cầu lại",
+"Withdrawing the request": "Đang rút yêu cầu",
+"You've already asked — wait for the answer, or withdraw the request": "Bạn đã yêu cầu rồi — hãy chờ trả lời hoặc rút yêu cầu"
 }

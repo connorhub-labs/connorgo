@@ -3718,11 +3718,13 @@ function renderCount(){
   const c=g&&!g.loading&&g.phase==="play"&&g.me?g.count:null;
   if(!c){ el.innerHTML=""; return; }
   const yesno=(yes,no)=>`<div class="actions" style="margin-top:8px"><button class="b pri" id="c-yes">${yes}</button><button class="b" id="c-no">${no}</button></div>`;
-  if(c.state==="asked" && c.role===g.me) el.innerHTML=`<div class="undo-ask sub">You asked to count — waiting for your opponent.</div>`;
+  // (Tygem: the request can be withdrawn here; if their app doesn't answer, the server clears it and says so)
+  if(c.state==="asked" && c.role===g.me) el.innerHTML=`<div class="undo-ask"><span class="sub">You asked to count — waiting for your opponent.</span>${g.server==="tygem"?`<div class="actions" style="margin-top:8px"><button class="b" id="c-wd">Withdraw</button></div>`:""}</div>`;
   else if(c.state==="asked") el.innerHTML=`<div class="undo-ask"><b>${esc(c.by||"Your opponent")} asks to count the game.</b> ${g.server==="fox"?"If you agree, Fox counts the board.":"If you agree, you both mark the dead stones and accept the score."}${yesno("Count now","Keep playing")}</div>`;
   else if(c.state==="counting") el.innerHTML=`<div class="undo-ask sub">Counting…</div>`;
   else if(c.state==="result" && c.accepted) el.innerHTML=`<div class="undo-ask sub"><b>${esc(c.text||"")}</b> — you accepted; waiting for your opponent.</div>`;
   else el.innerHTML=`<div class="undo-ask"><b>${esc(c.text||"The count is ready")}.</b> Accept it to end the game, or keep playing.${yesno("Accept count","Keep playing")}</div>`;
+  if($("#c-wd")) $("#c-wd").onclick=()=>{ const b=$("#c-wd"); b.disabled=true; b.textContent=tr("Sending…"); gsubmit("Withdrawing the request","count_cancel",{},"Request withdrawn ✓").catch(()=>renderCount()); };
   if($("#c-yes")){ $("#c-yes").onclick=()=>{ $("#c-yes").disabled=$("#c-no").disabled=true; gsubmit("Answering","count_accept",{},"Answered ✓").catch(()=>renderCount()); };
     $("#c-no").onclick=()=>{ $("#c-yes").disabled=$("#c-no").disabled=true; gsubmit("Answering","count_decline",{},"Answered ✓ — play goes on").catch(()=>renderCount()); }; }
 }

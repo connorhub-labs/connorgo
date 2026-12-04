@@ -346,6 +346,12 @@ class HumanGame:
                 await self.send_done(winner, "score", abs(diff))
 
     async def back_to_play(self, why):
+        if self.phase == "stone removal":
+            # as the Tygem client going back to the game (RemoveDeadStoneReturnDaekuk): SHOW_AUTOGEGA off
+            try:
+                await self.process(SHOW_AUTOGEGA, 0)
+            except Exception:
+                pass
         self.phase = "play"
         self.removed = set()
         self.result_mine = self.result_partner = None
@@ -737,7 +743,7 @@ class PlaySession:
                 await self.o.refresh_overview()
             elif cmd == P["DEAD_REQ"]:
                 if d[6] != g.owner:
-                    enough = {9: 10, 13: 50}.get(g.n, 100)         # Tygem's own minimum moves before counting
+                    enough = 10 if g.n == 9 else 100                 # Tygem's own minimum (SUSUN_ENABLE_GEGA_9 / _GEGA)
                     ok = g.phase == "play" and (g.last_two_passes() or len(g.moves) >= enough)
                     await self.send(P["DEAD_RSP"], g.cvn(g.opp, response=1 if ok else 0))
                     if ok:
@@ -755,7 +761,15 @@ class PlaySession:
                     if response == 1:
                         g.result_partner = True
                         await g.check_both()
-                    else:
+                    elif g.phase == "stone removal":
+                        # their app leaves counting only once it has BOTH answers: if we haven't answered, our no
+                        # goes too, or it stays in counting and ignores every later request to count
+                        if not g.result_mine:
+                            try:
+                                await g.process(WHITE_RESULT if g.me == "white" else BLACK_RESULT, 0)
+                                await self.send(P["USER_IND"], g.cvn(g.opp, response=0, subcmd=CHILD_RESULT_RSP, broad=0))
+                            except Exception:
+                                pass
                         await g.back_to_play(f"{g.opp.nick} didn't agree with the count — play continues")
                 elif subcmd in (CHILD_WITHDRAW_REQ, CHILD_EQUAL_REQ):
                     await self.send(P["USER_IND"], g.cvn(g.opp, response=0, subcmd=subcmd + 1, broad=0))

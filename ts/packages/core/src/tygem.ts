@@ -642,6 +642,7 @@ export class Tygem implements Adapter {
     else if (op === "draw_accept" || op === "draw_decline") await g.answerDraw(op === "draw_accept");
     else if (op === "count_request") await g.requestCount();
     else if (op === "count_accept" || op === "count_decline") await g.answerCount(op === "count_accept");
+    else if (op === "count_cancel") await g.cancelCount();
     else if (op === "chat") {
       const text = String(m.text ?? "").trim().slice(0, 100);
       if (!text) throw new Error("Nothing to send");

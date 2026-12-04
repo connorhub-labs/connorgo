@@ -2385,5 +2385,17 @@
 "other time settings": "інші налаштування часу",
 "random colours": "випадкові кольори",
 "Their terms: {0}": "Їхні умови: {0}",
-"you play {0}": "ти граєш {0}"
+"you play {0}": "ти граєш {0}",
+"'s app didn't answer the request to count (its box gives": "— його застосунок не відповів на запит підрахунку (вікно відкрите",
+"{0} agreed to count": "{0} погоджується на підрахунок",
+"{0} has asked to count — answer that first": "{0} просить підрахунок — спершу дай відповідь",
+"{0}'s app didn't answer the request to count (its box gives {1} seconds) — you can ask again": "Застосунок {0} не відповів на запит підрахунку (його вікно відкрите {1} секунд) — можна спитати знову",
+"agreed to count": "погоджується на підрахунок",
+"has asked to count — answer that first": "просить підрахунок — спершу дай відповідь",
+"No request of yours to withdraw": "У тебе немає запиту, який можна відкликати",
+"On Tygem you can ask to count only on your own turn": "На Tygem підрахунок можна просити лише у свій хід",
+"Request withdrawn ✓": "Запит відкликано ✓",
+"seconds) — you can ask again": "секунд) — можна спитати знову",
+"Withdrawing the request": "Відкликаємо запит",
+"You've already asked — wait for the answer, or withdraw the request": "Ти вже спитав — дочекайся відповіді або відклич запит"
 }

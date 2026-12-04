@@ -2385,5 +2385,17 @@
 "other time settings": "jiné nastavení času",
 "random colours": "náhodné barvy",
 "Their terms: {0}": "Jejich podmínky: {0}",
-"you play {0}": "hraješ za {0}"
+"you play {0}": "hraješ za {0}",
+"'s app didn't answer the request to count (its box gives": "— jeho aplikace na žádost o počítání neodpověděla (okno trvá",
+"{0} agreed to count": "{0} souhlasí s počítáním",
+"{0} has asked to count — answer that first": "{0} žádá o počítání — nejdřív odpověz",
+"{0}'s app didn't answer the request to count (its box gives {1} seconds) — you can ask again": "Aplikace hráče {0} na žádost o počítání neodpověděla (okno trvá {1} sekund) — můžeš požádat znovu",
+"agreed to count": "souhlasí s počítáním",
+"has asked to count — answer that first": "žádá o počítání — nejdřív odpověz",
+"No request of yours to withdraw": "Nemáš žádnou žádost, kterou by šlo stáhnout",
+"On Tygem you can ask to count only on your own turn": "Na Tygemu můžeš požádat o počítání jen na svém tahu",
+"Request withdrawn ✓": "Žádost stažena ✓",
+"seconds) — you can ask again": "sekund) — můžeš požádat znovu",
+"Withdrawing the request": "Stahuji žádost",
+"You've already asked — wait for the answer, or withdraw the request": "Už jsi požádal — počkej na odpověď, nebo žádost stáhni"
 }

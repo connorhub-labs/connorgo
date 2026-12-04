@@ -2385,5 +2385,17 @@
 "other time settings": "其他用时设置",
 "random colours": "随机执子",
 "Their terms: {0}": "对方的条件：{0}",
-"you play {0}": "你执{0}"
+"you play {0}": "你执{0}",
+"'s app didn't answer the request to count (its box gives": "的 App 没有回应数子请求（对话框只开",
+"{0} agreed to count": "{0} 同意数子",
+"{0} has asked to count — answer that first": "{0} 申请了数子——请先回应",
+"{0}'s app didn't answer the request to count (its box gives {1} seconds) — you can ask again": "{0} 的 App 没有回应数子请求（对话框只开 {1} 秒）——可以再申请",
+"agreed to count": "同意数子",
+"has asked to count — answer that first": "申请了数子——请先回应",
+"No request of yours to withdraw": "你没有可撤回的请求",
+"On Tygem you can ask to count only on your own turn": "在弈城只能在自己的回合申请数子",
+"Request withdrawn ✓": "请求已撤回 ✓",
+"seconds) — you can ask again": "秒）——可以再申请",
+"Withdrawing the request": "正在撤回请求",
+"You've already asked — wait for the answer, or withdraw the request": "你已经申请过了——请等待回应，或撤回请求"
 }

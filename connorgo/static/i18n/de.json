@@ -2385,5 +2385,17 @@
 "other time settings": "andere Zeiteinstellungen",
 "random colours": "zufällige Farben",
 "Their terms: {0}": "Ihre Bedingungen: {0}",
-"you play {0}": "du spielst {0}"
+"you play {0}": "du spielst {0}",
+"'s app didn't answer the request to count (its box gives": "s App hat auf die Anfrage zum Auszählen nicht geantwortet (ihr Fenster bleibt",
+"{0} agreed to count": "{0} ist mit dem Auszählen einverstanden",
+"{0} has asked to count — answer that first": "{0} hat um Auszählen gebeten — beantworte das zuerst",
+"{0}'s app didn't answer the request to count (its box gives {1} seconds) — you can ask again": "{0}s App hat auf die Anfrage zum Auszählen nicht geantwortet (ihr Fenster bleibt {1} Sekunden offen) — du kannst erneut fragen",
+"agreed to count": "ist mit dem Auszählen einverstanden",
+"has asked to count — answer that first": "hat um Auszählen gebeten — beantworte das zuerst",
+"No request of yours to withdraw": "Du hast keine Anfrage, die du zurückziehen kannst",
+"On Tygem you can ask to count only on your own turn": "Bei Tygem kannst du nur am eigenen Zug um Auszählen bitten",
+"Request withdrawn ✓": "Anfrage zurückgezogen ✓",
+"seconds) — you can ask again": "Sekunden offen) — du kannst erneut fragen",
+"Withdrawing the request": "Anfrage wird zurückgezogen",
+"You've already asked — wait for the answer, or withdraw the request": "Du hast schon gefragt — warte auf die Antwort oder zieh die Anfrage zurück"
 }

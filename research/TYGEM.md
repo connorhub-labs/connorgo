@@ -146,6 +146,38 @@ So nothing to add: the packets that matter for a game (163, 67, 68, 58, 56, 101,
 sends as the client does; 71 before CREATE_REQ is the one difference left (round 5: ConnorGo's direct CREATE_REQ
 works).
 
+## 2026-12-04 (test32): counting with the Tygem app
+
+From the web client (`RCMD_GameDeadReq`, `ID_GAME_GEGA`, `ShowAfterBoth_ResultConfirm`, `RemoveDeadStoneReturnDaekuk`):
+
+- **Asking** (ID_GAME_GEGA): only on your own turn (`WARN_MYGEGA`), only from move 10 on 9×9 and 100 on every other
+  board (`SUSUN_ENABLE_GEGA_9` = 10, `SUSUN_ENABLE_GEGA` = 100: 13×13 isn't special), and one request at a time (the
+  asker's DEADSTONE_RIGHT / DEADCONFIRM_MINE flags; asking again while they're set does nothing). The asked app shows
+  a box for **7 s** (`MB_PROGRESSTIMEOUT7`) and answers DEAD_RSP 1, or 0 when tapped No or when it runs out. It
+  **ignores** a request (no box, no answer) while its "counting on" flag (`GAME_EX_GEGA_ON`) is set, and a host that
+  has its own request open ignores the other's.
+- **Counting**: on a yes both clients enter counting; the host sends STORE_INFO START_DEADSTONE and SHOW_AUTOGEGA,
+  each asks the server to count (PK_COUNTING_REQ 246). Each then shows the result box (`LS_RESULT_Q`) for **20 s**
+  (`MB_PROGRESSTIMEOUT20`); its answer, or a no when it runs out, goes out as STORE_INFO WHITE/BLACK_RESULT 0/1 plus
+  USER_IND CHILD_RESULT_RSP 0/1. The client leaves counting only when it has **both** answers
+  (`ShowAfterBoth_ResultConfirm`: both yes → DONE; else "<who> disagreed on the result. Going back to the game"
+  and `RemoveDeadStoneReturnDaekuk`, which clears GEGA_ON and sends SHOW_AUTOGEGA 0).
+- Live case A (ConnorGo asked; the app tapped yes, then let the result box run out): the app's 107 DEAD_RSP, 104,
+  246 COUNTING_REQ, then 20 s later 131 + 123 = its no. Right as ConnorGo read it. The 104 lines during counting are
+  record lines (the client knows INI, CRE, SHO, REM, MOV, SUR, STR, PDT, SKI, STO, WIT); ConnorGo reads only STO,
+  SKI and WIT, so they're not taken for moves.
+- **The bug**: on their no, ConnorGo went back to play without sending its own answer. The app never got both
+  answers, stayed in counting with GEGA_ON set, and from then on ignored ConnorGo's requests (B), ignored ConnorGo's
+  yes to its own request and closed that leftover round as "aoeui1 disagreed" (C), and its own Counting button did
+  nothing (its request flags were still set). Fixed: ConnorGo always sends its answer (its no when theirs came first,
+  or when its own 20 s run out), then SHOW_AUTOGEGA 0 as the client does when going back to play.
+- ConnorGo now asks by the client's rules (own turn, 10 / 100 moves, one at a time, not while theirs is open); a
+  request of ours with no answer is over after 15 s (the box answers within 7 s), and it can be withdrawn (Tygem has
+  no packet for that: a yes that still comes starts counting, as in their app). A request of theirs while ours is
+  open: the host's stands, as in the client.
+- In direction C ConnorGo's answer is what the asked client does: DEAD_RSP 1, then (host) START_DEADSTONE +
+  SHOW_AUTOGEGA and PK_COUNTING_REQ (`CalculateState_AutoGega(2)`), then its result answer.
+
 ### Accepting a challenge from the Tygem app
 App: 68 INVITE_RSP -> 58 -> 56 -> 101 GAME_WHO_REQ -> 70 MATCH_RSP. ConnorGo: 68 (answer) -> on the host's "join my
 room" invitation (INVITE_REQ pos GAMEJOIN), 58 -> 56 (after the main server's answer) -> on JOIN_RSP, 101 -> 70 when the

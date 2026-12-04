@@ -875,10 +875,12 @@ export class KGS implements Adapter {
     } else if (ty === "GAME_STATE" && this.games.has(cid)) {
       const g = this.games.get(cid)!;
       const oldPhase = this.phase(g), oldDone = g.state.doneId, wasHalted = this.halted(g);
+      const doneSent = () => `${!!g.state.whiteDoneSent},${!!g.state.blackDoneSent}`, oldSent = doneSent();
       this.updateState(g, m);
       // a new phase, or adjourned/paused began or ended: the game view's Adjourned note and Resume come and go
       if (this.halted(g) !== wasHalted) this.hub.platform.log.info(`KGS game ${cid} ${this.halted(g) ? "adjourned or paused" : "running again"}`);
-      if (this.phase(g) !== oldPhase || this.halted(g) !== wasHalted) await this.gameChanged(cid);
+      // (an accepted score — ours or theirs — or KGS clearing it after a re-mark: the view's "You accepted" changes)
+      if (this.phase(g) !== oldPhase || this.halted(g) !== wasHalted || doneSent() !== oldSent) await this.gameChanged(cid);
       else {
         await this.hub.broadcast({ ev: "clock", server: this.name, game_id: cid, clock: this.clock(cid) });
         // the dead-stone marks moved on (anyone's change, our own included): Accept must approve these, not the old ones
@@ -1167,6 +1169,8 @@ export class KGS implements Adapter {
       speed: g.summary.gameType ?? null, time: kgsTime(rules),
       me: this.meRole(players), url: "", can_mark: true,
       done_id: g.state.doneId ?? 0,       // which dead-stone marks this board shows
+      // we accepted these marks (KGS's whiteDoneSent / blackDoneSent; KGS clears it when the marks change)
+      accepted: this.phase(g) === "stone removal" && !!this.meRole(players) && !!g.state[`${this.meRole(players)}DoneSent`],
       caps: KGS_CAPS, chat: (g.chat || []).slice(-100), undo: g.undo ?? null,
     };
   }

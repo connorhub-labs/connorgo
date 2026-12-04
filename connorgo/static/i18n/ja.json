@@ -2385,5 +2385,17 @@
 "other time settings": "別の持ち時間設定",
 "random colours": "ランダムな手番",
 "Their terms: {0}": "相手の条件: {0}",
-"you play {0}": "あなたは{0}"
+"you play {0}": "あなたは{0}",
+"'s app didn't answer the request to count (its box gives": "のアプリが整地の申請に応答しませんでした（確認画面は",
+"{0} agreed to count": "{0}が整地に同意しました",
+"{0} has asked to count — answer that first": "{0}が整地を申請しています — 先に返答してください",
+"{0}'s app didn't answer the request to count (its box gives {1} seconds) — you can ask again": "{0}のアプリが整地の申請に応答しませんでした（確認画面は{1}秒で閉じます）。もう一度申請できます",
+"agreed to count": "が整地に同意しました",
+"has asked to count — answer that first": "が整地を申請しています — 先に返答してください",
+"No request of yours to withdraw": "取り下げる申請はありません",
+"On Tygem you can ask to count only on your own turn": "タイゼムでは整地の申請は自分の手番でのみできます",
+"Request withdrawn ✓": "申請を取り下げました ✓",
+"seconds) — you can ask again": "秒で閉じます）。もう一度申請できます",
+"Withdrawing the request": "申請を取り下げています",
+"You've already asked — wait for the answer, or withdraw the request": "すでに申請済みです — 返事を待つか、申請を取り下げてください"
 }

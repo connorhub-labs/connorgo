@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Clock, decTime, encTime, estimateDead, fmtResult, Person, PlaySession, setClock, tygemCountScore, tygemHandicapPoints, type HumanGame, type PlayOwner } from "../src/tygem_play";
+import { Clock, countAskMin, decTime, encTime, estimateDead, fmtResult, Person, PlaySession, setClock, tygemCountScore, tygemHandicapPoints, type HumanGame, type PlayOwner } from "../src/tygem_play";
 import { tygemRank } from "../src/tygem";
 import { Board } from "../src/tygem_ai";
 import { hex, utf8 } from "../src/bytes";
@@ -535,6 +535,63 @@ test("Tygem: a request to us is an invitation card on the page — Accept sends 
   assert.deepEqual(answers(), [0]);
   assert.deepEqual(cards(), ["invite req:alice", "invite_gone req:alice"]);
   assert.equal(B.requests.size, 0);
+});
+
+test("Tygem counting: when they say no first, ConnorGo sends its own no too (their app leaves counting only with both answers)", async (tc) => {
+  const { log, ga, gb, settle } = await gameWith(WALLS, [B5], tc);
+  await ga.startCounting(); await gb.startCounting(); await settle(100);
+  log.length = 0;
+  // bob's app says no (its 20 s box ran out): STORE_INFO result 0 + USER_IND CHILD_RESULT_RSP 0
+  await gb.rejectScore(); await settle(150);
+  const alice = log.filter((e) => e[0] === "alice").map((e) => [e[1], String(e[2])]);
+  // alice (who hadn't answered): her own no — BLACK_RESULT 0, then USER_IND result 0 — and SHOW_AUTOGEGA off
+  assert.ok(alice.some(([c, h]) => c === 131 && h.slice(4, 14) === "aa01050100"), "alice's result progress: Black, 0");
+  assert.ok(alice.some(([c, h]) => c === 123 && h.slice(64, 68) === "00c6"), "alice's CHILD_RESULT_RSP no");
+  assert.ok(alice.some(([c, h]) => c === 131 && h.slice(4, 14) === "aa01080100"), "SHOW_AUTOGEGA 0, as the client going back to play");
+  assert.equal(ga.phase, "play"); assert.equal(gb.phase, "play");
+  // one notice each about it, not two
+  assert.equal(log.filter((e) => e[0] === "notice" && /didn't agree/.test(String(e[1]))).length, 1);
+});
+
+test("Tygem asking to count follows the client's rules; a request with no answer runs out, and can be withdrawn", async (tc) => {
+  const { log, A, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
+  assert.equal(countAskMin(9), 10); assert.equal(countAskMin(13), 100); assert.equal(countAskMin(19), 100);
+  // 20 moves on the board: Black (alice) to move
+  await assert.rejects(gb.requestCount(), /only on your own turn/);
+  const saved = ga.moves.slice(); ga.moves.length = 4;
+  await assert.rejects(ga.requestCount(), /only after 10 moves/);
+  ga.moves.push(...saved.slice(4));
+  // asked: sent once; a second ask says it's still open
+  A.countAnswerMs = 40;
+  await ga.requestCount();
+  assert.equal(log.filter((e) => e[0] === "alice" && e[1] === 106).length, 1);
+  await assert.rejects(ga.requestCount(), /already asked/);
+  // their app never answers (still counting from before, say): after the wait it's over, and ConnorGo says so
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(ga.count, null);
+  assert.ok(log.some((e) => e[0] === "notice" && /didn't answer the request to count \(its box gives 7 seconds\)/.test(String(e[1]))));
+  // withdrawing: gone here; a yes that still comes starts counting (their app has)
+  A.countAnswerMs = 60000;
+  await settle(50);
+  gb.count = null;
+  await ga.requestCount();
+  await ga.cancelCount();
+  assert.equal(ga.count, null);
+  await ga.onCountAnswer(true);
+  assert.equal(ga.phase, "stone removal");
+  assert.ok(log.some((e) => e[0] === "notice" && /bob agreed to count/.test(String(e[1]))));
+});
+
+test("Tygem: their request to count while ours is open — the host's stands (as the Tygem client)", async (tc) => {
+  const { ga, gb } = await gameWith(Array(9).fill("........."), [], tc);
+  assert.equal(ga.host, true);
+  ga.count = { role: ga.me, by: "alice", state: "asked" };
+  await ga.onCountRequest();
+  assert.equal(ga.count.role, ga.me, "alice hosts: her request stands, bob's is ignored");
+  gb.count = { role: gb.me, by: "bob", state: "asked" };
+  await gb.onCountRequest();
+  assert.equal(gb.count.role, gb.opp_color, "bob doesn't host: he drops his and answers alice's");
+  await assert.rejects(gb.requestCount(), /has asked to count — answer that first/);
 });
 
 /** a host's settings (MATCH_REQ) from alice to bob for room 77: dolsel as given (1 = alice, the sender, plays White) */

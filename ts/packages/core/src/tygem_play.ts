@@ -127,6 +127,11 @@ export const INVITE_BOX_SECONDS = 7;
 export const REQUEST_WAIT_S = 14;
 /** how long ConnorGo lets the person answer a host's game settings before saying no */
 export const OFFER_WAIT_S = 120;
+/** the Tygem client's box for a request to count closes (as no) after this long (MB_PROGRESSTIMEOUT7) */
+export const COUNT_BOX_SECONDS = 7;
+/** the move a request to count may come from: 10 on 9×9, 100 on every other board (the client's SUSUN_ENABLE_GEGA_9
+ *  and SUSUN_ENABLE_GEGA; 13×13 isn't special) */
+export const countAskMin = (n: number) => (n === 9 ? 10 : 100);
 /** PK_COUNTING_REQ: action 2 = count a game in a room (the server counts from its own record). */
 const COUNT_ACTION = 2;
 /** board codes in PK_COUNTING_RSP (19 × 19, index 19·x + y) */
@@ -563,13 +568,45 @@ export class HumanGame {
     if (yes) { this.phase = "ending"; await this.sendDone(null, ""); await this.s.push(this); }
   }
 
+  /** Ask to count, by the Tygem client's rules (its ID_GAME_GEGA): only on your own turn, only from move 10 on 9×9
+   *  (100 on other boards: SUSUN_ENABLE_GEGA_9 / SUSUN_ENABLE_GEGA), and one request at a time. The other app shows a
+   *  box for 7 s and always answers (a box that runs out says no), so a request with no answer is over after a while. */
   async requestCount() {
     if (this.phase !== "play") throw new Error("The game isn't in play");
-    if (this.count) throw new Error("You've already asked");
-    const enough = ({ 9: 10, 13: 50 } as Json)[this.n] ?? 100;
-    if (this.moves.length < enough) throw new Error(`Tygem counts only after ${enough} moves on ${this.n}×${this.n} (or two passes in a row)`);
+    if (this.count?.role === this.me) throw new Error("You've already asked — wait for the answer, or withdraw the request");
+    if (this.count) throw new Error(`${this.opp.nick} has asked to count — answer that first`);
+    if (this.toMove() !== this.me) throw new Error("On Tygem you can ask to count only on your own turn");
+    const enough = countAskMin(this.n);
+    if (this.moves.length < enough && !this.lastTwoPasses()) throw new Error(`Tygem counts only after ${enough} moves on ${this.n}×${this.n} (or two passes in a row)`);
     await this.s.send(P.DEAD_REQ, this.cvn(this.opp));
-    this.count = this.mineReq();
+    const req: Json = { ...this.mineReq(), since: Date.now() };
+    this.count = req;
+    await this.s.ev(this, "count", { count: this.count });
+    this.later(this.s.countAnswerMs, async () => {
+      if (this.count !== req) return;
+      this.count = null;
+      await this.s.ev(this, "count", { count: null, timed_out: true });
+      await this.s.notice(`${this.opp.nick}'s app didn't answer the request to count (its box gives ${COUNT_BOX_SECONDS} seconds) — you can ask again`);
+    });
+  }
+
+  /** Withdraw our request to count. Tygem has no packet for that: the request just isn't shown here any more (if
+   *  their yes still comes, counting starts, as it does in their app). */
+  async cancelCount() {
+    if (!this.count || this.count.role !== this.me) throw new Error("No request of yours to withdraw");
+    this.count = null;
+    await this.s.ev(this, "count", { count: null });
+  }
+
+  /** Their request to count (DEAD_REQ). As the Tygem client: if ours is open too, the host's request stands (the
+   *  host ignores theirs); the other one drops its own and answers theirs. */
+  async onCountRequest() {
+    if (this.phase !== "play") return;
+    if (this.count?.role === this.me) {
+      if (this.host) return;                             // ours stands; theirs gets our answer to it from their side
+      this.count = null;
+    }
+    this.count = this.theirReq();
     await this.s.ev(this, "count", { count: this.count });
   }
 
@@ -582,10 +619,11 @@ export class HumanGame {
   }
 
   async onCountAnswer(yes: boolean) {
-    const was = this.count;
-    this.count = null;
+    const was = this.count?.role === this.me ? this.count : null;
+    if (was) this.count = null;
     if (was) await this.s.ev(this, "count", { count: null, declined: !yes });
-    if (yes) await this.startCounting();
+    // (a yes after we stopped waiting still starts counting: their app has started it)
+    if (yes) { if (!was) await this.s.notice(`${this.opp.nick} agreed to count`); await this.startCounting(); }
     else if (was) await this.s.notice(`${this.opp.nick} wants to keep playing`);
   }
 
@@ -786,6 +824,10 @@ export class HumanGame {
   }
 
   async backToPlay(why: string) {
+    // as the Tygem client going back to the game (RemoveDeadStoneReturnDaekuk): SHOW_AUTOGEGA off
+    if (this.phase === "stone removal") {
+      try { await this.process(SHOW_AUTOGEGA, 0); } catch (e) { this.s.log(`Tygem game ${this.room}: ${errText(e)}`); }
+    }
     this.phase = "play";
     this.count = null;
     this.removed = new Map();
@@ -1054,6 +1096,8 @@ export class PlaySession {
   checkBothDelayMs = 1500;
   /** how long Tygem's count may take before ConnorGo falls back to its own marks */
   countWaitMs = 10000;
+  /** how long our request to count waits for an answer (their box answers within 7 s; this allows for the network) */
+  countAnswerMs = 15000;
   /** when the agree time is over (the 20 s, plus a second for the other app's answer to arrive) */
   agreeWaitMs = (AGREE_SECONDS + 1) * 1000;
   offerWaitMs = 20000;
@@ -1555,9 +1599,9 @@ export class PlaySession {
         await this.o.refreshOverview();
       } else if (cmd === P.DEAD_REQ) {
         if (d[6] !== g.owner) {
-          const enough = ({ 9: 10, 13: 50 } as Json)[g.n] ?? 100;     // Tygem's own minimum moves before counting
+          const enough = countAskMin(g.n);                  // Tygem's own minimum moves before counting
           const ok = g.phase === "play" && (g.lastTwoPasses() || g.moves.length >= enough);
-          if (ok) { g.count = { role: g.opp_color, by: g.opp.nick, state: "asked" }; await this.ev(g, "count", { count: g.count }); }
+          if (ok) await g.onCountRequest();
           else {
             await this.send(P.DEAD_RSP, g.cvn(g.opp, 0));
             await this.notice(`${g.opp.nick} asked to count — too early for Tygem (${enough} moves), so ConnorGo said not yet`);
@@ -1570,7 +1614,12 @@ export class PlaySession {
         const response = d[36], subcmd = d[37];
         if (subcmd === CHILD_RESULT_RSP) {
           if (response === 1) { g.resultPartner = true; await g.checkBoth(); }
-          else await g.backToPlay(`${g.opp.nick} didn't agree with the count — play continues`);
+          // Their no (their app's 20 s box also says no when it runs out). Their app leaves counting only once it has
+          // BOTH answers (ShowAfterBoth_ResultConfirm), so ours must go too, or it stays in counting and ignores every
+          // later request to count.
+          else if (g.phase === "stone removal" && !g.resultMine) await g.rejectScore(`${g.opp.nick} didn't agree with the count — play continues`);
+          else if (g.phase === "stone removal") await g.backToPlay(`${g.opp.nick} didn't agree with the count — play continues`);
+          // (otherwise we said no first and are back in play already: their no just closes it on their side)
         } else if (subcmd === CHILD_WITHDRAW_REQ || subcmd === CHILD_EQUAL_REQ) {
           if (g.phase !== "play") { await this.send(P.USER_IND, g.cvn(g.opp, 0, subcmd + 1, 0, 0)); return; }
           const req = { role: g.opp_color, by: g.opp.nick, state: "asked" };
