@@ -884,7 +884,7 @@ export class HumanGame {
       const seq = ++this.haltSeq;
       try { await this.sendBlock(STATE_STOP, 1); } catch (e) { this.s.log(`Tygem game ${this.room}: halt not sent: ${errText(e)}`); }
       if (this.oppDrops >= HALT_DROPS) {
-        await this.s.notice(`${this.opp.nick}'s connection dropped for the ${HALT_DROPS}rd time — on Tygem that loses the game`);
+        await this.s.notice(`${this.opp.nick}'s connection dropped a third time — on Tygem that loses the game`);   // HALT_DROPS
         this.phase = "ending"; await this.sendDone(this.me, "disconnection").catch(() => {}); await this.s.push(this);
         return;
       }
