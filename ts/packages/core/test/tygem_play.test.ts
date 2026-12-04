@@ -318,6 +318,76 @@ test("A Tygem challenge whose 7-second box ran out says so (not 'declined'), and
   assert.ok(log.some((e) => e[0] === "notice" && /bob declined/.test(String(e[1]))));
 });
 
+/** GAME_WHO_EVENT_RSP for room 77: this player left (mode 1) or came in (0) */
+function whoEvent(p: Person, left: boolean): Uint8Array {
+  const body = new Uint8Array(9 + 15); body[1] = 77; body[8] = left ? 1 : 0; body.set(p.raw, 9);
+  const d = new Uint8Array(4 + body.length); d[3] = 103; d.set(body, 4);
+  return d;
+}
+
+test("Tygem halt: when the opponent's connection drops the clocks stop; when they're back and ask, the game goes on", async (tc) => {
+  const { log, A, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
+  ga.moves.length = 0; gb.moves.length = 0;
+  await ga.play(2, 2); await settle(100);
+  await A.onPacket(103, whoEvent(person("bob", 18), true)); await settle(100);
+  assert.equal(ga.halted, true);
+  const stop = log.find((e) => e[0] === "alice" && e[1] === 129);
+  assert.ok(stop && String(stop[2]).slice(4, 6) === "06", "alice tells the room the game is stopped (state 6)");
+  await assert.rejects(gb.play(6, 6), /paused/);    // bob's side got the STOP too
+  assert.ok(log.some((e) => e[0] === "notice" && /Tygem gives them 3 minutes/.test(String(e[1]))));
+  // bob is back: his app asks to go on, alice answers with the clocks and both go on
+  await A.onPacket(103, whoEvent(person("bob", 18), false));
+  await gb["userInd"](240, 1); await settle(200);
+  assert.equal(ga.halted, false); assert.equal(gb.halted, false);
+  await gb.play(6, 6); await settle(100);
+  assert.equal(ga.moves.length, 2);
+});
+
+test("Tygem halt: if the opponent doesn't come back in time, ConnorGo reports the win by disconnection", async (tc) => {
+  const { log, A, ga, settle } = await gameWith(Array(9).fill("........."), [], tc);
+  A.haltMs = 200;
+  await A.onPacket(103, whoEvent(person("bob", 18), true)); await settle(500);
+  const done = log.filter((e) => e[0] === "alice" && e[1] === 114).pop();
+  assert.ok(done, "alice reported the result");
+  assert.equal(Buffer.from(String(done![2]), "hex")[20], 5, "Black (alice) wins by the opponent's disconnection");
+  assert.equal(ga.phase === "ending" || ga.phase === "finished", true);
+});
+
+test("Tygem rejoin: after our own drop ConnorGo goes back into the room, asks to go on, and the game continues", async (tc) => {
+  const { log, A, B, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
+  B.restartDelayMs = 100;
+  ga.moves.length = 0; gb.moves.length = 0;
+  await ga.play(2, 2); await settle(100);
+  // bob's connection drops: alice sees him leave, bob's game stands still
+  await gb.markDropped();
+  await A.onPacket(103, whoEvent(person("bob", 18), true)); await settle(100);
+  assert.equal(gb.dropped, true);
+  await assert.rejects(gb.play(6, 6), /Reconnecting/);
+  // signed in again, the server says which room: bob goes back in (JOIN_REQ with the master-key flag)
+  const info = new Uint8Array(4 + 4); info[3] = 32; info[5] = 77; info[6] = 1;
+  await B.onPacket(32, info); await settle(600);
+  const join = log.filter((e) => e[0] === "bob" && e[1] === 56).pop()!;
+  assert.equal(String(join[2]).slice(0, 8), "004d0001", "room 77, bok 0, master key 1");
+  assert.ok(log.some((e) => e[0] === "bob" && e[1] === 123 && String(e[2]).slice(66, 68) === "f0"), "bob asks to go on (CHILD_DAEKUK_RESTART)");
+  assert.equal(ga.halted, false); assert.equal(gb.halted, false); assert.equal(gb.dropped, false);
+  assert.ok(log.some((e) => e[0] === "notice" && /Back in your Tygem game/.test(String(e[1]))));
+  await gb.play(6, 6); await settle(100);
+  assert.equal(ga.moves.length, 2);
+});
+
+test("Tygem rejoin: after a drop ConnorGo keeps trying to sign in, then goes back into the room by itself", async (tc) => {
+  const { log, B, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
+  B.restartDelayMs = 50; B.reconnectDelayMs = 20;
+  const me = B.me, ws = B.ws;
+  B.ws = null; B.me = null;                 // the connection is gone
+  await gb.markDropped();
+  let tries = 0;
+  B.ensure = async () => { if (++tries < 3) throw new Error("no network"); B.ws = ws; B.me = me; };
+  await B.reconnect(); await settle(300);
+  assert.equal(tries, 3);
+  assert.ok(log.some((e) => e[0] === "bob" && e[1] === 56 && String(e[2]).startsWith("004d0001")), "rejoined room 77");
+});
+
 test("Tygem handicap points follow the Tygem client's table", () => {
   assert.deepEqual(tygemHandicapPoints(19, 2), [[3, 15], [15, 3]]);
   assert.deepEqual(tygemHandicapPoints(19, 4), [[3, 15], [15, 3], [3, 3], [15, 15]]);

@@ -16,14 +16,15 @@ const P = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, WHO_R
   USER_WHO_REQ: 29, USER_WHO_RSP: 30, INVITE_REQ: 67, INVITE_RSP: 68, CREATE_REQ: 54, CREATE_RSP: 55, JOIN_REQ: 56,
   JOIN_RSP: 57, UNJOIN_REQ: 61, MATCH_REQ: 69, MATCH_RSP: 70, MATCH_IND: 113, MOVE: 104, MOVE_EX: 124, PASS: 105,
   DEAD_REQ: 106, DEAD_RSP: 107, LOSE: 112, DONE: 114, TIME: 125, USER_IND: 123, STORE_INFO: 131, USERINFO_REQ: 145, USERINFO_RSP: 146,
-  TALK_GAME: 97, SERVER_NOTIFY: 27, LOGIN_KEY: 153, CREATE_INTEGRAL: 71, COUNTING_REQ: 246, COUNTING_RSP: 247 };
+  TALK_GAME: 97, SERVER_NOTIFY: 27, LOGIN_KEY: 153, CREATE_INTEGRAL: 71, COUNTING_REQ: 246, COUNTING_RSP: 247,
+  BLOCK_IND: 129, JOIN_INFO: 32, GAMES_REQ: 17 };
 // (cmd 58 is PK_GAME_JOIN_INTEGRAL: the check a Tygem client sends just before its JOIN_REQ, as 71 is before CREATE_REQ)
 /** Rooms numbered 5000 and up live on a "working" server of the room server: room n is room n % 5000 on worker
  *  floor(n / 5000). The room server tells us the workers (PK_SERVER_NOTIFY_IND, type WORKINGINFO). */
 const MODE_GAMEROOMNO = 5000;
 const WORKINGINFO = 11;
 /** packets whose body starts with the room number */
-const ROOM_CMDS = new Set([56, 57, 61, 69, 70, 97, 101, 102, 103, 104, 105, 106, 107, 112, 113, 114, 123, 124, 125, 131, 246, 247]);
+const ROOM_CMDS = new Set([56, 57, 61, 69, 70, 97, 101, 102, 103, 104, 105, 106, 107, 112, 113, 114, 123, 124, 125, 129, 131, 246, 247]);
 /** where the room number sits in the body: first, except the settings packets (after both players' ids) */
 const roomAt = (cmd: number) => (cmd === 69 || cmd === 70 ? 32 : 0);
 
@@ -92,7 +93,11 @@ const POS_FOR_SIZE: Record<number, number> = { 19: 1, 13: 12, 9: 10 };
 const SIZE_FOR_POS: Record<number, number> = { 1: 19, 12: 13, 10: 9 };
 const LINE_SETUP: Record<number, number> = { 9: 2, 13: 8, 19: 0 };
 const TIMES: Record<string, [number, number, number]> = { live: [600, 30, 3], live_fast: [300, 30, 3], blitz: [60, 20, 3], correspondence: [3600, 60, 3] };
-const WIN: Record<string, number> = { black: 0, white: 1, draw: 2, black_resign: 3, white_resign: 4, black_time: 7, white_time: 8 };
+const WIN: Record<string, number> = { black: 0, white: 1, draw: 2, black_resign: 3, white_resign: 4, black_halt: 5, white_halt: 6, black_time: 7, white_time: 8 };
+/** a halted game (a player's connection dropped): Tygem's room state STOP, its 3 minutes to come back, and the
+ *  number of drops in one game that loses it at once */
+const STATE_STOP = 6, HALT_SECONDS = 180, HALT_DROPS = 3;
+const CHILD_DAEKUK_RESTART = 240;
 const CHILD_WITHDRAW_REQ = 193, CHILD_WITHDRAW_RSP = 194, CHILD_EQUAL_REQ = 195, CHILD_EQUAL_RSP = 196, CHILD_RESULT_RSP = 198;
 /** What a game against a person offers on the page. */
 export const TYGEM_CAPS = { undo: true, draw: true, count: true, chat: true };
@@ -429,6 +434,7 @@ export class HumanGame {
     this.doneSent = true;
     try {
       const code = how === "resignation" ? WIN[`${winner}_resign`] : how === "time" ? WIN[`${winner}_time`]
+                 : how === "disconnection" ? WIN[`${winner}_halt`]
                  : winner === null ? WIN.draw : WIN[winner];
       const w = winner === this.me ? this.s.me! : this.opp;
       const wt = this.clocks.white.word(false), bt = this.clocks.black.word(true);
@@ -855,17 +861,106 @@ export class HumanGame {
     this.s.leaveSoon();
   }
 
-  /** The opponent left the game room during the game (their app closed or lost its connection). */
+  // ---------- a dropped connection (Tygem's "halt") ----------
+  // When a player's connection drops, the one who stays stops the game (BLOCK_IND, state STOP) and gives the other
+  // 3 minutes (the third drop in a game loses at once); then it reports a win by disconnection. The one who dropped
+  // signs in again; the server tells it about the halted game (GAME_JOIN_INFO), it joins the room again (JOIN_REQ with
+  // the "master key" flag), and once back it asks the other to go on (USER_IND CHILD_DAEKUK_RESTART). The other answers
+  // with BLOCK_IND in a playing state and both clocks, and the game continues.
+
+  /** The opponent left the game room during the game (their app closed or lost its connection) or came back. */
   oppGone = false;
+  oppDrops = 0;
+  private haltSeq = 0;
   async onOppLeft(left: boolean) {
     if (left === this.oppGone || !["play", "stone removal"].includes(this.phase)) return;
     this.oppGone = left;
     if (left) {
-      // Tygem rooms can't be rejoined from ConnorGo; their client can come back. Their clock keeps running here:
-      // when it runs out ConnorGo reports the time loss, as the Tygem app does.
-      await this.s.notice(`${this.opp.nick} left the game (connection lost). If they don't come back, they lose on time — or resign it yourself`);
       await this.addChat({ user: "", text: `${this.opp.nick} left the game room`, mine: false, t: Date.now() });
-    } else await this.addChat({ user: "", text: `${this.opp.nick} is back`, mine: false, t: Date.now() });
+      if (this.phase !== "play") { await this.s.notice(`${this.opp.nick} left the game (connection lost)`); return; }
+      this.oppDrops++;
+      this.halted = true; this.dropped = false;
+      this.runClock();
+      const seq = ++this.haltSeq;
+      try { await this.sendBlock(STATE_STOP, 1); } catch (e) { this.s.log(`Tygem game ${this.room}: halt not sent: ${errText(e)}`); }
+      if (this.oppDrops >= HALT_DROPS) {
+        await this.s.notice(`${this.opp.nick}'s connection dropped for the ${HALT_DROPS}rd time — on Tygem that loses the game`);
+        this.phase = "ending"; await this.sendDone(this.me, "disconnection").catch(() => {}); await this.s.push(this);
+        return;
+      }
+      await this.s.notice(`${this.opp.nick} left the game (connection lost). The clocks are stopped: Tygem gives them ${HALT_SECONDS / 60} minutes to come back, then you win by disconnection`);
+      await this.s.push(this);
+      this.later(this.s.haltMs, async () => {
+        if (this.haltSeq !== seq || !this.halted || this.dropped || this.phase !== "play") return;
+        this.phase = "ending"; await this.sendDone(this.me, "disconnection").catch(() => {}); await this.s.push(this);
+      });
+    } else {
+      await this.addChat({ user: "", text: `${this.opp.nick} is back`, mine: false, t: Date.now() });
+      // they ask to go on (CHILD_DAEKUK_RESTART) once their app has the game again; if that never comes, go on anyway
+      const seq = ++this.haltSeq;
+      this.later(this.s.restartWaitMs, async () => { if (this.haltSeq === seq && this.halted && !this.dropped) await this.onOppRestart(); });
+    }
+  }
+
+  /** Tygem's playing state for this many moves (opening / middle game / endgame), as in BLOCK_IND. */
+  playState(): number { const n = this.moves.length + 1; return n < 51 ? 1 : n < 151 ? 2 : 3; }
+
+  /** PK_GAME_BLOCK_IND: room, state, broadcast, my clock word, theirs (little-endian), progress mode, colour, reserved */
+  async sendBlock(state: number, progmode: number) {
+    const mine = this.clocks[this.me].word(this.me === "black"), theirs = this.clocks[this.opp_color].word(this.opp_color === "black");
+    const colour = state === STATE_STOP ? (this.opp_color === "black" ? 1 : 2) : 0;
+    await this.s.send(P.BLOCK_IND, cat(be([this.room, 2], [state, 1], [1, 1]), le32(mine), le32(theirs), be([progmode, 1], [colour, 1], [0, 2])));
+  }
+
+  /** The opponent is back and asks to go on: resume with both clocks (we are the one who stayed). */
+  async onOppRestart() {
+    if (!this.halted || this.dropped || this.phase !== "play") return;
+    this.haltSeq++;
+    this.halted = false; this.oppGone = false;
+    try { await this.sendBlock(this.playState(), 0); } catch (e) { this.s.log(`Tygem game ${this.room}: resume not sent: ${errText(e)}`); }
+    this.runClock();
+    await this.s.notice(`${this.opp.nick} is back — the game goes on`);
+    await this.s.push(this);
+  }
+
+  /** BLOCK_IND from the other side: STOP = they halted the game (our connection had dropped); a playing state = go on,
+   *  with both clocks as Tygem has them (the first word's Black bit says whose word comes first). */
+  async onBlock(state: number, w1: number, w2: number) {
+    if (this.phase !== "play") return;
+    if (state === STATE_STOP) { if (!this.halted) { this.halted = true; this.runClock(); await this.s.push(this); } return; }
+    if (state < 1 || state > 3 || !this.halted) return;
+    const was = this.dropped;
+    this.haltSeq++;
+    this.halted = false; this.dropped = false; this.replaying = false;
+    const firstBlack = decTime(w1)[3], t = now();
+    const byoLeft: Record<string, number> = {};
+    for (const [w, colour] of [[w1, firstBlack ? "black" : "white"], [w2, firstBlack ? "white" : "black"]] as [number, string][]) {
+      const [secs, periods, byo] = decTime(w), c = this.clocks[colour];
+      c.start = null;
+      if (byo) { c.main = 0; c.periods = Math.max(periods, 1); byoLeft[colour] = secs; } else c.main = secs;
+    }
+    this.runClock();
+    const tm = this.clocks[this.toMove()];
+    if (tm.start && this.toMove() in byoLeft) tm.start = t - Math.max(0, tm.per - byoLeft[this.toMove()]);
+    if (was) await this.s.notice(`Back in your Tygem game with ${this.opp.nick} — it goes on`);
+    await this.s.push(this);
+  }
+
+  /** Our connection dropped: the game stands still until we're back in the room. */
+  async markDropped() {
+    if (this.phase !== "play" && this.phase !== "stone removal") return;
+    this.halted = true; this.dropped = true;
+    this.runClock();
+    await this.s.push(this).catch(() => {});
+  }
+
+  /** Back in the room after a drop: once the room's record has come in, ask the other player to go on. */
+  async afterRejoin() {
+    await sleep(this.s.restartDelayMs);
+    this.replaying = false;
+    if (this.phase !== "play" && this.phase !== "stone removal") return;
+    await this.userInd(CHILD_DAEKUK_RESTART, 1);
+    await this.s.notice(`Back in the game room — waiting for ${this.opp.nick}'s app to go on`);
   }
 
   /** The opponent resigned: the winner reports the result. */
@@ -922,6 +1017,19 @@ export class PlaySession {
   startWaitMs = 25000;
   /** room -> when its last game started */
   startedAt = new Map<number, number>();
+  /** a halted game: how long the other player has to come back; how long to wait for their "go on" after they're back;
+   *  how long after rejoining we ask to go on; reconnect attempts after our own drop */
+  haltMs = HALT_SECONDS * 1000;
+  restartWaitMs = 10000;
+  restartDelayMs = 2000;
+  reconnectTries = 30;
+  reconnectDelayMs = 5000;
+  /** rooms we're joining again after a drop */
+  rejoining = new Set<number>();
+  /** rooms we went back into without having their game (ConnorGo restarted): the game comes from the room's record */
+  rejoinNew = new Set<number>();
+  private reconnecting = false;
+  private closing = false;
   /** stay signed in even when idle (set by the adapter: the person takes games on Tygem) */
   keepOnline: () => boolean = () => false;
   private findLock = new Mutex();
@@ -946,7 +1054,11 @@ export class PlaySession {
   }
 
   platformWs(url: string) { return this.o.hub.platform.ws.connect(url, { Origin: "http://localhost" }); }
-  linkClosed(l: WorkerLink) { if (this.links.get(l.idx) === l) this.links.delete(l.idx); }
+  linkClosed(l: WorkerLink) {
+    if (this.links.get(l.idx) !== l) return;
+    this.links.delete(l.idx);
+    if (this.online && !this.closing) void this.workerDropped(l.idx).catch((e) => this.log(`Tygem worker ${l.idx}: ${errText(e)}`));
+  }
 
   async send(cmd: number, body: Uint8Array = new Uint8Array()) {
     const at = roomAt(cmd);
@@ -1003,26 +1115,82 @@ export class PlaySession {
       if (this.idleTimer) clearInterval(this.idleTimer);
       this.ws = null; this.me = null; this.running = false;
       this.ready?.reject(new Error(this.error || "Tygem closed the connection"));
+      for (const l of this.links.values()) l.close();     // the game servers' connections belong to this sign-in
+      this.links.clear();
+      this.rejoining.clear();
+      let dropped = 0;
       for (const g of this.games.values()) {
-        if (["play", "stone removal", "ending"].includes(g.phase)) {
-          // ConnorGo can't rejoin a Tygem room, so end it here; Tygem decides the real result
-          // TODO(capture): qGo (tygemprotocol.h, the old TCP client) lists RESUMEBROKENMATCH 0x8e, resume 0x86,
-          // resume-from-disconnect 0x8d and opponent gone/back 0x81 (USER_IND subtypes 0xf0/0xf1), but their bodies on
-          // today's WebSocket servers are unknown. Needed: a capture of the Tygem web client (WebTygem) in a game with a
-          // person, killing its socket mid-game and letting it reconnect: every packet after LOGIN_RSP until moves flow
-          // again (cmd numbers + full hex bodies, both directions), plus what the opponent's client receives (0x81) while
-          // we're gone and when we're back. Only then can this sign in again and send the resume instead of ending the game.
+        if (g.phase === "ending") {
+          // waiting for the result: Tygem records it either way
           g.phase = "finished"; g.outcome = "connection lost — see the Tygem app for the result"; g.winner = null;
           g.stopWatch();
-          await this.notice("Lost the connection to Tygem during your game. ConnorGo can't rejoin it: finish it in the Tygem app if it's still going");
           await this.push(g).catch(() => {});
-        }
+        } else if (g.phase === "play" || g.phase === "stone removal") { await g.markDropped(); dropped++; }
+      }
+      if (dropped && !this.closing) {
+        await this.notice(`Lost the connection to Tygem during your game — reconnecting. Tygem keeps the game for ${HALT_SECONDS / 60} minutes`).catch(() => {});
+        void this.reconnect();
       }
       await this.o.hub.broadcast(this.o.seeksMsg());
     }
   }
 
-  async close() { this.ws?.close(); }
+  async close() { this.closing = true; this.ws?.close(); }
+
+  /** Sign in again after a drop during a game, then go back into its room (Tygem holds a halted game 3 minutes). */
+  async reconnect() {
+    if (this.reconnecting) return;
+    this.reconnecting = true;
+    try {
+      for (let i = 0; i < this.reconnectTries && !this.online && !this.closing; i++) {
+        try { await this.ensure(); } catch (e) { this.log(`Tygem reconnect ${i + 1}: ${errText(e)}`); await sleep(this.reconnectDelayMs); }
+      }
+      const dropped = [...this.games.values()].filter((g) => g.dropped && (g.phase === "play" || g.phase === "stone removal"));
+      if (!this.online) {
+        for (const g of dropped) {
+          g.phase = "finished"; g.outcome = "connection lost — see the Tygem app for the result"; g.winner = null; g.halted = false;
+          g.stopWatch();
+          await this.push(g).catch(() => {});
+        }
+        if (dropped.length) await this.notice("Couldn't get back to Tygem in time — see the Tygem app for the game's result");
+        return;
+      }
+      // the server normally says which game is halted (GAME_JOIN_INFO) right after sign-in; go back anyway if not
+      await sleep(this.restartDelayMs);
+      for (const g of dropped) if (g.dropped) await this.rejoin(g.room);
+    } finally { this.reconnecting = false; }
+  }
+
+  /** JOIN_REQ again for a room whose game we're in: room, 0, the "master key" flag 1, no password. */
+  async rejoin(room: number) {
+    if (this.rejoining.has(room)) return;
+    this.rejoining.add(room);
+    for (let i = 0; i < 5; i++) {
+      try { await this.send(P.JOIN_REQ, cat(be([room, 2], [0, 1], [1, 1]), new Uint8Array(12))); return; }
+      catch (e) { this.log(`Tygem room ${room}: rejoin not sent: ${errText(e)}`); await sleep(1000); }   // e.g. its game server not known yet
+    }
+    this.rejoining.delete(room);
+    await this.rejoinFailed(room, "ConnorGo couldn't reach its game server");
+  }
+
+  async rejoinFailed(room: number, why: string) {
+    const g = this.games.get(room);
+    if (g && g.dropped) {
+      g.phase = "finished"; g.outcome = "connection lost — see the Tygem app for the result"; g.winner = null; g.halted = false;
+      g.stopWatch();
+      await this.push(g).catch(() => {});
+    }
+    await this.notice(`Couldn't get back into the Tygem game in room ${room} (${why}) — see the Tygem app for its result`);
+  }
+
+  /** A game room's game server dropped while the main connection stayed: go back into the room. */
+  private async workerDropped(idx: number) {
+    for (const g of this.games.values()) {
+      if (Math.floor(g.room / MODE_GAMEROOMNO) !== idx || (g.phase !== "play" && g.phase !== "stone removal")) continue;
+      await g.markDropped();
+      if (this.online) { await sleep(this.restartDelayMs); await this.rejoin(g.room); }
+    }
+  }
 
   /** FIND_REQ 163 (id[15] geuk) -> FIND_RSP 72: is this player online, and where. */
   find(uid: string): Promise<Json> {
@@ -1046,7 +1214,7 @@ export class PlaySession {
 
   // ---------- packets ----------
   async onPacket(cmd: number, d: Uint8Array) {
-    if (![P.PING, P.WHO_EVENT, P.WHO_RSP, P.USER_WHO_RSP].includes(cmd))
+    if (![P.PING, P.WHO_EVENT, P.WHO_RSP, P.USER_WHO_RSP, 18, 19].includes(cmd))   // (18/19: the lobby's game list)
       this.o.hub.gamelog.writeActions({ server: this.o.name, op: "tygem_in", cmd, hex: hex(d.slice(4, 240)) });
     if (cmd === P.LOGIN_RSP) {
       if (d[4] !== 1) {
@@ -1059,6 +1227,18 @@ export class PlaySession {
       this.loginKey = d.slice(8, 12);
       this.loginId = (await this.o.readCred())?.[0] ?? "";
       this.o.setAccount(true, null);
+      // as the Tygem client does first after signing in: ask for the lobby's game list (entering the lobby)
+      await this.send(P.GAMES_REQ);
+    } else if (cmd === P.JOIN_INFO) {
+      // after sign-in: "you have a game in room n" (1 = halted, our connection had dropped): go back into it
+      const room = d.length >= 6 ? u16(d, 4) : 0, info = d.length >= 7 ? d[6] : 0;
+      this.log(`Tygem: join info room ${room} (${info})`);
+      if (room && info === 1) {
+        const g = this.games.get(room);
+        if (!g || g.phase === "finished") await this.notice(`Tygem has a game of yours in room ${room} that was interrupted — going back into it`);
+        else await g.markDropped();
+        await this.rejoin(room);
+      }
     } else if (cmd === P.PING) {
       await this.send(P.PONG, be([pongValue(u32(d, 4)), 4]));
     } else if (cmd === P.SINFO && this.me === null) {
@@ -1127,6 +1307,23 @@ export class PlaySession {
       void this.offerSettingsSoon(room);
     } else if (cmd === P.JOIN_RSP) {
       const room = u16(d, 4), bok = d[6];
+      if (this.rejoining.has(room)) {                  // back into our game's room after a drop
+        this.rejoining.delete(room);
+        if (bok !== 1) { await this.rejoinFailed(room, `Tygem said ${bok}`); return; }
+        this.unique.set(room, u32(d, 4 + 4 + 15 + 1 + 10 + 2));
+        this.leftRooms.delete(room);
+        const g = this.games.get(room);
+        if (g) g.replaying = true;                     // the room's record comes again: take our own moves from it too
+        else this.rejoinNew.add(room);                 // a game ConnorGo didn't have (it restarted): built from the room's record
+        await this.send(101, be([room, 2], [0, 1], [0, 1]));
+        const back = async () => {
+          let h = this.games.get(room);
+          for (let i = 0; i < 30 && (!h || h.phase === "finished"); i++) { await sleep(100); h = this.games.get(room); }
+          if (h && h.phase !== "finished") await h.afterRejoin();
+        };
+        void back().catch((e) => this.log(`Tygem room ${room}: restart not sent: ${errText(e)}`));
+        return;
+      }
       if (bok === 1) {
         this.unique.set(room, u32(d, 4 + 4 + 15 + 1 + 10 + 2));
         await this.send(101, be([room, 2], [0, 1], [0, 1]));
@@ -1169,9 +1366,12 @@ export class PlaySession {
         for (const line of text.split(/\r\n|\r|\n/)) {
           const parts = line.split(/\s+/).filter(Boolean);
           if (parts.length >= 6 && parts[0] === "STO") await g.onMove(parseInt(parts[2], 10), parseInt(parts[3], 10), parseInt(parts[4], 10), parseInt(parts[5], 10));
-          else if (parts.length >= 3 && parts[0] === "SKI" && d[6] !== g.owner) await g.onMove(parseInt(parts[2], 10), g.opp_color === "black" ? 1 : 2, -1, -1);
-          else if (parts.length >= 4 && parts[0] === "WIT" && d[6] !== g.owner) {
+          // (when rejoining, the room's record also has our own lines: who sent a line is in its owner byte)
+          else if (parts.length >= 3 && parts[0] === "SKI" && (d[6] !== g.owner || g.replaying))
+            await g.onMove(parseInt(parts[2], 10), (d[6] === g.owner ? g.me : g.opp_color) === "black" ? 1 : 2, -1, -1);
+          else if (parts.length >= 4 && parts[0] === "WIT" && (d[6] !== g.owner || g.replaying)) {
             const n = parseInt(parts[2], 10);
+            if (g.replaying && n && n <= g.seq) continue;      // already applied before the drop
             if (n) g.seq = n;
             await g.applyWit(parts[3] === "1" ? "black" : "white");
           }
@@ -1207,7 +1407,8 @@ export class PlaySession {
           const req = { role: g.opp_color, by: g.opp.nick, state: "asked" };
           if (subcmd === CHILD_WITHDRAW_REQ) { g.undo = req; await this.ev(g, "undo", { undo: req }); }
           else { g.draw = req; await this.ev(g, "draw", { draw: req }); }
-        } else if (subcmd === CHILD_WITHDRAW_RSP) await g.onUndoAnswer(response === 1);
+        } else if (subcmd === CHILD_DAEKUK_RESTART) await g.onOppRestart();   // back after a drop: "let's go on"
+        else if (subcmd === CHILD_WITHDRAW_RSP) await g.onUndoAnswer(response === 1);
         else if (subcmd === CHILD_EQUAL_RSP) await g.onDrawAnswer(response === 1);
       } else if (cmd === P.TALK_GAME) {
         // room, owner, flag, receiver id[15] geuk, sender id[15] geuk nick[10] x sCode, receiver nick[10] x sCode,
@@ -1219,6 +1420,9 @@ export class PlaySession {
         if (text) await g.addChat({ user: tygemText(d.slice(40, 50)), text, mine: false, t: Date.now() });
       } else if (cmd === P.COUNTING_RSP) {
         await g.onCountRsp(d);
+      } else if (cmd === P.BLOCK_IND) {
+        // room, state, broadcast, two clock words (little-endian), progress mode, colour
+        if (d.length >= 16) await g.onBlock(d[6], u32le(d, 8), u32le(d, 12));
       } else if (cmd === P.STORE_INFO) {
         if (d[6] === TYPE_PROCESS && d.length >= 20) {
           const progress = d[8], result = d[10];
@@ -1565,8 +1769,13 @@ export class PlaySession {
     if (![9, 13, 19].includes(m.boardsize)) m.boardsize = ((this.pendingSettings.get(room) || {}).settings || {}).size ?? 19;
     if (![0, 1, 2].includes(m.fischer)) m.fischer = 0;
     this.pendingSettings.delete(room);
+    // an older room set up for the same player is over now: no "room closed" notice about it later
+    for (const [r, o] of [...this.pendingSettings]) if (o.person.nick === oppNick) this.pendingSettings.delete(r);
     this.fixed = null;
-    const g = new HumanGame(this, room, m, myColor, opp, this.hostRooms.has(room));
+    const rebuilt = this.rejoinNew.delete(room);
+    // the room's host sends MATCH_IND (its sender), so a game rebuilt after a restart knows who hosts
+    const g = new HumanGame(this, room, m, myColor, opp, this.hostRooms.has(room) || (rebuilt && iAmSender));
+    if (rebuilt) { g.replaying = true; g.halted = true; g.dropped = true; }
     this.games.set(room, g);
     this.startedAt.set(room, now());
     this.leftRooms.delete(room);
