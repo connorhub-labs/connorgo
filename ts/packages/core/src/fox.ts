@@ -2,6 +2,21 @@
  * Fox Weiqi (foxwq), experimental: watching live games, AI games and automatch. Port of fox.py (see its docstring
  * for the protocol). HTTP login to newframe.foxwq.com, then a binary gateway (FGW) over TCP: frames of
  * u16 len | i16 msgtype | u8 flag | raw | adler32, with protobuf heads and payloads.
+ *
+ * Capture 2026-12-04: the official Fox Android app V6.9.8's own outgoing gateway traffic during one game (game
+ * 31000-43-4-1796401489, ~7.5 min, the app let its clock run out). FGW head field 1 = message id, 7 = server type,
+ * 8 = server id. GameKey = {1: 31000, 2: 43, 3: 4, 4: 1796401489} (the game id's four parts; the last is a Unix time).
+ *   - msg 200 -> the game server (31000/43), every ~0.67 s for the whole game (602 times):
+ *       {1: client time in ms (1796401490307), 2: 1, 3: GameKey}. Fox's msg 200 every 20 s to us is the other side.
+ *   - msg 5 -> 20001 (FGW heartbeat), 79 times.
+ *   - msg 305 -> server type 20045, every 5 s: {1: GameKey}.     - msg 3 -> server type 30042, every 5 s: {1: GameKey}.
+ *   - msg 110 -> the game server, every ~10 s: {1: GameKey}.
+ *   - msg 103 -> 30022/5 (the chat server), every ~6-7 s: {1: counter}, +1 each time.
+ *   - moves: msg 201 -> the game server {1: x, 2: y, 3: colour (2 = White), 4: {1: 1}}.
+ *   - at its time-out the app sent nothing special ("my time ran out" doesn't exist); Fox's result 402 had field 4 = 2.
+ *     ConnorGo's own time losses that day (it sent moves only, and msg 200 every 20 s with microseconds) got 402 field
+ *     4 = 7, shown in the Fox app as a loss by disconnection. So 402 reason 2 = time, 7 = disconnection; ConnorGo now
+ *     sends 200 every second (ms), 305/3 every 5 s and 110 every 10 s while a game of its is in play (gameBeat).
  */
 import type { Adapter, Hub } from "./hub";
 import type { SocketConn } from "./platform";
@@ -16,6 +31,8 @@ const CLIENT_TYPE = 64;            // Android
 const FGW_MSG = 26200;
 const SVR_FGW = 20001, SVR_BCAST_MGR = 30016, SVR_GAME_MGR = 30006, SVR_AI = 30058;
 const SVR_ONLINE = 30048, SVR_CHAT_MGR = 30021, SVR_CHAT = 30022;
+/** server types the official app keeps alive during a game (msg 305 / msg 3, each {1: game key}); names are ours */
+const SVR_GAME_STATE = 20045, SVR_GAME_PRESENCE = 30042;
 /** What a live game against a person supports (AI games: none of these). */
 const CHAT_ERRORS: Record<number, string> = {
   120103: "Fox doesn't let this account chat here", 120104: "Fox has muted this account's chat",
@@ -293,7 +310,7 @@ export class Fox implements Adapter {
   async run() {
     let backoff = 5;
     while (!this.stopped) {
-      let beat: ReturnType<typeof setInterval> | null = null;
+      let beat: ReturnType<typeof setInterval> | null = null, gbeat: ReturnType<typeof setInterval> | null = null;
       try {
         const d = await this.httpLogin(new HttpSession(this.hub.platform.http, { "User-Agent": "UnityPlayer" }));
         const uid = pyInt(d.uid);
@@ -331,6 +348,8 @@ export class Fox implements Adapter {
         }
         let n = 0;
         beat = setInterval(() => void this.heartbeat(++n).catch(() => {}), 20000);
+        let g = 0;
+        gbeat = setInterval(() => void this.gameBeat(++g).catch(() => {}), 1000);
         for (;;) {
           const [mt, fr] = await this.readFrame(reader);
           if (mt !== FGW_MSG) continue;
@@ -344,6 +363,7 @@ export class Fox implements Adapter {
         else { this.hub.platform.log.warn(`Fox: ${msg}`); this.error = msg.slice(0, 200); }
       } finally {
         if (beat) clearInterval(beat);
+        if (gbeat) clearInterval(gbeat);
       }
       this.connected = false;
       this.conn?.close();
@@ -381,9 +401,22 @@ export class Fox implements Adapter {
     if (this.user) await this.send(100010, SVR_GAME_MGR, fInt(1, BigInt(Date.now()) * 1000n));
     if (this.user && n % 3 === 0) await this.send(2, SVR_ONLINE, fBytes(1, fBytes(1, "")));   // "still online", once a minute
     for (const [gid, [st, sid]] of this.chatSvr) await this.send(103, st, fBytes(2, idKey(gid)), sid);
-    for (const [gid, [st, sid]] of this.mine)
-      if (this.games.get(gid)?.phase === "play")
-        await this.send(200, st, cat(fInt(1, BigInt(Date.now()) * 1000n), fInt(2, 1), fBytes(3, idKey(gid))), sid);
+    // (my games in play: gameBeat, every second)
+  }
+
+  /** The in-game keepalive, as the official Fox app sends it (capture 2026-12-04, see the top of this file): msg 200
+   *  to the game server every second (the app: every 0.67 s), 305 to 20045 and 3 to 30042 every 5 s, 110 to the game
+   *  server every 10 s. Without it Fox scored ConnorGo's time losses as losses by disconnection (402 reason 7).
+   *  Only for my games in play: it stops when the game ends or its room is left. */
+  async gameBeat(n: number) {
+    for (const [gid, [st, sid]] of this.mine) {
+      if (this.games.get(gid)?.phase !== "play") continue;
+      const key = idKey(gid);
+      await this.send(200, st, cat(fInt(1, Date.now()), fInt(2, 1), fBytes(3, key)), sid);   // client time in ms
+      if (this.games.get(gid)?.ai) continue;
+      if (n % 5 === 0) { await this.send(305, SVR_GAME_STATE, fBytes(1, key)); await this.send(3, SVR_GAME_PRESENCE, fBytes(1, key)); }
+      if (n % 10 === 0) await this.send(110, st, fBytes(1, key), sid);
+    }
   }
 
   /** A game id is its room key (st-sid-room-ts); a rematch in the same room gets "-2", "-3"… after it (idKey reads only
@@ -546,7 +579,8 @@ export class Fox implements Adapter {
     }
     // anything else from one of my games' servers (e.g. what Fox sends when a clock runs out, or a request type we
     // don't know yet): into the game's log, so a live test shows it
-    if (msgId !== null && msgId !== 107 && svr !== null && ![SVR_FGW, SVR_GAME_MGR, SVR_BCAST_MGR, SVR_AI, SVR_ONLINE, SVR_CHAT_MGR, SVR_CHAT].includes(svr)) {
+    // (110: the answer to gameBeat's 110 every 10 s, not worth a log line)
+    if (msgId !== null && msgId !== 107 && msgId !== 110 && svr !== null && ![SVR_FGW, SVR_GAME_MGR, SVR_BCAST_MGR, SVR_AI, SVR_ONLINE, SVR_CHAT_MGR, SVR_CHAT].includes(svr)) {
       let gid = this.mineBySvr(svr);
       if (!gid) for (const [g, s] of this.ended) if (s[0] === svr) gid = g;
       if (gid) this.hub.gamelog.raw(this.name, gid, "in", { msg: msgId, svr, unhandled: true, fields: readable(payload) });
@@ -630,7 +664,9 @@ export class Fox implements Adapter {
       const pts = s64(d.get(3));               // -1 (sent as 2^64-1) = no score, e.g. a resignation
       const reason = opt(d, 4);
       if (pts && pts > 0) g.outcome = pts > 50 ? `${Number((pts / 100 * (g.chinese === false ? 1 : 2)).toPrecision(6))} points` : `${pts} points`;
-      else if (reason !== null) g.outcome = ({ 1: "resignation", 2: "time", 3: "resignation", 7: "time" } as Json)[reason] ?? "";
+      // 2 = a loss on time (the official app's own time-out, capture 2026-12-04); 7 = Fox scored it as a loss by
+      // disconnection (what ConnorGo's time-outs got while it didn't keep the game alive the way the app does)
+      else if (reason !== null) g.outcome = ({ 1: "resignation", 2: "time", 3: "resignation", 7: "by disconnection (Fox)" } as Json)[reason] ?? "";
       if (reason === 4) { g.winner = null; g.outcome = "draw (agreed)"; }
       if (reason === 8) { g.winner = null; g.outcome = "no result (Fox voids very short games)"; }
       if (live) await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
@@ -721,7 +757,7 @@ export class Fox implements Adapter {
       g.uids.set(this.uid, o.color);
     }
     this.games.set(gid, g);
-    try { await this.send(200, st, cat(fInt(1, BigInt(Date.now()) * 1000n), fInt(2, 1), fBytes(3, idKey(gid))), sid); } catch { /* reconnect will */ }
+    try { await this.send(200, st, cat(fInt(1, Date.now()), fInt(2, 1), fBytes(3, idKey(gid))), sid); } catch { /* reconnect will */ }
     await this.pushOverview();
     await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
     // an automatch room: the match message has no board size or colours, so read the game-start record (107)
@@ -735,7 +771,7 @@ export class Fox implements Adapter {
     if (!s) return;
     this.hub.gamelog.raw(this.name, gid, "out", { msg: "rejoin after reconnect" });
     this.chatSvr.delete(gid);
-    try { await this.send(200, s[0], cat(fInt(1, BigInt(Date.now()) * 1000n), fInt(2, 1), fBytes(3, idKey(gid))), s[1]); } catch { /* the next try will */ }
+    try { await this.send(200, s[0], cat(fInt(1, Date.now()), fInt(2, 1), fBytes(3, idKey(gid))), s[1]); } catch { /* the next try will */ }
     if (this.games.get(gid)?.ai) return;
     await this.resync(gid, 0);
     void this.joinChat(gid);

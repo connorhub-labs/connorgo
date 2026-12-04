@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
 import { Fox, frame, foxName, foxRank, keyId, idKey } from "../src/fox";
-import { md5, adler32, varint, hex, unhex, fBytes, fInt, cat, utf8 } from "../src/bytes";
+import { md5, adler32, varint, hex, unhex, fBytes, fInt, cat, utf8, pd, pn } from "../src/bytes";
 import { fakePlatform, fakeClient } from "./fake";
 import { sleep } from "../src/util";
 
@@ -312,6 +312,49 @@ test("Fox: a second request to count that Fox never answers is reported, not lef
   await sleep(60);
   assert.equal(f.ex(gid).count, null);
   assert.match(page.got.filter((m: any) => m.ev === "gameerror").at(-1).error, /didn't answer the request to count/);
+});
+
+test("Fox: the captured end reasons (402 field 4: 2 = time, 7 = disconnection) and the in-game keepalive", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const f = new Fox(hub);
+  f.uid = 4242; f.connected = true; f.user = { username: "me" };
+  const sent: any[] = [];
+  (f as any).send = async (id: number, st: number, p: Uint8Array = new Uint8Array(), sid?: number) => sent.push([id, st, hex(p), sid ?? null]);
+  (f as any).request = async () => { throw new Error("not in this test"); };
+  (f as any).joinChat = async () => {};
+  const users = [cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 1)), cat(fInt(1, 77), fBytes(3, "xenial"), fInt(6, 2))];
+  const gid = "31000-43-4-1796401489", key = idKey(gid);
+  await f.startMyGame(gid, 31000, 43, { users });
+  // the keepalive while the game is in play: 200 every second (time in ms), 305/3 every 5 s, 110 every 10 s
+  sent.length = 0;
+  const t0 = Date.now();
+  for (let n = 1; n <= 10; n++) await f.gameBeat(n);
+  const ids = sent.map((s) => `${s[0]}/${s[1]}`);
+  assert.equal(ids.filter((x) => x === "200/31000").length, 10);
+  assert.equal(ids.filter((x) => x === "305/20045").length, 2);
+  assert.equal(ids.filter((x) => x === "3/30042").length, 2);
+  assert.equal(ids.filter((x) => x === "110/31000").length, 1);
+  const beat = sent.find((s) => s[0] === 200);
+  assert.equal(beat[3], 43, "to the game server");
+  const ms = Number(BigInt(pn(pd(unhex(beat[2])), 1)));
+  assert.ok(ms >= t0 && ms <= Date.now() + 5, `client time in ms (${ms})`);
+  assert.ok(beat[2].endsWith(hex(fBytes(3, key))));
+  assert.deepEqual(sent.find((s) => s[0] === 305), [305, 20045, hex(fBytes(1, key)), null]);
+  assert.deepEqual(sent.find((s) => s[0] === 110), [110, 31000, hex(fBytes(1, key)), 43]);
+  // ConnorGo (Black) let its clock run out: Fox's 402 said reason 7 — a loss by disconnection
+  await f.onMessage(402, 31000, cat(fInt(1, 0), fInt(2, 2), fInt(3, (1n << 64n) - 1n), fInt(4, 7)));
+  assert.equal(f.norm(gid).winner, "white");
+  assert.equal(f.norm(gid).outcome, "by disconnection (Fox)");
+  // the game is over: the keepalive stops
+  sent.length = 0;
+  for (let n = 1; n <= 10; n++) await f.gameBeat(n);
+  assert.equal(sent.length, 0);
+  // the official app's own time-out: reason 2
+  const g2 = "31000-43-4-1796401999";
+  await f.startMyGame(g2, 31000, 43, { users });
+  await f.onMessage(402, 31000, cat(fInt(1, 0), fInt(2, 1), fInt(3, (1n << 64n) - 1n), fInt(4, 2)));
+  assert.equal(f.norm(g2).winner, "black");
+  assert.equal(f.norm(g2).outcome, "time");
 });
 
 test("Fox: a player's name skips a placeholder label; closing a finished game keeps its room for a rematch", async () => {

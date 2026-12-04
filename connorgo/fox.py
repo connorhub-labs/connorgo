@@ -31,6 +31,8 @@ CLIENT_VERSION = "6.9.9"
 CLIENT_TYPE = 64            # Android
 FGW_MSG = 26200
 SVR_FGW, SVR_BCAST_MGR, SVR_GAME_MGR, SVR_AI = 20001, 30016, 30006, 30058
+# server types the official app keeps alive during a game (msg 305 / msg 3, each {1: game key}); names are ours
+SVR_GAME_STATE, SVR_GAME_PRESENCE = 20045, 30042
 GAME_OPS = {107, 108, 203, 206, 213, 402, 403, 405}
 # automatch "fields" (Chinese rules): (size, ConnorGo time preset) -> field id
 FIELDS = {(19, "blitz"): 108, (19, "live_fast"): 108, (19, "live"): 100, (19, "correspondence"): 101,
@@ -393,6 +395,7 @@ class Fox:
                 if self.user:
                     asyncio.create_task(self.game_mgr_login())
                 beat = asyncio.create_task(self.heartbeat())
+                gbeat = asyncio.create_task(self.game_beat())
                 try:
                     while True:
                         mt, raw = await self.read_frame(reader)
@@ -406,6 +409,7 @@ class Fox:
                             log.exception("Fox message %s/%s", head.get(1), head.get(7))
                 finally:
                     beat.cancel()
+                    gbeat.cancel()
             except (asyncio.IncompleteReadError, ConnectionError, OSError) as e:
                 log.warning("Fox connection lost: %r", e)
             except Exception as e:
@@ -449,9 +453,32 @@ class Fox:
                     await self.send(107, st, f_int(1, n) + b"".join(f_bytes(2, id_key(g)) for g in gids), sid)
             if self.user:
                 await self.send(100010, SVR_GAME_MGR, f_int(1, int(time.time() * 1e6)))
+            # (my games in play: game_beat, every second)
+
+    async def game_beat(self):
+        """The in-game keepalive, as the official Fox app sends it (capture 2026-12-04): msg 200 to the game server every
+        second (the app: every 0.67 s, client time in ms), 305 to 20045 and 3 to 30042 every 5 s, 110 to the game server
+        every 10 s. Without it Fox scored ConnorGo's time losses as losses by disconnection (402 reason 7)."""
+        n = 0
+        while True:
+            await asyncio.sleep(1)
+            n += 1
             for gid, (st, sid) in list(self.mine.items()):
-                if self.games.get(gid, {}).get("phase") == "play":
-                    await self.send(200, st, f_int(1, int(time.time() * 1e6)) + f_int(2, 1) + f_bytes(3, id_key(gid)), sid)
+                g = self.games.get(gid, {})
+                if g.get("phase") != "play":
+                    continue
+                key = id_key(gid)
+                try:
+                    await self.send(200, st, f_int(1, int(time.time() * 1000)) + f_int(2, 1) + f_bytes(3, key), sid)
+                    if g.get("ai"):
+                        continue
+                    if n % 5 == 0:
+                        await self.send(305, SVR_GAME_STATE, f_bytes(1, key))
+                        await self.send(3, SVR_GAME_PRESENCE, f_bytes(1, key))
+                    if n % 10 == 0:
+                        await self.send(110, st, f_bytes(1, key), sid)
+                except Exception:
+                    pass
 
     async def on_message(self, msg_id, svr, payload):
         if msg_id in (201, 204, 323, 301, 304) and svr not in (SVR_FGW, SVR_GAME_MGR, SVR_BCAST_MGR, SVR_AI):
@@ -612,7 +639,8 @@ class Fox:
                 v = pts / 100 * (2 if g.get("chinese", True) else 1)
                 g["outcome"] = f"{v:g} points" if pts > 50 else f"{pts} points"
             elif reason is not None:
-                g["outcome"] = {1: "resignation", 2: "time", 3: "resignation", 7: "time"}.get(reason, "")
+                # 2 = lost on time; 7 = Fox scored it as a loss by disconnection (capture 2026-12-04)
+                g["outcome"] = {1: "resignation", 2: "time", 3: "resignation", 7: "by disconnection (Fox)"}.get(reason, "")
             if reason == 4:
                 g["winner"], g["outcome"] = None, "draw (agreed)"
             elif reason == 8:
@@ -688,6 +716,8 @@ class Fox:
             if col:
                 g["players"][col] = {"id": u.get(1), "name": fox_name(u), "rank": rank(u.get(4))}
                 g["uids"][u.get(1)] = col
+        if ai is not None:
+            g["ai"] = True
         if ai is not None and color:
             other = "white" if color == "black" else "black"
             g["players"][color] = {"id": self.uid, "name": (self.user or {}).get("username", "me"), "rank": ""}
@@ -695,7 +725,7 @@ class Fox:
             g["uids"][self.uid] = color
         self.games[gid] = g
         try:
-            await self.send(200, st, f_int(1, int(time.time() * 1e6)) + f_int(2, 1) + f_bytes(3, id_key(gid)), sid)
+            await self.send(200, st, f_int(1, int(time.time() * 1000)) + f_int(2, 1) + f_bytes(3, id_key(gid)), sid)
         except Exception:
             pass
         await self.push_overview()

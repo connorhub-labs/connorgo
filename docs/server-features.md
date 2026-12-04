@@ -68,7 +68,9 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    a float in stones under Chinese rules); answer each with 304 {accept, type}; 306 = an answer; 109 = clock resumes
    (reason says which request ended). Two passes end the game with Fox's count. Rematch: 505 asks, 506 to the
    opponent, 507 answers, then 105 "ready" and the new game starts in the same room (same room key) with 107. Our
-   invitation's end: 100138 (108081 = declined). Not done: Fox's score estimate (319) and AI judge (308) cost Fox coins
+   invitation's end: 100138 (108081 = declined, or unanswered). In-game keepalive (capture of the official app,
+   2026-12-04, notes at the top of fox.ts): 200 to the game server every ~0.67 s, 305/3 every 5 s, 110 every 10 s;
+   without them Fox scores a time loss as a disconnection (402 reason 7; reason 2 = time). Not done: Fox's score estimate (319) and AI judge (308) cost Fox coins
    after a few free uses, and Japanese-rules invitations.
    Tygem (Dec 2026): undo, draw, game chat and asking to count are in, checked against the Tygem web client (Tygem
    Lite's WebTygem) run headless on the Pi as the opponent. Undo = USER_IND 123 subcmd 193 ask / 194 answer; the one
