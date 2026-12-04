@@ -539,7 +539,7 @@ let toastT;
 function toast(msg, kind="ok", ms=2600){
   const t=$("#toast"); t.textContent=msg; t.className=kind; t.style.display="block";
   if(kind==="bad"){ try{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({id:0,op:"clientlog",server:S.game?S.game.server:S.srv,game_id:S.game?S.game.id:null,text:msg,
-      extra:S.game&&!S.game.loading?{moves:(S.game.moves||[]).length,phase:S.game.phase,me:S.game.me,to_move:S.game.clock&&S.game.clock.to_move,view:S.view,pending:S.pending&&[S.pending.x,S.pending.y]}:null})); }catch(e){} }
+      extra:ready(S.game)?{moves:(S.game.moves||[]).length,phase:S.game.phase,me:S.game.me,to_move:S.game.clock&&S.game.clock.to_move,view:S.view,pending:S.pending&&[S.pending.x,S.pending.y]}:null})); }catch(e){} }
   clearTimeout(toastT); if(ms) toastT=setTimeout(()=>t.style.display="none", ms);
 }
 /* every submission: Sending… -> Done / Failed */
@@ -597,7 +597,9 @@ document.addEventListener("click",async e=>{ const b=e.target.closest?.("[data-u
   catch(x){ toast(`Couldn't take ${l} back: `+x.message,"bad",7000); b.disabled=false; b.textContent="Use it here"; } });
 window.addEventListener("online",()=>heartbeat());
 window.addEventListener("pageshow",e=>{ if(e.persisted) heartbeat(); });
-const isCur=(m,id)=>S.game && !S.game.loading && S.game.server===m.server && S.game.id==id;
+/** A game is on screen and ready (not still opening, not one that couldn't be opened). */
+const ready=g=>!!(g&&!g.loading&&!g.failed);
+const isCur=(m,id)=>ready(S.game) && S.game.server===m.server && S.game.id==id;
 function onEvent(m){
   if(typeof m.ev==="string"&&(m.ev.startsWith("lan")||m.ev==="club")){ try{ lanEv(m); if(S.tab==="players"&&(m.ev==="lan"||m.ev==="club")) renderPlayersTab(); }catch(e){ console.error(e); } return; }
   if(m.ev==="pm"&&Object.prototype.hasOwnProperty.call(LABEL,m.server)&&typeof m.from==="string"){ try{ onPm(m); }catch(e){ console.error(e); } return; }
@@ -639,15 +641,17 @@ function onEvent(m){
     case "seek_answers": (S.answers=S.answers||new Map()).set(m.server,m); renderAnswers();
       if((m.answers||[]).length && !(S.tab==="play"&&S.srv===m.server)) toast(`${m.answers[m.answers.length-1].name} wants to play your ${LABEL[m.server]} game — see Play`,"wait",8000);
       break;
-    case "invite": S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&i.challenge_id===m.challenge_id)).concat([m]);
+    case "invite": // a player's newest invitation replaces their older one (that one was withdrawn or has lapsed)
+      S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&(i.challenge_id===m.challenge_id||(m.from&&i.from===m.from)))).concat([m]);
       play("start"); toast(`${m.from} invites you to a game on ${LABEL[m.server]} — see Play`,"wait",10000); renderInvites(); break;
+    case "invite_gone": S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&i.challenge_id===m.challenge_id)); renderInvites(); break;
     case "automatch": { const sv=Object.entries(S.status?.servers||{}).find(([k])=>k===m.server)?.[1]; if(sv) sv.automatch=m.on;
       if(S.tab==="play"&&S.srv===m.server&&!S.game&&$("#amcard")){ $("#amcard").outerHTML=automatchHTML(m.server); wireAutomatch(m.server); } } break;
     case "game":
       if(m.game) rvOnGame(m);
       if(m.game && m.game.phase==="finished" && m.game.me){ markHistStale(); turnClear(m.server,m.game.id); }
       if(S.game && S.game.server===m.server && S.game.id==m.game.id){
-        if(S.game.phase && S.game.phase!=="finished" && m.game.phase==="finished") play("end");
+        if(S.game.phase && S.game.phase!=="finished" && m.game.phase==="finished"){ play("end"); if(m.game.me&&S.game.phase==="stone removal") toast(resultText(m.game),"ok",6000); }
         else if(Array.isArray(S.game.moves) && (m.game.moves||[]).length===S.game.moves.length+1){   // servers that send the whole game
           moveSound(m.game); }
         const keepView=S.view; S.game=m.game; S.clockT=0; S.sel=null; S.view=keepView; renderGame();
@@ -1433,6 +1437,11 @@ const W={kind:"live",list:"live",size:"all",hide_bots:true,phase:"all",from:0,da
 try{ if(localStorage.getItem("cg_wkind")==="corr") W.kind=W.list="corr"; }catch(e){}
 const PHASE_SHORT={all:"All games",opening:"Opening",early:"Early middle",late:"Late middle",end:"Endgame",finished:"Finished"};
 /** A server's result text in translatable pieces ("7.5 points", "Resignation"). */
+/** A finished game's result for a toast: "Game over — ann wins · 3.5 points". */
+function resultText(g){
+  const w=g.winner?((g[g.winner]||{}).name||(g.winner==="black"?"Black":"White")):null, ow=g.outcome?tr(outcomeWord(g.outcome)):"";
+  return w ? trT("Game over — {0} wins",w)+(ow?" · "+ow:"") : trT("Game over")+(ow?" · "+capFirst(ow):"");
+}
 function outcomeWord(o){ o=String(o||"").trim();
   // SGF-style result codes (IGS): "B+Resign", "W+T", "B+12.5", "B+Forfeit"
   let m=/^[BW]\+(.+)$/i.exec(o);
@@ -1541,11 +1550,13 @@ async function openGame(srv,id){
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
   $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none"; document.body.classList.add("ingame");
   $("#boardwrap").innerHTML=`<div class="empty">Loading game…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#ginfo").textContent=LABEL[srv]||"";
+  clearPlayers();
   const req=S.game={server:srv,id,loading:true}; history.replaceState(null,"","#"+srv+"/"+id);
   // its server still connecting (the app just started, the network just came back): ConnorGo waits for it
   if(srvState(srv)[0]==="off") $("#boardwrap").innerHTML=`<div class="empty">${esc(trT("Connecting to {0}…",LABEL[srv]||srv))}</div>`;
   turnClear(srv,id);
-  const failed=msg=>{ if(S.game!==req) return; toast(trT("Couldn't open the game: {0}",tr(msg)),"bad",7000);
+  // no game to show: nothing of the last game opened stays on screen, and the view isn't "loading" any more
+  const failed=msg=>{ if(S.game!==req) return; req.loading=false; req.failed=String(msg||"failed"); clearPlayers(); $("#gactions").innerHTML=""; $("#gstatus").textContent=""; toast(trT("Couldn't open the game: {0}",tr(msg)),"bad",7000);
     $("#boardwrap").innerHTML=`<div class="empty">${esc(trT("Couldn't open this game: {0}",tr(msg)))}<br><br><button class="b" id="gretry">Try again</button> <button class="b" id="gback2">← Back</button></div>`;
     const b=$("#gretry"); if(b) b.onclick=()=>openGame(srv,id); const bk=$("#gback2"); if(bk) bk.onclick=()=>closeGame(false); };
   try{ const g=await call("open",{server:srv,game_id:id});
@@ -1560,9 +1571,11 @@ async function openArchived(srv,id){
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
   $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none"; document.body.classList.add("ingame");
   $("#boardwrap").innerHTML=`<div class="empty">Loading game record…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#ginfo").textContent=LABEL[srv]||"";
+  clearPlayers();
   const req=S.game={server:srv,id,loading:true,archived:true};
   try{ const g=await call("history_game",{server:srv,game_id:id}); if(S.game===req){ g.archived=true; S.game=g; S.view=null; renderGame(); } }
   catch(e){ toast("Couldn't load that game: "+e.message,"bad",7000);
+    if(S.game===req){ req.loading=false; req.failed=e.message||"failed"; }
     if(S.game===req) $("#boardwrap").innerHTML=`<div class="empty">Couldn't load this game record: ${esc(e.message)}<br><br><button class="b" id="gretry">Try again</button></div>`;
     const b=$("#gretry"); if(b) b.onclick=()=>openArchived(srv,id); }
 }
@@ -1573,7 +1586,7 @@ function closeGame(silent){
   if(!silent) showTab(S.tab);
 }
 $("#back").onclick=()=>closeGame(false);
-$("#grev").onclick=()=>{ const g=S.game; if(!g||g.loading) return; openReviewFromGame(g); };
+$("#grev").onclick=()=>{ const g=S.game; if(!ready(g)) return; openReviewFromGame(g); };
 function boardState(g,upto){
   // sizes and coordinates come from the Go server: keep them to real board sizes and whole numbers
   const clamp=v=>Math.min(52,Math.max(1,(v|0)||19)), W=clamp(g.width), H=clamp(g.height);
@@ -1612,10 +1625,10 @@ function renderOffline(){
 }
 function renderGame(){
   renderOffline();
-  const g=S.game; if(!g||g.loading) return;
+  const g=S.game; if(!ready(g)) return;
   $("#ginfo").innerHTML=`${esc(LABEL[g.server])} · ${esc(g.width)}×${esc(g.height)}${g.rules?" · "+esc(RULES_WORD[String(g.rules).toLowerCase()]||g.rules):""}${g.komi!=null?" · "+esc(trT("komi {0}",g.komi)):""}${g.time?" · "+esc(tTime(g.time)):""}${g.url?` · <a href="${esc(g.url)}" target="_blank" style="color:var(--dim)">open on ${esc(LABEL[g.server])}</a>`:""}${myActive(g)?"":` · <a href="#" id="gsgf" style="color:var(--accent)">Save SGF</a>${canShare()?` · <a href="#" id="gshare" style="color:var(--accent)">Share</a>`:""} · <a href="#" id="gai" style="color:var(--accent)">Analyze with AI</a> · <a href="#" id="gpic" style="color:var(--accent)">Picture</a>`}`;
   $("#grev").hidden=myActive(g);
-  if($("#gai")) $("#gai").onclick=e=>{ e.preventDefault(); if(S.game&&!S.game.loading&&!myActive(S.game)) aiAnalyze(gameAiSrc(S.game)); };
+  if($("#gai")) $("#gai").onclick=e=>{ e.preventDefault(); if(ready(S.game)&&!myActive(S.game)) aiAnalyze(gameAiSrc(S.game)); };
   if($("#gpic")) $("#gpic").onclick=e=>{ e.preventDefault(); const sv=document.querySelector("#boardwrap svg"); saveBoardPicture(sv,`${(LABEL[g.server]||g.server).replace(/[^A-Za-z0-9]+/g,"")}-${g.id}-move${(g.moves||[]).length}.png`,"save"); };
   if($("#gsgf")) $("#gsgf").onclick=e=>{ e.preventDefault(); saveSgf(S.game,"save"); };
   if($("#gshare")) $("#gshare").onclick=e=>{ e.preventDefault(); saveSgf(S.game,"share"); };
@@ -1647,7 +1660,7 @@ function renderGame(){
 }
 /* ---------- move history ---------- */
 function renderNav(){
-  const g=S.game, el=$("#gnav"); if(!g||g.loading){el.innerHTML="";return}
+  const g=S.game, el=$("#gnav"); if(!ready(g)){el.innerHTML="";return}
   const n=g.moves.length, cur=S.view==null?n:S.view;
   if(!$("#nr")){
     el.innerHTML=`<button class="b" id="n0" aria-label="First move">|◀</button>
@@ -1665,11 +1678,11 @@ function renderNav(){
   const mv=$("#nmv"); mv.textContent=S.view==null?`Move ${n}`+" · "+"Latest":`Move ${cur} / ${n}`; mv.classList.toggle("live",S.view==null);
 }
 function goMove(i){
-  const g=S.game; if(!g||g.loading) return; const n=g.moves.length;
+  const g=S.game; if(!ready(g)) return; const n=g.moves.length;
   i=Math.max(0,Math.min(n,i)); S.view = i>=n ? null : i; S.sel=null; renderGame();
 }
 document.addEventListener("keydown",e=>{
-  if(!S.game||S.game.loading||/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName||"")) return;
+  if(!ready(S.game)||/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName||"")) return;
   const n=S.game.moves.length, cur=S.view==null?n:S.view;
   if(e.key==="ArrowLeft"){goMove(cur-1);e.preventDefault()} else if(e.key==="ArrowRight"){goMove(cur+1);e.preventDefault()}
   else if(e.key==="Home"){goMove(0)} else if(e.key==="End"){goMove(n)}
@@ -1761,7 +1774,9 @@ function renderActions(){
   on("a-pass",()=>{ if(confirm("Pass?")) passMove(); });
   on("a-plan",()=>planMoves(S.game));
   on("a-res",()=>{ if(confirm("Resign this game?")) gsubmit("Resigning","resign",{},"Resigned ✓").catch(()=>{}); });
-  on("a-acc",()=>gsubmit("Accepting score","accept_score",g.done_id!=null?{done_id:g.done_id}:{},"Score accepted ✓ — waiting for opponent").catch(()=>{}));
+  // the second player to accept ends the game: then the result, not "waiting"
+  on("a-acc",()=>gsubmit("Accepting score","accept_score",g.done_id!=null?{done_id:g.done_id}:{},()=>{ const c=S.game;
+    return ready(c)&&c.server===g.server&&c.id==g.id&&c.phase==="finished" ? resultText(c) : "Score accepted ✓ — waiting for opponent"; }).catch(()=>{}));
   on("a-rej",()=>gsubmit("Resuming play","reject_score",{},"Back to play ✓").catch(()=>{}));
   on("a-undo",()=>gsubmit("Asking for an undo","undo_request",{},"Undo requested ✓ — waiting for your opponent").catch(()=>{}));
   on("a-draw",()=>{ if(confirm("Offer your opponent a draw?")) gsubmit("Offering a draw","draw_offer",{},"Draw offered ✓ — waiting for your opponent").catch(()=>{}); });
@@ -1780,7 +1795,7 @@ function renderActions(){
 /* emotes (PlayGo): the player's own emote wheel, one emote per cooldown; the other side's show on their name for a few seconds */
 function renderEmotes(){
   const g=S.game, el=$("#gemote"); if(!el) return;
-  const list=g&&!g.loading&&g.me&&!g.archived?(g.emotes||[]):[];
+  const list=ready(g)&&g.me&&!g.archived?(g.emotes||[]):[];
   if(!list.length){ el.innerHTML=g&&g.me&&g.emotes_off&&g.phase==="play"?`<span class="sub">Emotes are turned off in this game.</span>`:""; return; }
   const key=g.server+":"+g.id, cd=S.emoteCd||(S.emoteCd={});
   if(g.emote_wait>0) cd[key]=Math.max(cd[key]||0, Date.now()+g.emote_wait*1000);
@@ -1833,7 +1848,7 @@ const canShare=()=>!!window.ConnorGoShareFile||!!(navigator.canShare&&matchMedia
 const sgfName=(server,id,b,w)=>{ const safe=x=>String(x||"").replace(/[^A-Za-z0-9_-]+/g,"").slice(0,20)||"player"; return `${server||"review"}-${id||Date.now().toString(36)}-${safe(b)}-vs-${safe(w)}.sgf`; };
 /* fair play: no review, game record or AI for your own game while it's still going */
 const myActive=g=>!!(g&&g.me&&!g.archived&&g.phase!=="finished");
-function saveSgf(g,how){ if(!g||g.loading||myActive(g)) return; saveText(sgfName(g.server,g.id,g.black?.name,g.white?.name), gameSgf(g), how||"save"); }
+function saveSgf(g,how){ if(!ready(g)||myActive(g)) return; saveText(sgfName(g.server,g.id,g.black?.name,g.white?.name), gameSgf(g), how||"save"); }
 
 /* ---------- score estimate without AI: influence (Bouzy 5/21) and a dead-group check ---------- */
 function influence(b,W,H){
@@ -1986,7 +2001,7 @@ function rvSync(rv,g){
   return true;
 }
 function openReviewFromGame(g){
-  if(!g||g.loading) return;
+  if(!ready(g)) return;
   if(myActive(g)){ toast("Your game is still going: review it when it's over","wait",4000); return; }
   let rv=RV.list.find(r=>r.src&&r.src.server===g.server&&String(r.src.id)===String(g.id));
   if(!rv){
@@ -2174,7 +2189,7 @@ function secsLeft(cl,color){
 }
 let lastSpoken="";
 setInterval(()=>{
-  const g=S.game; if(!LOOK.voice||!g||g.loading||g.phase!=="play"||!g.me||!g.clock||g.clock.to_move!==g.me) return;
+  const g=S.game; if(!LOOK.voice||!ready(g)||g.phase!=="play"||!g.me||!g.clock||g.clock.to_move!==g.me) return;
   const s=secsLeft(g.clock,g.me); if(!s||!(s.inByo||s.main<=10)) return;
   const n=Math.ceil(s.main); if(n<1||n>10) return;
   const key=`${g.server}/${g.id}/${(g.moves||[]).length}/${n}`; if(key===lastSpoken) return; lastSpoken=key; speak(n);
@@ -2551,7 +2566,7 @@ function bindNotify(){
 
 /* ---------- plan moves (OGS conditional moves): "if they play here, I answer there", sent while it's their turn ---------- */
 function planMoves(g){
-  if(!g||g.loading||g.server!=="ogs"||!g.me||g.phase!=="play") return;
+  if(!ready(g)||g.server!=="ogs"||!g.me||g.phase!=="play") return;
   const rv=newReview({W:g.width,H:g.height,initial:{black:(g.initial?.black||[]).map(p=>[p[0],p[1]]),white:(g.initial?.white||[]).map(p=>[p[0],p[1]])},firstColor:g.initial_player==="white"?2:1});
   let n=rv.root, c=rv.firstColor;
   for(const m of g.moves||[]){ const ch={m:[m[0],m[1]],c,ch:[],mk:{},cm:"",main:true}; n.ch.push(ch); n=ch; rv.path.push(0); c=3-c; }
@@ -3432,7 +3447,7 @@ function rvPlay(rv,node,m,pos){
 }
 
 function showEmote(m){
-  const g=S.game; if(!g||g.loading) return;
+  const g=S.game; if(!ready(g)) return;
   const under=g.me==="white"?"white":"black", el=$("#"+(m.color===under?"pbtm":"ptop")); if(!el) return;
   el.querySelectorAll(".emo").forEach(x=>x.remove());
   const b=document.createElement("span"); b.className="emo"; b.append(String(m.emote?.icon??"")); const sm=document.createElement("small"); sm.textContent=String(m.emote?.label??""); b.append(sm);
@@ -3525,8 +3540,13 @@ function clockText(cl,color){
     : fmt(main) + (t.periods?` +${periods}×${fmt(pt)}`:"") + (t.moves_left?" "+trT("({0} stones)",t.moves_left):"");
   return [txt, main<30 && (!t.periods || periods<=1)];
 }
+/** Empty player bars and clocks (a game opening, or one that couldn't be opened). */
+function clearPlayers(){
+  for(const id of ["ptop","pbtm"]){ const el=$("#"+id); if(!el) continue; el.classList.remove("active","me");
+    el.querySelector(".n").innerHTML=""; const c=el.querySelector(".c"); c.textContent=""; c.classList.remove("low"); }
+}
 function renderPlayers(){
-  const g=S.game; if(!g||g.loading) return; const cl=g.clock, st=g._st||{caps:{1:0,2:0}};
+  const g=S.game; if(!g||g.loading||g.failed) return; const cl=g.clock, st=g._st||{caps:{1:0,2:0}};
   const under=g.me==="white"?"white":"black";      // you (or Black when watching) under the board
   for(const color of [under==="black"?"white":"black", under]){
     const id=color===under?"pbtm":"ptop", dot=color==="black"?"k":"w", ci=color==="black"?1:2;

@@ -784,6 +784,7 @@
 "Game on: you're": "เกมเริ่มแล้ว: คุณคือ",
 "Game on: you're {0} against {1}": "เริ่มเกม: คุณเป็น {0} แข่งกับ {1}",
 "Game over": "จบเกม",
+"Game over — {0} wins": "จบเกม — {0} ชนะ",
 "Game over.": "จบเกม",
 "Game posted ✓ — waiting for an opponent": "ประกาศเกมแล้ว ✓ — รอคู่ต่อสู้",
 "game settings — accept?": "การตั้งค่าเกม — ยอมรับไหม",

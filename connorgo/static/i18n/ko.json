@@ -784,6 +784,7 @@
 "Game on: you're": "대국 시작: 내 돌은",
 "Game on: you're {0} against {1}": "대국 시작: 나는 {0}, 상대는 {1}님",
 "Game over": "대국 종료",
+"Game over — {0} wins": "대국 종료 — {0}승",
 "Game over.": "대국 종료.",
 "Game posted ✓ — waiting for an opponent": "대국 등록됨 ✓ — 상대를 기다리는 중",
 "game settings — accept?": "대국 설정 — 수락할까요?",

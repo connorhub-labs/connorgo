@@ -82,6 +82,26 @@ function localTime(utc: string): string | null {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
+/** A time in a history row ("YYYY-MM-DD HH:MM:SS", UTC when utc is set, else this device's time) in ms, or null. */
+function rowMs(s: unknown, utc: boolean): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(String(s ?? ""));
+  if (!m) return null;
+  const a = [+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]] as const;
+  return utc ? Date.UTC(...a) : new Date(...a).getTime();
+}
+
+/** Is this server history row the same game as this logged one? Same opponent, and the server's time (KGS gives the
+ *  start, others the end) falls within the logged game, give or take a quarter of an hour. */
+export function sameGame(row: Json, logged: Json): boolean {
+  if (String(row.opponent ?? "").toLowerCase() !== String(logged.opponent ?? "").toLowerCase()) return false;
+  const at = rowMs(row.ended, Boolean(row.utc));
+  const from = rowMs(logged.started, false) ?? rowMs(logged.ended, false);
+  const to = typeof logged.t === "number" ? logged.t * 1000 : rowMs(logged.ended, false);
+  if (at === null || from === null || to === null) return true;       // can't tell: trust the server's list
+  const slack = 15 * 60000;
+  return at >= from - slack && at <= to + slack;
+}
+
 const PHASES: Record<string, [number, number]> = { opening: [0, 20], early: [20, 70], late: [70, 120], end: [120, 1e9] };
 const WATCH_CAP = 400;
 
@@ -414,7 +434,10 @@ export class Hub {
       const rows = serverRows[srv] || [];
       const ids = new Set(rows.map((r) => String(r.id)));
       const oldest = rows.map((r) => r.ended || "").sort()[0] ?? "";
-      if (!ids.has(String(g.id)) && (!rows.length || (g.ended || "") < oldest.slice(0, 19).replace("T", " "))) {
+      if (ids.has(String(g.id))) continue;
+      // older than the whole server list, or newer but not in it (yet): a server can take a while to file a game it
+      // has just finished (KGS), and KGS lists it under another id than the live game, so look for the same game
+      if (!rows.length || (g.ended || "") < oldest.slice(0, 19).replace("T", " ") || !rows.some((r) => sameGame(r, g))) {
         g.source = "log"; out.push(g);
       }
     }

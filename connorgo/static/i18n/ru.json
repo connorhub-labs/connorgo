@@ -784,6 +784,7 @@
 "Game on: you're": "Партия началась: ты",
 "Game on: you're {0} against {1}": "Партия началась: ты — {0}, соперник — {1}",
 "Game over": "Партия окончена",
+"Game over — {0} wins": "Партия окончена — Победа: {0}",
 "Game over.": "Партия окончена.",
 "Game posted ✓ — waiting for an opponent": "Партия выставлена ✓ — ждём соперника",
 "game settings — accept?": "настройки партии — принять?",

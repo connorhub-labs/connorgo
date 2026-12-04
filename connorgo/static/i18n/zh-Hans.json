@@ -784,6 +784,7 @@
 "Game on: you're": "对局开始：你是",
 "Game on: you're {0} against {1}": "对局开始：你执{0}，对手是 {1}",
 "Game over": "对局结束",
+"Game over — {0} wins": "对局结束 — {0} 胜",
 "Game over.": "对局结束。",
 "Game posted ✓ — waiting for an opponent": "对局已发布 ✓ — 等待对手",
 "game settings — accept?": "对局设置 — 是否接受？",

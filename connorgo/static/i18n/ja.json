@@ -784,6 +784,7 @@
 "Game on: you're": "対局開始：あなたは",
 "Game on: you're {0} against {1}": "対局開始：あなたは{0}、相手は{1}",
 "Game over": "終局",
+"Game over — {0} wins": "終局 — {0}の勝ち",
 "Game over.": "終局です。",
 "Game posted ✓ — waiting for an opponent": "対局を募集しました ✓ — 相手を待っています",
 "game settings — accept?": "対局条件 — 承諾しますか？",

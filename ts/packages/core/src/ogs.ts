@@ -49,6 +49,19 @@ function ogsInviteSpeed(gm: Json, data: Json): string {
   return perMove >= 3600 ? "correspondence" : "live";
 }
 
+/** Is this game row (a player's active or unfinished games) a live game, not correspondence? Rows carry the speed in
+ *  time_control_parameters or time_control (a JSON string or an object), or only the time per move. */
+export function ogsLiveRow(g: Json): boolean {
+  for (const k of ["time_control_parameters", "time_control"]) {
+    let tc = g?.[k];
+    if (typeof tc === "string") { try { tc = JSON.parse(tc); } catch { tc = null; } }
+    if (isObj(tc) && tc.speed) return tc.speed !== "correspondence";
+    if (isObj(tc) && typeof tc.time_per_move === "number" && tc.time_per_move > 0) return tc.time_per_move < 3600;
+  }
+  const perMove = Number(g?.time_per_move ?? 0);
+  return perMove > 0 && perMove < 3600;
+}
+
 export class OGS implements Adapter {
   readonly name = "ogs";
   readonly label = "OGS";
@@ -86,6 +99,7 @@ export class OGS implements Adapter {
   private reqId = 0;
   private pending = new Map<number, Pending>();
   keepalive = new Map<number, [Json, number]>();   // challenge id -> [game id, until (ms)]
+  private kaCount = new Map<Json, number>();
   private loginGen = 0;
   private tok: string | null = null;
   private stopped = false;
@@ -237,7 +251,13 @@ export class OGS implements Adapter {
     for (const [cid, [gid, until]] of [...this.keepalive]) {
       if (now > until) this.dropKeepalive(cid);
       else if (this.connected) {
-        try { await this.send("challenge/keepalive", { challenge_id: cid, game_id: gid }); }
+        try {
+          await this.send("challenge/keepalive", { challenge_id: cid, game_id: gid });
+          // one line now and then so a challenge's life can be followed in the log
+          const n = (this.kaCount.get(cid) ?? 0) + 1;
+          this.kaCount.set(cid, n);
+          if (n === 1 || n % 30 === 0) this.hub.platform.log.info(`OGS keepalive ${n} for challenge ${cid}`);
+        }
         catch (e) { this.hub.platform.log.info(`OGS keepalive: ${errText(e)}`); }
       }
     }
@@ -256,6 +276,8 @@ export class OGS implements Adapter {
     const e = this.keepalive.get(cid);
     if (!e) return;
     this.keepalive.delete(cid);
+    this.kaCount.delete(cid);
+    this.hub.platform.log.info(`OGS challenge ${cid} (game ${e[0]}): keepalive stopped, ${started ? "game started" : Date.now() > e[1] ? "expired" : "cancelled"}`);
     const gid = e[0];
     if (!started && gid && !this.watching.has(pyInt(gid)) && this.connected)
       this.send("game/disconnect", { game_id: gid }).catch(() => {});
@@ -383,6 +405,7 @@ export class OGS implements Adapter {
     } else if (ev === "notification" && isObj(data) && data.type === "challenge") {
       // someone challenged us directly
       const cid = pyInt(data.challenge_id ?? data.id?.split?.(":")?.[1], 0);
+      this.hub.platform.log.info(`OGS challenge from ${(data.user || {}).id ?? "?"}: challenge ${cid} (challenge_id ${data.challenge_id ?? "none"}, notification ${data.id ?? "?"}, game ${data.game_id ?? "?"})`);
       if (cid && !this.invites.has(cid)) {
         this.invites.set(cid, data);
         const u = data.user || {}, gm = data.game || data;
@@ -391,6 +414,14 @@ export class OGS implements Adapter {
                                    challenge_id: cid, direct: true, speed: ogsInviteSpeed(gm, data),
                                    text: [size && `${size} game`, gm.ranked ? "ranked" : "free", gm.handicap > 0 ? `${gm.handicap} stones` : ""]
                                      .filter(Boolean).join(", ") });
+      }
+    } else if (ev === "notification" && isObj(data) && data.type === "delete") {
+      // OGS took a notification back: for a challenge, it was withdrawn, expired or answered elsewhere
+      for (const [cid, inv] of [...this.invites]) {
+        if (inv.id === undefined || String(inv.id) !== String(data.id)) continue;
+        this.invites.delete(cid);
+        this.hub.platform.log.info(`OGS challenge ${cid} withdrawn (notification ${data.id} deleted)`);
+        await this.hub.broadcast({ ev: "invite_gone", server: this.name, challenge_id: cid });
       }
     } else if (ev === "notification" && isObj(data) && data.type === "challengeAccepted") {
       void this.refreshOverview(500);
@@ -409,7 +440,11 @@ export class OGS implements Adapter {
     } else if (ev === "active_game") {
       void this.refreshOverview(1000);
       const gid = (data || {}).id;       // a challenge of ours was accepted -> stop keepalive
-      for (const [cid, [g]] of [...this.keepalive]) if (g === gid) this.dropKeepalive(cid, true);
+      for (const [cid, [g]] of [...this.keepalive]) {
+        if (g !== gid) continue;
+        this.hub.platform.log.info(`OGS active_game ${gid} (phase ${(data || {}).phase ?? "?"}) for our challenge ${cid}`);
+        this.dropKeepalive(cid, true);
+      }
     } else if (ev.startsWith("game/")) {
       const parts = ev.split("/");
       if (parts.length < 3 || !/^\d+$/.test(parts[1])) return;
@@ -609,6 +644,44 @@ export class OGS implements Adapter {
     if (this.ovRaw.length) await this.showOverview();
   }
 
+  /** The id of a live (not correspondence) game this player is in now, or null. Their player record's active games
+   *  first (what OGS's own player page shows), then their unfinished games. */
+  async liveGameOf(pid: number): Promise<number | null> {
+    const pick = (rows: Json): number | null => {
+      const g = (Array.isArray(rows) ? rows : []).filter((x: Json) => isObj(x) && x.id && !x.ended && x.phase !== "finished" && ogsLiveRow(x))
+        .sort((a: Json, b: Json) => Number(b.id) - Number(a.id))[0];
+      return g ? Number(g.id) : null;
+    };
+    try {
+      const d = await this.rest("GET", `/api/v1/players/${pid}/full`);
+      const hit = pick(d?.active_games);
+      if (hit !== null) return hit;
+    } catch (e) { this.hub.platform.log.info(`OGS player ${pid} active games: ${errText(e)}`); }
+    try {
+      const r = await this.rest("GET", `/api/v1/players/${pid}/games/?ended__isnull=true&ordering=-id&page_size=10`);
+      return pick(r?.results);
+    } catch (e) { this.hub.platform.log.info(`OGS player ${pid} games: ${errText(e)}`); }
+    return null;
+  }
+
+  /** The newest challenge to us from this player still waiting on OGS, other than `not`, or null. Logs what OGS has,
+   *  so a refused invitation can be traced. */
+  async waitingFrom(from: Json, not: number): Promise<number | null> {
+    let d: Json;
+    try { d = await this.rest("GET", "/api/v1/me/challenges?page_size=30"); }
+    catch (e) { this.hub.platform.log.info(`OGS challenges waiting: ${errText(e)}`); return null; }
+    const rows: Json[] = Array.isArray(d) ? d : Array.isArray(d?.results) ? d.results : [];
+    const me = this.user ? Number(this.user.id) : null;
+    const pid = (x: Json) => Number(isObj(x) ? x.id : x);
+    this.hub.platform.log.info(`OGS challenges waiting: ${rows.map((c) => `${c.id} ${pid(c.challenger)}->${pid(c.challenged)}`).join(", ") || "none"}`);
+    // only the same player's: never accept a game from someone the person didn't pick
+    if (from === undefined || from === null) return null;
+    const cands = rows.filter((c) => typeof c.id === "number" && c.id !== not && Number(from) !== me
+      && (c.challenged === undefined || c.challenged === null || pid(c.challenged) === me) && pid(c.challenger) === Number(from));
+    if (!cands.length) return null;
+    return Math.max(...cands.map((c) => c.id));
+  }
+
   /** A player's id from their name. */
   async playerId(name: string): Promise<number> {
     const known = this.idOf.get(name.toLowerCase()); if (known) return known;
@@ -757,15 +830,8 @@ export class OGS implements Adapter {
         for (const n of names) { const i = ids[n]; out[n] = { online: i == null ? null : this.onlineIds.has(i) ? this.onlineIds.get(i) : null, exists: i != null, ...(this.infoOf.get(n.toLowerCase()) || {}) }; }
         // online and in a live game: its id, so the contact card can offer Watch
         await Promise.all(names.filter((n: string) => out[n].online && ids[n] != null).slice(0, 10).map(async (n: string) => {
-          try {
-            const r = await this.rest("GET", `/api/v1/players/${ids[n]}/games/?ended__isnull=true&ordering=-id&page_size=10`);
-            const live = (r.results || []).find((g: Json) => {
-              const tc: Json = isObj(g.time_control_parameters) ? g.time_control_parameters : parseJson(String(g.time_control_parameters || "{}"));
-              const s = isObj(tc) ? tc.speed : null;
-              return s && s !== "correspondence";
-            });
-            if (live?.id) { out[n].playing = true; out[n].game_id = live.id; }
-          } catch { /* no game to offer then */ }
+          const gid = await this.liveGameOf(ids[n]!);
+          if (gid !== null) { out[n].playing = true; out[n].game_id = gid; }
         }));
         return out;
       }
@@ -916,12 +982,30 @@ export class OGS implements Adapter {
         if (!this.user) throw new Error("Sign in to OGS first");
         const cid = need("challenge_id");
         const direct = Boolean(m.direct) || this.invites.has(cid);
+        const inv = this.invites.get(cid);
+        this.hub.platform.log.info(`OGS accepting ${direct ? "direct challenge" : "open challenge"} ${cid}`);
         let r: Json;
         try { r = await this.rest("POST", direct ? `/api/v1/me/challenges/${cid}/accept` : `/api/v1/challenges/${cid}/accept`, {}); }
         catch (e) {
-          // the challenger withdrew it or OGS let it lapse: drop it so dead invites don't pile up
-          if (/does not exist|OGS said 404/i.test(errText(e))) { this.invites.delete(cid); throw new Error("That invitation isn't open any more"); }
-          throw e;
+          this.hub.platform.log.info(`OGS accept ${cid}: ${errText(e)}`);
+          if (!/does not exist|OGS said 404/i.test(errText(e))) throw e;
+          // not under that id: if the same player's challenge is waiting under another id (a newer one replaced it,
+          // or the notification carried a different id), accept that one
+          const other = direct ? await this.waitingFrom((inv?.user || {}).id, cid) : null;
+          if (other === null) {
+            // the challenger withdrew it or OGS let it lapse: drop it so dead invites don't pile up
+            this.invites.delete(cid);
+            throw new Error("That invitation isn't open any more");
+          }
+          this.hub.platform.log.info(`OGS accepting challenge ${other} from the same player instead of ${cid}`);
+          try { r = await this.rest("POST", `/api/v1/me/challenges/${other}/accept`, {}); }
+          catch (e2) {
+            this.hub.platform.log.info(`OGS accept ${other}: ${errText(e2)}`);
+            this.invites.delete(cid);
+            if (/does not exist|OGS said 404/i.test(errText(e2))) throw new Error("That invitation isn't open any more");
+            throw e2;
+          }
+          this.invites.delete(other);
         }
         this.invites.delete(cid);
         void this.refreshOverview(1000);
@@ -940,6 +1024,7 @@ export class OGS implements Adapter {
         }
         const r = await this.rest("POST", path, body);
         const cid = r.challenge, g = r.game;
+        this.hub.platform.log.info(`OGS created ${opp ? "direct " : op === "challenge_bot" ? "bot " : "open "}challenge ${cid ?? "?"} (game ${g ?? "?"}, ${body.game.time_control_parameters.speed}${this.jwt ? "" : ", no live-game token: OGS may drop it"})`);
         if (cid && body.game.time_control_parameters.speed !== "correspondence") this.waitForChallenge(cid, g);
         void this.refreshOverview(2000);
         return { challenge_id: cid ?? null, game_id: g ?? null };

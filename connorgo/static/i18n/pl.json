@@ -784,6 +784,7 @@
 "Game on: you're": "Partia rozpoczęta: grasz jako",
 "Game on: you're {0} against {1}": "Gramy! Twój kolor: {0}, przeciwnik: {1}",
 "Game over": "Koniec partii",
+"Game over — {0} wins": "Koniec partii — Wygrywa {0}",
 "Game over.": "Koniec partii.",
 "Game posted ✓ — waiting for an opponent": "Partia wystawiona ✓ — czekamy na przeciwnika",
 "game settings — accept?": "ustawienia partii — akceptujesz?",

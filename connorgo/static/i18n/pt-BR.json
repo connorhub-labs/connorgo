@@ -784,6 +784,7 @@
 "Game on: you're": "Partida iniciada: você é",
 "Game on: you're {0} against {1}": "Partida iniciada: você é {0} contra {1}",
 "Game over": "Fim de partida",
+"Game over — {0} wins": "Fim de partida — {0} vence",
 "Game over.": "Fim de jogo.",
 "Game posted ✓ — waiting for an opponent": "Partida publicada ✓ — esperando um oponente",
 "game settings — accept?": "configurações da partida — aceitar?",

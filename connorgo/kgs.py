@@ -376,8 +376,10 @@ class KGS:
                     target[g["channelId"]] = g
                 if g["channelId"] in self.games:
                     self.games[g["channelId"]]["summary"].update(g)
-            if kind == "ACTIVES":
-                await self.rejoin_mine(m.get("games", []))
+            # our own games: the active list only has some of KGS's games, so one of ours that's still going is
+            # found in its room's list
+            if kind == "ACTIVES" or target is None:
+                await self.rejoin_mine([g for g in m.get("games", []) if g.get("gameType") != "challenge"])
             if kind == "CHALLENGES":
                 await self.hub.broadcast(self.seeks_msg())
         elif ty == "GAME_CONTAINER_REMOVE_GAME":
@@ -414,8 +416,10 @@ class KGS:
         elif ty == "GAME_STATE" and cid in self.games:
             g = self.games[cid]
             old_phase = self.phase(g)
+            was_halted = bool(g["state"].get("adjourned") or g["state"].get("paused"))
             self.update_state(g, m)
-            if self.phase(g) != old_phase:
+            halted = bool(g["state"].get("adjourned") or g["state"].get("paused"))
+            if self.phase(g) != old_phase or halted != was_halted:
                 await self.game_changed(cid, full=True)
             else:
                 await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": cid,
@@ -473,6 +477,11 @@ class KGS:
         for k in ("actions", "clocks", "doneId", "whiteDoneSent", "blackDoneSent", "over", "adjourned", "paused", "score"):
             if k in m:
                 st[k] = m[k]
+        if m.get("type") in ("GAME_STATE", "GAME_JOIN"):
+            # a full state: KGS leaves a flag out when it's false, so a missing flag has cleared (an adjourned
+            # game that's running again, a pause that's over). "over" stays: a finished game doesn't start again.
+            for k in ("adjourned", "paused", "whiteDoneSent", "blackDoneSent"):
+                st[k] = bool(m.get(k))
         if "score" in m:
             g["score"] = m["score"]
 
@@ -505,7 +514,7 @@ class KGS:
         """Our unfinished games in KGS's active list that we haven't joined (after a restart): join them."""
         for g in games:
             cid = g.get("channelId")
-            if not cid or cid in self.games or cid in self.rejoining or not self.me_role(g.get("players")):
+            if not cid or g.get("over") or cid in self.games or cid in self.rejoining or not self.me_role(g.get("players")):
                 continue
             self.rejoining.add(cid)
             self.watching.add(cid)

@@ -784,6 +784,7 @@
 "Game on: you're": "Partie začíná: jsi",
 "Game on: you're {0} against {1}": "Hra začíná: hraješ za {0} proti {1}",
 "Game over": "Konec partie",
+"Game over — {0} wins": "Konec partie — {0} vítězí",
 "Game over.": "Konec partie.",
 "Game posted ✓ — waiting for an opponent": "Partie vypsána ✓ — čeká se na soupeře",
 "game settings — accept?": "nastavení partie — přijmout?",

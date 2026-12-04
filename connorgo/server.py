@@ -829,6 +829,32 @@ async def merged_profiles(hub):
     return await asyncio.gather(*[one(n, a) for n, a in hub.adapters.items()])
 
 
+def _row_ms(s, utc):
+    import datetime
+    try:
+        dt = datetime.datetime.strptime(str(s or "")[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    if utc:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.timestamp() * 1000
+
+
+def same_game(row, logged):
+    """Is this server history row the same game as this logged one? Same opponent, and the server's time (KGS
+    gives the start, others the end) falls within the logged game, give or take a quarter of an hour."""
+    if str(row.get("opponent") or "").lower() != str(logged.get("opponent") or "").lower():
+        return False
+    at = _row_ms(row.get("ended"), bool(row.get("utc")))
+    frm = _row_ms(logged.get("started"), False) or _row_ms(logged.get("ended"), False)
+    t = logged.get("t")
+    to = t * 1000 if isinstance(t, (int, float)) else _row_ms(logged.get("ended"), False)
+    if at is None or frm is None or to is None:
+        return True                       # can't tell: trust the server's list
+    slack = 15 * 60000
+    return frm - slack <= at <= to + slack
+
+
 async def merged_history(hub):
     """Completed games: from each server's own history where we can read it, plus ConnorGo's game logs
     for servers that don't offer one (or games the server list doesn't cover)."""
@@ -855,11 +881,14 @@ async def merged_history(hub):
             out.append(g)
             continue
         # the server's own list is only its most recent games (OGS: 50). Keep logged games older than all of
-        # them; newer ones are already there, possibly under another id (KGS archive vs live channel)
+        # them, and newer ones the list doesn't have (yet): a server can take a while to file a game it has just
+        # finished (KGS), and KGS lists it under another id than the live channel, so look for the same game
         rows = server_rows.get(srv) or []
         ids = {str(r.get("id")) for r in rows}
         oldest = min((r.get("ended") or "" for r in rows), default="")
-        if str(g.get("id")) not in ids and (not rows or (g.get("ended") or "") < oldest[:19].replace("T", " ")):
+        if str(g.get("id")) in ids:
+            continue
+        if not rows or (g.get("ended") or "") < oldest[:19].replace("T", " ") or not any(same_game(r, g) for r in rows):
             g["source"] = "log"
             out.append(g)
     import datetime
