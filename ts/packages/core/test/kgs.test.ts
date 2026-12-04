@@ -573,6 +573,93 @@ test("KGS: an account KGS keeps out says why and isn't signed in again until the
   }
 });
 
+test("KGS player card: details, rank graph, recent games and the game going on now; both channels left afterwards", async () => {
+  const { k, posted } = await signedIn();
+  await k.onMessage({ type: "LOGIN_SUCCESS", you: { name: "chris", rank: "5k" }, rooms: [],
+                      friends: [{ friendType: "buddy", user: { name: "Ann" } }, { friendType: "fan", user: { name: "ann" } }, { friendType: "censored", user: { name: "troll" } }] });
+  k.actives.set(4000, { channelId: 4000, gameType: "free", players: { black: { name: "ann", rank: "4k" }, white: { name: "bob", rank: "6k" } } });
+  (k as any).post = async (msg: any) => {
+    posted.push(msg);
+    const reply = (x: any) => setImmediate(() => void k.onMessage(x));
+    if (msg.type === "DETAILS_JOIN_REQUEST") {
+      if (msg.name === "ghost") reply({ type: "DETAILS_NONEXISTANT", name: "ghost" });
+      else reply({ type: "DETAILS_JOIN", channelId: 81, user: { name: "ann", rank: "4k", flags: "cp" }, personalName: "Ann Lee",
+                   personalInfo: "Plays on Sundays.", lastOn: "2026-12-02T20:00:00.000Z", locale: "de_DE", regStartDate: "2010-01-01" });
+    }
+    if (msg.type === "DETAILS_RANK_GRAPH_REQUEST") reply({ type: "DETAILS_RANK_GRAPH", channelId: 81, rankData: [2550, 0x7fff, 2650, 3050] });
+    if (msg.type === "JOIN_ARCHIVE_REQUEST") reply({ type: "ARCHIVE_JOIN", channelId: 82, user: { name: "ann" }, games: [
+      { timestamp: "2026-11-30T10:00:00.000Z", gameType: "ranked", size: 19, score: -3.5, players: { black: { name: "ann", rank: "4k" }, white: { name: "zed", rank: "3k" } } },
+      { timestamp: "2026-12-01T10:00:00.000Z", gameType: "free", size: 9, score: "W+RESIGN", players: { white: { name: "ann" }, black: { name: "yo", rank: "9k" } } },
+      { timestamp: "2026-11-29T10:00:00.000Z", gameType: "free", size: 13, score: 0, players: { white: { name: "ann" }, black: { name: "xi" } } },
+      { timestamp: "2026-11-28T10:00:00.000Z", gameType: "review", players: { owner: { name: "ann" } } },
+      { timestamp: "2026-12-02T10:00:00.000Z", inPlay: true, players: { black: { name: "ann" }, white: { name: "bob" } } }] });
+  };
+  const p = await k.act("player_info", { server: "kgs", name: "ann" });
+  assert.equal(p.name, "ann"); assert.equal(p.rank, "4k"); assert.equal(p.country, "DE");
+  assert.equal(p.about, "Ann Lee\n\nPlays on Sundays."); assert.equal(p.online, true); assert.equal(p.last_seen, "2026-12-02T20:00:00.000Z");
+  assert.equal(p.profile_url, "https://www.gokgs.com/gameArchives.jsp?user=ann");
+  assert.equal(p.report_url, undefined);
+  assert.deepEqual(p.recent.map((r: any) => [r.opponent, r.color, r.result, r.ended, r.size]), [
+    ["yo", "W", "won", "2026-12-01 10:00:00", "9x9"], ["zed", "B", "lost", "2026-11-30 10:00:00", "19x19"], ["xi", "W", "draw", "2026-11-29 10:00:00", "13x13"]]);
+  assert.equal(p.recent[0].utc, true);
+  assert.equal(p.recent[0].game_id, "2026-12-01T10:00:00.000Z|ann|yo");
+  assert.ok((k as any).archive.has(p.recent[0].game_id), "opens from the card");
+  assert.deepEqual(p.playing, [{ game_id: 4000, opponent: "bob", opponent_rank: "6k" }]);
+  // the graph: 0x7fff (no rank) left out; band middles are ranks (2550 = 5k, 2650 = 4k, 3050 = 1d)
+  assert.equal(p.rank_history.kind, "rank");
+  assert.deepEqual(p.rank_history.points.map((x: any) => x[1]), [-5, -4, 0]);
+  const t = p.rank_history.points.map((x: any) => x[0]);
+  assert.equal(t[2] - t[1], 86400000); assert.equal(t[1] - t[0], 2 * 86400000);
+  assert.ok(t[2] <= Date.now() && Date.now() - t[2] < 86400000, "the last value is the latest midnight GMT");
+  assert.deepEqual([p.friend, p.blocked, p.fan, p.can_friend, p.can_block], [true, false, true, true, true]);
+  assert.deepEqual(posted.filter((x) => x.type === "UNJOIN_REQUEST").map((x) => x.channelId).sort(), [81, 82]);
+  // an unknown player
+  await assert.rejects(k.act("player_info", { name: "ghost" }), /no KGS player called ghost/);
+  await assert.rejects(k.act("player_info", { name: "not a name!" }), /isn't a KGS username/);
+});
+
+test("KGS: friend, block and follow a player (FRIEND_ADD / FRIEND_REMOVE), and the card shows it", async () => {
+  const { k, posted } = await signedIn();
+  (k as any).post = async (msg: any) => {
+    posted.push(msg);
+    if (msg.type === "FRIEND_ADD" || msg.type === "FRIEND_REMOVE")
+      setImmediate(() => void k.onMessage(msg.name === "ghost" ? { type: "FRIEND_CHANGE_NO_USER", callbackKey: msg.callbackKey }
+        : { type: `${msg.type}_SUCCESS`, callbackKey: msg.callbackKey, friendType: msg.friendType, user: { name: msg.name } }));
+  };
+  assert.deepEqual(await k.act("player_friend", { name: "ann", on: true }), { ok: true });
+  const add = posted.at(-1);
+  assert.deepEqual([add.type, add.friendType, add.name, typeof add.callbackKey], ["FRIEND_ADD", "buddy", "ann", "number"]);
+  assert.deepEqual(await k.act("player_block", { name: "troll", on: true }), { ok: true });
+  assert.equal(posted.at(-1).friendType, "censored");
+  await k.act("player_fan", { name: "ann", on: true });
+  assert.equal(posted.at(-1).friendType, "fan");
+  assert.equal((k as any).onList("ann", "buddy"), true);
+  assert.equal((k as any).onList("troll", "censored"), true);
+  await k.act("player_block", { name: "troll", on: false });
+  assert.deepEqual([posted.at(-1).type, (k as any).onList("troll", "censored")], ["FRIEND_REMOVE", false]);
+  await assert.rejects(k.act("player_friend", { name: "ghost", on: true }), /no KGS player called ghost/);
+  await assert.rejects(k.act("player_block", { name: "chris", on: true }), /That's you/);
+});
+
+test("KGS Watch: games of players we follow (FANS) and demonstrations/reviews are listed", async () => {
+  const { k, posted } = await signedIn();
+  await k.onMessage({ type: "LOGIN_SUCCESS", you: { name: "chris", rank: "5k" }, rooms: [] });
+  assert.ok(posted.some((x) => x.type === "GLOBAL_LIST_JOIN_REQUEST" && x.list === "FANS"));
+  await k.onMessage({ type: "GLOBAL_GAMES_JOIN", channelId: 10, containerType: "ACTIVES", games: [
+    { channelId: 1, gameType: "free", size: 19, players: { black: { name: "a", rank: "1k" }, white: { name: "b", rank: "2k" } } },
+    { channelId: 2, gameType: "demonstration", size: 19, name: "Pro game review", players: { owner: { name: "teacher", rank: "5d" } } }] });
+  await k.onMessage({ type: "GLOBAL_GAMES_JOIN", channelId: 11, containerType: "FANS", games: [
+    { channelId: 3, gameType: "ranked", size: 19, players: { black: { name: "ann", rank: "4k" }, white: { name: "c", rank: "4k" } } },
+    { channelId: 1, gameType: "free", size: 19, players: { black: { name: "a", rank: "1k" }, white: { name: "b", rank: "2k" } } }] });
+  const wl = k.watchlist({});
+  assert.equal(wl.total, 3);
+  const byId = new Map<number, any>(wl.games.map((g: any) => [g.id, g]));
+  assert.deepEqual([byId.get(2).stage, byId.get(2).black.name, byId.get(2).name], ["review", "teacher", "Pro game review"]);
+  assert.equal(byId.get(3).fan, true); assert.equal(byId.get(1).fan, true);
+  await k.onMessage({ type: "GAME_CONTAINER_REMOVE_GAME", channelId: 11, gameId: 3 });
+  assert.equal(k.watchlist({}).total, 2);
+});
+
 /** Signed in with one adjourned game (chris v ann) in the archive, in room 5. */
 async function withAdjourned(ts: string, priv = false) {
   const s = await signedIn();

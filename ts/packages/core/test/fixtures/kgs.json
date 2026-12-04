@@ -1043,7 +1043,7 @@
  ],
  "watchlist": [
   {
-   "total": 3,
+   "total": 4,
    "games": [
     {
      "id": 504,
@@ -1101,11 +1101,30 @@
      "handicap": 0,
      "stage": "ranked",
      "finished": false
+    },
+    {
+     "id": 503,
+     "name": null,
+     "size": "19x19",
+     "black": {
+      "name": null,
+      "rank": ""
+     },
+     "white": {
+      "name": null,
+      "rank": ""
+     },
+     "moves": 0,
+     "bot": false,
+     "ranked": false,
+     "handicap": 0,
+     "stage": "review",
+     "finished": false
     }
    ]
   },
   {
-   "total": 1,
+   "total": 2,
    "games": [
     {
      "id": 501,
@@ -1124,6 +1143,25 @@
      "ranked": true,
      "handicap": 0,
      "stage": "ranked",
+     "finished": false
+    },
+    {
+     "id": 503,
+     "name": null,
+     "size": "19x19",
+     "black": {
+      "name": null,
+      "rank": ""
+     },
+     "white": {
+      "name": null,
+      "rank": ""
+     },
+     "moves": 0,
+     "bot": false,
+     "ranked": false,
+     "handicap": 0,
+     "stage": "review",
      "finished": false
     }
    ]

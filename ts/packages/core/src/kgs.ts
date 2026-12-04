@@ -17,6 +17,8 @@ export const KGS_OPEN_MS = 12000;
 const KGS_NO_GAME = "KGS didn't send that game — it may have ended or been adjourned";
 const KGS_NOT_LOADED = "KGS didn't load the game — try again in a moment";
 const KGS_LOAD_FAILED = "KGS couldn't load that game from its archive — try again later, or open it on the KGS website";
+/** Game types that are a demonstration or review (no players to move, a viewer is enough). */
+const KGS_REVIEW_TYPES = ["demonstration", "review", "rengo_review"];
 /** Ops the page sends by itself (refreshing lists), which aren't the person doing anything: no WAKE_UP for these. */
 const KGS_PASSIVE_OPS = new Set(["games", "seeks", "bots", "watchlist", "seek_answers", "mailbox", "mailbox_done"]);
 /** Flags in a game's state that KGS only sends while they're true. */
@@ -202,6 +204,9 @@ export class KGS implements Adapter {
   actives = new Map<number, Json>();       // channelId -> game channel (global ACTIVES list)
   rejoining = new Set<number>();           // our games we asked to join again after signing in
   challenges = new Map<number, Json>();    // channelId -> challenge channel (global CHALLENGES list)
+  fanGames = new Map<number, Json>();      // channelId -> game channel (global FANS list: games of players we follow)
+  /** our KGS friend lists: lower-case name -> the lists they're on (buddy, censored, fan) */
+  friends = new Map<string, Set<string>>();
   listChannels = new Map<number, string>();
   rooms = new Map<number, Json>();
   roomId: number | null = null;
@@ -310,19 +315,37 @@ export class KGS implements Adapter {
     }
   }
 
+  /** The global game list kept for a list channel's kind. */
+  private listOf(kind: Json): Map<number, Json> | null {
+    return kind === "ACTIVES" ? this.actives : kind === "CHALLENGES" ? this.challenges : kind === "FANS" ? this.fanGames : null;
+  }
+
+  private setFriend(user: Json, type: Json, on: boolean) {
+    const name = String(isObj(user) ? user.name ?? "" : user ?? "").toLowerCase();
+    if (!name || typeof type !== "string") return;
+    const s = this.friends.get(name) ?? new Set<string>();
+    if (on) s.add(type); else s.delete(type);
+    if (s.size) this.friends.set(name, s); else this.friends.delete(name);
+  }
+
+  private onList(name: string, type: string): boolean { return Boolean(this.friends.get(name.toLowerCase())?.has(type)); }
+
+  /** Join a user's game archive: ARCHIVE_JOIN (for that user), or ARCHIVE_NONEXISTANT. */
+  private askArchive(name: string): Promise<Json> {
+    const lc = name.toLowerCase();
+    const named = (u: Json) => String(isObj(u) ? u.name ?? "" : u ?? "").toLowerCase() === lc;
+    return this.ask({ type: "JOIN_ARCHIVE_REQUEST", name },
+      (x) => (x.type === "ARCHIVE_JOIN" && (!x.user || named(x.user))) || (x.type === "ARCHIVE_NONEXISTANT" && (!x.name || named(x.name)))
+        || x.type === "ARCHIVE_JOIN_FAILED",
+      15000, "KGS didn't send the game archive");
+  }
+
   private nextKey(): number { this.callbackKey = this.callbackKey >= 99999 ? 70001 : this.callbackKey + 1; return this.callbackKey; }
 
   async history(): Promise<Json[]> {
     if (!this.user) return [];
-    const types = ["ARCHIVE_JOIN", "ARCHIVE_NONEXISTANT", "ARCHIVE_JOIN_FAILED"];
-    const futs = types.map((t) => [t, this.wait(t)] as const);
-    let m: Json;
-    try {
-      await this.post({ type: "JOIN_ARCHIVE_REQUEST", name: this.user.username });
-      m = await withTimeout(Promise.race(futs.map(([, f]) => f.promise)), 15000, "KGS didn't send the game archive");
-    } finally {
-      for (const [t, f] of futs) this.unwait(t, f);
-    }
+    // our own archive, not another player's opened at the same moment (a player card)
+    const m = await this.askArchive(String(this.user.username));
     if (m.type !== "ARCHIVE_JOIN") return [];
     if (m.channelId !== undefined && m.channelId !== null)
       void this.post({ type: "UNJOIN_REQUEST", channelId: m.channelId }).catch(() => {});
@@ -380,6 +403,112 @@ export class KGS implements Adapter {
     const r = (this.user || {}).rank;
     return { rank: r && r !== "?" ? r : "unranked (KGS shows ?)",
              url: `https://www.gokgs.com/gameArchives.jsp?user=${this.user.username}` };
+  }
+
+  /**
+   * A player's card: their details channel (rank, locale, name and info, last on, online), the rank graph from it,
+   * their recent games from their archive, and their games going on now. Both channels are left again afterwards.
+   */
+  async playerInfo(m: Json): Promise<Json> {
+    const name = String(m.name ?? "").trim();
+    if (!/^[A-Za-z0-9]{1,12}$/.test(name)) throw new Error("That isn't a KGS username");
+    const lc = name.toLowerCase();
+    const named = (u: Json) => String(isObj(u) ? u.name ?? "" : u ?? "").toLowerCase() === lc;
+    const det = await this.ask({ type: "DETAILS_JOIN_REQUEST", name },
+      (x) => (x.type === "DETAILS_JOIN" && named(x.user)) || (x.type === "DETAILS_NONEXISTANT" && named(x.name)),
+      12000, "KGS didn't send that player's details");
+    if (det.type === "DETAILS_NONEXISTANT") throw new Error(`There's no KGS player called ${name}`);
+    const dch = typeof det.channelId === "number" ? det.channelId : null;
+    const [graph, arch] = await Promise.all([
+      dch === null ? null : this.ask({ type: "DETAILS_RANK_GRAPH_REQUEST", channelId: dch },
+        (x) => x.type === "DETAILS_RANK_GRAPH" && x.channelId === dch, 12000, "no rank graph").catch(() => null),
+      this.askArchive(name).catch(() => null),
+    ]);
+    // leave both channels: a card is a look, not a subscription
+    for (const ch of [dch, arch?.type === "ARCHIVE_JOIN" ? arch.channelId : null])
+      if (typeof ch === "number") void this.post({ type: "UNJOIN_REQUEST", channelId: ch }).catch(() => {});
+
+    const u = isObj(det.user) ? det.user : { name };
+    const who = String(u.name ?? name);
+    const out: Json = { name: who, id: who, profile_url: `https://www.gokgs.com/gameArchives.jsp?user=${encodeURIComponent(who)}` };
+    if (typeof u.rank === "string" && u.rank && !det.forcedNoRank) out.rank = u.rank;
+    const region = /^[a-z]{2,3}[_-]([A-Za-z]{2})\b/.exec(String(det.locale ?? ""));
+    if (region) out.country = region[1].toUpperCase();
+    const about = [det.personalName, det.personalInfo].map((s) => String(s ?? "").trim()).filter(Boolean).join("\n\n");
+    if (about) out.about = about.slice(0, 2000);
+    out.online = typeof u.flags === "string" ? u.flags.includes("c") : null;
+    if (det.lastOn) out.last_seen = String(det.lastOn);
+
+    const recent: Json[] = [], playing: Json[] = [];
+    const seen = new Set<number>();
+    const addPlaying = (cid: number, g: Json) => {
+      const pl = g.players || {};
+      const me = named(pl.black) ? "black" : named(pl.white) ? "white" : null;
+      if (!me || g.over || seen.has(cid)) return;
+      seen.add(cid);
+      const opp = pl[me === "black" ? "white" : "black"] || {};
+      playing.push({ game_id: cid, opponent: opp.name ?? null, opponent_rank: opp.rank ?? "" });
+    };
+    for (const list of [this.actives, this.fanGames, this.roomGames]) for (const [cid, g] of list) addPlaying(cid, g);
+    for (const g of arch?.type === "ARCHIVE_JOIN" ? arch.games || [] : []) {
+      const pl = g.players || {}, w = pl.white || {}, b = pl.black || {};
+      if (!w.name || !b.name) continue;                      // reviews, demos
+      const color = named(b) ? "B" : named(w) ? "W" : null;
+      if (!color) continue;
+      const opp = color === "B" ? w : b;
+      if (g.inPlay) {                                         // going on (or adjourned): playing, if KGS has it loaded
+        const cid = this.loadedChannel([String(b.name), String(w.name)]);
+        if (cid !== null) addPlaying(cid, { players: pl });
+        continue;
+      }
+      const s = g.score;
+      let result = "";
+      if (typeof s === "number") result = s === 0 ? "draw" : (s > 0) === (color === "B") ? "won" : "lost";
+      else if (typeof s === "string" && /^[BW]\+/i.test(s)) result = (s[0].toUpperCase() === color) ? "won" : "lost";
+      const ts = String(g.timestamp || "");
+      const hid = `${ts}|${w.name}|${b.name}`;
+      this.archive.set(hid, g);                               // so the game opens from the card (historyGame)
+      recent.push({ opponent: opp.name ?? null, opponent_rank: opp.rank ?? "", color, result,
+                    ended: ts.slice(0, 19).replace("T", " "), utc: true, game_id: hid, size: `${g.size ?? 19}x${g.size ?? 19}` });
+    }
+    recent.sort((a, b) => (a.ended < b.ended ? 1 : a.ended > b.ended ? -1 : 0));
+    out.recent = recent.slice(0, 30);
+    out.playing = playing;
+
+    // rank graph: one value a day up to midnight GMT; 30k is 0..99, 29k 100..199 …, 0x7fff no rank.
+    // On the ranks.ts scale (1k = -1, 1d = 0) the middle of each band is that rank.
+    const data = Array.isArray(graph?.rankData) ? graph.rankData : [];
+    if (data.length) {
+      const now = new Date(), day = 86400000;
+      const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const points: [number, number][] = [];
+      data.forEach((v: Json, i: number) => {
+        if (typeof v !== "number" || v < 0 || v >= 0x7fff) return;
+        points.push([end - (data.length - 1 - i) * day, Math.round((v / 100 - 30.5) * 100) / 100]);
+      });
+      if (points.length) out.rank_history = { kind: "rank", points };
+    }
+    const self = who.toLowerCase() === String(this.user?.username ?? "").toLowerCase();
+    out.friend = this.onList(who, "buddy");
+    out.blocked = this.onList(who, "censored");
+    out.fan = this.onList(who, "fan");
+    out.can_friend = !self; out.can_block = !self; out.can_fan = !self;
+    return out;
+  }
+
+  /** Put a player on one of our KGS lists (buddy, censored = blocked, fan = follow their games) or take them off. */
+  async setList(m: Json, type: "buddy" | "censored" | "fan"): Promise<Json> {
+    const name = String(m.name ?? "").trim();
+    if (!/^[A-Za-z0-9]{1,12}$/.test(name)) throw new Error("That isn't a KGS username");
+    if (name.toLowerCase() === String(this.user?.username ?? "").toLowerCase()) throw new Error("That's you");
+    const on = m.on !== false;
+    const key = this.nextKey();
+    const r = await this.ask({ type: on ? "FRIEND_ADD" : "FRIEND_REMOVE", callbackKey: key, friendType: type, name },
+      (x) => (x.type === "FRIEND_ADD_SUCCESS" || x.type === "FRIEND_REMOVE_SUCCESS" || x.type === "FRIEND_CHANGE_NO_USER") && x.callbackKey === key,
+      10000, "KGS didn't confirm the change — try again");
+    if (r.type === "FRIEND_CHANGE_NO_USER") throw new Error(`There's no KGS player called ${name}`);
+    this.setFriend(r.user ?? name, type, on);
+    return { ok: true };
   }
 
   async historyGame(gid: Json): Promise<Json> {
@@ -445,7 +574,7 @@ export class KGS implements Adapter {
       this.loginChanged = false;
       try {
         this.session = new HttpSession(this.hub.platform.http);
-        this.games.clear(); this.actives.clear(); this.challenges.clear(); this.rejoining.clear();
+        this.games.clear(); this.actives.clear(); this.challenges.clear(); this.rejoining.clear(); this.fanGames.clear();
         this.roomId = null; this.myChallenge = null; this.answers.clear(); this.automatch = null; this.invitee = null;
         this.roomChallenges.clear(); this.roomGames.clear(); this.convos.clear();     // room membership and challenges end with a session
         this.mailbox = [];                // KGS sends the mailbox again after signing in
@@ -537,10 +666,13 @@ export class KGS implements Adapter {
       const you = m.you || {};
       this.user = { id: you.name ?? null, username: you.name ?? null, rank: you.rank ?? null };
       this.connected = true; this.error = null;
+      this.friends.clear();
+      for (const f of m.friends || []) this.setFriend(f.user, f.friendType, true);
       const rooms = (m.rooms || []).filter((r: Json) => r.category === "MAIN").map((r: Json) => r.channelId);
       if (rooms.length) await this.post({ type: "ROOM_NAMES_REQUEST", rooms });
       await this.post({ type: "GLOBAL_LIST_JOIN_REQUEST", list: "ACTIVES" });
       await this.post({ type: "GLOBAL_LIST_JOIN_REQUEST", list: "CHALLENGES" });
+      await this.post({ type: "GLOBAL_LIST_JOIN_REQUEST", list: "FANS" });     // games of players we follow, for Watch
       // signed in again after the connection dropped: a new KGS session starts in no game, so join again every game
       // that was open or ours (their GAME_JOIN redraws the board); until then KGS takes moves but never confirms them
       for (const ch of [...this.watching]) {
@@ -616,7 +748,7 @@ export class KGS implements Adapter {
     } else if (ty === "GLOBAL_GAMES_JOIN") {
       const kind = m.containerType;
       this.listChannels.set(cid, kind);
-      const target = kind === "ACTIVES" ? this.actives : kind === "CHALLENGES" ? this.challenges : null;
+      const target = this.listOf(kind);
       if (target) {
         for (const g of m.games || []) target.set(g.channelId, g);
         if (kind === "ACTIVES") await this.rejoinMine(m.games || []);
@@ -627,7 +759,7 @@ export class KGS implements Adapter {
       }
     } else if (ty === "GAME_LIST" || (ty === "ROOM_JOIN" && Array.isArray(m.games))) {
       const kind = this.listChannels.get(cid);
-      const target = kind === "ACTIVES" ? this.actives : kind === "CHALLENGES" ? this.challenges : null;
+      const target = this.listOf(kind);
       for (const g of m.games || []) {
         if (target) target.set(g.channelId, g);
         else if (g.gameType === "challenge") this.roomChallenges.set(g.channelId, g);
@@ -643,6 +775,7 @@ export class KGS implements Adapter {
       const kind = this.listChannels.get(cid);
       const gid = m.gameId;
       if (kind === "ACTIVES") this.actives.delete(gid);
+      else if (kind === "FANS") this.fanGames.delete(gid);
       else if (kind === "CHALLENGES" && this.challenges.delete(gid)) await this.hub.broadcast(this.seeksMsg());
       else { this.roomChallenges.delete(gid); this.roomGames.delete(gid); }
     } else if (ty === "GAME_JOIN") {
@@ -751,6 +884,8 @@ export class KGS implements Adapter {
         this.automatch = on ? (this.automatch || {}) : null;
         await this.hub.broadcast({ ev: "automatch", server: this.name, on, prefs: this.automatch });
       }
+    } else if (ty === "FRIEND_ADD_SUCCESS" || ty === "FRIEND_REMOVE_SUCCESS") {
+      this.setFriend(m.user, m.friendType, ty === "FRIEND_ADD_SUCCESS");
     } else if (ty === "MESSAGES") {
       // our mailbox: messages people left while we were away. They reach the page as private messages (kept in
       // status too, for a page that connects later) and leave KGS's mailbox once the page has them (mailbox_done).
@@ -1241,6 +1376,14 @@ export class KGS implements Adapter {
         await this.message(name, text);          // MESSAGE_CREATE_CONNECTED: they're online
         return null;
       }
+      case "player_info":
+        return this.playerInfo(m);
+      case "player_friend":
+        return this.setList(m, "buddy");
+      case "player_block":
+        return this.setList(m, "censored");
+      case "player_fan":
+        return this.setList(m, "fan");
       case "mailbox":
         return this.mailbox;
       case "mailbox_done": {
@@ -1436,19 +1579,25 @@ export class KGS implements Adapter {
   watchlist(m: Json): Json {
     const size = String(m.size ?? "all");
     const out: (Json & { _r: number })[] = [];
-    for (const [cid, g] of this.actives) {
-      if (!["ranked", "free", "tournament", "rengo", "teaching", "simul"].includes(g.gameType)) continue;
+    // the active list, then games of players we follow (FANS) that it doesn't have
+    const all = new Map(this.actives);
+    for (const [cid, g] of this.fanGames) if (!all.has(cid)) all.set(cid, g);
+    for (const [cid, g] of all) {
+      const review = KGS_REVIEW_TYPES.includes(g.gameType);      // demonstrations and reviews: watched like any game
+      if (!review && !["ranked", "free", "tournament", "rengo", "teaching", "simul"].includes(g.gameType)) continue;
       const sz = g.size ?? 19;
       if (size !== "all" && (size !== "other" ? `${sz}x${sz}` !== size : [9, 13, 19].includes(sz))) continue;
       const players = g.players || {};
       const bot = ["black", "white"].some((r) => isBot(players[r]));
       if ((m.hide_bots ?? true) && bot) continue;
-      const b = players.black || {}, w = players.white || {};
-      out.push({ id: cid, name: g.name ?? null, size: `${sz}x${sz}`,
+      const b = players.black || (review ? players.owner : null) || {}, w = players.white || {};
+      const e: Json & { _r: number } = { id: cid, name: g.name ?? null, size: `${sz}x${sz}`,
                  black: { name: b.name ?? null, rank: b.rank ?? "" }, white: { name: w.name ?? null, rank: w.rank ?? "" },
                  moves: g.moveNum ?? 0, bot, ranked: g.gameType === "ranked",
-                 handicap: g.handicap ?? 0, stage: g.gameType ?? null, finished: Boolean(g.over),
-                 _r: Math.max(kgsRankVal(b.rank), kgsRankVal(w.rank)) + (g.event ? 100 : 0) });
+                 handicap: g.handicap ?? 0, stage: review ? "review" : g.gameType ?? null, finished: Boolean(g.over),
+                 _r: Math.max(kgsRankVal(b.rank), kgsRankVal(w.rank)) + (g.event ? 100 : 0) };
+      if (this.fanGames.has(cid)) e.fan = true;
+      out.push(e);
     }
     out.sort((a, b) => b._r - a._r);
     for (const x of out) delete x._r;

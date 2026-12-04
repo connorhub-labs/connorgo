@@ -98,6 +98,7 @@ class KGS:
         self.actives = {}      # channelId -> game channel (global ACTIVES list)
         self.rejoining = set()  # our games we asked to join again after signing in
         self.challenges = {}   # channelId -> challenge channel (global CHALLENGES list)
+        self.fan_games = {}    # channelId -> game channel (global FANS list: games of players we follow)
         self.list_channels = {}
         self.rooms = {}        # channelId -> name
         self.room_id = None    # room we post challenges in
@@ -244,6 +245,7 @@ class KGS:
             try:
                 self.session = aiohttp.ClientSession()
                 self.games.clear(); self.actives.clear(); self.challenges.clear(); self.rejoining.clear()
+                self.fan_games.clear()
                 self.room_id, self.my_challenge = None, None    # room membership and challenges end with a session
                 # no timer keeps the account awake: KGS's idle sign-out is the server's rule (IDLE_WARNING asks the person)
                 try:
@@ -326,6 +328,7 @@ class KGS:
                 await self.post({"type": "ROOM_NAMES_REQUEST", "rooms": rooms})
             await self.post({"type": "GLOBAL_LIST_JOIN_REQUEST", "list": "ACTIVES"})
             await self.post({"type": "GLOBAL_LIST_JOIN_REQUEST", "list": "CHALLENGES"})
+            await self.post({"type": "GLOBAL_LIST_JOIN_REQUEST", "list": "FANS"})    # games of players we follow, for Watch
             await self.hub.broadcast(self.hub.status())
         elif ty in ("LOGIN_FAILED_NO_SUCH_USER", "LOGIN_FAILED_BAD_PASSWORD"):
             self.error = "KGS login failed: " + ("no such user" if "USER" in ty else "wrong password")
@@ -367,7 +370,7 @@ class KGS:
         elif ty == "GLOBAL_GAMES_JOIN":
             kind = m.get("containerType")
             self.list_channels[cid] = kind
-            target = self.actives if kind == "ACTIVES" else self.challenges if kind == "CHALLENGES" else None
+            target = self.list_of(kind)
             if target is not None:
                 for g in m.get("games", []):
                     target[g["channelId"]] = g
@@ -378,7 +381,7 @@ class KGS:
                     await self.hub.broadcast(self.bots_msg())
         elif ty == "GAME_LIST":
             kind = self.list_channels.get(cid)
-            target = self.actives if kind == "ACTIVES" else self.challenges if kind == "CHALLENGES" else None
+            target = self.list_of(kind)
             for g in m.get("games", []):
                 if target is not None:
                     target[g["channelId"]] = g
@@ -395,6 +398,8 @@ class KGS:
             gid = m.get("gameId")
             if kind == "ACTIVES":
                 self.actives.pop(gid, None)
+            elif kind == "FANS":
+                self.fan_games.pop(gid, None)
             elif kind == "CHALLENGES":
                 if self.challenges.pop(gid, None) is not None:
                     await self.hub.broadcast(self.seeks_msg())
@@ -479,6 +484,10 @@ class KGS:
         elif ty in ("UNJOIN", "CLOSE"):
             if cid in self.games and cid not in self.watching:
                 self.games.pop(cid, None)
+
+    def list_of(self, kind):
+        """The global game list kept for a list channel's kind."""
+        return {"ACTIVES": self.actives, "CHALLENGES": self.challenges, "FANS": self.fan_games}.get(kind)
 
     def update_state(self, g, m):
         st = g["state"]
@@ -775,8 +784,13 @@ class KGS:
     def watchlist(self, m):
         size = str(m.get("size", "all"))
         out = []
-        for cid, g in self.actives.items():
-            if g.get("gameType") not in ("ranked", "free", "tournament", "rengo", "teaching", "simul"):
+        # the active list, then games of players we follow (FANS) that it doesn't have
+        games = dict(self.actives)
+        for cid, g in self.fan_games.items():
+            games.setdefault(cid, g)
+        for cid, g in games.items():
+            review = g.get("gameType") in REVIEW_TYPES     # demonstrations and reviews: watched like any game
+            if not review and g.get("gameType") not in ("ranked", "free", "tournament", "rengo", "teaching", "simul"):
                 continue
             sz = g.get("size", 19)
             if size != "all" and (f"{sz}x{sz}" != size if size != "other" else sz in (9, 13, 19)):
@@ -785,17 +799,24 @@ class KGS:
             bot = any(is_bot(players.get(r)) for r in ("black", "white"))
             if m.get("hide_bots", True) and bot:
                 continue
-            b, w = players.get("black") or {}, players.get("white") or {}
-            out.append({"id": cid, "name": g.get("name"), "size": f"{sz}x{sz}",
-                        "black": {"name": b.get("name"), "rank": b.get("rank", "")},
-                        "white": {"name": w.get("name"), "rank": w.get("rank", "")},
-                        "moves": g.get("moveNum", 0), "bot": bot, "ranked": g.get("gameType") == "ranked",
-                        "handicap": g.get("handicap", 0), "stage": g.get("gameType"), "finished": bool(g.get("over")),
-                        "_r": max(rank_val(b.get("rank")), rank_val(w.get("rank"))) + (100 if g.get("event") else 0)})
+            b = players.get("black") or (players.get("owner") if review else None) or {}
+            w = players.get("white") or {}
+            e = {"id": cid, "name": g.get("name"), "size": f"{sz}x{sz}",
+                 "black": {"name": b.get("name"), "rank": b.get("rank", "")},
+                 "white": {"name": w.get("name"), "rank": w.get("rank", "")},
+                 "moves": g.get("moveNum", 0), "bot": bot, "ranked": g.get("gameType") == "ranked",
+                 "handicap": g.get("handicap", 0), "stage": "review" if review else g.get("gameType"),
+                 "finished": bool(g.get("over")),
+                 "_r": max(rank_val(b.get("rank")), rank_val(w.get("rank"))) + (100 if g.get("event") else 0)}
+            if cid in self.fan_games:
+                e["fan"] = True
+            out.append(e)
         out.sort(key=lambda x: -x.pop("_r"))
         start = int(m.get("from", 0))
         return {"total": len(out), "games": out[start:start + int(m.get("limit", 50))]}
 
+
+REVIEW_TYPES = ("demonstration", "review", "rengo_review")   # no players to move: a viewer is enough
 
 KGS_TIMES = {
     "blitz": {"timeSystem": "byo_yomi", "mainTime": 60, "byoYomiTime": 10, "byoYomiPeriods": 5},
