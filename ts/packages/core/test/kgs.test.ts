@@ -474,6 +474,55 @@ test("KGS: an adjourned game from the archive is on Home with Resume, and resumi
   assert.ok(!k.overview.some((g) => g.adjourned), "resumed: a live game on Home now");
 });
 
+test("KGS mailbox: messages left while away reach the page, stay in status, and leave KGS once the page has them", async () => {
+  const { k, posted, page } = await signedIn();
+  const box = { type: "MESSAGES", messages: [
+    { time: "2026-12-01T08:00:00.000Z", user: { name: "ann", rank: "4k" }, text: "rematch tomorrow?" },
+    { time: "2026-12-02T09:30:00.000Z", user: "bob", text: "hi" }] };
+  await k.onMessage(structuredClone(box));
+  const pms = page.got.filter((e: any) => e.ev === "pm");
+  assert.deepEqual(pms.map((e: any) => [e.from, e.text, e.mailbox, e.at]),
+    [["ann", "rematch tomorrow?", true, Date.parse("2026-12-01T08:00:00.000Z")], ["bob", "hi", true, Date.parse("2026-12-02T09:30:00.000Z")]]);
+  assert.equal(pms[0].id, "kgs-mail:2026-12-01T08:00:00.000Z|ann");
+  assert.equal(k.status().mailbox.length, 2);
+  // sent again (a new sign-in): nothing new for the page
+  page.got.length = 0;
+  await k.onMessage(structuredClone(box));
+  assert.equal(page.got.filter((e: any) => e.ev === "pm").length, 0);
+  assert.equal((await k.act("mailbox", {})).length, 2);
+  // the page stored ann's: it leaves the KGS mailbox
+  assert.deepEqual(await k.act("mailbox_done", { ids: [pms[0].id, "nope"] }), { deleted: 1 });
+  assert.deepEqual(posted.at(-1), { type: "MESSAGE_DELETE", messages: [{ date: "2026-12-01T08:00:00.000Z", name: "ann" }] });
+  assert.deepEqual(k.status().mailbox.map((x: any) => x.from), ["bob"]);
+  assert.deepEqual(await k.act("mailbox_done", { ids: [] }), { deleted: 0 });
+});
+
+test("KGS: a message to a player who's away is left in their mailbox (MESSAGE_CREATE); online, it opens a conversation", async () => {
+  const { k, posted } = await signedIn();
+  let answer = "MESSAGE_CREATE_SUCCESS";
+  (k as any).post = async (msg: any) => {
+    posted.push(msg);
+    if (msg.type === "MESSAGE_CREATE") setTimeout(() => k.onMessage({ type: answer, callbackKey: msg.callbackKey }), 2);
+    if (msg.type === "CONVO_REQUEST") setTimeout(() => k.onMessage({ type: "CONVO_JOIN", callbackKey: msg.callbackKey, channelId: 700, user: { name: msg.name } }), 2);
+  };
+  assert.deepEqual(await k.act("pm", { name: "ann", text: " see you " }), { sent: "see you", mailbox: true });
+  const mc = posted.find((p) => p.type === "MESSAGE_CREATE");
+  assert.deepEqual([mc.name, mc.text, typeof mc.callbackKey], ["ann", "see you", "number"]);
+  answer = "MESSAGE_CREATE_NO_USER";
+  await assert.rejects(k.act("pm", { name: "nobody", text: "x" }), /no KGS player called nobody/);
+  answer = "MESSAGE_CREATE_FULL";
+  await assert.rejects(k.act("pm", { name: "ann", text: "x" }), /mailbox is full/);
+  answer = "MESSAGE_CREATE_CONNECTED";
+  posted.length = 0;
+  assert.equal(await k.act("pm", { name: "bob", text: "hello" }), null);
+  assert.deepEqual(posted.map((p) => p.type), ["MESSAGE_CREATE", "CONVO_REQUEST", "CHAT"]);
+  assert.deepEqual(posted.at(-1), { type: "CHAT", channelId: 700, text: "hello" });
+  // a conversation already open: straight to it
+  posted.length = 0;
+  await k.act("pm", { name: "bob", text: "again" });
+  assert.deepEqual(posted.map((p) => p.type), ["CHAT"]);
+});
+
 /** Signed in with one adjourned game (chris v ann) in the archive, in room 5. */
 async function withAdjourned(ts: string, priv = false) {
   const s = await signedIn();

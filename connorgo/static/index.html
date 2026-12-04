@@ -605,7 +605,7 @@ const ready=g=>!!(g&&!g.loading&&!g.failed);
 const isCur=(m,id)=>ready(S.game) && S.game.server===m.server && S.game.id==id;
 function onEvent(m){
   if(typeof m.ev==="string"&&(m.ev.startsWith("lan")||m.ev==="club")){ try{ lanEv(m); if(S.tab==="players"&&(m.ev==="lan"||m.ev==="club")) renderPlayersTab(); }catch(e){ console.error(e); } return; }
-  if(m.ev==="pm"&&Object.prototype.hasOwnProperty.call(LABEL,m.server)&&typeof m.from==="string"){ try{ onPm(m); }catch(e){ console.error(e); } return; }
+  if(m.ev==="pm"&&Object.prototype.hasOwnProperty.call(LABEL,m.server)&&typeof m.from==="string"){ try{ onPm(m); if(m.mailbox) mailboxDone(m.server,[m.id]); }catch(e){ console.error(e); } return; }
   // only known server names are used as keys (no "__proto__" from a stray message)
   if(m.server!==undefined && !Object.prototype.hasOwnProperty.call(LABEL,m.server)) return;
   switch(m.ev){
@@ -622,6 +622,10 @@ function onEvent(m){
       const list=tabServers();
       if(S.srv!=="all"&&!list.some(([k])=>k===S.srv)) S.srv=list[0]?.[0]||SERVERS[0]?.[0]||"ogs";
     }
+      // messages left in a server's mailbox while this page wasn't open (KGS): shown like any private message
+      for(const [k,v] of Object.entries(m.servers||{})) if(v&&Array.isArray(v.mailbox)&&Object.prototype.hasOwnProperty.call(LABEL,k)){
+        const got=v.mailbox.filter(x=>x&&typeof x.from==="string"&&typeof x.id==="string");
+        got.forEach(x=>{ try{ onPm({...x,ev:"pm",server:k}); }catch(e){ console.error(e); } }); mailboxDone(k,got.map(x=>x.id)); }
       if(S.tab==="watch"&&!S.game&&W.srv&&W.srv!=="all"&&W.srv===S.srv&&srvState(W.srv)[0]!==W.st){ W.srv=null; renderWatch(); }
       renderStatus(); updDot(); renderOffline(); if(S.tab==="profile"&&!S.game&&!meTyping()&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
     case "games": {
@@ -3255,6 +3259,8 @@ function pmKnown(m){
 (function pmDedupOnce(){ try{ if(localStorage.getItem("cg_pms_dedup1")) return; const seen=new Set(), out=[];
   for(const x of pms()){ const k=x.server==="ogs"&&!x.mine?x.with.toLowerCase()+"\u0001"+x.text:null; if(k&&seen.has(k)) continue; if(k) seen.add(k); out.push(x); }
   savePms(out); localStorage.setItem("cg_pms_dedup1","1"); }catch(e){} })();
+/* mailbox messages now stored on this device: the server can drop them from its mailbox (KGS keeps a full one from taking more) */
+function mailboxDone(server,ids){ ids=(ids||[]).filter(x=>typeof x==="string"&&x); if(ids.length) call("mailbox_done",{server,ids}).catch(()=>{}); }
 function onPm(m){
   if(m.mine) return;                                          // our own message coming back: already listed
   if(pmKnown(m)) return;
@@ -3402,7 +3408,7 @@ function pmDialog(k,name){
   const send=()=>{ const text=(inp.value||"").trim(); if(!text) return; inp.disabled=true;
     toast("Sending…","wait",0);
     // a server that can't carry every character (IGS: plain ASCII) says what it sent instead
-    call("pm",{server:k,name,text}).then(r=>{ const sent=r&&typeof r.sent==="string"?r.sent:text; if(sent!==text) toast(trT("{0} only carries plain English letters — sent: {1}",LABEL[k]||k,sent),"wait",7000); else toast("Sent ✓","ok",1500); pmAdd({server:k,with:name,text:sent,at:Date.now(),mine:true,read:true}); inp.value=""; pmDialog(k,name); })
+    call("pm",{server:k,name,text}).then(r=>{ const sent=r&&typeof r.sent==="string"?r.sent:text; if(sent!==text) toast(trT("{0} only carries plain English letters — sent: {1}",LABEL[k]||k,sent),"wait",7000); else if(r&&r.mailbox) toast(trT("{0} isn't on {1} right now — left in their mailbox ✓",name,LABEL[k]||k),"ok",5000); else toast("Sent ✓","ok",1500); pmAdd({server:k,with:name,text:sent,at:Date.now(),mine:true,read:true}); inp.value=""; pmDialog(k,name); })
       .catch(e=>{ inp.disabled=false; toast("Couldn't send: "+(e.message||e),"bad",6000); }); };
   el.querySelector("#pmsend").onclick=send; inp.onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); send(); } };
   setTimeout(()=>inp.focus(),50);

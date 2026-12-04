@@ -221,6 +221,11 @@ export class KGS implements Adapter {
   automatch: Json | null = null;
   pendingAccept = new Map<number, Deferred<Json>>();
   waiters = new Map<string, Deferred<Json>[]>();
+  /** one-off answers matched by content (a callback key, a user's name), not only by type */
+  private expects: { match: (m: Json) => boolean; d: Deferred<Json> }[] = [];
+  private callbackKey = 70000;
+  /** messages left in our KGS mailbox while we were away, as the page's private-message events */
+  mailbox: Json[] = [];
   archive = new Map<string, Json>();
   overview: Json[] = [];
   private kick = new Signal();
@@ -251,6 +256,7 @@ export class KGS implements Adapter {
       st.automatch = Boolean(this.automatch);
       st.my_seek = this.myChallenge ? { challenge_id: this.myChallenge, invitee: this.invitee, choose: !this.autoAccept,
                                         answers: [...this.answers.values()].map((x) => ({ name: x.name, rank: x.rank })) } : null;
+      if (this.mailbox.length) st.mailbox = this.mailbox;     // messages left for us, for a page that wasn't open when they came
     }
     return st;
   }
@@ -284,6 +290,21 @@ export class KGS implements Adapter {
     const l = this.waiters.get(type);
     if (l && l.includes(d)) l.splice(l.indexOf(d), 1);
   }
+
+  /** Post a message and wait for the first downstream message that matches (or time out with this text). */
+  private async ask(msg: Json, match: (m: Json) => boolean, ms: number, what: string): Promise<Json> {
+    const d = new Deferred<Json>();
+    const e = { match, d };
+    this.expects.push(e);
+    try {
+      await this.post(msg);
+      return await withTimeout(d.promise, ms, what);
+    } finally {
+      this.expects = this.expects.filter((x) => x !== e);
+    }
+  }
+
+  private nextKey(): number { this.callbackKey = this.callbackKey >= 99999 ? 70001 : this.callbackKey + 1; return this.callbackKey; }
 
   async history(): Promise<Json[]> {
     if (!this.user) return [];
@@ -422,6 +443,7 @@ export class KGS implements Adapter {
         this.games.clear(); this.actives.clear(); this.challenges.clear(); this.rejoining.clear();
         this.roomId = null; this.myChallenge = null; this.answers.clear(); this.automatch = null; this.invitee = null;
         this.roomChallenges.clear(); this.roomGames.clear(); this.convos.clear();     // room membership and challenges end with a session
+        this.mailbox = [];                // KGS sends the mailbox again after signing in
         await this.post({ type: "LOGIN", name: cred[0], password: cred[1], locale: "en_US" });
         waker = setInterval(() => { if (this.connected) this.post({ type: "WAKE_UP" }).catch(() => {}); }, 240000);
         while (!this.stopped) {
@@ -487,6 +509,7 @@ export class KGS implements Adapter {
     if (cid !== null && this.hub.gamelog.isMine(this.name, cid)) this.hub.gamelog.raw(this.name, cid, "in", { msg: m });
     const ws = this.waiters.get(ty);
     if (ws) { this.waiters.delete(ty); for (const f of ws) f.resolve(m); }
+    for (const e of this.expects) if (!e.d.done && e.match(m)) e.d.resolve(m);
     if (cid !== null && this.joinWait.has(cid) && KGS_JOIN_REFUSED.has(ty)) {
       // asked to open a game KGS doesn't have (any more): tell the page instead of leaving it loading
       this.joinWait.get(cid)!.reject(new Error("That game isn't on KGS any more — it may have ended or been adjourned"));
@@ -701,6 +724,20 @@ export class KGS implements Adapter {
       if (on !== Boolean(this.automatch)) {
         this.automatch = on ? (this.automatch || {}) : null;
         await this.hub.broadcast({ ev: "automatch", server: this.name, on, prefs: this.automatch });
+      }
+    } else if (ty === "MESSAGES") {
+      // our mailbox: messages people left while we were away. They reach the page as private messages (kept in
+      // status too, for a page that connects later) and leave KGS's mailbox once the page has them (mailbox_done).
+      const known = new Set(this.mailbox.map((x) => x.id));
+      for (const x of m.messages || []) {
+        const from = String(isObj(x.user) ? x.user.name ?? "" : x.user ?? "");
+        if (!from) continue;
+        const time = String(x.time ?? "");
+        const pm = { ev: "pm", server: this.name, from, text: pyStr(x.text ?? "").slice(0, 1000),
+                     at: Date.parse(time) || Date.now(), id: `kgs-mail:${time}|${from}`, mailbox: true, time };
+        if (known.has(pm.id)) continue;
+        this.mailbox.push(pm);
+        await this.hub.broadcast(pm);
       }
     } else if (ty === "CONVO_JOIN") {
       const who = (m.user || {}).name;
@@ -1154,8 +1191,30 @@ export class KGS implements Adapter {
         if (!/^[A-Za-z0-9]{1,12}$/.test(name)) throw new Error("That isn't a KGS username");
         if (!text) throw new Error("Nothing to send");
         if (!this.user) throw new Error("Sign in to KGS first");
-        await this.message(name, text);
+        if (this.convos.has(name)) { await this.message(name, text); return null; }
+        // no conversation open yet: offer it as a mailbox message (MESSAGE_CREATE). KGS keeps it for a player who's
+        // away; for one who's online it answers CONNECTED, and the message goes as a conversation instead
+        const sent = text.slice(0, 1000);
+        const key = this.nextKey();
+        const r = await this.ask({ type: "MESSAGE_CREATE", callbackKey: key, name, text: sent },
+          (x) => typeof x.type === "string" && x.type.startsWith("MESSAGE_CREATE_") && x.callbackKey === key, 8000,
+          `KGS didn't answer — the message to ${name} may not have been sent`);
+        if (r.type === "MESSAGE_CREATE_SUCCESS") return { sent, mailbox: true };
+        if (r.type === "MESSAGE_CREATE_NO_USER") throw new Error(`There's no KGS player called ${name}`);
+        if (r.type === "MESSAGE_CREATE_FULL") throw new Error(`${name}'s KGS mailbox is full`);
+        await this.message(name, text);          // MESSAGE_CREATE_CONNECTED: they're online
         return null;
+      }
+      case "mailbox":
+        return this.mailbox;
+      case "mailbox_done": {
+        // the page has stored these messages: take them out of the KGS mailbox (MESSAGE_DELETE {messages:[{date, name}]})
+        const ids = new Set(Array.isArray(m.ids) ? m.ids.map(String) : []);
+        const done = this.mailbox.filter((x) => ids.has(x.id));
+        if (!done.length) return { deleted: 0 };
+        await this.post({ type: "MESSAGE_DELETE", messages: done.map((x) => ({ date: x.time, name: x.from })) });
+        this.mailbox = this.mailbox.filter((x) => !ids.has(x.id));
+        return { deleted: done.length };
       }
       case "chat": {
         const gid = pyInt(gidRaw);
