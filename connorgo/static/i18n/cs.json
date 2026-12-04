@@ -2361,5 +2361,10 @@
 "No answer in time — your draw offer ran out": "Žádná odpověď včas — tvá nabídka remízy vypršela",
 "No answer in time — your undo request ran out": "Žádná odpověď včas — tvá žádost o vrácení tahu vypršela",
 "within Tygem's": "během minut, které Tygem dává:",
-"Your request to count is still open — wait for your opponent's answer": "Tvá žádost o počítání je stále otevřená — počkej na odpověď soupeře"
+"Your request to count is still open — wait for your opponent's answer": "Tvá žádost o počítání je stále otevřená — počkej na odpověď soupeře",
+"'s game request ran out (Tygem keeps it for": "— žádost o partii vypršela (Tygem ji drží",
+"{0} asked for {1}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "{0} žádá o {1}, což ConnorGo neumí hrát — Tygem odpověděl, že takové žádosti nepřijímáš. Běžná žádost o partii (9×9, 13×13 nebo 19×19) funguje",
+"{0}'s game request ran out (Tygem keeps it for {1} seconds)": "Žádost o partii od {0} vypršela (Tygem ji drží {1} sekund)",
+"asked for": "žádá o",
+"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "což ConnorGo neumí hrát — Tygem odpověděl, že takové žádosti nepřijímáš. Běžná žádost o partii (9×9, 13×13 nebo 19×19) funguje"
 }

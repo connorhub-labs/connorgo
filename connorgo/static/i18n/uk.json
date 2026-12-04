@@ -2361,5 +2361,10 @@
 "No answer in time — your draw offer ran out": "Немає відповіді вчасно — твоя пропозиція нічиєї минула",
 "No answer in time — your undo request ran out": "Немає відповіді вчасно — твій запит на скасування ходу минув",
 "within Tygem's": "за хвилини, які дає Tygem:",
-"Your request to count is still open — wait for your opponent's answer": "Твій запит на підрахунок ще відкритий — дочекайся відповіді суперника"
+"Your request to count is still open — wait for your opponent's answer": "Твій запит на підрахунок ще відкритий — дочекайся відповіді суперника",
+"'s game request ran out (Tygem keeps it for": "— запит на гру минув (Tygem тримає його",
+"{0} asked for {1}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "{0} пропонує {1}, а в це ConnorGo грати не вміє — Tygem відповів, що ти такі запити не приймаєш. Звичайний запит на гру (9×9, 13×13 або 19×19) працює",
+"{0}'s game request ran out (Tygem keeps it for {1} seconds)": "Запит на гру від {0} минув (Tygem тримає його {1} секунд)",
+"asked for": "пропонує",
+"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "а в це ConnorGo грати не вміє — Tygem відповів, що ти такі запити не приймаєш. Звичайний запит на гру (9×9, 13×13 або 19×19) працює"
 }

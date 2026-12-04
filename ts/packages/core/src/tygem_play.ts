@@ -94,6 +94,13 @@ class WorkerLink {
 const POS_GAMEJOIN = 2;
 const POS_FOR_SIZE: Record<number, number> = { 19: 1, 13: 12, 9: 10 };
 const SIZE_FOR_POS: Record<number, number> = { 1: 19, 12: 13, 10: 9 };
+/** The Tygem client's invitation kinds ConnorGo can't take (Gcn.INVITEPOS_*): 11 = an 11×11 room game; 101-104 are
+ *  Tygem's separate "Go Server" games (9-line, score, omok, renju), played in another game service. */
+const POS_OTHER: Record<number, string> = { 11: "an 11×11 game", 100: "a Go Server game", 101: "a 9-line Go Server game",
+  102: "a Go Server score game", 103: "an omok game", 104: "a renju game" };
+/** INVITE_RSP answers (Mcn): 0 = no, 1 = yes, 10 = playing, 11 = REJECT_OTHERINVITE (the Tygem app: "… is currently
+ *  negotiating another game"), 12 = REJECT_SETUP (doesn't take requests), 19 = REJECT_TIMEOUT */
+const RSP = { NO: 0, YES: 1, ONDAEKUK: 10, OTHERINVITE: 11, SETUP: 12, TIMEOUT: 19 };
 const LINE_SETUP: Record<number, number> = { 9: 2, 13: 8, 19: 0 };
 const TIMES: Record<string, [number, number, number]> = { live: [600, 30, 3], live_fast: [300, 30, 3], blitz: [60, 20, 3], correspondence: [3600, 60, 3] };
 const WIN: Record<string, number> = { black: 0, white: 1, draw: 2, black_resign: 3, white_resign: 4, black_halt: 5, white_halt: 6, black_time: 7, white_time: 8 };
@@ -110,6 +117,8 @@ const START_DEADSTONE = 1, WHITE_RESULT = 4, BLACK_RESULT = 5, SHOW_AUTOGEGA = 8
 export const AGREE_SECONDS = 20;
 /** The Tygem client's challenge box closes after 7 s and then answers no (the same code as tapping No). */
 export const INVITE_BOX_SECONDS = 7;
+/** how long ConnorGo lets the person answer a request to us (the requesting Tygem client keeps it 15 s) */
+export const REQUEST_WAIT_S = 14;
 /** PK_COUNTING_REQ: action 2 = count a game in a room (the server counts from its own record). */
 const COUNT_ACTION = 2;
 /** board codes in PK_COUNTING_RSP (19 × 19, index 19·x + y) */
@@ -1165,7 +1174,12 @@ export class PlaySession {
     }
   }
 
-  async close() { this.closing = true; this.ws?.close(); }
+  async close() {
+    this.closing = true;
+    // requests to us still open: answered before we go, so the other side isn't left waiting on them
+    if (this.online) await this.closeRequests(RSP.SETUP).catch(() => {});
+    this.ws?.close();
+  }
 
   /** Sign in again after a drop during a game, then go back into its room (Tygem holds a halted game 3 minutes). */
   async reconnect() {
@@ -1619,20 +1633,58 @@ export class PlaySession {
       if (this.fixed === frm.nick) await this.joinRoom(room, 0);
       return;
     }
-    if (!(pos in SIZE_FOR_POS)) { await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, 11)); return; }   // REJECT_OTHERINVITE
+    const declined = (text: string) => {
+      this.o.hub.declined?.unshift({ server: "tygem", from: frm.nick, text, at: Date.now() });
+      if (this.o.hub.declined) this.o.hub.declined.length = Math.min(this.o.hub.declined.length, 20);
+    };
+    if (!(pos in SIZE_FOR_POS)) {
+      // A kind of game ConnorGo can't play (the Tygem app's "9-Line Request" is a Go Server game, pos 101). This used
+      // to answer REJECT_OTHERINVITE, which the Tygem app shows as "… is currently negotiating another game": the
+      // honest answer is REJECT_SETUP ("doesn't take these requests"), and ConnorGo says what came in.
+      await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, RSP.SETUP));
+      const what = POS_OTHER[pos] ?? `a kind of game ConnorGo doesn't know (${pos})`;
+      declined(what);
+      await this.notice(`${frm.nick} asked for ${what}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works`);
+      return;
+    }
     if ([...this.games.values()].some((g) => ["play", "stone removal", "ending"].includes(g.phase))) {
-      await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, 10));    // REJECT_ONDAEKUK
+      await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, RSP.ONDAEKUK));
       return;
     }
     if (this.o.hub.available?.("tygem") === false) {          // not taking games on Tygem: its own "doesn't take challenges" answer
-      await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, 12));
-      this.o.hub.declined?.unshift({ server: "tygem", from: frm.nick, text: `${SIZE_FOR_POS[pos]}×${SIZE_FOR_POS[pos]}`, at: Date.now() });
-      if (this.o.hub.declined) this.o.hub.declined.length = Math.min(this.o.hub.declined.length, 20);
+      await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, RSP.SETUP));
+      declined(`${SIZE_FOR_POS[pos]}×${SIZE_FOR_POS[pos]}`);
       return;
     }
-    this.requests.set(frm.nick, { person: frm, pos, room, t: now(), name, rank: tygemRank(frm.geuk) });
+    const old = this.requests.get(frm.nick);
+    if (old?.timer) clearTimeout(old.timer);
+    const r: Json = { person: frm, pos, room, t: now(), name, rank: tygemRank(frm.geuk) };
+    // Every request gets an answer: one not answered while the Tygem app still waits for it (15 s, its TIME_WAITREQ)
+    // is closed with REJECT_TIMEOUT, so neither side is left with an open request.
+    r.timer = setTimeout(() => {
+      if (this.requests.get(frm.nick) !== r) return;
+      this.requests.delete(frm.nick);
+      void this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, RSP.TIMEOUT)).catch(() => {});
+      void this.notice(`${frm.nick}'s game request ran out (Tygem keeps it for ${REQUEST_WAIT_S} seconds)`).catch(() => {});
+      void this.o.hub.broadcast(this.o.seeksMsg()).catch(() => {});
+    }, this.requestWaitMs);
+    (r.timer as { unref?: () => void }).unref?.();
+    this.requests.set(frm.nick, r);
     await this.notice(`${frm.nick} (${tygemRank(frm.geuk)}) wants to play you (${SIZE_FOR_POS[pos]}×${SIZE_FOR_POS[pos]}) — answer in the Play tab within a few seconds`);
     await this.o.hub.broadcast(this.o.seeksMsg());
+  }
+
+  /** how long an incoming request can be answered: the Tygem app forgets its request after 15 s (TIME_WAITREQ), so a
+   *  later yes would go nowhere */
+  requestWaitMs = REQUEST_WAIT_S * 1000;
+
+  /** Close every open request to us with an answer (signing out, or starting another game). */
+  async closeRequests(response: number) {
+    for (const [nick, r] of [...this.requests]) {
+      this.requests.delete(nick);
+      if (r.timer) clearTimeout(r.timer);
+      await this.send(P.INVITE_RSP, this.rspBody(r.person, r.pos, r.room, response)).catch(() => {});
+    }
   }
 
   rspBody(to: Person, pos: number, room: number, response: number): Uint8Array {
@@ -1645,12 +1697,18 @@ export class PlaySession {
     const r = this.requests.get(nick);
     this.requests.delete(nick);
     if (!r) throw new Error("That request has expired");
+    if (r.timer) clearTimeout(r.timer);
+    if (accept && now() - r.t > REQUEST_WAIT_S) {
+      // the Tygem app has given up on it: close it (timed out), don't leave it open
+      await this.send(P.INVITE_RSP, this.rspBody(r.person, r.pos, r.room, RSP.TIMEOUT)).catch(() => {});
+      await this.o.hub.broadcast(this.o.seeksMsg());
+      throw new Error("That request has expired");
+    }
     if (accept) {
-      if (now() - r.t > 20) throw new Error("That request has expired");
       this.fixed = nick;
       this.fixedSize = SIZE_FOR_POS[r.pos] ?? 19;
     }
-    await this.send(P.INVITE_RSP, this.rspBody(r.person, r.pos, r.room, accept ? 1 : 0));
+    await this.send(P.INVITE_RSP, this.rspBody(r.person, r.pos, r.room, accept ? RSP.YES : RSP.NO));
     await this.o.hub.broadcast(this.o.seeksMsg());
   }
 
@@ -1682,10 +1740,8 @@ export class PlaySession {
     this.creatingT = now();
     // challenges to us still waiting for an answer: we're starting another game now, so say no to them first (an
     // open incoming request kept our own accepted challenge from getting its room)
-    for (const [nick, r] of [...this.requests]) {
-      this.requests.delete(nick);
-      await this.send(P.INVITE_RSP, this.rspBody(r.person, r.pos, r.room, 11)).catch(() => {});   // busy with another request
-    }
+    // (REJECT_OTHERINVITE is the truth here: we are negotiating another game)
+    await this.closeRequests(RSP.OTHERINVITE);
     await this.leaveFinished();       // Tygem won't make a new room while we're still in a finished game's room
     const size = out.settings.size ?? 19;
     const setup = LINE_SETUP[size] ?? 0;
@@ -1965,7 +2021,7 @@ export class PlaySession {
     const out: Json[] = [];
     const t = now();
     for (const [nick, r] of [...this.requests]) {
-      if (t - r.t > 20) { this.requests.delete(nick); continue; }
+      if (t - r.t > REQUEST_WAIT_S + 2) continue;      // (its timer answers and removes it)
       out.push({ id: "req:" + nick, user: nick, rank: r.rank, request: true, size: `${SIZE_FOR_POS[r.pos]}×${SIZE_FOR_POS[r.pos]}`, time: "", width: SIZE_FOR_POS[r.pos] });
     }
     for (const [nick, o] of [...this.offers]) {

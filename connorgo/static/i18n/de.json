@@ -2361,5 +2361,10 @@
 "No answer in time — your draw offer ran out": "Keine Antwort in der Zeit — dein Remisangebot ist abgelaufen",
 "No answer in time — your undo request ran out": "Keine Antwort in der Zeit — deine Rücknahmebitte ist abgelaufen",
 "within Tygem's": "innerhalb von Tygems",
-"Your request to count is still open — wait for your opponent's answer": "Deine Anfrage zum Auszählen ist noch offen — warte auf die Antwort deines Gegners"
+"Your request to count is still open — wait for your opponent's answer": "Deine Anfrage zum Auszählen ist noch offen — warte auf die Antwort deines Gegners",
+"'s game request ran out (Tygem keeps it for": "s Spielanfrage ist abgelaufen (Tygem hält sie",
+"{0} asked for {1}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "{0} hat {1} angefragt, das ConnorGo nicht spielen kann — Tygem hat geantwortet, dass du solche Anfragen nicht annimmst. Eine normale Spielanfrage (9×9, 13×13 oder 19×19) funktioniert",
+"{0}'s game request ran out (Tygem keeps it for {1} seconds)": "{0}s Spielanfrage ist abgelaufen (Tygem hält sie {1} Sekunden)",
+"asked for": "hat angefragt:",
+"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "das ConnorGo nicht spielen kann — Tygem hat geantwortet, dass du solche Anfragen nicht annimmst. Eine normale Spielanfrage (9×9, 13×13 oder 19×19) funktioniert"
 }

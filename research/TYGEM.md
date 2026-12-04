@@ -39,6 +39,31 @@ ConnorGo now does the same: `PlaySession.joinRoom(room, masterkey)` sends 58 whe
 the main server's answer on as 56; with no answer in 3 s it sends 56 directly (how it joined before, which Tygem
 accepted). With no working servers known it sends 56 directly.
 
+## 2026-12-04 (test26): "'xenograph' is currently negotiating another game"
+
+The Tygem Android app couldn't challenge ConnorGo: its "9-Line Request (Friendly)" showed at once "'xenograph' is
+currently negotiating another game. Please try again later." — with ConnorGo Active or Watching alike.
+
+- That text is the requester's `WARN_REJECT_REQ_OTHERINVITE`, shown for an INVITE_RSP with response
+  **REJECT_OTHERINVITE (11)** (`RCMD_GameInviteRsp`). Other answers: 0 REJECT_BUTTON (no), 1 ACCEPT_DAEKUK,
+  10 REJECT_ONDAEKUK (playing), 12 **REJECT_SETUP** (doesn't take requests; `WARN_REJECT_REQ_SETUP`), 13 LIMITCONDITION,
+  14 LIMITPERSON, 15 LACK_GAMEFEE, 19 **REJECT_TIMEOUT** (`WARN_REJECT_TIMEOUT`), 20 NOT_FOUND_USER, 21 LIMITCONDITION_SELF.
+- Invitation kinds (`Gcn.INVITEPOS_*`, byte `pos`): 0 INVITE (into a room), 1 GAMEREQ (19×19), 2 GAMEJOIN ("join my
+  room"), 10 GAMEREQ9, 11 GAMEREQ11, 12 GAMEREQ13, 100 GO_SERVER, **101 GO_LINE9**, 102 GO_SCORE, 103 GO_OMOK,
+  104 GO_OMOK_RENJU. 100+ are Tygem's separate "Go Server" games: on a yes the requester goes into that service
+  (`ViewGo_DoAction(GAMESESSION_9LINE_MANUALMATCH, …)`), not into a game room. The "9-line request" buttons map to 101
+  (`IDC_BTN_GOSERVER_9LINE_REQ`, `ID_RMMENU_MATCH_GOSERVER9`); the regular 9×9 request is 10 (`IDC_BTN_GAMEREQ9`).
+- ConnorGo answered **every pos it didn't know** (anything but 1, 10, 12) with 11 — before it even looked at its
+  availability. So a 9-line (Go Server) request always read "negotiating another game". ConnorGo now answers those with
+  REJECT_SETUP and tells the person what came in. It can't play Go Server games, so a regular game request (9×9,
+  13×13, 19×19) is what reaches it; Watching answers regular requests with REJECT_SETUP too, and 11 is only sent when
+  ConnorGo is in fact starting another game (its own challenge was just accepted).
+- The requesting client keeps a request 15 s (`Bcn.TIME_WAITREQ = 15e3`); a later yes is ignored. ConnorGo let the
+  person accept for 20 s and never answered a request it let run out. Now every request to ConnorGo is answered: yes,
+  no, REJECT_TIMEOUT after 14 s unanswered (and for a yes that comes later), REJECT_SETUP when signing out with it open.
+  Outgoing: the Tygem client has no "cancel invitation" packet; the receiver's own box (7 s) ends it. Settings
+  (MATCH_REQ / MATCH_RSP) already end with a MATCH_RSP or UNJOIN on every path (decline, expiry, host gave up, no start).
+
 ### Accepting a challenge from the Tygem app
 App: 68 INVITE_RSP -> 58 -> 56 -> 101 GAME_WHO_REQ -> 70 MATCH_RSP. ConnorGo: 68 (answer) -> on the host's "join my
 room" invitation (INVITE_REQ pos GAMEJOIN), 58 -> 56 (after the main server's answer) -> on JOIN_RSP, 101 -> 70 when the

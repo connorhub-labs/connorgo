@@ -448,6 +448,56 @@ test("Tygem joins a room as the Tygem client does: JOIN_INTEGRAL (58) to the mai
   assert.equal(sent(56).length, 1);
 });
 
+test("Tygem: every request to us gets an answer, and none of them is 'negotiating another game' unless it's true", async () => {
+  const { log, A, B } = await twoSessions();
+  // alice's request to bob, of this kind (pos)
+  const invite = (pos: number) => { const b = A.inviteBody(person("bob", 18), pos); const p = new Uint8Array(4 + b.length); p[3] = 67; p.set(b, 4); return p; };
+  const answers = () => log.filter((e) => e[0] === "bob" && e[1] === 68).map((e) => Buffer.from(String(e[2]), "hex")[57]);
+  const notices = () => log.filter((e) => e[0] === "notice").map((e) => String(e[1]));
+  // the Tygem app's "9-Line Request" is a Go Server game (pos 101): REJECT_SETUP (12), not REJECT_OTHERINVITE (11)
+  await B.onPacket(67, invite(101));
+  assert.deepEqual(answers(), [12]);
+  assert.equal(B.requests.size, 0);
+  assert.ok(notices().some((t) => /alice asked for a 9-line Go Server game, which ConnorGo can't play/.test(t)));
+  await B.onPacket(67, invite(11));                  // 11×11: the same
+  assert.deepEqual(answers(), [12, 12]);
+  // "Watching" (not taking games): REJECT_SETUP too
+  (B.o.hub as any).available = () => false;
+  await B.onPacket(67, invite(10));
+  assert.deepEqual(answers(), [12, 12, 12]);
+  delete (B.o.hub as any).available;
+  // a request nobody answers in ConnorGo: closed with REJECT_TIMEOUT (19) while the Tygem app still waits
+  log.length = 0;
+  B.requestWaitMs = 40;
+  await B.onPacket(67, invite(10));
+  assert.equal(B.requests.size, 1);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.deepEqual(answers(), [19]);
+  assert.equal(B.requests.size, 0);
+  await assert.rejects(B.answer("alice", true), /expired/);
+  // answered in time: yes (1) or no (0), and the timeout answer doesn't follow
+  log.length = 0;
+  await B.onPacket(67, invite(10)); await B.answer("alice", false);
+  await B.onPacket(67, invite(10)); await B.answer("alice", true);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.deepEqual(answers(), [0, 1]);
+  // a yes after the Tygem app gave up on it: closed as timed out, not accepted
+  log.length = 0; B.fixed = null;
+  B.requestWaitMs = 60000;
+  await B.onPacket(67, invite(12));
+  T += 20;
+  await assert.rejects(B.answer("alice", true), /expired/);
+  assert.deepEqual(answers(), [19]);
+  assert.equal(B.fixed, null);
+  // signing out with a request open: it's answered first
+  log.length = 0;
+  await B.onPacket(67, invite(1));
+  B.ws = { close() {} } as any;
+  await B.close();
+  assert.deepEqual(answers(), [12]);
+  assert.equal(B.requests.size, 0);
+});
+
 /** JOIN_RSP for room 77 with this answer (1 = in) */
 function joinRsp(bok: number): Uint8Array {
   const j = new Uint8Array(4 + 37); j[3] = 57; j[5] = 77; j[6] = bok; j[40] = 0xb2;

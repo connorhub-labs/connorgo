@@ -30,6 +30,10 @@ P = {"PING": 77, "PONG": 78, "LOGIN_REQ": 165, "LOGIN_RSP": 152, "SINFO": 88, "W
 POS_GAMEJOIN = 2
 POS_FOR_SIZE = {19: 1, 13: 12, 9: 10}
 SIZE_FOR_POS = {v: k for k, v in POS_FOR_SIZE.items()}
+# invitation kinds ConnorGo can't take: 11 = 11×11; 100-104 = Tygem's separate Go Server games
+POS_OTHER = {11: "an 11×11 game", 100: "a Go Server game", 101: "a 9-line Go Server game", 102: "a Go Server score game",
+             103: "an omok game", 104: "a renju game"}
+REQUEST_WAIT_S = 14                               # the requesting Tygem client keeps its request 15 s (TIME_WAITREQ)
 LINE_SETUP = {9: 2, 13: 8, 19: 0}                 # ROOMSETUP_LINE9 / LINE13
 # main seconds, byo-yomi seconds, periods (Tygem's lists: main 0/60/300/600/..., byo 15/20/30/40/60, periods 1/3/5)
 TIMES = {"live": (600, 30, 3), "live_fast": (300, 30, 3), "blitz": (60, 20, 3), "correspondence": (3600, 60, 3)}
@@ -793,7 +797,12 @@ class PlaySession:
                 await self.send(P["JOIN_REQ"], struct.pack(">HBB", room, 0, 0) + bytes(12))
             return
         if pos not in SIZE_FOR_POS:
-            await self.send(P["INVITE_RSP"], self.rsp_body(frm, pos, room, 11))       # REJECT_OTHERINVITE
+            # a kind of game ConnorGo can't play (the Tygem app's "9-Line Request" is a Go Server game, pos 101):
+            # REJECT_SETUP, not REJECT_OTHERINVITE (the Tygem app shows that as "negotiating another game")
+            await self.send(P["INVITE_RSP"], self.rsp_body(frm, pos, room, 12))
+            what = POS_OTHER.get(pos, f"a kind of game ConnorGo doesn't know ({pos})")
+            await self.notice(f"{frm.nick} asked for {what}, which ConnorGo can't play — Tygem told them you don't take "
+                              "that kind of request. A regular game request (9×9, 13×13 or 19×19) works")
             return
         busy = any(g.phase in ("play", "stone removal", "ending") for g in self.games.values())
         if busy:
@@ -806,6 +815,19 @@ class PlaySession:
         self.requests[frm.nick]["rank"] = rank(frm.geuk)
         await self.notice(f"{frm.nick} ({rank(frm.geuk)}) wants to play you ({SIZE_FOR_POS[pos]}×{SIZE_FOR_POS[pos]}) — answer in the Play tab within a few seconds")
         await self.o.hub.broadcast(self.o.seeks_msg())
+        req = self.requests[frm.nick]
+
+        async def expire():
+            # not answered while the Tygem app still waits (15 s): close it with REJECT_TIMEOUT
+            await asyncio.sleep(REQUEST_WAIT_S)
+            if self.requests.get(frm.nick) is req:
+                del self.requests[frm.nick]
+                try:
+                    await self.send(P["INVITE_RSP"], self.rsp_body(frm, pos, room, 19))
+                except Exception:
+                    pass
+                await self.o.hub.broadcast(self.o.seeks_msg())
+        asyncio.create_task(expire())
 
     def rsp_body(self, to, pos, room, response):
         body = bytearray(self.invite_body(to, pos, room))
@@ -817,7 +839,8 @@ class PlaySession:
         if not r:
             raise RuntimeError("That request has expired")
         if accept:
-            if time.time() - r["t"] > 20:
+            if time.time() - r["t"] > REQUEST_WAIT_S:
+                await self.send(P["INVITE_RSP"], self.rsp_body(r["person"], r["pos"], r["room"], 19))   # REJECT_TIMEOUT
                 raise RuntimeError("That request has expired")
             self.fixed = nick
             self.fixed_size = SIZE_FOR_POS.get(r["pos"], 19)
@@ -1095,7 +1118,7 @@ class PlaySession:
         out = []
         now = time.time()
         for nick, r in list(self.requests.items()):
-            if now - r["t"] > 20:
+            if now - r["t"] > REQUEST_WAIT_S + 2:
                 self.requests.pop(nick, None)
                 continue
             out.append({"id": "req:" + nick, "user": nick, "rank": r["rank"], "request": True,

@@ -2361,5 +2361,10 @@
 "No answer in time — your draw offer ran out": "未及時回應 — 你的和棋提議已逾時",
 "No answer in time — your undo request ran out": "未及時回應 — 你的悔棋請求已逾時",
 "within Tygem's": "弈城給的",
-"Your request to count is still open — wait for your opponent's answer": "你的數子請求仍在等待 — 請等對手回應"
+"Your request to count is still open — wait for your opponent's answer": "你的數子請求仍在等待 — 請等對手回應",
+"'s game request ran out (Tygem keeps it for": "的對局申請已逾時（弈城只保留",
+"{0} asked for {1}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "{0} 申請了{1}，ConnorGo 下不了 — 已告訴弈城你不接受這類申請。一般的對局申請（9×9、13×13 或 19×19）可以",
+"{0}'s game request ran out (Tygem keeps it for {1} seconds)": "{0} 的對局申請已逾時（弈城只保留 {1} 秒）",
+"asked for": "申請了",
+"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ConnorGo 下不了 — 已告訴弈城你不接受這類申請。一般的對局申請（9×9、13×13 或 19×19）可以"
 }
