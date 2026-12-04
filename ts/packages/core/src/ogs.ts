@@ -86,6 +86,8 @@ export class OGS implements Adapter {
   invites = new Map<number, Json>();
   /** players we asked about (user/monitor) -> online now; and username -> player id */
   private onlineIds = new Map<number, boolean>();
+  /** the players user/monitor asks about: sent again on every (re)connect, as the official client does */
+  private monitored = new Set<number>();
   /** private-message ids already passed on (OGS repeats recent ones on every connect) */
   private pmSeen = new Set<string>();
   private idOf = new Map<string, number>();
@@ -221,6 +223,7 @@ export class OGS implements Adapter {
           await this.send("seek_graph/connect", { channel: "global" });
           for (const gid of this.watching) await this.send("game/connect", { game_id: gid, chat: true });
           for (const [, [gid]] of this.keepalive) if (gid && !this.watching.has(pyInt(gid))) await this.send("game/connect", { game_id: gid, chat: true });
+          await this.monitor();
           await this.hub.broadcast(this.hub.status());
           if (this.user) void this.refreshOverview();
           const pinger = setInterval(() => {
@@ -297,6 +300,11 @@ export class OGS implements Adapter {
     const gid = e[0];
     if (!started && gid && !this.watching.has(pyInt(gid)) && this.connected)
       this.send("game/disconnect", { game_id: gid }).catch(() => {});
+  }
+
+  /** Ask OGS to tell us (user/state) when these players come and go. The message is {user_ids: [...]}. */
+  private async monitor(): Promise<void> {
+    if (this.monitored.size) await this.send("user/monitor", { user_ids: [...this.monitored] });
   }
 
   async send(cmd: string, data?: Json, wantReply = false, timeoutMs = 8000): Promise<Json> {
@@ -851,7 +859,8 @@ export class OGS implements Adapter {
         const want = Object.values(ids).filter((x): x is number => typeof x === "number");
         if (want.length && this.connected) {
           for (const i of want) this.onlineIds.delete(i);
-          await this.send("user/monitor", want);
+          this.monitored = new Set(want);
+          await this.monitor();
           const t0 = Date.now();
           while (Date.now() - t0 < 3000 && want.some((i) => !this.onlineIds.has(i))) await sleep(100);
         }

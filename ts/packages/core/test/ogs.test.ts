@@ -313,14 +313,20 @@ test("OGS players: who's online (user/monitor -> user/state), private messages b
     const ws = f.sockets[0];
     const p = ogs.act("presence", { names: ["bo", "nobody"] });
     await until(() => ws.sent.some((m: any) => m[0] === "user/monitor"));
-    assert.deepEqual(ws.sent.find((m: any) => m[0] === "user/monitor"), ["user/monitor", [55]]);
+    assert.deepEqual(ws.sent.find((m: any) => m[0] === "user/monitor"), ["user/monitor", { user_ids: [55] }]);
     ws.push(["user/state", { "55": 1 }]);
     const pr: any = await p;
     assert.equal(pr.bo.online, true); assert.equal(pr.bo.exists, true); assert.deepEqual(pr.nobody, { online: null, exists: false });
+    // a new socket asks about the same players again
+    ws.close();
+    await until(() => f.sockets.length === 2 && f.sockets[1].sent.some((m: any) => m[0] === "user/monitor"), 4000);
+    assert.deepEqual(f.sockets[1].sent.find((m: any) => m[0] === "user/monitor"), ["user/monitor", { user_ids: [55] }]);
+    await until(() => ogs.connected);
+    const ws2 = f.sockets[1];
     await ogs.act("pm", { name: "bo", text: "fancy a game?" });
-    const pm: any = ws.sent.find((m: any) => m[0] === "chat/pm");
+    const pm: any = ws2.sent.find((m: any) => m[0] === "chat/pm");
     assert.equal(pm[1].player_id, 55); assert.equal(pm[1].message, "fancy a game?");
-    ws.push(["private-message", { from: { id: 55, username: "Bo" }, to: { id: 7, username: "chris" }, message: { i: "x", t: 1, m: "sure!" } }]);
+    ws2.push(["private-message", { from: { id: 55, username: "Bo" }, to: { id: 7, username: "chris" }, message: { i: "x", t: 1, m: "sure!" } }]);
     await until(() => page.got.some((m) => m.ev === "pm" && m.text === "sure!" && m.from === "Bo" && !m.mine));
   } finally { await ogs.stop(); }
 });
