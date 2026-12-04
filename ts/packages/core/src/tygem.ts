@@ -567,7 +567,22 @@ export class Tygem implements Adapter {
              rules: m.rules ?? "Korean", moves: g.moves.map((x) => [...x]), phase: g.phase === "ending" ? "play" : g.phase,
              removed: g.removedSorted(), outcome: g.outcome, winner: g.winner, clock: g.clockMsg(), speed: "live", time: tm,
              me: g.me, url: "https://www.tygem.com/", can_mark: g.phase === "stone removal", score: g.score,
-             caps: TYGEM_CAPS, chat: g.chat, undo: g.undo, draw: g.draw, count: g.count };
+             caps: TYGEM_CAPS, chat: g.chat, undo: g.undo, draw: g.draw, count: g.count,
+             ...(g.phase === "stone removal" ? { score_note: this.marksNote(g) } : {}) };
+  }
+
+  /** While counting: what your marks give. Tygem doesn't pass dead-stone marks between the players, so each side's
+   *  Accept counts its own marks and the first count to reach Tygem is the result. */
+  marksNote(g: HumanGame): string {
+    let res = "";
+    try {
+      const s = g.board.score(g.removed.values(), g.komi);
+      const d = Math.round((s.black - s.white) * 10) / 10;
+      res = d > 0 ? `B+${d}` : d < 0 ? `W+${-d}` : "a draw";
+    } catch { return ""; }
+    // i18n
+    const note = `With your marks: ${res}. Your opponent doesn't see your marks on Tygem (and you don't see theirs) — agree on the dead stones in the chat before you both accept.`;
+    return note;
   }
 
   async actHuman(op: string, gid: string, m: Json): Promise<Json> {
@@ -581,7 +596,7 @@ export class Tygem implements Adapter {
     else if (op === "resign") await g.resign();
     else if (op === "mark_dead") {
       g.toggleDead(pyInt(m.x), pyInt(m.y));
-      await this.hub.broadcast({ ev: "removed", server: this.name, game_id: g.id, removed: g.removedSorted() });
+      await this.hub.broadcast({ ev: "removed", server: this.name, game_id: g.id, removed: g.removedSorted(), score_note: this.marksNote(g) });
     } else if (op === "accept_score") { await g.acceptScore(); return this.normHuman(g); }
     else if (op === "reject_score") await g.rejectScore();
     else if (op === "undo_request") await g.requestUndo();

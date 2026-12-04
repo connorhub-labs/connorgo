@@ -86,6 +86,8 @@ export class OGS implements Adapter {
   invites = new Map<number, Json>();
   /** players we asked about (user/monitor) -> online now; and username -> player id */
   private onlineIds = new Map<number, boolean>();
+  /** private-message ids already passed on (OGS repeats recent ones on every connect) */
+  private pmSeen = new Set<string>();
   private idOf = new Map<string, number>();
   private infoOf = new Map<string, Json>();
   /** Players' current OGS ranking (player id -> ranking), the one source every rank shown comes from. Gamedata carries
@@ -384,8 +386,15 @@ export class OGS implements Adapter {
       const text = isObj(data.message) ? String(data.message.m ?? "") : String(data.message ?? "");
       if (text && from.username) {
         const mine = this.user && Number(from.id) === Number(this.user.id);
+        // OGS sends the recent messages again on every (re)connect: its message id and time let the page tell an
+        // old one from a new one; the same id twice in this session isn't passed on at all
+        const msg = isObj(data.message) ? data.message : {};
+        const id = msg.i !== undefined && msg.i !== null ? String(msg.i).slice(0, 80) : "";
+        if (id && this.pmSeen.has(id)) return;
+        if (id) { this.pmSeen.add(id); if (this.pmSeen.size > 2000) this.pmSeen.delete(this.pmSeen.values().next().value as string); }
+        const t = Number(msg.t);
         await this.hub.broadcast({ ev: "pm", server: this.name, from: String(from.username), to: String(to.username ?? ""), mine: Boolean(mine),
-                                   text: text.slice(0, 1000), at: Date.now() });
+                                   text: text.slice(0, 1000), at: t > 1e9 && t < 1e11 ? t * 1000 : Date.now(), ...(id ? { id } : {}) });
       }
       return;
     }

@@ -32,6 +32,17 @@ def xy_to_coord(x, y, size):
     return f"{LET[x]}{size - y}"
 
 
+def match_desc(cmd):
+    """What a match request asks for, from its answer: "match bob B 19 1 10" -> "19×19, 1 min, you play Black"."""
+    p = cmd.split()
+    if len(p) < 6 or p[0] != "match":
+        return ""
+    def num(s, d):
+        return int(s) if s.isdigit() and int(s) else d
+    size, mins = num(p[3], 19), num(p[4], 10)
+    return f"{size}×{size}, {mins} min, you play {'White' if p[2].upper() == 'W' else 'Black'}"
+
+
 class IGS:
     name = "igs"
     label = "IGS"
@@ -219,6 +230,14 @@ class IGS:
         m = GAMEHDR.match(line)
         if m:
             gid = int(m.group(1))
+            had = self.games.get(gid)
+            if had and had.get("white") and had.get("black") and (had["white"], had["black"]) != (m.group(2), m.group(6)):
+                # IGS gives a finished game's number to the next game: someone else's game now, not ours
+                self.games.pop(gid, None)
+                self.info.pop(gid, None)
+                if gid in self.mine:
+                    self.mine.discard(gid)
+                    self.refresh_overview()
             g = self.games.setdefault(gid, {"moves": {}, "removed": set(), "phase": "play"})
             g["white"], g["black"] = m.group(2), m.group(6)
             g["wtime"] = (int(m.group(4)), int(m.group(5)))
@@ -302,9 +321,11 @@ class IGS:
         m = MATCHREQ.search(line)
         if m:
             opp = m.group(2)
-            self.requests[opp] = {"cmd": m.group(1), "desc": getattr(self, "_last_desc", "")}
+            # the terms come from the command that answers the request (the "Match[...]" line before it isn't
+            # always there or in that form, and an earlier one must not describe this request)
+            self.requests[opp] = {"cmd": m.group(1), "desc": match_desc(m.group(1)) or getattr(self, "_last_desc", "")}
             await self.hub.broadcast(self.seeks_msg())
-            await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"{opp} wants to play you on IGS"})
+            await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"{opp} wants to play you on IGS — see Play"})
             return
         m = re.match(r"^9 Creating match \[(\d+)\] with ([^\s.]+)", line)   # "with bob." : no full stop
         if m:
@@ -541,9 +562,15 @@ class IGS:
                 text = "pass"
             else:
                 text = xy_to_coord(int(m["x"]), int(m["y"]), self.size(gid))
+            g = self.games.get(gid) or {}
+            if g.get("phase") == "finished":
+                raise RuntimeError("This game is over")
             out = await self.cmd(f"{text} {gid}" if len(self.mine) > 1 else text, gid=gid)
             err = [l[2:] for l in out if l.startswith("5 ")]
             if err:
+                if re.search(r"unknown command|not (playing|in a game)|no game", err[0], re.I):
+                    # the "move" was read as a command: we're not in that game any more
+                    raise RuntimeError("IGS says you're not in this game any more: it ended or was put away while you were offline. ConnorGo is checking what happened.")
                 raise RuntimeError(err[0].strip())
             return None
         if op in ("resign", "accept_score"):

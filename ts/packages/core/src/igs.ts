@@ -6,7 +6,7 @@
  */
 import type { Adapter, Hub } from "./hub";
 import type { SocketConn } from "./platform";
-import { Deferred, errText, latin1, Mutex, pyInt, pyStr, same, Signal, withTimeout, type Json } from "./util";
+import { Deferred, errText, latin1, Mutex, pyInt, pyStr, same, Signal, sleep, withTimeout, type Json } from "./util";
 
 export const IGS_HOST = "igs.joyjoy.net";
 export const IGS_PORT = 6969;
@@ -80,6 +80,12 @@ interface IgsGame {
   undo?: Json | null;
   /** an undo was declined: IGS then refuses any more undos in this game */
   noundo?: boolean;
+  /** IGS put the game away (a player left): 'load' continues it */
+  adjourned?: boolean;
+  /** IGS's handicap / komi / colours (set from the ranks) were put in the chat once */
+  termsNoted?: boolean;
+  /** when something last happened in the game (ms), for the check that it's still going */
+  seen?: number;
 }
 
 /** "match bob W 19 10 10" -> [color, size, minutes, byo] */
@@ -88,6 +94,51 @@ function matchParams(cmd: string): [string, number, number, number] | null {
   if (p[0] !== "match" || p.length < 6) return null;
   return [p[2], parseInt(p[3], 10) || 19, parseInt(p[4], 10) || 10, parseInt(p[5], 10) || 10];
 }
+
+/** What a match request asks for, from the command that answers it ("match bob B 19 1 10": we'd play Black). The
+ *  "Match[19x19] in 10 minutes requested with bob as White." line before it isn't always there or in that form. */
+export function matchDesc(cmd: string): string {
+  const p = matchParams(cmd);
+  if (!p) return "";
+  return `${p[1]}×${p[1]}, ${p[2]} min, you play ${p[0].toUpperCase() === "W" ? "White" : "Black"}`;
+}
+
+/** IGS passes on plain ASCII only (anything else arrives garbled): accents come off, other characters become "?". */
+export function igsAscii(text: string): string {
+  return text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\x20-\x7e]/g, "?");
+}
+
+/** Text from IGS is read byte for byte (latin-1); another client may have sent UTF-8: read it as that when it is. */
+export function igsText(s: string): string {
+  if (!/[\x80-\xff]/.test(s) || /[^\x00-\xff]/.test(s)) return s;
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(latin1.encode(s)); } catch { return s; }
+}
+
+/** One games-list line, without storing it. */
+export function gameline(line: string): Json {
+  const m = GAMELINE.exec(line);
+  if (!m) return null;
+  return { id: parseInt(m[1], 10), white: m[2], wrank: m[3].trim(), black: m[4], brank: m[5].trim(),
+           moves: parseInt(m[6], 10), size: parseInt(m[7], 10), handicap: parseInt(m[8], 10),
+           komi: parseFloat(m[9]), byo: parseInt(m[10], 10), flags: m[11], observers: parseInt(m[12], 10) };
+}
+
+/** "stored" output: the adjourned games as "white-black" pairs; the ones with this player -> [white, black] */
+export function storedGames(lines: string[], me: string): [string, string][] {
+  const out: [string, string][] = [];
+  for (const line of lines) {
+    if (/^1 \d+$/.test(line)) continue;
+    for (const tok of line.replace(/^\d+ /, "").split(/\s+/)) {
+      const m = /^([A-Za-z0-9_]{1,20})-([A-Za-z0-9_]{1,20})$/.exec(tok);
+      if (m && (m[1] === me || m[2] === me) && m[1] !== m[2]) out.push([m[1], m[2]]);
+    }
+  }
+  return out;
+}
+
+/** IGS's error for a move typed when we're no longer in the game (the "move" is then read as a command) */
+// i18n
+const NOT_IN_GAME = "IGS says you're not in this game any more: it ended or was put away while you were offline. ConnorGo is checking what happened.";
 
 const newGame = (): IgsGame => ({ moves: new Map(), removed: new Map(), phase: "play" });
 
@@ -116,6 +167,12 @@ export class IGS implements Adapter {
   private offered = new Map<string, [string, number, number, number]>();
   /** match settings per game, for a rematch: [color, size, minutes, byo-yomi minutes] */
   params = new Map<number, [string, number, number, number]>();
+  /** adjourned games with us in them that IGS keeps ('stored'), by opponent: [white, black] */
+  stored = new Map<string, [string, string]>();
+  /** games being checked (still going, adjourned or over) */
+  private checking = new Set<number>();
+  /** our unfinished games from before a sign-in again (relogin forgets 'mine', as the account may have changed) */
+  private recheck = new Set<number>();
   private lock = new Mutex();
   private collect: string[] | null = null;
   private prompt: Deferred<boolean> | null = null;
@@ -161,8 +218,10 @@ export class IGS implements Adapter {
   async stop() { this.stopped = true; this.kick.set(); this.conn?.close(); }
 
   async relogin() {
-    this.mine.clear(); this.requests.clear(); this.overview = [];
-    this.loginChanged = true;          // reconnect straight away (the Python one waited out its backoff)
+    // games still going are looked at again once signed in (same account: picked up, or shown as over)
+    for (const gid of this.mine) if (this.games.get(gid)?.phase !== "finished") this.recheck.add(gid);
+    this.mine.clear(); this.requests.clear(); this.overview = []; this.stored.clear();
+    this.loginChanged = true;         // reconnect straight away (the Python one waited out its backoff)
     this.conn?.close();
     this.kick.set();
   }
@@ -261,8 +320,14 @@ export class IGS implements Adapter {
         this.signedInAt = this.guest ? 0 : Date.now();
         backoff = 5;
         await this.hub.broadcast(this.hub.status());
-        for (const g of [...this.watching]) await this.cmd(`observe ${g}`);
-        keep = setInterval(() => { this.cmd("ayt").catch(() => {}); }, 240000);
+        for (const g of [...this.watching]) if (!this.mine.has(g)) await this.cmd(`observe ${g}`);
+        // our games: still going (picked up again), adjourned (Resume), or over while we were away
+        if (!this.guest) void this.afterSignIn().catch((e) => this.hub.platform.log.warn(`IGS: checking games after signing in: ${errText(e)}`));
+        let beat = 0;
+        keep = setInterval(() => {
+          if (++beat % 8 === 0) this.cmd("ayt").catch(() => {});
+          void this.watchdog().catch(() => {});
+        }, 30000);
         await closed;
       } catch (e) {
         this.hub.platform.log.warn(`IGS connection: ${errText(e)}`);
@@ -328,6 +393,50 @@ export class IGS implements Adapter {
     return e === undefined ? null : e.slice(2);
   }
 
+  /** The text as IGS can carry it (plain ASCII); nothing left worth sending is an error. */
+  private asciiOnly(text: string): string {
+    const safe = igsAscii(text);
+    if (safe !== text && !/[A-Za-z0-9]/.test(safe)) throw new Error("IGS only carries plain English letters, digits and punctuation — nothing in this message would arrive");
+    return safe;
+  }
+
+  /** IGS's answer to a match request. An adjourned game with that player blocks a new one (IGS may say so in a
+   *  plain info line, not as an error): say so instead of leaving the challenge to vanish. */
+  private matchFail(opp: string, out: string[]) {
+    const e = this.errOf(out);
+    const adj = out.find((l) => /adjourn|stored game/i.test(l));
+    if (adj) {
+      void this.loadStored().catch(() => {});
+      throw new Error(`You have an adjourned IGS game with ${opp} — Resume it from Home first (IGS: ${adj.replace(/^\d+ /, "").trim()})`);
+    }
+    if (e !== null) throw new Error(e.trim());
+  }
+
+  /** A move, pass, resign or done only goes to a game we're still playing. */
+  private stillIn(gid: number) {
+    const g = this.games.get(gid);
+    if (!g || !this.mine.has(gid)) throw new Error("You're not playing in that IGS game");
+    if (g.adjourned) throw new Error("This game is adjourned — Resume it first (both players need to be online)");
+    if (g.phase === "finished") throw new Error("This game is over");
+  }
+
+  /** IGS's answer to a move: its errors in plain words, and a look at the game when IGS doesn't think we're in it. */
+  private gameFail(gid: number, out: string[]) {
+    const e = this.errOf(out);
+    if (e === null) return;
+    const t = e.trim();
+    if (/unknown command|not (playing|in a game)|no game/i.test(t)) {
+      void this.verify(gid, true).catch(() => {});
+      throw new Error(NOT_IN_GAME);
+    }
+    if (/not your (turn|move)/i.test(t)) {
+      // ConnorGo's idea of whose move it is was off (a handicap it didn't see?): read the game again
+      void this.fetchInfo(gid).catch(() => {});
+      throw new Error("It's not your turn on IGS — the board is being read again");
+    }
+    throw new Error(t);
+  }
+
   // ---------- incoming ----------
   async onLine(line: string): Promise<void> {
     if (line.startsWith("1 ") && isDigits(line.slice(2).trim())) {
@@ -344,9 +453,17 @@ export class IGS implements Adapter {
     let m = GAMEHDR.exec(line);
     if (m) {
       const gid = parseInt(m[1], 10);
+      const had = this.games.get(gid);
+      if (had && had.white && had.black && (had.white !== m[2] || had.black !== m[6])) {
+        // IGS gives a finished game's number to the next game: this is someone else's game now, not ours
+        this.games.set(gid, newGame());
+        this.info.delete(gid);
+        if (this.mine.has(gid)) { this.mine.delete(gid); this.refreshOverview(); }
+      }
       if (!this.games.has(gid)) this.games.set(gid, newGame());
       const g = this.games.get(gid)!;
       g.white = m[2]; g.black = m[6];
+      g.seen = Date.now();
       g.wtime = [parseInt(m[4], 10), parseInt(m[5], 10)];
       g.btime = [parseInt(m[8], 10), parseInt(m[9], 10)];
       g.clock_ts = Date.now() / 1000;
@@ -354,6 +471,7 @@ export class IGS implements Adapter {
       if (this.user && (this.user.username === g.white || this.user.username === g.black) && !this.mine.has(gid)) {
         this.mine.add(gid);
         this.watching.add(gid);
+        this.loadedAgain(gid);
         void this.fetchInfo(gid).catch(() => {});
       }
       return;
@@ -365,6 +483,8 @@ export class IGS implements Adapter {
       const n = parseInt(m[1], 10), color = m[2], rest = m[3].trim();
       const isNew = !g.moves.has(n);
       g.moves.set(n, [color, rest]);
+      g.seen = Date.now();
+      if (isNew && g.adjourned) { g.adjourned = false; if (g.loaded) await this.pushGame(gid); }
       if (isNew && g.undo) { g.undo = null; await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null }); }
       if (isNew && g.loaded && this.watching.has(gid)) {
         const size = this.size(gid);
@@ -416,6 +536,12 @@ export class IGS implements Adapter {
       return;
     }
     m = RESULT.exec(line);
+    if (m && /adjourn/i.test(m[4])) {
+      // "{Game 12: opp vs chris : has adjourned.}": put away, not over
+      const gid = parseInt(m[1], 10);
+      if (this.mine.has(gid) && this.games.has(gid)) await this.adjourn(gid);
+      return;
+    }
     if (m) {
       const g = this.games.get(parseInt(m[1], 10));
       if (g) {
@@ -447,13 +573,33 @@ export class IGS implements Adapter {
     if (say) {
       const gid = this.sayGame ?? this.gameOf(say[1]);
       this.sayGame = null;
-      if (gid !== null && this.games.has(gid)) await this.addChat(gid, say[1], say[2]);
+      if (gid !== null && this.games.has(gid) && !this.autoHi(gid, say[1], say[2])) await this.addChat(gid, say[1], igsText(say[2]));
       return;
     }
     // a private message ("tell"): 24 *name*: text
     const tell = igsTell(line);
     if (tell) {
-      await this.hub.broadcast({ ev: "pm", server: this.name, from: tell[0], text: tell[1].slice(0, 1000), at: Date.now() });
+      await this.hub.broadcast({ ev: "pm", server: this.name, from: tell[0], text: igsText(tell[1]).slice(0, 1000), at: Date.now() });
+      return;
+    }
+    if (line.startsWith("9 ") && /adjourn/i.test(line)) {
+      const gm = /Game (\d+)/.exec(line);
+      let gid = gm ? parseInt(gm[1], 10) : null;
+      if (gid === null || !this.mine.has(gid)) gid = this.gameNamed(line);
+      if (gid !== null && this.games.get(gid)?.phase !== "finished") await this.adjourn(gid);
+      else if (!this.guest) void this.loadStored().catch(() => {});   // "you have adjourned games": see which
+      return;
+    }
+    if (line.startsWith("9 ") && /lost (?:(?:his|her|their|the) )?connection|disconnect|connection (?:was |has been )?lost|has left the game/i.test(line)) {
+      const gid = this.gameNamed(line) ?? (/opponent/i.test(line) ? this.onlyGame() : null);
+      if (gid !== null) {
+        const g = this.games.get(gid)!;
+        const opp = g.black === this.user?.username ? g.white : g.black;
+        await this.hub.broadcast({ ev: "notice", server: this.name,
+          text: `${opp ?? "Your opponent"} left the game (lost the connection to IGS). If they don't come back, IGS ends or adjourns the game — ConnorGo will show which.` });
+        await this.addChat(gid, "", `${opp ?? "Your opponent"} lost the connection to IGS`);
+        g.seen = Date.now() - 45000;   // check on the game soon (the watchdog looks after a minute of quiet)
+      }
       return;
     }
     m = /^24 \*SYSTEM\*: (\S+) requests undo\./.exec(line);
@@ -473,7 +619,7 @@ export class IGS implements Adapter {
         const g = this.games.get(gid)!;
         if (g.moves.size) g.moves.delete(Math.max(...g.moves.keys()));
         g.undo = null;
-        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null, accepted: true });
         await this.pushGame(gid);
         this.refreshOverview();
       }
@@ -485,7 +631,7 @@ export class IGS implements Adapter {
       if (gid !== null) {
         const g = this.games.get(gid)!;
         g.undo = null; g.noundo = true;
-        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null, declined: true });
         await this.pushGame(gid);
         if (m[1] !== this.user?.username)
           await this.hub.broadcast({ ev: "notice", server: this.name, text: `${m[1]} declined the undo — IGS allows no more undos in this game` });
@@ -506,9 +652,9 @@ export class IGS implements Adapter {
     const req = matchRequest(line);
     if (req) {
       const opp = req[1];
-      this.requests.set(opp, { cmd: req[0], desc: this.lastDesc });
+      this.requests.set(opp, { cmd: req[0], desc: matchDesc(req[0]) || this.lastDesc });
       await this.hub.broadcast(this.seeksMsg());
-      await this.hub.broadcast({ ev: "notice", server: this.name, text: `${opp} wants to play you on IGS` });
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: `${opp} wants to play you on IGS — see Play` });
       return;
     }
     m = /^9 Match \[(\d+)\] with (\S+) in \d+ accepted/.exec(line);
@@ -548,6 +694,153 @@ export class IGS implements Adapter {
     return cands.length ? cands[cands.length - 1] : null;
   }
 
+  /** Our unfinished game whose opponent is named in this line. */
+  private gameNamed(line: string): number | null {
+    const words = new Set(line.split(/[^A-Za-z0-9_]+/));
+    for (const gid of this.mine) {
+      const g = this.games.get(gid);
+      if (!g || g.phase === "finished") continue;
+      const opp = g.black === this.user?.username ? g.white : g.black;
+      if (opp && words.has(opp)) return gid;
+    }
+    return null;
+  }
+
+  /** Our only unfinished game, if there's exactly one. */
+  private onlyGame(): number | null {
+    const live = [...this.mine].filter((gid) => { const g = this.games.get(gid); return g && g.phase !== "finished"; });
+    return live.length === 1 ? live[0] : null;
+  }
+
+  /** IGS says "Hi!" for each player on their first move: not something they typed. */
+  private autoHi(gid: number, who: string, text: string): boolean {
+    if (text.trim() !== "Hi!") return false;
+    const g = this.games.get(gid)!;
+    const col = who === g.black ? "B" : who === g.white ? "W" : null;
+    if (!col) return false;
+    return [...g.moves.values()].filter(([c, rest]) => c === col && !/^handicap/i.test(rest)).length <= 1;
+  }
+
+  /** IGS put one of our games away: show it as adjourned, with Resume ('load'). */
+  async adjourn(gid: number) {
+    const g = this.games.get(gid);
+    if (!g || g.adjourned) return;
+    g.adjourned = true;
+    const opp = g.black === this.user?.username ? g.white : g.black;
+    if (opp && g.white && g.black) this.stored.set(opp, [g.white, g.black]);
+    await this.pushGame(gid);
+    this.refreshOverview();
+    await this.hub.broadcast({ ev: "notice", server: this.name,
+      text: `Your IGS game with ${opp ?? "your opponent"} was adjourned — Resume it (Home or the game) once you're both online` });
+  }
+
+  /** A game with us in it started: if it's an adjourned one picked up again ('load'), it takes the old entry's place. */
+  private loadedAgain(gid: number) {
+    const g = this.games.get(gid)!;
+    const opp = g.black === this.user?.username ? g.white : g.black;
+    if (!opp) return;
+    this.stored.delete(opp);
+    for (const old of [...this.mine]) {
+      const o = this.games.get(old);
+      if (old !== gid && o?.adjourned && (o.black === opp || o.white === opp)) {
+        o.adjourned = false; o.phase = "finished"; o.result = o.result || "continued";
+        this.mine.delete(old);
+        void this.pushGame(old).catch(() => {});
+      }
+    }
+  }
+
+  /** After signing in (a restart, or back from a dropped connection): find our games again. Still going: picked up
+   *  (moves and all). Adjourned: Resume. Over while we were away: shown as over, not as "Your move". */
+  async afterSignIn() {
+    const me = this.user?.username;
+    if (!me || this.guest) return;
+    for (const gid of this.recheck) {
+      const g = this.games.get(gid);
+      if (g && (g.white === me || g.black === me)) this.mine.add(gid);
+    }
+    this.recheck.clear();
+    // a game we're in that this device doesn't know about (it restarted)
+    for (const line of await this.cmd("games", 20000)) {
+      const e = gameline(line);
+      if (e && (e.white === me || e.black === me) && !this.mine.has(e.id)) {
+        if (this.games.get(e.id)?.white && (this.games.get(e.id)!.white !== e.white || this.games.get(e.id)!.black !== e.black)) this.games.delete(e.id);
+        if (!this.games.has(e.id)) this.games.set(e.id, newGame());
+        const g = this.games.get(e.id)!;
+        g.white = e.white; g.black = e.black; g.seen = Date.now();
+        this.info.set(e.id, e);
+        this.mine.add(e.id); this.watching.add(e.id);
+        this.loadedAgain(e.id);
+        await this.fetchInfo(e.id).catch(() => {});
+      }
+    }
+    await this.loadStored().catch(() => {});
+    for (const gid of [...this.mine]) {
+      const g = this.games.get(gid);
+      if (g && g.phase !== "finished") await this.verify(gid, true).catch(() => {});
+    }
+    this.refreshOverview();
+  }
+
+  /** IGS's adjourned games with us in them. */
+  async loadStored() {
+    const me = this.user?.username;
+    if (!me) return;
+    const pairs = storedGames(await this.cmd("stored"), me);
+    this.stored.clear();
+    for (const [w, b] of pairs) this.stored.set(w === me ? b : w, [w, b]);
+    this.refreshOverview();
+  }
+
+  /** Every 30 s: a game of ours where nothing has happened for a minute (their move, or adjourned) is checked with
+   *  IGS, so a game that ended without a line we understood doesn't wait forever. */
+  async watchdog() {
+    if (!this.connected || this.guest) return;
+    const t = Date.now();
+    for (const gid of [...this.mine]) {
+      const g = this.games.get(gid);
+      if (!g || g.phase === "finished" || t - (g.seen ?? t) < 60000) continue;
+      g.seen = t;
+      await this.verify(gid).catch(() => {});
+    }
+  }
+
+  /** Is our game still on IGS (with the same players: numbers are reused)? afterDrop: we were away, so read the
+   *  moves again too. */
+  async verify(gid: number, afterDrop = false) {
+    if (this.checking.has(gid)) return;
+    this.checking.add(gid);
+    try {
+      const g = this.games.get(gid);
+      if (!g) return;
+      let e: Json = null;
+      for (const line of await this.cmd(`games ${gid}`)) { const x = gameline(line); if (x && x.id === gid) e = x; }
+      if (e && (!g.white || (e.white === g.white && e.black === g.black))) {
+        this.info.set(gid, e);
+        if (g.adjourned) { g.adjourned = false; await this.pushGame(gid); }
+        if (afterDrop) await this.fetchInfo(gid);
+        return;
+      }
+      if (g.phase === "finished") return;
+      const opp = g.black === this.user?.username ? g.white : g.black;
+      await this.loadStored().catch(() => {});
+      if (opp && this.stored.has(opp)) { await this.adjourn(gid); return; }
+      // gone, and not adjourned: over. IGS sends the result only to players who are online at the time.
+      g.phase = "finished";
+      g.adjourned = false;
+      // i18n
+      const unknown = "ended on IGS (ConnorGo didn't get the result)";
+      if (!g.result) g.result = unknown;
+      await this.pushGame(gid);
+      this.refreshOverview();
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: afterDrop
+        ? `Your IGS game with ${opp ?? "your opponent"} is over — IGS ended it while you were offline`
+        : `Your IGS game with ${opp ?? "your opponent"} is over — IGS ended it without sending the result` });
+    } finally {
+      this.checking.delete(gid);
+    }
+  }
+
   async addChat(gid: number, user: string, text: string) {
     const g = this.games.get(gid)!;
     const line = { user, text, t: Date.now(), mine: Boolean(user) && user === this.user?.username };
@@ -576,23 +869,52 @@ export class IGS implements Adapter {
   }
 
   async fetchInfo(gid: number) {
-    for (const line of await this.cmd(`games ${gid}`)) this.parseGameline(line);
+    const own = this.mine.has(gid);
+    let e: Json = null;
+    // a game that has only just been created may not be in the list yet: look again (without its size and
+    // handicap the view would be wrong, e.g. Black to play when IGS gave White the first move)
+    for (let i = 0; i < (own ? 3 : 1) && !e; i++) {
+      if (i) await sleep(1500);
+      for (const line of await this.cmd(`games ${gid}`)) { const x = gameline(line); if (x) { if (x.id === gid) e = x; else this.info.set(x.id, x); } }
+    }
+    const g0 = this.games.get(gid);
+    if (e && own && g0?.white && g0.black && (e.white !== g0.white || e.black !== g0.black)) {
+      // that number is someone else's game now (IGS reuses them): ours is over or adjourned
+      if (g0.phase !== "finished") await this.verify(gid);
+      return;
+    }
+    if (e) this.info.set(gid, e);
     await this.cmd(`moves ${gid}`);
     const g = this.games.get(gid);
     if (g) {
       g.loaded = true;
+      if (own) this.noteTerms(gid);
       await this.pushGame(gid);
     }
     this.refreshOverview();
   }
 
+  /** IGS sets handicap, komi and colours from the ranks when they differ (its handicap and komi commands are off):
+   *  say so in the game's chat once, so both players see the same terms. */
+  private noteTerms(gid: number) {
+    const g = this.games.get(gid)!, e = this.info.get(gid);
+    if (!e || g.termsNoted || !this.user) return;
+    g.termsNoted = true;
+    const parts: string[] = [];
+    if (e.handicap > 1) parts.push(`handicap ${e.handicap}`);
+    if (e.komi < 0) parts.push(`komi ${e.komi} (Black gets ${-e.komi})`);
+    const me = this.user.username, mine = g.black === me ? "B" : g.white === me ? "W" : null;
+    const asked = this.params.get(gid)?.[0]?.toUpperCase();
+    const colour = mine && asked && asked !== mine ? `you play ${mine === "B" ? "Black" : "White"}` : "";
+    if (!parts.length && !colour) return;
+    const line = { user: "", t: Date.now(), mine: false,
+                   text: `IGS set ${[...parts, colour].filter(Boolean).join(", ")} from the ranks (${e.brank || "?"} Black, ${e.wrank || "?"} White)` };
+    (g.chat ||= []).push(line);   // goes out with the game itself, just after
+  }
+
   parseGameline(line: string): Json {
-    const m = GAMELINE.exec(line);
-    if (!m) return null;
-    const e = { id: parseInt(m[1], 10), white: m[2], wrank: m[3].trim(), black: m[4], brank: m[5].trim(),
-                moves: parseInt(m[6], 10), size: parseInt(m[7], 10), handicap: parseInt(m[8], 10),
-                komi: parseFloat(m[9]), byo: parseInt(m[10], 10), flags: m[11], observers: parseInt(m[12], 10) };
-    this.info.set(e.id, e);
+    const e = gameline(line);
+    if (e) this.info.set(e.id, e);
     return e;
   }
 
@@ -632,8 +954,10 @@ export class IGS implements Adapter {
       return { main: secs, periods: 0, period_time: 0, moves_left: stones > 0 ? stones : null };
     };
     const now = Date.now() / 1000;
-    return { to_move: g.phase === "play" ? this.toMove(gid) : null, black: side(g.btime), white: side(g.wtime),
-             elapsed: Math.max(0, now - (g.clock_ts ?? now)), last_move: 1, paused: false };
+    const c: Json = { to_move: g.phase === "play" ? this.toMove(gid) : null, black: side(g.btime), white: side(g.wtime),
+                      elapsed: Math.max(0, now - (g.clock_ts ?? now)), last_move: 1, paused: false };
+    if (g.adjourned) { c.adjourned = true; c.paused = true; }
+    return c;
   }
 
   norm(gid: number): Json {
@@ -668,6 +992,7 @@ export class IGS implements Adapter {
 
   refreshOverview() {
     const games: Json[] = [];
+    const opps = new Set<string>();
     for (const gid of this.mine) {
       const g = this.games.get(gid);
       if (!g || g.phase === "finished") continue;
@@ -675,9 +1000,20 @@ export class IGS implements Adapter {
       const me = n.me;
       if (!me) continue;
       const opp = n[me === "black" ? "white" : "black"];
-      games.push({ server: this.name, id: gid, size: `${n.width}x${n.width}`, opponent: opp.name, opponent_rank: opp.rank,
-                   color: me, my_turn: g.phase === "play" && this.toMove(gid) === me, phase: g.phase,
-                   speed: "live", moves: n.moves.length });
+      if (opp.name) opps.add(opp.name);
+      const e: Json = { server: this.name, id: gid, size: `${n.width}x${n.width}`, opponent: opp.name, opponent_rank: opp.rank,
+                        color: me, my_turn: g.phase === "play" && !g.adjourned && this.toMove(gid) === me, phase: g.phase,
+                        speed: "live", moves: n.moves.length };
+      // Resume on Home: 'load' with the opponent (the page sends it back as the "timestamp", as for KGS)
+      if (g.adjourned) { e.adjourned = true; e.timestamp = opp.name; }
+      games.push(e);
+    }
+    // adjourned games IGS keeps that this device has no game for (it restarted since)
+    const me = this.user?.username;
+    for (const [opp, [, b]] of this.stored) {
+      if (opps.has(opp)) continue;
+      games.push({ server: this.name, id: `adj:${opp}`, size: "", opponent: opp, opponent_rank: "", color: b === me ? "black" : "white",
+                   my_turn: false, phase: "play", speed: "live", moves: 0, adjourned: true, timestamp: opp });
     }
     if (!same(games, this.overview)) {
       this.overview = games;
@@ -764,6 +1100,9 @@ export class IGS implements Adapter {
     switch (op) {
       case "open": {
         const gid = pyInt(m.game_id);
+        const own = this.mine.has(gid) ? this.games.get(gid) : undefined;
+        // ours but over or put away: show what we have (IGS may have given the number to someone else's game)
+        if (own && (own.phase === "finished" || own.adjourned)) { this.watching.add(gid); await this.pushGame(gid); return null; }
         if (!this.mine.has(gid)) fail(await this.cmd(`observe ${gid}`, 12000, gid), "IGS wouldn't let you watch that game");
         this.watching.add(gid);
         if (!this.games.has(gid)) this.games.set(gid, newGame());
@@ -778,15 +1117,37 @@ export class IGS implements Adapter {
       }
       case "move": case "pass": case "mark_dead": {
         const gid = pyInt(m.game_id);
+        this.stillIn(gid);
         const text = op === "pass" ? "pass" : xyToCoord(pyInt(m.x), pyInt(m.y), this.size(gid));
-        fail(await this.cmd(this.mine.size > 1 ? `${text} ${gid}` : text, 12000, gid));
+        this.gameFail(gid, await this.cmd(this.mine.size > 1 ? `${text} ${gid}` : text, 12000, gid));
         return null;
       }
       case "resign": case "accept_score": {
         const gid = pyInt(m.game_id);
+        this.stillIn(gid);
         const word = op === "resign" ? "resign" : "done";
-        fail(await this.cmd(this.mine.size > 1 ? `${word} ${gid}` : word, 12000, gid));
+        this.gameFail(gid, await this.cmd(this.mine.size > 1 ? `${word} ${gid}` : word, 12000, gid));
         return null;
+      }
+      case "resume": {
+        // an adjourned game: 'load' it (both players must be online). From Home the opponent comes as "timestamp".
+        const gid = m.game_id !== undefined && m.game_id !== null && /^\d+$/.test(String(m.game_id)) ? pyInt(m.game_id) : null;
+        const g = gid !== null ? this.games.get(gid) : undefined;
+        const me = this.user?.username;
+        const opp = String(m.timestamp ?? (g ? (g.black === me ? g.white : g.black) : "") ?? "");
+        if (!/^[A-Za-z0-9_]{1,20}$/.test(opp)) throw new Error("Couldn't tell whose game to continue");
+        const pair = this.stored.get(opp) ?? (g?.white && g.black ? [g.white, g.black] as [string, string] : null);
+        let out = await this.cmd(`load ${opp}`);
+        if (this.errOf(out) !== null && pair) out = await this.cmd(`load ${pair[0]}-${pair[1]}`);
+        const err = this.errOf(out);
+        if (err !== null) throw new Error(/not (logged|on)|isn't on|not online/i.test(err) ? `${opp} isn't on IGS right now — the game goes on when you're both online` : err.trim());
+        // the game comes back under a new number with its first lines
+        for (let i = 0; i < 20; i++) {
+          const now = [...this.mine].find((id) => { const x = this.games.get(id); return x && x.phase !== "finished" && !x.adjourned && (x.black === opp || x.white === opp); });
+          if (now !== undefined) return { game_id: now };
+          await sleep(250);
+        }
+        return {};
       }
       case "reject_score":
         throw new Error("On IGS, tap stones to toggle them dead or alive, then Accept");
@@ -817,10 +1178,11 @@ export class IGS implements Adapter {
         if (!text) throw new Error("Nothing to send");
         if (!g || !this.mine.has(gid)) throw new Error("On IGS you can only talk to your opponent in your own game");
         if (g.phase === "finished") throw new Error("The game is over, so IGS won't pass on the message");
+        const safe = this.asciiOnly(text);
         // 'say' has no game number: it goes to the opponent of the game we're playing
-        fail(await this.cmd(`say ${text}`, 12000, gid));
-        await this.addChat(gid, this.user?.username ?? "me", text);   // IGS doesn't echo our own line
-        return null;
+        fail(await this.cmd(`say ${safe}`, 12000, gid));
+        await this.addChat(gid, this.user?.username ?? "me", safe);   // IGS doesn't echo our own line
+        return safe === text ? null : { sent: safe };
       }
       case "add_time": {
         const gid = pyInt(m.game_id), g = this.games.get(gid);
@@ -838,8 +1200,11 @@ export class IGS implements Adapter {
         const [, size, mins, byo] = this.params.get(gid) ?? ["B", this.size(gid), 10, 10];
         const color = g.black === me ? "W" : "B";                  // ask for the other colour (IGS may still decide by rank)
         this.offered.set(opp, [color, size, mins, byo]);
-        fail(await this.cmd(`match ${opp} ${color} ${size} ${mins} ${byo}`));
-        return { sent: true };
+        this.matchFail(opp, await this.cmd(`match ${opp} ${color} ${size} ${mins} ${byo}`));
+        const e = this.info.get(gid);
+        // when the ranks differ IGS gives the weaker player Black whatever was asked
+        return e && e.brank !== e.wrank && igsRankVal(e.brank) !== igsRankVal(e.wrank)
+          ? { sent: true, note: "IGS keeps the weaker player on Black when the ranks differ, so the colours may stay the same" } : { sent: true };
       }
       case "games":
         this.refreshOverview();
@@ -859,12 +1224,12 @@ export class IGS implements Adapter {
           const mins = ({ blitz: 1, live_fast: 5, live: 10, correspondence: 30 } as Json)[m.time ?? "live"] ?? 10;
           const color = ({ black: "B", white: "W" } as Json)[m.color] ?? "B";
           this.offered.set(opp, [color, size, mins, 10]);
-          fail(await this.cmd(`match ${opp} ${color} ${size} ${mins} 10`));
+          this.matchFail(opp, await this.cmd(`match ${opp} ${color} ${size} ${mins} 10`));
           return { sent: true };
         }
         const r = this.requests.get(sid);
         if (!r) throw new Error("that request has gone");
-        fail(await this.cmd(r.cmd));
+        this.matchFail(sid, await this.cmd(r.cmd));
         return {};
       }
       case "cancel_seek": {
@@ -901,8 +1266,9 @@ export class IGS implements Adapter {
         const name = String(m.name ?? "").trim(), text = String(m.text ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
         if (!/^[A-Za-z0-9_.-]{1,20}$/.test(name)) throw new Error("That isn't a valid IGS player name");
         if (!text) throw new Error("Nothing to send");
-        fail(await this.cmd(`tell ${name} ${text}`));
-        return null;
+        const safe = this.asciiOnly(text);
+        fail(await this.cmd(`tell ${name} ${safe}`));
+        return safe === text ? null : { sent: safe };
       }
       case "create_seek":
         // IGS has no open-game board: 'looking' puts a ! by your name so others know to challenge you

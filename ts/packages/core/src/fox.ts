@@ -267,6 +267,9 @@ export class Fox implements Adapter {
         this.hub.platform.log.info(`Fox connected as ${(this.user || {}).username || this.guest} (uid ${this.uid})`);
         await this.hub.broadcast(this.hub.status());
         for (const gid of [...this.watching]) if (!this.mine.has(gid)) void this.enter(gid).catch(() => {});
+        // our games from before the drop: this is a new session, so enter their rooms again and read the record
+        // (moves played while we were away, or whose push went to the old session, would be missing otherwise)
+        for (const gid of [...this.mine.keys()]) void this.rejoin(gid).catch(() => {});
         if (this.user) {
           // the online-state server: without this sign-in Fox treats the account as offline and invitations never arrive
           void this.send(1, SVR_ONLINE, fBytes(1, fBytes(1, ""))).catch(() => {});
@@ -386,6 +389,12 @@ export class Fox implements Adapter {
           this.syn.delete(gid);
           this.hub.gamelog.writeActions({ server: this.name, op: "fox_rematch_start", game_id: gid });
           await this.startMyGame(gid, pn(d, 11), pn(d, 12), { users, size: pn(pd(d.get(1)), 1, 19) });
+          // this message is the game-start record itself: komi, handicap, clocks and colours come from it (with the
+          // players given, startMyGame doesn't read the record, so komi stayed unknown on one side)
+          if (this.games.has(gid)) {
+            await this.applyOp(gid, new Map<number, PbVal>([[2, 107], [3, payload]]));
+            await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+          }
           await this.hub.broadcast({ ev: "notice", server: this.name, text: "The rematch has started — it's on Home" });
         }
       }
@@ -415,7 +424,12 @@ export class Fox implements Adapter {
       const gid = this.mineBySvr(svr);
       const d = pd(payload);
       if (gid) this.hub.gamelog.raw(this.name, gid, "in", { msg: 200, svr, fields: readable(payload) });
-      if (gid && d.has(3)) this.syn.set(gid, pn(pd(d.get(3)), 1, this.syn.get(gid) ?? 0));
+      if (gid && d.has(3)) {
+        const step = pn(pd(d.get(3)), 1, this.syn.get(gid) ?? 0);
+        // the game is further on than what we've seen: a move didn't reach us. Read the record again.
+        if (step > (this.syn.get(gid) ?? 0) && this.games.get(gid)?.phase === "play") void this.resync(gid, 30000).catch(() => {});
+        this.syn.set(gid, step);
+      }
       return;
     }
     if (msgId !== null && ([100132, 100135, 100140, 100141].includes(msgId) || (msgId > 100000 && msgId !== 100010 && svr === SVR_GAME_MGR)))
@@ -624,6 +638,28 @@ export class Fox implements Adapter {
     if (o.ai === undefined) void this.joinChat(gid);
   }
 
+  /** Back after a dropped connection: enter the game's room again (new session), its chat too, and read the record. */
+  async rejoin(gid: string) {
+    const s = this.mine.get(gid);
+    if (!s) return;
+    this.hub.gamelog.raw(this.name, gid, "out", { msg: "rejoin after reconnect" });
+    this.chatSvr.delete(gid);
+    try { await this.send(200, s[0], cat(fInt(1, BigInt(Date.now()) * 1000n), fInt(2, 1), fBytes(3, idKey(gid))), s[1]); } catch { /* the next try will */ }
+    if (this.games.get(gid)?.ai) return;
+    await this.resync(gid, 0);
+    void this.joinChat(gid);
+  }
+
+  private resynced = new Map<string, number>();
+  /** Read a game's whole record again and show it if it differs from ours (at most once per minGapMs). */
+  async resync(gid: string, minGapMs: number) {
+    const t = Date.now();
+    if (t - (this.resynced.get(gid) ?? 0) < minGapMs) return;
+    this.resynced.set(gid, t);
+    this.bsvr.delete(gid);            // its broadcast server may be another one now
+    await this.fetchSetup(gid, true);
+  }
+
   // ---------- requests inside a game: undo, draw ----------
   ex(gid: string) {
     let x = this.extra.get(gid);
@@ -667,7 +703,7 @@ export class Fox implements Adapter {
       if (opt(d, 1) !== this.uid) await undo({ ...this.who(gid, pn(d, 1)), state: "asked", timeout: opt(d, 2) });
     } else if (msgId === 212) {                // the undo request was answered (213 does the takeback)
       const mine = x.undo && x.undo.role === this.games.get(gid).uids.get(this.uid);
-      await undo(null);
+      await undo(null, mine ? (pn(d, 1) ? { accepted: true } : { declined: true }) : {});
       if (mine && !pn(d, 1)) await this.hub.broadcast({ ev: "notice", server: this.name, text: "Your opponent declined the undo" });
     } else if (msgId === 313) {                // the answer to our draw offer
       if (pn(d, 1) !== 0) {
@@ -853,7 +889,7 @@ export class Fox implements Adapter {
     return { session_id: String(d.get(2) ?? "") };
   }
 
-  async fetchSetup(gid: string) {
+  async fetchSetup(gid: string, quiet = false) {
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
         const [st, sid] = await this.lookupBsvr(gid);
@@ -868,6 +904,7 @@ export class Fox implements Adapter {
           // the whole record so far: a game picked up again after a restart already has moves (the record is complete,
           // so it replaces whatever arrived live meanwhile)
           const g = this.games.get(gid);
+          const before = JSON.stringify([g.moves, g.initial, g.phase]);
           g.moves = []; g.initial = { black: [], white: [] };
           for (const o of ops.sort((x, y) => pn(x, 4) - pn(y, 4))) {
             const t = opt(o, 2);
@@ -877,6 +914,9 @@ export class Fox implements Adapter {
             const synAt = t === 203 ? 5 : t === 206 ? 2 : t === 213 ? 4 : 0;
             if (synAt && od.has(synAt)) this.syn.set(gid, pn(pd(od.get(synAt)), 1, this.syn.get(gid) ?? 0));
           }
+          // a check that finds nothing new leaves the page alone (redrawing would drop a point being chosen)
+          if (quiet && JSON.stringify([g.moves, g.initial, g.phase]) === before) return;
+          if (quiet) this.hub.gamelog.raw(this.name, gid, "in", { msg: "resync: the record had moves we were missing" });
           await this.pushOverview();
           await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
           return;
@@ -980,7 +1020,11 @@ export class Fox implements Adapter {
     if (op === "watchlist") return this.watchlist(m);
     if (op === "open") {
       this.watching.add(gid);
-      if (this.mine.has(gid) && this.games.has(gid)) return this.norm(gid);
+      if (this.mine.has(gid) && this.games.has(gid)) {
+        // opening it again also checks it against Fox's record (a move that never reached us shows up)
+        if (!this.games.get(gid).ai && this.games.get(gid).phase === "play") void this.resync(gid, 5000).catch(() => {});
+        return this.norm(gid);
+      }
       return this.enter(gid);
     }
     if (op === "move" || op === "pass" || op === "resign") {

@@ -424,7 +424,7 @@ export class HumanGame {
   /** The opponent answered our undo request. On a yes their client sends the WIT; if it doesn't come, apply it ourselves. */
   async onUndoAnswer(yes: boolean) {
     if (!this.undo || this.undo.role !== this.me) return;
-    if (!yes) { this.undo = null; await this.s.ev(this, "undo", { undo: null }); await this.s.notice(`${this.opp.nick} declined the undo`); return; }
+    if (!yes) { this.undo = null; await this.s.ev(this, "undo", { undo: null, declined: true }); await this.s.notice(`${this.opp.nick} declined the undo`); return; }
     this.later(2500, async () => {
       if (this.undo?.role === this.me && !this.undoApplied) { await this.sendWit(this.me).catch(() => {}); await this.applyWit(this.me); }
     });
@@ -432,7 +432,7 @@ export class HumanGame {
 
   async applyWit(col: string) {
     if (this.phase !== "play") return;
-    if (col === this.me && this.undo?.role === this.me) { this.undoApplied = true; this.undo = null; await this.s.ev(this, "undo", { undo: null }); }
+    if (col === this.me && this.undo?.role === this.me) { this.undoApplied = true; this.undo = null; await this.s.ev(this, "undo", { undo: null, accepted: true }); }
     this.takeBack(col);
     await this.s.push(this);
   }
@@ -639,13 +639,36 @@ export class HumanGame {
   async onDone(response: number, zipcnt: number) {
     let [winner, how] = RESULTS[response] ?? [null, ""];
     if (response === 0 || response === 1) how = zipcnt ? `${fmtG(zipcnt / 10)} points` : "points";
-    // Tygem's count is the result; drop ConnorGo's own breakdown if it came out differently
-    if ((response === 0 || response === 1) && this.score && Math.abs(Math.abs(this.score.black - this.score.white) - zipcnt / 10) > 0.01) this.score = null;
+    // Tygem's count is the result; drop ConnorGo's own breakdown if it came out differently, and say so: the marks
+    // that counted were the other player's (Tygem doesn't pass dead-stone marks between the players)
+    if ((response === 0 || response === 1) && this.score) {
+      const mineDiff = this.score.black - this.score.white, theirs = (response === 0 ? 1 : -1) * zipcnt / 10;
+      if (Math.abs(mineDiff - theirs) > 0.01) {
+        this.score = null;
+        const tygemSays = `${theirs > 0 ? "B" : "W"}+${fmtG(Math.abs(theirs))}`;
+        const marksSay = mineDiff ? `${mineDiff > 0 ? "B" : "W"}+${fmtG(Math.abs(mineDiff))}` : "0";
+        if (this.phase === "stone removal" || this.phase === "ending")
+          await this.s.notice(`Tygem's count (${tygemSays}) isn't what your marks gave (${marksSay}) — the marks made by ${this.opp.nick} were counted`);
+      }
+    }
     this.phase = "finished"; this.winner = winner; this.outcome = how || (winner ? "" : "draw");
     this.undo = this.draw = this.count = null;
     for (const c of Object.values(this.clocks)) c.start = null;
     this.stopWatch();
     await this.s.push(this);
+  }
+
+  /** The opponent left the game room during the game (their app closed or lost its connection). */
+  oppGone = false;
+  async onOppLeft(left: boolean) {
+    if (left === this.oppGone || !["play", "stone removal"].includes(this.phase)) return;
+    this.oppGone = left;
+    if (left) {
+      // Tygem rooms can't be rejoined from ConnorGo; their client can come back. Their clock keeps running here:
+      // when it runs out ConnorGo reports the time loss, as the Tygem app does.
+      await this.s.notice(`${this.opp.nick} left the game (connection lost). If they don't come back, they lose on time — or resign it yourself`);
+      await this.addChat({ user: "", text: `${this.opp.nick} left the game room`, mine: false, t: Date.now() });
+    } else await this.addChat({ user: "", text: `${this.opp.nick} is back`, mine: false, t: Date.now() });
   }
 
   /** The opponent resigned: the winner reports the result. */
@@ -694,6 +717,10 @@ export class PlaySession {
   creatingT = 0;
   checkBothDelayMs = 1500;
   offerWaitMs = 20000;
+  /** how long both accepting may go without the game starting before we say it didn't */
+  startWaitMs = 25000;
+  /** room -> when its last game started */
+  startedAt = new Map<number, number>();
   private findLock = new Mutex();
   private idleTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -912,6 +939,9 @@ export class PlaySession {
           await this.o.hub.broadcast(this.o.seeksMsg());
         } else ev.resolve(true);
       }
+      // a game going on in this room: the opponent leaving (or coming back) is all the other side hears when their app dies
+      const g = this.games.get(room);
+      if (cmd === 103 && g && d.length > 12 && includes(d, rstripNul(g.opp.raw))) await g.onOppLeft(d[12] === 1);
     } else if (cmd === P.MATCH_REQ) await this.onMatchReq(d);
     else if (cmd === P.MATCH_RSP) await this.onMatchRsp(d);
     else if (cmd === P.MATCH_IND) await this.onMatchInd(d);
@@ -1211,7 +1241,28 @@ export class PlaySession {
     await this.send(P.MATCH_RSP, body);
     if (even) await this.notice(`Asked ${nick} for an even game (no handicap stones, komi 6.5) — waiting for them to agree`);
     if (!accept) { this.fixed = null; await this.send(P.UNJOIN_REQ, be([m.room, 2], [0, 1], [0, 1])); }
+    else if (!even) this.watchStart(m.room, nick, off.text);
     await this.o.hub.broadcast(this.o.seeksMsg());
+  }
+
+  /** Both players said yes: the game should start (MATCH_IND) within seconds. If it doesn't, Tygem turned the
+   *  settings down without a word (seen with 19×19, 1 min + 3×20s): say so and close the room, not wait forever. */
+  watchStart(room: number, nick: string, terms: string) {
+    const t0 = now();
+    const timer = setTimeout(() => {
+      void (async () => {
+        if ((this.startedAt.get(room) ?? 0) >= t0) return;
+        this.log(`Tygem room ${room}: no game ${this.startWaitMs / 1000}s after both accepted (${terms})`);
+        this.pendingSettings.delete(room);
+        this.outgoing.delete(nick);
+        this.agreedColour.delete(room);
+        if (this.fixed === nick) this.fixed = null;
+        await this.notice(`Tygem didn't start the game with ${nick} (${terms}). It may not allow that clock on this board size — try another time setting`);
+        try { await this.send(P.UNJOIN_REQ, be([room, 2], [0, 1], [0, 1])); } catch { /* gone already */ }
+        await this.o.hub.broadcast(this.o.seeksMsg());
+      })().catch((e) => this.log(`Tygem room ${room}: start check: ${errText(e)}`));
+    }, this.startWaitMs);
+    (timer as { unref?: () => void }).unref?.();
   }
 
   async onMatchRsp(d: Uint8Array) {
@@ -1251,6 +1302,7 @@ export class PlaySession {
     const dolsel = 1 - (st._dolsel ?? 1);
     const kind = st.ranked ? 0 : 1;
     const rcv: Person = out.person, snd = this.me!;
+    this.watchStart(room, rcv.nick, `${size}×${size}, ${Math.floor(main / 60)} min + ${cnt}×${per}s`);
     await this.send(P.MATCH_IND, cat(be([room, 2], [0, 1], [1, 1]), rcv.raw, Uint8Array.from([rcv.geuk]), snd.raw, Uint8Array.from([snd.geuk]),
       be([main, 2], [per, 1], [cnt, 1], [0, 1], [0, 1], [dolsel, 1], [0, 1], [1, 1], [kind, 1], [0, 1], [0, 1]),
       be([0, 4], [0, 4]), Uint8Array.from([0, 0, 0, 0]),
@@ -1289,6 +1341,7 @@ export class PlaySession {
     this.fixed = null;
     const g = new HumanGame(this, room, m, myColor, opp, this.hostRooms.has(room));
     this.games.set(room, g);
+    this.startedAt.set(room, now());
     this.leftRooms.delete(room);
     await this.o.hub.broadcast(this.o.seeksMsg());
     await this.push(g);
