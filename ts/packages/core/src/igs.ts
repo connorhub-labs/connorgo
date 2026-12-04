@@ -18,6 +18,8 @@ const GAMEHDR = /^15 Game (\d+) I: (\S+) \((-?\d+) (-?\d+) (-?\d+)\) vs (\S+) \(
 const MOVELINE = /^15\s+(\d+)\((B|W)\): (.+)$/;
 const MATCHDESC = /Match\[(\d+)x\d+\] in (\d+) minutes requested with (\S+) as (White|Black)/;
 const RESULT = /^9 \{Game (\d+): (\S+) vs (\S+) : (.+)\}/;
+/** IGS's information lines (code 5, like its errors) around a match request that aren't failures */
+export const IGS_MATCH_INFO = /^(setting you open for matches|requesting match|match \[\d+x\d+\] in \d+ minutes requested)/i;
 
 /** "... Use <match bob B 19 10 10> or <decline bob> to respond." -> [command, name]; also the "nmatch" form that
  *  PandaEgg / GoPanda / glGo send (handicap and nigiri). A linear scan, no regex. */
@@ -510,7 +512,9 @@ export class IGS implements Adapter {
   /** IGS's answer to a match request. An adjourned game with that player blocks a new one (IGS may say so in a
    *  plain info line, not as an error): say so instead of leaving the challenge to vanish. */
   private matchFail(opp: string, out: string[]) {
-    const e = this.errOf(out);
+    // IGS also uses its error code (5) for plain information around a match request ("Setting you open for
+    // matches." when it opens you to send it, "Requesting match …"): those aren't failures; the invitation went out
+    const e = out.filter((l) => l.startsWith("5 ")).map((l) => l.slice(2)).find((t) => !IGS_MATCH_INFO.test(t.trim())) ?? null;
     const adj = out.find((l) => /adjourn|stored game/i.test(l));
     if (adj) {
       void this.loadStored().catch(() => {});
@@ -581,6 +585,7 @@ export class IGS implements Adapter {
         this.loadedAgain(gid);
         void this.fetchInfo(gid).catch(() => {});
       }
+      await this.flushEarlyChat(gid);
       return;
     }
     m = MOVELINE.exec(line);
@@ -680,7 +685,14 @@ export class IGS implements Adapter {
     if (say) {
       const gid = this.sayGame ?? this.gameOf(say[1]);
       this.sayGame = null;
-      if (gid !== null && this.games.has(gid) && !this.autoHi(gid, say[1], say[2])) await this.addChat(gid, say[1], igsText(say[2]));
+      if (this.autoHi(say[1], say[2])) return;
+      if (gid !== null && this.games.has(gid)) await this.addChat(gid, say[1], igsText(say[2]));
+      else {
+        // a line at the very start of a game (the Pandanet app says "Hi!" as soon as the game starts), before its
+        // game is set up here: kept, and put in the game's chat when the game's header comes
+        this.earlyChat.push({ gid, who: say[1], text: igsText(say[2]), at: Date.now() });
+        if (this.earlyChat.length > 20) this.earlyChat.shift();
+      }
       return;
     }
     // a private message ("tell"): 24 *name*: text
@@ -759,7 +771,13 @@ export class IGS implements Adapter {
     m = /^9 Increase (\S+)'s time by (\d+) minute/.exec(line);
     if (m) {
       const gid = this.gameOf(m[1]);
-      if (gid !== null) await this.addChat(gid, "", `${m[2]} min added to ${m[1]}'s clock`);
+      if (gid !== null) {
+        // the clock shows it now, not only after the next move's header
+        const g = this.games.get(gid)!, add = parseInt(m[2], 10) * 60;
+        const t = m[1] === g.white ? g.wtime : m[1] === g.black ? g.btime : undefined;
+        if (t) { t[0] += add; await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.clock(gid) }); }
+        await this.addChat(gid, "", `${m[2]} min added to ${m[1]}'s clock`);
+      }
       return;
     }
     if (line.startsWith("63 ")) {
@@ -868,13 +886,28 @@ export class IGS implements Adapter {
     return live.length === 1 ? live[0] : null;
   }
 
-  /** IGS says "Hi!" for each player on their first move: not something they typed. */
-  private autoHi(gid: number, who: string, text: string): boolean {
-    if (text.trim() !== "Hi!") return false;
-    const g = this.games.get(gid)!;
-    const col = who === g.black ? "B" : who === g.white ? "W" : null;
-    if (!col) return false;
-    return [...g.moves.values()].filter(([c, rest]) => c === col && !/^handicap/i.test(rest)).length <= 1;
+  /** A "Hi!" in our own name: ConnorGo never sends one (the Pandanet app greets with "say Hi!" when a game starts,
+   *  which is the opponent's line and shows like any other). */
+  private autoHi(who: string, text: string): boolean {
+    return text.trim() === "Hi!" && !!this.user && who === this.user.username;
+  }
+
+  /** "say" lines that came before their game was set up here (kept for a minute) */
+  private earlyChat: { gid: number | null; who: string; text: string; at: number }[] = [];
+
+  /** The game's header is here: its early lines go into its chat. */
+  private async flushEarlyChat(gid: number) {
+    const g = this.games.get(gid);
+    if (!g || !this.earlyChat.length) return;
+    const now = Date.now();
+    const mine = (e: { gid: number | null; who: string }) => e.gid === gid || (e.gid === null && (e.who === g.black || e.who === g.white));
+    const keep: typeof this.earlyChat = [];
+    for (const e of this.earlyChat) {
+      if (now - e.at > 60000) continue;
+      if (mine(e)) await this.addChat(gid, e.who, e.text);
+      else keep.push(e);
+    }
+    this.earlyChat = keep;
   }
 
   /** IGS put one of our games away: show it as adjourned, with Resume ('load'). */

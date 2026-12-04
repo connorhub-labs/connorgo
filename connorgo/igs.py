@@ -19,6 +19,13 @@ MATCHREQ = re.compile(r"Use <(n?match [^>]+)> or <decline (\S+)> to respond")   
 WATCHED_UNDO = re.compile(r"^28 Undo in game (\d+):(.*)$")
 MATCHDESC = re.compile(r"Match\[(\d+)x\d+\] in (\d+) minutes requested with (\S+) as (White|Black)")
 RESULT = re.compile(r"^9 \{Game (\d+): (\S+) vs (\S+) : (.+)\}")
+# IGS's information lines (code 5, like its errors) around a match request that aren't failures
+MATCH_INFO = re.compile(r"^(setting you open for matches|requesting match|match \[\d+x\d+\] in \d+ minutes requested)", re.I)
+
+
+def match_errors(out):
+    """IGS's errors in the answer to a match request, without its information lines ("Setting you open for matches.")."""
+    return [l[2:] for l in out if l.startswith("5 ") and not MATCH_INFO.match(l[2:].strip())]
 
 
 def coord_to_xy(c, size):
@@ -658,7 +665,7 @@ class IGS:
                 mins = {"blitz": 1, "live_fast": 5, "live": 10, "correspondence": 30}.get(m.get("time", "live"), 10)
                 color = {"black": "B", "white": "W"}.get(m.get("color"), "B")
                 out = await self.cmd(f"match {opp} {color} {size} {mins} 10")
-                err = [l[2:] for l in out if l.startswith("5 ")]
+                err = match_errors(out)
                 if err:
                     raise RuntimeError(err[0].strip())
                 return {"sent": True}
@@ -666,7 +673,7 @@ class IGS:
             if not r:
                 raise RuntimeError("that request has gone")
             out = await self.cmd(r["cmd"])
-            err = [l[2:] for l in out if l.startswith("5 ")]
+            err = match_errors(out)
             if err:
                 raise RuntimeError(err[0].strip())
             return {}

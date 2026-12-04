@@ -3315,6 +3315,8 @@ function pmUnread(){ return pms().filter(m=>!m.mine&&!m.read).length; }
 function pmBadge(){ const b=document.querySelector('nav button[data-t="players"]'); if(!b) return; const n=pmUnread(); let d=b.querySelector(".udot");
   if(n&&!d){ d=document.createElement("span"); d.className="udot"; b.appendChild(d); } if(d){ if(n) d.setAttribute("aria-label",n+" unread messages"); else d.remove(); } }
 function pmAdd(m){ const all=pms(); all.push(m); savePms(all); pmBadge(); }
+/** Change (fn) or remove (fn null) the stored message sent here with this local id. */
+function pmSet(lid,fn){ const all=pms(), i=all.findIndex(x=>x.lid===lid); if(i<0) return; if(fn) fn(all[i]); else all.splice(i,1); savePms(all); }
 /* OGS sends recent messages again on every reconnect: one already here (same id, or same sender, text and time) isn't news */
 function pmKnown(m){
   const id=typeof m.id==="string"&&m.id?m.id:null, text=String(m.text||"").slice(0,1000), w=String(m.from||"").toLowerCase();
@@ -3565,7 +3567,7 @@ function pmDialog(k,name){
   const thread=all.filter(m=>m.server===k&&m.with.toLowerCase()===name.toLowerCase()).map((m,i)=>[m,i]).sort((a,b)=>((a[0].at||0)-(b[0].at||0))||a[1]-b[1]).map(x=>x[0]).slice(-80);
   const draft=$("#pmtext")?.value||"";
   const el=sheet("pmdlg","Messages",`<div class="row" style="gap:8px"><b class="grow">${esc(name)} <span class="sub">on ${esc(LABEL[k]||k)}</span></b><button class="b" id="pmx">Close</button></div>
-    <div id="pmthread" style="max-height:50vh;overflow:auto;margin:8px 0;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:10px">${thread.map(m=>`<div style="margin:4px 0;text-align:${m.mine?"right":"left"}"><div style="display:inline-block;max-width:85%;padding:6px 10px;border-radius:12px;background:${m.mine?"var(--accent)":"#2a3039"};color:${m.mine?"#0c1a17":"inherit"};white-space:pre-wrap;word-break:break-word;text-align:left">${esc(m.text)}</div><div class="sub" style="font-size:11px">${new Date(m.at).toLocaleString(uiLoc(), {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</div></div>`).join("")||`<div class="sub">No messages yet. ${k==="igs"?"IGS delivers messages only while they're online.":k==="kgs"?"KGS delivers messages only while they're online.":"OGS keeps messages for them if they're away."}</div>`}</div>
+    <div id="pmthread" style="max-height:50vh;overflow:auto;margin:8px 0;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:10px">${thread.map(m=>`<div style="margin:4px 0;text-align:${m.mine?"right":"left"}"><div style="display:inline-block;max-width:85%;padding:6px 10px;border-radius:12px;background:${m.mine?"var(--accent)":"#2a3039"};color:${m.mine?"#0c1a17":"inherit"};white-space:pre-wrap;word-break:break-word;text-align:left">${esc(m.text)}</div><div class="sub" style="font-size:11px">${new Date(m.at).toLocaleString(uiLoc(), {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}${m.pending?" · "+esc(tr("Sending…")):""}</div></div>`).join("")||`<div class="sub">No messages yet. ${k==="igs"?"IGS delivers messages only while they're online.":k==="kgs"?"KGS delivers messages only while they're online.":"OGS keeps messages for them if they're away."}</div>`}</div>
     <div class="row" style="gap:6px"><input id="pmtext" maxlength="${k==="igs"?240:500}" placeholder="Message" style="flex:1" autocomplete="off"><button class="b pri" id="pmsend">Send</button></div>`);
   el.dataset.k=key;
   const t=el.querySelector("#pmthread"); t.scrollTop=t.scrollHeight;
@@ -3573,9 +3575,14 @@ function pmDialog(k,name){
   el.querySelector("#pmx").onclick=()=>{ el.remove(); if(S.tab==="players") renderPlayersTab(); };
   const send=()=>{ const text=(inp.value||"").trim(); if(!text) return; inp.disabled=true;
     toast("Sending…","wait",0);
+    // in the thread at once (marked "sending…"); the server's answer can take a while (IGS's 'tell')
+    const lid="l"+Date.now()+Math.random().toString(36).slice(2,6);
+    pmAdd({server:k,with:name,text,at:Date.now(),mine:true,read:true,pending:true,lid}); inp.value=""; pmDialog(k,name);
     // a server that can't carry every character (IGS: plain ASCII) says what it sent instead
-    call("pm",{server:k,name,text}).then(r=>{ const sent=r&&typeof r.sent==="string"?r.sent:text; if(sent!==text) toast(trT("{0} only carries plain English letters — sent: {1}",LABEL[k]||k,sent),"wait",7000); else if(r&&r.mailbox) toast(trT("{0} isn't on {1} right now — left in their mailbox ✓",name,LABEL[k]||k),"ok",5000); else toast("Sent ✓","ok",1500); pmAdd({server:k,with:name,text:sent,at:Date.now(),mine:true,read:true}); inp.value=""; pmDialog(k,name); })
-      .catch(e=>{ inp.disabled=false; toast("Couldn't send: "+(e.message||e),"bad",6000); }); };
+    call("pm",{server:k,name,text}).then(r=>{ const sent=r&&typeof r.sent==="string"?r.sent:text; if(sent!==text) toast(trT("{0} only carries plain English letters — sent: {1}",LABEL[k]||k,sent),"wait",7000); else if(r&&r.mailbox) toast(trT("{0} isn't on {1} right now — left in their mailbox ✓",name,LABEL[k]||k),"ok",5000); else toast("Sent ✓","ok",1500);
+        pmSet(lid,x=>{ x.text=sent; delete x.pending; delete x.lid; }); if($("#pmdlg")&&$("#pmdlg").dataset.k===key) pmDialog(k,name); })
+      .catch(e=>{ pmSet(lid,null); toast("Couldn't send: "+(e.message||e),"bad",6000);
+        if($("#pmdlg")&&$("#pmdlg").dataset.k===key){ pmDialog(k,name); const i=$("#pmtext"); if(i&&!i.value) i.value=text; } }); };
   el.querySelector("#pmsend").onclick=send; inp.onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); send(); } };
   setTimeout(()=>inp.focus(),50);
   pmHistory(k,name);

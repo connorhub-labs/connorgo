@@ -159,15 +159,44 @@ test("IGS: text goes out as plain ASCII (and says what was sent); UTF-8 from oth
   assert.deepEqual(await t.g.act("pm", { name: "xeno", text: "Grüße" }), { sent: "Gru?e" });
 });
 
-test("IGS: the automatic 'Hi!' on a player's first move isn't shown as chat; a later one is", async () => {
+test("IGS: the opponent's 'Hi!' (the Pandanet app's greeting, its own 'say') shows; one in our own name doesn't", async () => {
   const t = igs({ "games 70": [GL(70, "xeno", "chris")] });
   for (const l of ["15 Game 70 I: xeno (0 600 -1) vs chris (0 600 -1)", "15   0(B): C3", "15   1(W): G7"]) await t.g.onLine(l);
   await ticks();
   await t.g.onLine("51 Say in game 70"); await t.g.onLine("19 *xeno*: Hi!");
-  assert.equal(t.g.norm(70).chat.length, 0);
-  await t.g.onLine("15   2(B): D4"); await t.g.onLine("15   3(W): E5");
-  await t.g.onLine("51 Say in game 70"); await t.g.onLine("19 *xeno*: Hi!");
+  assert.deepEqual(t.g.norm(70).chat.map((c: any) => [c.user, c.text]), [["xeno", "Hi!"]]);
+  await t.g.onLine("51 Say in game 70"); await t.g.onLine("19 *chris*: Hi!");
   assert.equal(t.g.norm(70).chat.length, 1);
+});
+
+test("IGS: chat at the very start of a game, before its header, isn't lost (the Pandanet app's 'say Hi!')", async () => {
+  const t = igs({ "games 71": [GL(71, "xeno", "chris")] });
+  // as captured: the game starts, the app says Hi! before its first move, so before ConnorGo has the game
+  await t.g.onLine("9 Match [71] with xeno in 10 accepted.");
+  await t.g.onLine("51 Say in game 71"); await t.g.onLine("19 *xeno*: Hi!");
+  await t.g.onLine("19 *xeno*: good luck");        // (no "51" line: matched by name once the game is known)
+  for (const l of ["15 Game 71 I: chris (0 600 -1) vs xeno (0 600 -1)", "15   0(B): C3"]) await t.g.onLine(l);
+  await ticks();
+  assert.deepEqual(t.g.norm(71).chat.map((c: any) => [c.user, c.text]), [["xeno", "Hi!"], ["xeno", "good luck"]]);
+  assert.ok(t.page.got.some((e: any) => e.ev === "chat" && e.game_id === 71 && e.line.text === "Hi!"));
+});
+
+test("IGS: 'Setting you open for matches.' around a match request isn't a failure; a real refusal is", async () => {
+  const t = igs({
+    "match xeno B 9 10 10": ["5 Setting you open for matches.", "9 Requesting match in 10 min with xeno as Black."],
+    "match bob B 9 10 10": ["5 bob is currently not accepting matches."],
+  });
+  assert.deepEqual(await t.g.act("accept_seek", { challenge_id: "player:xeno", size: 9, time: "live", color: "black" }), { sent: true });
+  await assert.rejects(t.g.act("accept_seek", { challenge_id: "player:bob", size: 9, time: "live", color: "black" }), /not accepting matches/);
+});
+
+test("IGS: Give 1 min shows on the opponent's clock as soon as IGS says so", async () => {
+  const t = await igsGame();
+  const before = t.g.norm(12).clock.white.main;
+  t.page.got.length = 0;
+  await t.g.onLine("9 Increase xeno's time by 1 minute");
+  assert.equal(t.g.norm(12).clock.white.main, before + 60);
+  assert.ok(t.page.got.some((e: any) => e.ev === "clock" && e.game_id === 12));
 });
 
 test("IGS: the opponent losing the connection is said; an undo that went through says 'accepted'", async () => {
