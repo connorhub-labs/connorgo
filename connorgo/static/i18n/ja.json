@@ -95,6 +95,7 @@
 "{0} game number": "{0}の対局番号",
 "{0} game number or link": "{0}の対局番号またはリンク",
 "{0} games": "{0}局",
+"{0} games between you": "あなたとの対局 {0}局",
 "{0} games on {1}": "{1}の対局 {0}局",
 "{0} has no AI review of its own: pick another way": "{0}には独自のAI解析機能がありません。別の方法を選んでください",
 "{0} hidden": "{0}件非表示",

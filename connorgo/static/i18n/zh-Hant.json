@@ -95,6 +95,7 @@
 "{0} game number": "{0} 對局編號",
 "{0} game number or link": "{0} 對局編號或連結",
 "{0} games": "{0} 局",
+"{0} games between you": "你們之間的對局 {0} 盤",
 "{0} games on {1}": "{1} 上有 {0} 盤對局",
 "{0} has no AI review of its own: pick another way": "{0} 沒有自己的 AI 覆盤：請選擇其他方式",
 "{0} hidden": "已隱藏 {0}",

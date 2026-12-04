@@ -95,6 +95,7 @@
 "{0} game number": "{0} 对局编号",
 "{0} game number or link": "{0} 对局编号或链接",
 "{0} games": "{0} 盘对局",
+"{0} games between you": "你们之间的对局 {0} 盘",
 "{0} games on {1}": "{1} 上有 {0} 盘对局",
 "{0} has no AI review of its own: pick another way": "{0} 没有自带的 AI 复盘：请换一种方式",
 "{0} hidden": "已隐藏 {0}",
