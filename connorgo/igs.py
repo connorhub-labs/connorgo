@@ -42,6 +42,15 @@ def no_ctl(s):
     return re.sub(r"[\x00-\x1f\x7f]", "", s)
 
 
+def retry_delay(attempt, live):
+    """Seconds before reconnect attempt n (0 = the first). IGS forfeits a game whose player is away for 5 minutes, so
+    while a game of ours is in play the tries stay short (2, 5, 10, 20, then every 30 s); otherwise 5 s doubling to 5 min."""
+    attempt = max(attempt, 0)
+    if live:
+        return [2, 5, 10, 20, 30][min(attempt, 4)]
+    return min(5 * 2 ** min(attempt, 10), 300)
+
+
 def match_desc(cmd):
     """What a match request asks for, from its answer: "match bob B 19 1 10" -> "19×19, 1 min, you play Black"."""
     p = cmd.split()
@@ -95,15 +104,19 @@ class IGS:
             pass
 
     # ---------- connection ----------
+    def live_game(self):
+        """A game of ours still in play: IGS forfeits it if we stay away 5 minutes."""
+        return any((self.games.get(gid) or {}).get("phase", "finished") != "finished" for gid in self.mine)
+
     async def run(self):
-        backoff = 5
+        attempt = 0
         while True:
             keep = reader = None
             try:
                 self.r, self.w = await asyncio.open_connection(HOST, PORT)
                 await self.login()
                 self.connected = True
-                backoff = 5
+                attempt = 0
                 await self.hub.broadcast(self.hub.status())
                 reader = asyncio.create_task(self.read_loop())
                 await self.cmd("toggle client true")
@@ -128,8 +141,8 @@ class IGS:
             except Exception:
                 pass
             await self.hub.broadcast(self.hub.status())
-            await asyncio.sleep(backoff)
-            backoff = min(backoff * 2, 300)
+            await asyncio.sleep(retry_delay(attempt, self.live_game()))
+            attempt += 1
 
     async def read_until(self, pats, timeout=15):
         buf = ""

@@ -67,6 +67,13 @@ export function handicapPoints(size: number, n: number): number[][] {
 
 const isDigits = (s: string) => /^\d+$/.test(s);
 
+/** Seconds before reconnect attempt n (0 = the first). IGS forfeits a game whose player is away for 5 minutes, so
+ *  while a game of ours is in play the tries stay short (2, 5, 10, 20, then every 30 s); otherwise 5 s doubling to 5 min. */
+export function retryDelay(attempt: number, live: boolean): number {
+  if (live) return [2, 5, 10, 20, 30][Math.min(Math.max(attempt, 0), 4)];
+  return Math.min(5 * 2 ** Math.min(Math.max(attempt, 0), 10), 300);
+}
+
 class LoginFailed extends Error {}
 
 interface IgsGame {
@@ -299,8 +306,13 @@ export class IGS implements Adapter {
     }
   }
 
+  /** A game of ours still in play (not over, not adjourned): IGS forfeits it if we stay away 5 minutes. */
+  liveGame(): boolean {
+    return [...this.mine, ...this.recheck].some((gid) => { const g = this.games.get(gid); return !!g && g.phase !== "finished" && !g.adjourned; });
+  }
+
   async run() {
-    let backoff = 5;
+    let attempt = 0;
     while (!this.stopped) {
       let keep: ReturnType<typeof setInterval> | null = null;
       try {
@@ -326,7 +338,7 @@ export class IGS implements Adapter {
         // only now: a request sent before client mode is on would get output we can't read
         this.connected = true;
         this.signedInAt = this.guest ? 0 : Date.now();
-        backoff = 5;
+        attempt = 0;
         await this.hub.broadcast(this.hub.status());
         for (const g of [...this.watching]) if (!this.mine.has(g)) await this.cmd(`observe ${g}`);
         // our games: still going (picked up again), adjourned (Resume), or over while we were away
@@ -361,8 +373,7 @@ export class IGS implements Adapter {
       }
       this.signedInAt = 0;
       this.kick.clear();
-      await this.kick.wait(backoff * 1000);
-      backoff = Math.min(backoff * 2, 300);
+      await this.kick.wait(retryDelay(attempt++, this.liveGame()) * 1000);
     }
   }
 

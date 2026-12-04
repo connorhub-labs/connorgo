@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { IGS, coordToXy, igsRankVal, handicapPoints, matchRequest, igsTell, igsLine } from "../src/igs";
+import { IGS, coordToXy, igsRankVal, handicapPoints, matchRequest, igsTell, igsLine, retryDelay } from "../src/igs";
 import { latin1 } from "../src/util";
 import type { SocketConn } from "../src/platform";
 import { fakePlatform, fakeClient, until } from "./fake";
@@ -39,6 +39,46 @@ test("IGS: the same telnet lines give the page exactly what the Python version g
   for (const [r, o] of fx.rank_val) assert.equal(igsRankVal(r), o, String(r));
   for (const [s, n, o] of fx.handicap) assert.deepEqual(handicapPoints(s, n), o, `${s} ${n}`);
   for (const [t, o] of fx.line) assert.equal(igsLine(t), o, JSON.stringify(t));
+  for (const [a, live, o] of fx.retry) assert.equal(retryDelay(a, live), o, `${a} ${live}`);
+});
+
+test("IGS: while a game of ours is in play, reconnecting stays well inside IGS's 5-minute forfeit window", async () => {
+  let sum = 0;
+  for (let a = 0; a < 8; a++) { const d = retryDelay(a, true); assert.ok(d <= 30); sum += d; }
+  assert.ok(sum < 300 - 30, `8 tries take ${sum}s`);
+  assert.equal(retryDelay(6, false), 300, "without a game it backs off to 5 minutes");
+  // a real drop mid-game: back within about 2 s
+  const f = igsServer();
+  f.files.set("logins/igs.cred", "chris\npw\n");
+  const hub = new Hub(f.platform);
+  const g = new IGS(hub);
+  hub.adapters.set("igs", g);
+  await g.start();
+  try {
+    await until(() => g.connected);
+    g.games.set(16, { moves: new Map(), removed: new Map(), phase: "play", white: "xeno", black: "chris" });
+    g.mine.add(16);
+    assert.equal(g.liveGame(), true);
+    f.conns[0].conn.close();
+    await until(() => g.connected && f.conns.length === 2, 3500);
+  } finally {
+    await g.stop();
+  }
+});
+
+test("IGS: after a restart, our game is found even when it's our move (nothing arrives from the opponent)", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const g = new IGS(hub);
+  g.user = { id: "chris", username: "chris" }; g.guest = false; g.connected = true;
+  const GLn = "7 [ 41]         zed [ 3k*] vs.       chris [ 5k*] (  0 19  0  6.5 10  I) (  0)";
+  const answers: Record<string, string[]> = { "games": [GLn], "games 41": [GLn] };
+  const sent: string[] = [];
+  (g as any).cmd = async (text: string) => { sent.push(text); return [...(answers[text] ?? [])]; };
+  await g.afterSignIn();
+  await ticks(10);
+  assert.ok(g.mine.has(41));
+  assert.ok(sent.includes("moves 41"), "its moves are read");
+  assert.deepEqual(g.overview.map((e: any) => [e.id, e.color, e.my_turn]), [[41, "black", true]]);
 });
 
 test("IGS: no character can become a line break and start a command of its own", async () => {

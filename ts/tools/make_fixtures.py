@@ -327,7 +327,8 @@ async def igs_run():
             "rank_val": [[r, igs.rank_val(r)] for r in ["3k*", "NR", "1d*", "9p", " 12k+ ", "", None, "2d?"]],
             "handicap": [[s, n, igs.handicap_points(s, n)] for s in (9, 13, 19) for n in range(0, 10)],
             "line": [[t, igs.igs_line(t)] for t in ["say hiĊresign", "tell bob ačb", "say caf\xe9", "say 你好",
-                                                  "say a\rb\nc\td\x7fe\x00f", "match bob B 19 10 10"]]}
+                                                  "say a\rb\nc\td\x7fe\x00f", "match bob B 19 10 10"]],
+            "retry": [[a, live, igs.retry_delay(a, live)] for a in range(8) for live in (False, True)]}
 
 (OUT / "igs.json").write_text(json.dumps(asyncio.run(igs_run()), indent=1))
 print("igs fixtures written")
