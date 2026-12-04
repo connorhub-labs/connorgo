@@ -263,7 +263,7 @@ export class Tygem implements Adapter {
     this.play = new PlaySession(this.playOwner());
     // taking games on Tygem (signed in, Active, Tygem on): stay signed in for games, so Tygem shows us online and the
     // Tygem app's players can challenge us (otherwise the session only starts when the Play tab is used)
-    this.play.keepOnline = () => !this.tag && !this.stopped && !!this.cred && this.hub.available(this.name);
+    this.play.keepOnline = () => !this.tag && !this.stopped && !!this.cred && this.hub.available?.(this.name) === true;
   }
   private onlineTimer: ReturnType<typeof setInterval> | null = null;
 
