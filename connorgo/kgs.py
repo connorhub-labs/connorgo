@@ -245,12 +245,12 @@ class KGS:
                 self.session = aiohttp.ClientSession()
                 self.games.clear(); self.actives.clear(); self.challenges.clear(); self.rejoining.clear()
                 self.room_id, self.my_challenge = None, None    # room membership and challenges end with a session
+                # no timer keeps the account awake: KGS's idle sign-out is the server's rule (IDLE_WARNING asks the person)
                 try:
                     await self.post({"type": "LOGIN", "name": cred[0], "password": cred[1], "locale": "en_US"})
                 except Exception:
                     await self.session.close()
                     raise
-                waker = asyncio.create_task(self.wake_loop())
                 try:
                     while True:
                         async with self.session.get(URL, timeout=aiohttp.ClientTimeout(total=90)) as r:
@@ -268,7 +268,6 @@ class KGS:
                         if stop:
                             break
                 finally:
-                    waker.cancel()
                     await self.session.close()
             except Exception as e:
                 log.warning("KGS connection: %r", e)
@@ -281,6 +280,12 @@ class KGS:
             if getattr(self, "displaced", False):
                 # wait for the person to ask (saving the login calls relogin), not a timer
                 self.displaced = False
+                self.kick.clear()
+                await self.kick.wait()
+                continue
+            if getattr(self, "kept_out", False):
+                # KGS's admins blocked this account: never try again by itself, only when the login is saved again
+                self.kept_out = False
                 self.kick.clear()
                 await self.kick.wait()
                 continue
@@ -299,15 +304,6 @@ class KGS:
                 backoff = 5
             except asyncio.TimeoutError:
                 backoff = min(backoff * 2, 300)
-
-    async def wake_loop(self):
-        while True:
-            await asyncio.sleep(240)
-            if self.connected:
-                try:
-                    await self.post({"type": "WAKE_UP"})
-                except Exception:
-                    pass
 
     # ---------- incoming ----------
     async def on_message(self, m):
@@ -337,6 +333,18 @@ class KGS:
             self.login_failed = True
             await self.hub.broadcast(self.hub.status())
             return "logout"
+        elif ty == "LOGIN_FAILED_KEEP_OUT":
+            # an admin blocked this account: say so with KGS's reason, and don't keep trying
+            why = str(m.get("text") or "").strip()[:160]
+            self.error = (f"KGS has blocked this account from signing in: {why}" if why
+                          else "KGS has blocked this account from signing in")
+            self.user = None
+            self.kept_out = True
+            await self.hub.broadcast(self.hub.status())
+            return "logout"
+        elif ty == "IDLE_WARNING":
+            # KGS will sign us out in 10 minutes for doing nothing: ask the person (the page's "Stay signed in")
+            await self.hub.broadcast({"ev": "idle_warning", "server": self.name, "minutes": 10})
         elif ty in ("LOGOUT", "RECONNECT"):
             if m.get("text"):
                 self.error = m["text"][:200]
@@ -664,6 +672,9 @@ class KGS:
         if not self.connected:
             raise RuntimeError(self.error or "KGS is not connected")
         gid = m.get("game_id")
+        if op == "wake_up":            # "Stay signed in" on the page's idle notice
+            await self.post({"type": "WAKE_UP"})
+            return None
         if op == "open":
             gid = int(gid)
             self.watching.add(gid)

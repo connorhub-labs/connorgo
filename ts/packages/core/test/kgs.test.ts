@@ -523,6 +523,56 @@ test("KGS: a message to a player who's away is left in their mailbox (MESSAGE_CR
   assert.deepEqual(posted.map((p) => p.type), ["CHAT"]);
 });
 
+test("KGS idle: no timer keeps the account awake; IDLE_WARNING asks the page, and Stay signed in sends WAKE_UP", async () => {
+  const { k, posted, page } = await signedIn();
+  await k.onMessage({ type: "IDLE_WARNING" });
+  assert.deepEqual(page.got.at(-1), { ev: "idle_warning", server: "kgs", minutes: 10 });
+  assert.ok(!posted.some((p) => p.type === "WAKE_UP"), "the warning alone doesn't wake KGS");
+  // lists the page refreshes by itself aren't activity
+  for (const op of ["games", "seeks", "bots", "watchlist", "seek_answers", "mailbox"]) await k.act(op, {});
+  assert.ok(!posted.some((p) => p.type === "WAKE_UP"));
+  await k.act("wake_up", {});
+  assert.deepEqual(posted.at(-1), { type: "WAKE_UP" });
+  // something the person does wakes it too, at most every two minutes
+  posted.length = 0;
+  (k as any).lastWake = 0;
+  await assert.rejects(k.act("chat", { game_id: 1, text: "hi" }), /Open the game first/);
+  await assert.rejects(k.act("chat", { game_id: 1, text: "hi" }), /Open the game first/);
+  assert.equal(posted.filter((p) => p.type === "WAKE_UP").length, 1);
+});
+
+test("KGS: an account KGS keeps out says why and isn't signed in again until the login is saved", async () => {
+  const queue: any[][] = [];
+  let keepOut = true;
+  const f = fakePlatform([
+    (r) => {
+      if (r.method !== "POST") return undefined;
+      const msg = JSON.parse(r.body!);
+      if (msg.type === "LOGIN") {
+        queue.push([keepOut ? { type: "LOGIN_FAILED_KEEP_OUT", text: "spamming" } : { type: "LOGIN_SUCCESS", you: { name: msg.name, rank: "5k" }, rooms: [] }]);
+        return { setCookies: ["JSESSIONID=k1; Path=/json"] };
+      }
+      return {};
+    },
+    (r) => (r.method === "GET" ? { text: JSON.stringify({ messages: queue.shift() || [] }) } : undefined),
+  ]);
+  f.files.set("logins/kgs.cred", "chris\npw\n");
+  const k = new KGS(new Hub(f.platform));
+  await k.start();
+  try {
+    await until(() => k.error === "KGS has blocked this account from signing in: spamming", 3000);
+    assert.equal(k.connected, false);
+    const logins = () => f.requests.filter((r) => r.method === "POST" && JSON.parse(r.body!).type === "LOGIN").length;
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(logins(), 1, "no retry loop against the block");
+    keepOut = false;
+    await k.relogin();                  // the login saved again
+    await until(() => k.connected, 3000);
+  } finally {
+    await k.stop();
+  }
+});
+
 /** Signed in with one adjourned game (chris v ann) in the archive, in room 5. */
 async function withAdjourned(ts: string, priv = false) {
   const s = await signedIn();

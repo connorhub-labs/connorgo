@@ -600,6 +600,16 @@ document.addEventListener("click",async e=>{ const b=e.target.closest?.("[data-u
   catch(x){ toast(`Couldn't take ${l} back: `+x.message,"bad",7000); b.disabled=false; b.textContent="Use it here"; } });
 window.addEventListener("online",()=>heartbeat());
 window.addEventListener("pageshow",e=>{ if(e.persisted) heartbeat(); });
+/* a server will sign us out for doing nothing (KGS: in 10 minutes). Nothing keeps the account awake by itself: one tap does */
+function idleWarning(m){
+  const k=m.server, l=LABEL[k]||k; let el=$("#idlebar");
+  if(!el){ el=document.createElement("div"); el.id="idlebar"; el.className="card"; el.style.cssText="position:fixed;left:8px;right:8px;bottom:76px;z-index:60;box-shadow:0 4px 16px rgba(0,0,0,.35)"; document.body.appendChild(el); }
+  el.innerHTML=`<b>${esc(trT("{0} will sign you out soon",l))}</b><div class="sub">${esc(trT("Nothing has been done on {0} for a long time, so it signs you out in about {1} minutes.",l,m.minutes||10))}</div><div class="actions"><button class="b pri" id="idlestay">Stay signed in</button><button class="b" id="idleno">Not now</button></div>`;
+  clearTimeout(S.idleT); S.idleT=setTimeout(()=>el.remove(),(m.minutes||10)*60000);
+  $("#idleno").onclick=()=>{ clearTimeout(S.idleT); el.remove(); };
+  $("#idlestay").onclick=async e=>{ e.target.disabled=true; clearTimeout(S.idleT);
+    try{ await submit("Staying signed in","wake_up",{server:k}); el.remove(); }catch(x){ e.target.disabled=false; } };
+}
 /** A game is on screen and ready (not still opening, not one that couldn't be opened). */
 const ready=g=>!!(g&&!g.loading&&!g.failed);
 const isCur=(m,id)=>ready(S.game) && S.game.server===m.server && S.game.id==id;
@@ -644,6 +654,7 @@ function onEvent(m){
     case "seeks": S.seeks.set(m.server,m.seeks); if(S.tab==="play"&&!S.game&&S.srv===m.server) renderSeeks(); break;
     case "bots": S.bots.set(m.server,m.bots); if(S.tab==="bots"&&!S.game&&S.srv===m.server) renderBots(); break;
     case "notice": toast(m.text,"wait",6000); break;
+    case "idle_warning": idleWarning(m); break;
     case "emote": if(isCur(m,m.game_id)) showEmote(m); break;
     case "seek_answers": (S.answers=S.answers||new Map()).set(m.server,m); renderAnswers();
       if((m.answers||[]).length && !(S.tab==="play"&&S.srv===m.server)) toast(`${m.answers[m.answers.length-1].name} wants to play your ${LABEL[m.server]} game — see Play`,"wait",8000);

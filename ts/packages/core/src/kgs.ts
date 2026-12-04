@@ -17,6 +17,8 @@ export const KGS_OPEN_MS = 12000;
 const KGS_NO_GAME = "KGS didn't send that game — it may have ended or been adjourned";
 const KGS_NOT_LOADED = "KGS didn't load the game — try again in a moment";
 const KGS_LOAD_FAILED = "KGS couldn't load that game from its archive — try again later, or open it on the KGS website";
+/** Ops the page sends by itself (refreshing lists), which aren't the person doing anything: no WAKE_UP for these. */
+const KGS_PASSIVE_OPS = new Set(["games", "seeks", "bots", "watchlist", "seek_answers", "mailbox", "mailbox_done"]);
 /** Flags in a game's state that KGS only sends while they're true. */
 const KGS_STATE_FLAGS = ["adjourned", "paused", "whiteDoneSent", "blackDoneSent"];
 
@@ -231,6 +233,10 @@ export class KGS implements Adapter {
   private kick = new Signal();
   private displaced = false;
   private loginFailed = false;
+  /** KGS said LOGIN_FAILED_KEEP_OUT: wait for the login to be saved again, never retry by a timer */
+  private keptOut = false;
+  /** when we last told KGS the person did something (WAKE_UP) */
+  private lastWake = 0;
   private createKey = 0;
   private stopped = false;
   private loginChanged = false;
@@ -436,7 +442,6 @@ export class KGS implements Adapter {
         await this.kick.wait(30000);
         continue;
       }
-      let waker: ReturnType<typeof setInterval> | null = null;
       this.loginChanged = false;
       try {
         this.session = new HttpSession(this.hub.platform.http);
@@ -444,8 +449,9 @@ export class KGS implements Adapter {
         this.roomId = null; this.myChallenge = null; this.answers.clear(); this.automatch = null; this.invitee = null;
         this.roomChallenges.clear(); this.roomGames.clear(); this.convos.clear();     // room membership and challenges end with a session
         this.mailbox = [];                // KGS sends the mailbox again after signing in
+        // no timer keeps the account awake: KGS's idle sign-out is the server's rule. WAKE_UP goes only with something
+        // the person does (act), and IDLE_WARNING asks them (the page's "Stay signed in")
         await this.post({ type: "LOGIN", name: cred[0], password: cred[1], locale: "en_US" });
-        waker = setInterval(() => { if (this.connected) this.post({ type: "WAKE_UP" }).catch(() => {}); }, 240000);
         while (!this.stopped) {
           const r = await this.session.request("GET", KGS_URL, { timeoutMs: 90000 });
           if (r.status !== 200) break;
@@ -462,8 +468,6 @@ export class KGS implements Adapter {
       } catch (e) {
         this.hub.platform.log.warn(`KGS connection: ${errText(e)}`);
         this.error = `connection: ${errText(e)}`.slice(0, 200);
-      } finally {
-        if (waker) clearInterval(waker);
       }
       const was = this.connected;
       this.connected = false;
@@ -479,6 +483,17 @@ export class KGS implements Adapter {
         this.kick.clear();
         while (!this.stopped && !(await this.kickedWithin(3600000))) { /* keep waiting */ }
         this.elsewhere = false;
+        continue;
+      }
+      if (this.keptOut) {
+        // KGS's admins blocked this account: never try again by itself, only when the login is saved again
+        this.keptOut = false;
+        const was = await this.hub.loginFor(this.name);
+        while (!this.stopped) {
+          this.kick.clear();
+          if (await this.kick.wait(60000)) break;          // saved again, take back, or stop
+          if (!same(await this.hub.loginFor(this.name), was)) break;
+        }
         continue;
       }
       if (this.loginFailed) {
@@ -572,6 +587,17 @@ export class KGS implements Adapter {
       this.loginFailed = true;
       await this.hub.broadcast(this.hub.status());
       return "logout";
+    } else if (ty === "LOGIN_FAILED_KEEP_OUT") {
+      // an admin blocked this account: say so with KGS's reason, and don't keep trying
+      const why = pyStr(m.text ?? "").trim().slice(0, 160);
+      this.error = why ? `KGS has blocked this account from signing in: ${why}` : "KGS has blocked this account from signing in";
+      this.user = null;
+      this.keptOut = true;
+      await this.hub.broadcast(this.hub.status());
+      return "logout";
+    } else if (ty === "IDLE_WARNING") {
+      // KGS will sign us out in 10 minutes for doing nothing: ask the person (the page's "Stay signed in" sends wake_up)
+      await this.hub.broadcast({ ev: "idle_warning", server: this.name, minutes: 10 });
     } else if (ty === "LOGOUT" || ty === "RECONNECT") {
       if (m.text) this.error = String(m.text).slice(0, 200);
       if (ty === "RECONNECT") {
@@ -1081,6 +1107,16 @@ export class KGS implements Adapter {
   async act(op: string, m: Json): Promise<Json> {
     if (!this.connected) throw new Error(this.error || "KGS is not connected");
     const gidRaw = m.game_id;
+    if (op === "wake_up") {          // "Stay signed in" on the page's idle notice
+      this.lastWake = Date.now();
+      await this.post({ type: "WAKE_UP" });
+      return null;
+    }
+    if (!KGS_PASSIVE_OPS.has(op) && Date.now() - this.lastWake > 120000) {
+      // something the person did here (not a list the page refreshes by itself): KGS's idle clock starts again
+      this.lastWake = Date.now();
+      this.post({ type: "WAKE_UP" }).catch(() => {});
+    }
     switch (op) {
       case "open": {
         const gid = pyInt(gidRaw);
@@ -1201,7 +1237,7 @@ export class KGS implements Adapter {
           `KGS didn't answer — the message to ${name} may not have been sent`);
         if (r.type === "MESSAGE_CREATE_SUCCESS") return { sent, mailbox: true };
         if (r.type === "MESSAGE_CREATE_NO_USER") throw new Error(`There's no KGS player called ${name}`);
-        if (r.type === "MESSAGE_CREATE_FULL") throw new Error(`${name}'s KGS mailbox is full`);
+        if (r.type === "MESSAGE_CREATE_FULL") throw new Error(`The KGS mailbox is full for ${name}`);
         await this.message(name, text);          // MESSAGE_CREATE_CONNECTED: they're online
         return null;
       }
