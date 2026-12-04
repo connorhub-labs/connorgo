@@ -212,3 +212,46 @@ test("Fox: counting, rematch and how an invitation ended (TS-only)", async () =>
   await f.onMessage(100138, 30006, fInt(1, 108081));
   assert.equal(page.got.at(-1).text, "xeno declined your invitation");
 });
+
+test("Fox: a rematch's start also matches with the room key in fields 14/13 (openfoxwq's layout)", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const f = new Fox(hub);
+  f.uid = 4242; f.connected = true; f.user = { username: "me" };
+  (f as any).send = async () => {};
+  (f as any).request = async () => { throw new Error("not in this test"); };
+  (f as any).joinChat = async () => {};
+  const page = fakeClient();
+  hub.clients.add(page);
+  const gid = "31000-61-562-1796101195";
+  await f.startMyGame(gid, 31000, 61, { users: [cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 1)), cat(fInt(1, 77), fBytes(3, "xeno"), fInt(6, 2))] });
+  await f.onMessage(402, 31000, cat(fInt(1, 0), fInt(2, 2), fInt(3, 325), fInt(4, 1)));
+  assert.equal(f.norm(gid).phase, "finished");
+  const rule = cat(fInt(1, 9), fInt(4, 375), fInt(9, 1));
+  // 6/7 hold something else (openfoxwq: unknown_field_6, unix_ts); 14/13 are the room key's last parts
+  await f.onMessage(107, 31000, cat(fBytes(1, rule), fInt(6, 3), fInt(7, 1796200000), fBytes(9, cat(fInt(1, 4242), fBytes(3, "me"), fInt(6, 2))),
+                                    fBytes(9, cat(fInt(1, 77), fBytes(3, "xeno"), fInt(6, 1))), fInt(11, 31000), fInt(12, 61), fInt(13, 1796101195), fInt(14, 562)));
+  const n = f.norm(gid);
+  assert.equal(n.phase, "play"); assert.equal(n.me, "white"); assert.equal(n.moves.length, 0);
+});
+
+test("Fox: player card and opening a recent game from Fox's public records", async () => {
+  const pub = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "fox_public.json"), "utf8"));
+  const p = fakePlatform([(r) => {
+    if (r.url.includes("/cgi/QueryUserInfoPanel")) return { text: r.url.includes(encodeURIComponent("绝艺")) ? pub.panel : '{"result":1,"uid":"0"}' };
+    if (r.url.includes("/YHWQFetchChessList?") && r.url.includes("dstuid=8772065")) return { text: pub.list };
+    if (r.url.endsWith("/YHWQFetchChess?chessid=1566701541010001283")) return { text: pub.chess };
+    return { status: 404, text: "" };
+  }]);
+  const f = new Fox(new Hub(p.platform));            // not connected: these are public web pages
+  const card = await f.act("player_info", { name: "绝艺" });
+  assert.deepEqual([card.name, card.id, card.rank, card.wins, card.losses, card.draws, card.about],
+                   ["绝艺", "8772065", "10d", 491, 139, 0, "绝艺如君天下少，闲人似我世间无。"]);
+  assert.deepEqual(card.recent, [
+    { opponent: "星阵围棋", opponent_rank: "10d", color: "W", result: "won", utc: false, game_id: "1566713791010001299", size: 19, ended: "2019-08-25 14:16:31" },
+    { opponent: "星阵围棋", opponent_rank: "10d", color: "B", result: "lost", utc: false, game_id: "1566701541010001283", size: 19, ended: "2019-08-25 10:52:21" }]);
+  await assert.rejects(f.act("player_info", { name: "nobody" }), /No Fox player called nobody/);
+  const g = await f.act("open", { game_id: "1566701541010001283" });
+  assert.deepEqual([g.id, g.black.name, g.white.name, g.winner, g.komi, g.moves.length, g.phase], ["1566701541010001283", "绝艺", "星阵围棋", "white", 7.5, 3, "finished"]);
+  assert.equal(await f.act("close", { game_id: "1566701541010001283" }), null);
+  await assert.rejects(f.act("open", { game_id: "1566701541010009999" }), /doesn't have that game record/);
+});

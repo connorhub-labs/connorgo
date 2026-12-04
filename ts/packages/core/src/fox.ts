@@ -7,6 +7,7 @@ import type { Adapter, Hub } from "./hub";
 import type { SocketConn } from "./platform";
 import { HttpSession, parseJson } from "./session";
 import { adler32, b64decode, ByteReader, cat, fBytes, fInt, md5, pb, pbList, pd, pn, readable, s64, txt, type PbVal } from "./bytes";
+import { toSnapshot } from "./sgf";
 import { Deferred, errText, isObj, pyInt, same, Signal, sleep, withTimeout, type Json } from "./util";
 
 export const FOX_HTTP = "https://newframe.foxwq.com";
@@ -67,6 +68,47 @@ export function foxRank(grade: number | null | undefined): string {
   if (grade >= 18 && grade <= 35) return `${grade - 17}d`;
   if (grade >= 100 && grade <= 117) return `${grade - 99}p`;
   return "";
+}
+
+/**
+ * Fox's public game records (no sign-in), as Fox's own H5 pages and open SGF downloaders use them
+ * (Drooxi/fox-go-api, SakuraGoH/FoxSgfsDownload):
+ *   GET YHWQFetchChessList?srcuid=0&dstuid=<uid>&type=1&lastcode=0 -> {result: 0, chesslist: [{chessid, blackuid,
+ *       blacknick, blackenname, blackdan, whiteuid, whitenick, …, winner (2 = White: checked against a record's RE),
+ *       movenum, boardsize, starttime/endtime "YYYY-MM-DD HH:MM:SS" (China time), …}]}, newest first
+ *   GET YHWQFetchChess?chessid=<id> -> {result: 0, chess: SGF (KM in hundredths of a stone under Chinese rules)}
+ * chessid is a 19-digit number, past what a JS number holds, so it's read as text.
+ */
+export const FOX_H5 = "https://h5.foxwq.com/yehuDiamond/chessbook_local";
+export function foxJson(text: string): Json {
+  return parseJson(text.replace(/"chessid"\s*:\s*(\d+)/g, '"chessid":"$1"')) as Json;
+}
+
+/** QueryUserInfoPanel + the record list -> the shared player card. */
+export function foxPlayerInfo(d: Json, list: Json[]): Json {
+  const num = (v: unknown, dflt: number) => { const n = Number(v); return v !== null && v !== "" && Number.isFinite(n) ? Math.trunc(n) : dflt; };
+  const uid = String(d.uid ?? "");
+  const out: Json = { name: String(d.username || d.englishname || ""), id: uid, rank: foxRank(num(d.dan, -1)),
+                      wins: num(d.totalwin, 0), losses: num(d.totallost, 0), draws: num(d.totalequal, 0) };
+  if (typeof d.signature === "string" && d.signature.trim()) out.about = d.signature.trim();
+  out.recent = list.filter(isObj).slice(0, 20).map((g: Json) => {
+    const black = String(g.blackuid) === uid;
+    const side = black ? "white" : "black";
+    const winner = num(g.winner, 0), won = winner === 1 ? "B" : winner === 2 ? "W" : "";   // other values: not known
+    const color = black ? "B" : "W";
+    const out: Json = { opponent: String(g[`${side}nick`] || g[`${side}enname`] || ""), opponent_rank: foxRank(num(g[`${side}dan`], -1)),
+                        color, result: won ? (won === color ? "won" : "lost") : "", utc: false, game_id: String(g.chessid ?? ""),
+                        size: num(g.boardsize, 19) };
+    if (typeof g.endtime === "string" && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(g.endtime)) out.ended = g.endtime;
+    return out;
+  });
+  return out;
+}
+
+/** Fox's SGF -> komi in points: KM[375] under Chinese rules is 3.75 stones = 7.5 points. */
+export function foxSgfKomi(km: number | null, rules: string): number | null {
+  if (km === null || km < 50) return km;
+  return km / 100 * (/chinese/i.test(rules) ? 2 : 1);
 }
 
 /** RoomKey bytes -> game id string. */
@@ -379,8 +421,15 @@ export class Fox implements Adapter {
     if (msgId === 107 && !this.mineBySvr(svr)) {    // a game starting in a room we're in, not via the game manager: a rematch
       const d = pd(payload);
       const users = pbList(payload, 9);
-      if (users.some((u) => opt(pd(u), 1) === this.uid) && d.has(11) && d.has(6)) {
-        const gid = `${pn(d, 11)}-${pn(d, 12)}-${pn(d, 6)}-${pn(d, 7)}`;
+      // The room key's last two parts: fields 6/7 come from our own capture of a rematch; openfoxwq's MatchStartEvent
+      // (play.pbjson.dart) names 14/13 as room_id_3/room_id_4 instead and calls 6/7 "unknown_field_6"/"unix_ts". Only a
+      // finished game of ours can match, so trying both can't open the wrong game.
+      // TODO(capture): a Fox PC-client capture of one rematch (505 -> 506 -> 507 -> 105 -> 107 in the same room): the
+      // 107's fields 6, 7, 13 and 14 next to the finished game's room key (from 100140 fields 2/3/4/7), to drop the guess.
+      const candidates = [[6, 7], [14, 13]].filter(([a, b]) => d.has(a) && d.has(b))
+        .map(([a, b]) => `${pn(d, 11)}-${pn(d, 12)}-${pn(d, a)}-${pn(d, b)}`);
+      const gid = candidates.find((c) => this.ended.has(c)) ?? candidates[0];
+      if (users.some((u) => opt(pd(u), 1) === this.uid) && d.has(11) && gid) {
         // a rematch reuses the room, so the game id is the finished game's: start that game afresh
         if (!this.mine.has(gid) && this.ended.has(gid)) {
           this.ended.delete(gid);
@@ -862,6 +911,34 @@ export class Fox implements Adapter {
     return d;
   }
 
+  /** The shared player card: Fox's player panel and the public list of their recent games. */
+  async playerInfo(m: Json): Promise<Json> {
+    const name = String(m.name ?? "").trim();
+    if (!name) throw new Error("Name the Fox player");
+    const d = await this.userByName(name);
+    let list: Json[] = [];
+    if (!pyInt(d.hide_game_record, 0)) {
+      try {
+        const s = new HttpSession(this.hub.platform.http, { "User-Agent": "Mozilla/5.0" });
+        const r = await s.request("GET", `${FOX_H5}/YHWQFetchChessList?srcuid=0&dstuid=${encodeURIComponent(String(d.uid))}&type=1&lastcode=0`, { timeoutMs: 15000 });
+        const l = foxJson(r.text);
+        if (isObj(l) && l.result === 0 && Array.isArray(l.chesslist)) list = l.chesslist;
+      } catch (e) { this.hub.platform.log.info(`Fox game list: ${errText(e)}`); }
+    }
+    return foxPlayerInfo(d, list);
+  }
+
+  /** A finished game from Fox's public records (a player card's recent games), as a finished board. */
+  async openRecord(chessid: string): Promise<Json> {
+    const s = new HttpSession(this.hub.platform.http, { "User-Agent": "Mozilla/5.0" });
+    const r = await s.request("GET", `${FOX_H5}/YHWQFetchChess?chessid=${chessid}`, { timeoutMs: 15000 });
+    const d = foxJson(r.text);
+    if (!isObj(d) || d.result !== 0 || typeof d.chess !== "string" || !d.chess) throw new Error("Fox doesn't have that game record");
+    const g = toSnapshot(d.chess, this.name, chessid, this.user?.username ?? null, null);
+    g.komi = foxSgfKomi(g.komi, String(g.rules || ""));
+    return g;
+  }
+
   async invite(m: Json): Promise<Json> {
     const name = String(m.opponent).trim();
     const u = await this.userByName(name);
@@ -1015,8 +1092,12 @@ export class Fox implements Adapter {
 
   // ---------- actions ----------
   async act(op: string, m: Json): Promise<Json> {
-    if (!this.connected) throw new Error(this.error || "Fox is not connected");
     const gid = String(m.game_id || "");
+    // Fox's public web pages: no gateway needed
+    if (op === "player_info") return this.playerInfo(m);
+    if (/^\d{12,}$/.test(gid) && op === "open") return this.openRecord(gid);
+    if (/^\d{12,}$/.test(gid) && op === "close") return null;
+    if (!this.connected) throw new Error(this.error || "Fox is not connected");
     if (op === "watchlist") return this.watchlist(m);
     if (op === "open") {
       this.watching.add(gid);

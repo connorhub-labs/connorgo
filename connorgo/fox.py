@@ -19,7 +19,8 @@ How Fox works (worked out from the Android app, see research/NOTES.md):
   107 StartSetPieceNotify, 203 SetPieceNotify{x,y,color,countdown}, 206 SkipSetPieceNotify (pass),
   213 UndoSetPieceNotify{step}, 108 GameCountdownNotify, 402/403 game end/result.
 """
-import asyncio, base64, hashlib, json, logging, socket, struct, time, zlib
+import asyncio, base64, hashlib, json, logging, re, socket, struct, time, zlib
+from urllib.parse import quote
 
 import aiohttp
 
@@ -172,6 +173,59 @@ def rank(grade):
     if 100 <= grade <= 117:
         return f"{grade - 99}p"
     return ""
+
+
+# Fox's public game records (no sign-in), as Fox's H5 pages and open SGF downloaders use them:
+#   GET YHWQFetchChessList?srcuid=0&dstuid=<uid>&type=1&lastcode=0 -> {result: 0, chesslist: [{chessid, blackuid, blacknick,
+#       blackenname, blackdan, whiteuid, …, winner (2 = White), boardsize, endtime "YYYY-MM-DD HH:MM:SS" (China time)}]}
+#   GET YHWQFetchChess?chessid=<id> -> {result: 0, chess: SGF (KM in hundredths of a stone under Chinese rules)}
+H5 = "https://h5.foxwq.com/yehuDiamond/chessbook_local"
+
+
+def fox_json(text):
+    """chessid is a 19-digit number: read it as text (the TypeScript version can't hold it as a number)."""
+    try:
+        return json.loads(re.sub(r'"chessid"\s*:\s*(\d+)', r'"chessid":"\1"', text))
+    except ValueError:
+        return None
+
+
+def _num(v, dflt):
+    try:
+        return int(float(v)) if v is not None and v != "" and not isinstance(v, bool) else dflt
+    except (TypeError, ValueError):
+        return dflt
+
+
+def fox_player_info(d, games):
+    """QueryUserInfoPanel + the record list -> the shared player card."""
+    uid = str(d.get("uid") or "")
+    out = {"name": str(d.get("username") or d.get("englishname") or ""), "id": uid, "rank": rank(_num(d.get("dan"), None)),
+           "wins": _num(d.get("totalwin"), 0), "losses": _num(d.get("totallost"), 0), "draws": _num(d.get("totalequal"), 0)}
+    if isinstance(d.get("signature"), str) and d["signature"].strip():
+        out["about"] = d["signature"].strip()
+    recent = []
+    for g in [g for g in games if isinstance(g, dict)][:20]:
+        black = str(g.get("blackuid")) == uid
+        side = "white" if black else "black"
+        winner = _num(g.get("winner"), 0)
+        won = {1: "B", 2: "W"}.get(winner, "")
+        color = "B" if black else "W"
+        e = {"opponent": str(g.get(side + "nick") or g.get(side + "enname") or ""), "opponent_rank": rank(_num(g.get(side + "dan"), None)),
+             "color": color, "result": ("won" if won == color else "lost") if won else "", "utc": False,
+             "game_id": str(g.get("chessid") or ""), "size": _num(g.get("boardsize"), 19)}
+        if isinstance(g.get("endtime"), str) and re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", g["endtime"]):
+            e["ended"] = g["endtime"]
+        recent.append(e)
+    out["recent"] = recent
+    return out
+
+
+def fox_sgf_komi(km, rules):
+    """Fox's SGF komi in points: KM[375] under Chinese rules is 3.75 stones = 7.5 points."""
+    if km is None or km < 50:
+        return km
+    return km / 100 * (2 if re.search("chinese", rules, re.I) else 1)
 
 
 def key_id(k):
@@ -689,6 +743,39 @@ class Fox:
             out["extra"].append(["Joined", time.strftime("%b %Y", time.localtime(int(d["registertime"])))])
         return out
 
+    async def _get_json(self, url, ua="Mozilla/5.0"):
+        async with aiohttp.ClientSession(headers={"User-Agent": ua}) as s:
+            async with s.get(url, timeout=aiohttp.ClientTimeout(total=15)) as r:
+                return fox_json(await r.text())
+
+    async def player_info(self, m):
+        """The shared player card: Fox's player panel and the public list of their recent games."""
+        name = str(m.get("name") or "").strip()
+        if not name:
+            raise RuntimeError("Name the Fox player")
+        d = await self._get_json(f"{HTTP}/cgi/QueryUserInfoPanel?srcuid=0&dstuid=0&username={quote(name)}", "UnityPlayer")
+        if not isinstance(d, dict) or d.get("result") != 0 or not str(d.get("uid") or "0").strip("0"):
+            raise RuntimeError(f"No Fox player called {name}")
+        games = []
+        if not _num(d.get("hide_game_record"), 0):
+            try:
+                lst = await self._get_json(f"{H5}/YHWQFetchChessList?srcuid=0&dstuid={quote(str(d['uid']))}&type=1&lastcode=0")
+                if isinstance(lst, dict) and lst.get("result") == 0 and isinstance(lst.get("chesslist"), list):
+                    games = lst["chesslist"]
+            except Exception as e:
+                log.info("Fox game list: %r", e)
+        return fox_player_info(d, games)
+
+    async def open_record(self, chessid):
+        """A finished game from Fox's public records (a player card's recent games), as a finished board."""
+        d = await self._get_json(f"{H5}/YHWQFetchChess?chessid={chessid}")
+        if not isinstance(d, dict) or d.get("result") != 0 or not isinstance(d.get("chess"), str) or not d["chess"]:
+            raise RuntimeError("Fox doesn't have that game record")
+        import sgf
+        g = sgf.to_snapshot(d["chess"], self.name, chessid, (self.user or {}).get("username"), None)
+        g["komi"] = fox_sgf_komi(g["komi"], str(g.get("rules") or ""))
+        return g
+
     def my_overview(self):
         out = []
         for gid in self.mine:
@@ -750,9 +837,16 @@ class Fox:
 
     # ---------- actions ----------
     async def act(self, op, m):
+        gid = str(m.get("game_id") or "")
+        # Fox's public web pages: no gateway needed
+        if op == "player_info":
+            return await self.player_info(m)
+        if re.fullmatch(r"\d{12,}", gid) and op == "open":
+            return await self.open_record(gid)
+        if re.fullmatch(r"\d{12,}", gid) and op == "close":
+            return None
         if not self.connected:
             raise RuntimeError(self.error or "Fox is not connected")
-        gid = str(m.get("game_id") or "")
         if op == "watchlist":
             return await self.watchlist(m)
         if op == "open":

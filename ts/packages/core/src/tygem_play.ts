@@ -802,6 +802,12 @@ export class PlaySession {
       for (const g of this.games.values()) {
         if (["play", "stone removal", "ending"].includes(g.phase)) {
           // ConnorGo can't rejoin a Tygem room, so end it here; Tygem decides the real result
+          // TODO(capture): qGo (tygemprotocol.h, the old TCP client) lists RESUMEBROKENMATCH 0x8e, resume 0x86,
+          // resume-from-disconnect 0x8d and opponent gone/back 0x81 (USER_IND subtypes 0xf0/0xf1), but their bodies on
+          // today's WebSocket servers are unknown. Needed: a capture of the Tygem web client (WebTygem) in a game with a
+          // person, killing its socket mid-game and letting it reconnect: every packet after LOGIN_RSP until moves flow
+          // again (cmd numbers + full hex bodies, both directions), plus what the opponent's client receives (0x81) while
+          // we're gone and when we're back. Only then can this sign in again and send the resume instead of ending the game.
           g.phase = "finished"; g.outcome = "connection lost — see the Tygem app for the result"; g.winner = null;
           g.stopWatch();
           await this.notice("Lost the connection to Tygem during your game. ConnorGo can't rejoin it: finish it in the Tygem app if it's still going");
