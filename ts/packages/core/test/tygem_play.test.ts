@@ -388,6 +388,36 @@ test("Tygem rejoin: after a drop ConnorGo keeps trying to sign in, then goes bac
   assert.ok(log.some((e) => e[0] === "bob" && e[1] === 56 && String(e[2]).startsWith("004d0001")), "rejoined room 77");
 });
 
+test("An open challenge to us can't block our own accepted one; a room that never comes is reported and cleared", async () => {
+  const { log, A, B, held, settle } = await twoSessions();
+  // a stranger's challenge to bob is waiting while bob's own challenge to alice gets a yes
+  B.requests.set("carol", { person: person("carol", 10), pos: 10, room: 0, t: T, name: "carol", rank: "8k" });
+  await B.challenge("alice", { size: 9, time: "blitz", color: "black" });
+  await settle();
+  held.add("bob:54");                 // Tygem never answers the room request
+  B.createWaitMs = 150;
+  await A.answer("bob", true); await settle(500);
+  const i68 = log.findIndex((e) => e[0] === "bob" && e[1] === 68), i54 = log.findIndex((e) => e[0] === "bob" && e[1] === 54);
+  assert.ok(i68 >= 0 && i54 > i68, "bob says busy to carol before asking for the room");
+  assert.equal(Buffer.from(String(log[i68][2]), "hex")[57], 11);
+  assert.equal(B.requests.size, 0);
+  assert.ok(log.some((e) => e[0] === "notice" && /alice accepted, but Tygem didn't open a game room/.test(String(e[1]))));
+  assert.equal(B.creating, null); assert.equal(B.fixed, null); assert.equal(B.outgoing.size, 0);
+});
+
+test("When a game starts, an older room set up for the same player is dropped silently (no stale 'room closed')", async (tc) => {
+  const { A, B, settle } = await twoSessions();
+  A.pendingSettings.set(55, { person: person("bob", 18), settings: { size: 9 } });   // an earlier attempt
+  await A.challenge("bob", { size: 9, time: "blitz", color: "black" });
+  await settle();
+  await B.answer("alice", true); await settle(1500);
+  await B.answerOffer("alice", true); await settle();
+  const ga = A.games.get(77) as HumanGame, gb = B.games.get(77) as HumanGame;
+  tc.after(() => { ga.stopWatch(); gb.stopWatch(); });
+  assert.ok(ga && gb);
+  assert.equal(A.pendingSettings.has(55), false);
+});
+
 test("Tygem handicap points follow the Tygem client's table", () => {
   assert.deepEqual(tygemHandicapPoints(19, 2), [[3, 15], [15, 3]]);
   assert.deepEqual(tygemHandicapPoints(19, 4), [[3, 15], [15, 3], [3, 3], [15, 15]]);

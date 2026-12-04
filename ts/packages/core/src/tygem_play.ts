@@ -1300,6 +1300,12 @@ export class PlaySession {
       this.hostRooms.add(room);
       const opp = this.outgoing.get(who || this.fixed || "");
       if (!opp) { await this.send(P.UNJOIN_REQ, be([room, 2], [0, 1], [0, 1])); return; }
+      // an older room set up for the same player is replaced by this one (and says nothing more)
+      for (const [r, o] of [...this.pendingSettings]) {
+        if (o.person.nick !== opp.person.nick || r === room) continue;
+        this.pendingSettings.delete(r);
+        await this.send(P.UNJOIN_REQ, be([r, 2], [0, 1], [0, 1])).catch(() => {});
+      }
       this.pendingSettings.set(room, opp);
       this.joined.set(room, new Deferred<boolean>());
       await this.send(101, be([room, 2], [0, 1], [0, 1]));          // GAME_WHO_REQ: who is in my room
@@ -1535,13 +1541,31 @@ export class PlaySession {
     }
     this.fixed = this.creating = frm.nick;
     this.creatingT = now();
+    // challenges to us still waiting for an answer: we're starting another game now, so say no to them first (an
+    // open incoming request kept our own accepted challenge from getting its room)
+    for (const [nick, r] of [...this.requests]) {
+      this.requests.delete(nick);
+      await this.send(P.INVITE_RSP, this.rspBody(r.person, r.pos, r.room, 11)).catch(() => {});   // busy with another request
+    }
     await this.leaveFinished();       // Tygem won't make a new room while we're still in a finished game's room
     const size = out.settings.size ?? 19;
     const setup = LINE_SETUP[size] ?? 0;
     const userdef = ((0 | (setup << 8)) << 16) >>> 0;
     await this.send(P.CREATE_REQ, cat(Uint8Array.from([0, setup]), new Uint8Array(12), Uint8Array.from([0, 255]), be([0, 2]),
                                       Uint8Array.from([0, 0, 0, 0]), be([0, 2], [userdef, 4]), Uint8Array.from([0, 0, size, 0])));
+    // no room within a few seconds: say so and clear it, so this accepted challenge doesn't block the next ones
+    const nick = frm.nick, t0 = this.creatingT;
+    const t = setTimeout(() => {
+      if (this.creating !== nick || this.creatingT !== t0) return;
+      this.creating = null;
+      if (this.fixed === nick) this.fixed = null;
+      this.outgoing.delete(nick);
+      void this.notice(`${nick} accepted, but Tygem didn't open a game room — send the challenge again`).catch(() => {});
+      void this.o.hub.broadcast(this.o.seeksMsg()).catch(() => {});
+    }, this.createWaitMs);
+    (t as { unref?: () => void }).unref?.();
   }
+  createWaitMs = 10000;
 
   /** A game still being played in this room (room numbers come round again, so a finished one doesn't count). */
   liveGame(room: number) { const g = this.games.get(room); return !!g && g.phase !== "finished"; }
@@ -1576,12 +1600,14 @@ export class PlaySession {
     }
     const out = this.pendingSettings.get(room);
     this.pendingSettings.delete(room);
-    this.fixed = null;
-    if (out) {
-      this.outgoing.delete(out.person.nick);
-      await this.notice(`${out.person.nick} didn't start the game — room closed`);
-    }
     await this.send(P.UNJOIN_REQ, be([room, 2], [0, 1], [0, 1]));
+    if (!out) return;
+    // only about the room being set up: not if a game with this player is going on (an older room's leftover)
+    const playing = [...this.games.values()].some((g) => g.opp.nick === out.person.nick && g.phase !== "finished");
+    if (playing) return;
+    if (this.fixed === out.person.nick) this.fixed = null;
+    this.outgoing.delete(out.person.nick);
+    await this.notice(`${out.person.nick} didn't start the game — room closed`);
     await this.o.hub.broadcast(this.o.seeksMsg());
   }
 

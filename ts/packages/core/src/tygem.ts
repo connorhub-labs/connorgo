@@ -259,7 +259,21 @@ export class Tygem implements Adapter {
   private kick = new Signal();
   private stopped = false;
 
-  constructor(protected hub: Hub) { this.play = new PlaySession(this.playOwner()); }
+  constructor(protected hub: Hub) {
+    this.play = new PlaySession(this.playOwner());
+    // taking games on Tygem (signed in, Active, Tygem on): stay signed in for games, so Tygem shows us online and the
+    // Tygem app's players can challenge us (otherwise the session only starts when the Play tab is used)
+    this.play.keepOnline = () => !this.tag && !this.stopped && !!this.cred && this.hub.available(this.name);
+  }
+  private onlineTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** Sign the games session in if the person takes games on Tygem and it isn't on. */
+  async goOnline() {
+    if (!this.play.keepOnline() || this.play.online || this.play.running) return;
+    try { await this.play.ensure(); } catch (e) { this.hub.platform.log.info(`Tygem: couldn't go online for games: ${errText(e)}`); }
+  }
+
+  async setAvailable(on: boolean) { if (on) await this.goOnline(); }
 
   gid(room: number): string | number { return this.tag ? `${this.tag}${room}` : room; }
 
@@ -279,6 +293,13 @@ export class Tygem implements Adapter {
     this.stopped = false;
     this.cred = await this.hub.loginFor(this.name);
     void this.run();
+    if (!this.tag) {
+      // online for games when taking them; checked again every minute (after a dropped connection, a new login...)
+      const t = setTimeout(() => void this.goOnline(), 3000);
+      (t as { unref?: () => void }).unref?.();
+      this.onlineTimer = setInterval(() => void this.goOnline(), 60000);
+      (this.onlineTimer as { unref?: () => void }).unref?.();
+    }
     if (!this.tag) for (const [tag, url, label] of EXTRA_WATCH) {
       const lob = new TygemLobby(this.hub, tag, url, label);
       this.lobbies.set(tag, lob);
@@ -288,6 +309,7 @@ export class Tygem implements Adapter {
 
   async stop() {
     this.stopped = true;
+    if (this.onlineTimer) clearInterval(this.onlineTimer);
     this.kick.set();
     this.ws?.close();
     await this.play.close();
@@ -523,6 +545,9 @@ export class Tygem implements Adapter {
   }
 
   async profile(): Promise<Json> {
+    // never a second sign-in while the games session is on or starting: Tygem allows one session per account, and
+    // the short one signing out made Tygem show the account as "Not Logged In"
+    if (!this.play.online && (this.play.running || this.play.keepOnline())) await this.play.ensure();
     const pk = this.play.online ? await this.play.userinfo()
       : await this.accountCall((uid) => [PK.USERINFO_REQ, cat(padTo(utf8(uid), 15), new Uint8Array(1))], PK.USERINFO_RSP);
     const u = parseUserinfo(pk);

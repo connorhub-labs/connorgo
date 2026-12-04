@@ -3740,10 +3740,13 @@ $("#gchatform").onsubmit=async e=>{ e.preventDefault();
   const g=S.game, inp=$("#gchatin"), text=inp.value.trim(); if(!g||!text) return;
   const line={user:(S.status?.servers?.[g.server]?.user?.username)||"me",text,mine:true,pending:true,t:Date.now()};
   (g.chat||(g.chat=[])).push(line); inp.value=""; renderChat();
+  toast("Sending message…","wait",0);                  // every submission says sending / sent / failed
   try{ const d=await call("chat",{server:g.server,game_id:g.id,text});
-    if(d&&typeof d.sent==="string"&&d.sent!==text) toast(trT("{0} only carries plain English letters — sent: {1}",LABEL[g.server]||g.server,d.sent),"wait",7000);
+    const changed=d&&typeof d.sent==="string"&&d.sent!==text;
+    if(changed) toast(trT("{0} only carries plain English letters — sent: {1}",LABEL[g.server]||g.server,d.sent),"wait",7000);
     if(d&&d.queued){ line.queued=true; renderChat(); toast("Message saved ✓ — it goes with your next move","ok"); }
-    else setTimeout(()=>{ if(line.pending&&!line.failed){ line.pending=false; renderChat(); } },8000); }   // shown once the server echoes it
+    else if(!changed) toast("Message sent ✓","ok");
+    if(!(d&&d.queued)) setTimeout(()=>{ if(line.pending&&!line.failed){ line.pending=false; renderChat(); } },8000); }   // shown once the server echoes it
   catch(x){ line.failed=true; renderChat(); toast("Message not sent: "+x.message,"bad",7000); inp.value=inp.value||text; }
 };
 async function passMove(){
