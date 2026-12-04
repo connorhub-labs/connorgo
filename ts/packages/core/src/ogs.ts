@@ -62,6 +62,53 @@ export function ogsLiveRow(g: Json): boolean {
   return perMove > 0 && perMove < 3600;
 }
 
+/** The board now (0 empty, 1 black, 2 white) from OGS gamedata: the initial stones, then each move with its captures.
+ *  With free handicap placement Black places all the handicap stones first; a pass is a turn. */
+export function ogsBoard(g: Json): number[][] {
+  const W = pyInt(g?.width ?? 19), H = pyInt(g?.height ?? 19);
+  const b: number[][] = Array.from({ length: H }, () => new Array<number>(W).fill(0));
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H;
+  const init = g?.initial_state || {};
+  for (const [x, y] of decList(init.black ?? "")) if (on(x, y)) b[y][x] = 1;
+  for (const [x, y] of decList(init.white ?? "")) if (on(x, y)) b[y][x] = 2;
+  const freeH = g?.free_handicap_placement ? Math.max(0, pyInt(g?.handicap ?? 0, 0)) : 0;
+  const first = freeH ? 2 : g?.initial_player === "white" ? 2 : 1;
+  const moves: Json[] = Array.isArray(g?.moves) ? g.moves : [];
+  moves.forEach((m, i) => {
+    if (!Array.isArray(m) || m.length < 2) return;
+    const x = Number(m[0]), y = Number(m[1]);
+    if (!on(x, y)) return;                                   // a pass
+    const c = i < freeH ? 1 : (i - freeH) % 2 === 0 ? first : 3 - first;
+    b[y][x] = c;
+    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+      if (on(nx, ny) && b[ny][nx] === 3 - c) { const grp = ogsGroup(b, nx, ny); if (!grp.libs) for (const [px, py] of grp.stones) b[py][px] = 0; }
+    }
+    const own = ogsGroup(b, x, y);
+    if (!own.libs) for (const [px, py] of own.stones) b[py][px] = 0;   // suicide
+  });
+  return b;
+}
+
+/** The stones connected to (x, y) of the same colour, and how many liberties they have. */
+export function ogsGroup(b: number[][], x: number, y: number): { stones: [number, number][]; libs: number } {
+  const c = b[y]?.[x];
+  if (!c) return { stones: [], libs: 0 };
+  const seen = new Set<string>([`${x},${y}`]), libs = new Set<string>(), stones: [number, number][] = [];
+  const todo: [number, number][] = [[x, y]];
+  while (todo.length) {
+    const [px, py] = todo.pop()!;
+    stones.push([px, py]);
+    for (const [nx, ny] of [[px + 1, py], [px - 1, py], [px, py + 1], [px, py - 1]]) {
+      const v = b[ny]?.[nx];
+      if (v === undefined) continue;
+      const k = `${nx},${ny}`;
+      if (v === 0) libs.add(k);
+      else if (v === c && !seen.has(k)) { seen.add(k); todo.push([nx, ny]); }
+    }
+  }
+  return { stones, libs: libs.size };
+}
+
 export class OGS implements Adapter {
   readonly name = "ogs";
   readonly label = "OGS";
@@ -104,6 +151,8 @@ export class OGS implements Adapter {
   private pending = new Map<number, Pending>();
   keepalive = new Map<number, [Json, number]>();   // challenge id -> [game id, until (ms)]
   private kaCount = new Map<Json, number>();
+  /** challenges we sent to one player (or bot): withdrawn under /me/challenges */
+  private direct = new Set<Json>();
   private loginGen = 0;
   private tok: string | null = null;
   private stopped = false;
@@ -544,6 +593,7 @@ export class OGS implements Adapter {
         await this.hub.broadcast({ ev: "phase", server: this.name, game_id: gid, phase: data });
       } else if (kind === "removed_stones") {
         // every update counts, our own echo included, so Accept always sends the marks OGS has now
+        if (isObj(data) && "strict_seki_mode" in data) g.strict_seki_mode = Boolean(data.strict_seki_mode);
         if (isObj(data) && "all_removed" in data) {
           g.removed = data.all_removed;
           await this.hub.broadcast({ ev: "removed", server: this.name, game_id: gid, removed: decList(data.all_removed) });
@@ -992,19 +1042,23 @@ export class OGS implements Adapter {
       }
       case "accept_score": {
         const g = this.games.get(pyInt(gidRaw)) || {};
-        await this.send("game/removed_stones/accept", { game_id: pyInt(gidRaw), stones: g.removed || "", strict_seki_mode: false });
+        // strict_seki_mode as OGS has it for this game, or our accept may not match the opponent's
+        await this.send("game/removed_stones/accept", { game_id: pyInt(gidRaw), stones: g.removed || "", strict_seki_mode: Boolean(g.strict_seki_mode) });
         return null;
       }
       case "reject_score":
         await this.send("game/removed_stones/reject", { game_id: pyInt(gidRaw) });
         return null;
       case "mark_dead": {
+        // the whole group of the tapped stone, as the official client does (toggleSingleGroupRemoval)
         const g = this.games.get(pyInt(gidRaw)) || {};
-        const pt = enc(need("x"), need("y"));
+        const x = need("x"), y = need("y"), pt = enc(x, y);
         const cur: string = g.removed || "";
         let isDead = false;
         for (let i = 0; i + 1 < cur.length; i += 2) if (cur.slice(i, i + 2) === pt) isDead = true;
-        await this.send("game/removed_stones/set", { game_id: pyInt(gidRaw), removed: !isDead, stones: pt });
+        const grp = ogsGroup(ogsBoard(g), x, y).stones;
+        const stones = grp.length ? grp.map(([a, b]) => enc(a, b)).join("") : pt;
+        await this.send("game/removed_stones/set", { game_id: pyInt(gidRaw), removed: !isDead, stones });
         return null;
       }
       case "games":
@@ -1064,14 +1118,25 @@ export class OGS implements Adapter {
         // OGS may send the game as an object with its id inside (the official ChallengeModal unwraps it the same way)
         const cid = isObj(r.challenge) ? r.challenge.id : r.challenge, g = isObj(r.game) ? r.game.id : r.game;
         this.hub.platform.log.info(`OGS created ${opp ? "direct " : op === "challenge_bot" ? "bot " : "open "}challenge ${cid ?? "?"} (game ${g ?? "?"}, ${body.game.time_control_parameters.speed}${this.jwt ? "" : ", no live-game token: OGS may drop it"})`);
+        if (cid && path.includes("/players/")) this.direct.add(cid);
         if (cid && body.game.time_control_parameters.speed !== "correspondence") this.waitForChallenge(cid, g);
         void this.refreshOverview(2000);
         return { challenge_id: cid ?? null, game_id: g ?? null };
       }
       case "cancel_seek": {
+        // a direct challenge (to one player) is withdrawn under /me/challenges, an open one under /challenges
+        // (as the official client does); if we don't know which (made before a restart), try the other on a 404
         const cid = need("challenge_id");
         this.dropKeepalive(cid);
-        await this.rest("DELETE", `/api/v1/challenges/${cid}`);
+        const direct = Boolean(m.direct) || this.direct.has(cid);
+        const paths = [`/api/v1/me/challenges/${cid}`, `/api/v1/challenges/${cid}`];
+        if (!direct) paths.reverse();
+        try { await this.rest("DELETE", paths[0]); }
+        catch (e) {
+          if (!/OGS said 404/.test(errText(e))) throw e;
+          await this.rest("DELETE", paths[1]);
+        }
+        this.direct.delete(cid);
         return null;
       }
       case "relogin":

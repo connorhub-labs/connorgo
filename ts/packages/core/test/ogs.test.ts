@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { OGS } from "../src/ogs";
+import { OGS, ogsBoard, ogsGroup } from "../src/ogs";
 import { fakePlatform, fakeClient, until } from "./fake";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "ogs.json"), "utf8"));
@@ -223,7 +223,7 @@ test("OGS live challenges: connect to the challenge's game while waiting, leave 
   const f = fakePlatform([
     (r) => r.url.includes("/api/v1/players/?username=") ? { text: JSON.stringify({ results: [{ id: 42, username: "Xeno" }] }) } : undefined,
     (r) => r.url.endsWith("/api/v1/players/42/challenge") ? { text: JSON.stringify({ challenge: 5, game: 6 }) } : undefined,
-    (r) => r.method === "DELETE" && r.url.endsWith("/api/v1/challenges/5") ? { text: "{}" } : undefined,
+    (r) => r.method === "DELETE" && r.url.endsWith("/api/v1/me/challenges/5") ? { text: "{}" } : undefined,
     (r) => r.url.endsWith("/api/v1/me/challenges/78/accept") ? { status: 404, text: JSON.stringify({ error: "Challenge does not exist" }) } : undefined,
   ]);
   const hub = new Hub(f.platform);
@@ -245,6 +245,8 @@ test("OGS live challenges: connect to the challenge's game while waiting, leave 
   // withdrawn: stop the keepalive and leave the game
   await ogs.act("cancel_seek", { challenge_id: 5 });
   assert.ok(!ogs.keepalive.has(5));
+  // a direct challenge is withdrawn under /me/challenges, as the official client does
+  assert.deepEqual(f.requests.filter((q) => q.method === "DELETE").map((q) => q.url.replace(/^.*\/api\/v1/, "")), ["/me/challenges/5"]);
   assert.deepEqual(sent.at(-1), ["game/disconnect", { game_id: 6 }]);
   // accepted: the game stays connected for the player to open
   await ogs.act("create_seek", { size: 9, opponent: "xeno", time_control: { speed: "blitz", system: "byoyomi", main_time: 60, periods: 5, period_time: 10 } });
@@ -268,6 +270,47 @@ test("OGS live challenges: connect to the challenge's game while waiting, leave 
   await ogs.onMessage(["notification", { type: "challenge", challenge_id: 78, user: { username: "ann" }, game: { width: 9, height: 9, ranked: false } }]);
   await assert.rejects(ogs.act("accept_seek", { challenge_id: 78 }), /isn't open any more/);
   assert.ok(!ogs.invites.has(78));
+});
+
+test("OGS board: captures, free handicap, groups", () => {
+  // white takes black's corner stone (0,0) with (1,0) and (0,1)
+  const g = { width: 5, height: 5, moves: [[0, 0], [1, 0], [4, 4], [0, 1]] };
+  const b = ogsBoard(g);
+  assert.equal(b[0][0], 0);                     // taken
+  assert.equal(b[0][1], 2); assert.equal(b[1][0], 2); assert.equal(b[4][4], 1);
+  // free handicap: black's two stones first, then white
+  const h = ogsBoard({ width: 5, height: 5, handicap: 2, free_handicap_placement: true, moves: [[0, 0], [1, 1], [2, 2]] });
+  assert.deepEqual([h[0][0], h[1][1], h[2][2]], [1, 1, 2]);
+  // initial stones, white to play first, and a pass
+  const i = ogsBoard({ width: 5, height: 5, initial_player: "white", initial_state: { black: "aa", white: "" }, moves: [[3, 3], [-1, -1], [4, 3]] });
+  assert.deepEqual([i[0][0], i[3][3], i[3][4]], [1, 2, 2]);
+  const grp = ogsGroup(i, 3, 3).stones.map(([x, y]) => `${x},${y}`).sort();
+  assert.deepEqual(grp, ["3,3", "4,3"]);
+});
+
+test("OGS stone removal: the whole group is marked, and strict seki mode is echoed", async () => {
+  const ogs = new OGS(new Hub(ogsServer().platform));
+  ogs.user = { id: 7, username: "chris", ranking: 25 };
+  const sent: any[] = [];
+  (ogs as any).send = async (cmd: string, data: any) => { sent.push([cmd, data]); return null; };
+  // black: c3 d3 (2,2) (3,2); white: a1
+  ogs.games.set(3, { phase: "stone removal", width: 9, height: 9, players: { black: { id: 7 }, white: { id: 8 } },
+                     moves: [[2, 2], [0, 0], [3, 2], [-1, -1]], removed: "" });
+  await ogs.act("mark_dead", { game_id: 3, x: 3, y: 2 });
+  const [cmd, d] = sent.at(-1);
+  assert.equal(cmd, "game/removed_stones/set");
+  assert.equal(d.removed, true);
+  assert.deepEqual(d.stones.match(/../g).sort(), ["cc", "dc"]);
+  // OGS echoes the marks; tapping a marked stone brings the group back
+  await ogs.onMessage(["game/3/removed_stones", { removed: true, stones: "dccc" }]);
+  await ogs.act("mark_dead", { game_id: 3, x: 2, y: 2 });
+  assert.equal(sent.at(-1)[1].removed, false);
+  // strict seki mode as OGS has it
+  await ogs.act("accept_score", { game_id: 3 });
+  assert.equal(sent.at(-1)[1].strict_seki_mode, false);
+  await ogs.onMessage(["game/3/removed_stones", { strict_seki_mode: true }]);
+  await ogs.act("accept_score", { game_id: 3 });
+  assert.deepEqual(sent.at(-1), ["game/removed_stones/accept", { game_id: 3, stones: "dccc", strict_seki_mode: true }]);
 });
 
 test("OGS live challenge: an object-valued game is unwrapped, and a dropped socket comes back in under a second", async () => {

@@ -173,6 +173,63 @@ def enc(x, y):
     return chr(97 + x) + chr(97 + y)
 
 
+def ogs_group(b, x, y):
+    """The stones connected to (x, y) of the same colour, and how many liberties they have."""
+    h = len(b)
+    w = len(b[0]) if h else 0
+    if not (0 <= x < w and 0 <= y < h) or not b[y][x]:
+        return [], 0
+    c = b[y][x]
+    seen, libs, stones, todo = {(x, y)}, set(), [], [(x, y)]
+    while todo:
+        px, py = todo.pop()
+        stones.append((px, py))
+        for nx, ny in ((px + 1, py), (px - 1, py), (px, py + 1), (px, py - 1)):
+            if not (0 <= nx < w and 0 <= ny < h):
+                continue
+            v = b[ny][nx]
+            if v == 0:
+                libs.add((nx, ny))
+            elif v == c and (nx, ny) not in seen:
+                seen.add((nx, ny))
+                todo.append((nx, ny))
+    return stones, len(libs)
+
+
+def ogs_board(g):
+    """The board now (0 empty, 1 black, 2 white) from OGS gamedata: the initial stones, then each move with its
+    captures. With free handicap placement Black places all the handicap stones first; a pass is a turn."""
+    g = g or {}
+    w, h = int(g.get("width") or 19), int(g.get("height") or 19)
+    b = [[0] * w for _ in range(h)]
+    init = g.get("initial_state") or {}
+    for c, key in ((1, "black"), (2, "white")):
+        for x, y in dec_list(init.get(key) or ""):
+            if 0 <= x < w and 0 <= y < h:
+                b[y][x] = c
+    free_h = max(0, int(g.get("handicap") or 0)) if g.get("free_handicap_placement") else 0
+    first = 2 if free_h or g.get("initial_player") == "white" else 1
+    for i, mv in enumerate(g.get("moves") or []):
+        if not isinstance(mv, list) or len(mv) < 2:
+            continue
+        x, y = int(mv[0]), int(mv[1])
+        if not (0 <= x < w and 0 <= y < h):
+            continue                                        # a pass
+        c = 1 if i < free_h else first if (i - free_h) % 2 == 0 else 3 - first
+        b[y][x] = c
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if 0 <= nx < w and 0 <= ny < h and b[ny][nx] == 3 - c:
+                stones, libs = ogs_group(b, nx, ny)
+                if not libs:
+                    for px, py in stones:
+                        b[py][px] = 0
+        stones, libs = ogs_group(b, x, y)
+        if not libs:                                        # suicide
+            for px, py in stones:
+                b[py][px] = 0
+    return b
+
+
 class OGS:
     name = "ogs"
     label = "OGS"
@@ -479,6 +536,8 @@ class OGS:
                     self.challenge_game_started(gid, "game started (phase play)")
                 await self.hub.broadcast({"ev": "phase", "server": self.name, "game_id": gid, "phase": data})
             elif kind == "removed_stones":
+                if isinstance(data, dict) and "strict_seki_mode" in data:
+                    g["strict_seki_mode"] = bool(data["strict_seki_mode"])
                 if isinstance(data, dict) and "all_removed" in data:
                     g["removed"] = data["all_removed"]
                     await self.hub.broadcast({"ev": "removed", "server": self.name, "game_id": gid,
@@ -667,18 +726,23 @@ class OGS:
             return None
         if op == "accept_score":
             g = self.games.get(int(gid)) or {}
+            # strict_seki_mode as OGS has it for this game, or our accept may not match the opponent's
             await self.send("game/removed_stones/accept", {"game_id": int(gid), "stones": g.get("removed") or "",
-                                                           "strict_seki_mode": False})
+                                                           "strict_seki_mode": bool(g.get("strict_seki_mode"))})
             return None
         if op == "reject_score":
             await self.send("game/removed_stones/reject", {"game_id": int(gid)})
             return None
         if op == "mark_dead":
+            # the whole group of the tapped stone, as the official client does (toggleSingleGroupRemoval)
             g = self.games.get(int(gid)) or {}
-            pt = enc(int(m["x"]), int(m["y"]))
+            x, y = int(m["x"]), int(m["y"])
+            pt = enc(x, y)
             cur = g.get("removed") or ""
             is_dead = any(cur[i:i + 2] == pt for i in range(0, len(cur) - 1, 2))
-            await self.send("game/removed_stones/set", {"game_id": int(gid), "removed": not is_dead, "stones": pt})
+            grp = ogs_group(ogs_board(g), x, y)[0]
+            stones = "".join(enc(a, b) for a, b in grp) if grp else pt
+            await self.send("game/removed_stones/set", {"game_id": int(gid), "removed": not is_dead, "stones": stones})
             return None
         if op == "games":
             await self.refresh_overview()
