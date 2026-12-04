@@ -78,6 +78,7 @@
 "{0} declined the undo": "{0} відхиляє скасування ходу",
 "{0} declined the undo — IGS allows no more undos in this game": "{0} відхиляє скасування ходу — IGS більше не дозволяє скасувань у цій партії",
 "{0} declined your invitation": "{0} відхиляє твоє запрошення",
+"No such player on IGS": "На IGS немає такого гравця",
 "{0} declined your IGS match request": "{0} відхиляє твій виклик на партію на IGS",
 "declined your IGS match request": "відхиляє твій виклик на партію на IGS",
 "{0} didn't agree to the game settings": "{0}: немає згоди на налаштування партії",

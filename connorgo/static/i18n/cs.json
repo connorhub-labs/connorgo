@@ -78,6 +78,7 @@
 "{0} declined the undo": "{0}: vrácení tahu odmítnuto",
 "{0} declined the undo — IGS allows no more undos in this game": "{0}: vrácení tahu odmítnuto — IGS už v této partii další vrácení nedovolí",
 "{0} declined your invitation": "{0}: tvoje pozvánka odmítnuta",
+"No such player on IGS": "Na IGS takový hráč není",
 "{0} declined your IGS match request": "{0}: tvoje žádost o partii na IGS odmítnuta",
 "declined your IGS match request": "odmítá tvou žádost o partii na IGS",
 "{0} didn't agree to the game settings": "{0} nesouhlasí s nastavením partie",

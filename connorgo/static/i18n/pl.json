@@ -78,6 +78,7 @@
 "{0} declined the undo": "{0} odrzuca cofnięcie",
 "{0} declined the undo — IGS allows no more undos in this game": "{0} odrzuca cofnięcie — IGS nie pozwala już na cofanie w tej partii",
 "{0} declined your invitation": "{0} odrzuca twoje zaproszenie",
+"No such player on IGS": "Na IGS nie ma takiego gracza",
 "{0} declined your IGS match request": "{0} odrzuca twoją prośbę o partię na IGS",
 "declined your IGS match request": "odrzuca twoją prośbę o partię na IGS",
 "{0} didn't agree to the game settings": "{0} nie zgadza się na ustawienia partii",

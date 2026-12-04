@@ -78,6 +78,7 @@
 "{0} declined the undo": "{0} a refusé l'annulation du coup",
 "{0} declined the undo — IGS allows no more undos in this game": "{0} a refusé l'annulation du coup — IGS n'en autorise plus dans cette partie",
 "{0} declined your invitation": "{0} a refusé ton invitation",
+"No such player on IGS": "Ce joueur n'existe pas sur IGS",
 "{0} declined your IGS match request": "{0} a refusé ta demande de partie sur IGS",
 "declined your IGS match request": "a refusé ta demande de partie sur IGS",
 "{0} didn't agree to the game settings": "{0} n'a pas accepté les réglages de la partie",

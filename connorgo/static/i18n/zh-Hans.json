@@ -78,6 +78,7 @@
 "{0} declined the undo": "{0} 拒绝了悔棋",
 "{0} declined the undo — IGS allows no more undos in this game": "{0} 拒绝了悔棋——IGS 规定本局不能再悔棋",
 "{0} declined your invitation": "{0} 拒绝了你的邀请",
+"No such player on IGS": "IGS 上没有这位棋手",
 "{0} declined your IGS match request": "{0} 拒绝了你在 IGS 的对局请求",
 "declined your IGS match request": "拒绝了你在 IGS 的对局请求",
 "{0} didn't agree to the game settings": "{0} 不同意对局设置",

@@ -334,6 +334,35 @@ test("IGS: undo (ask, allow, decline), say and add time from the telnet lines", 
   assert.equal(sent.at(-1), "match xeno W 9 1 10");
 });
 
+test("IGS: player_info gives a card from stats and who (Watch with the game number); an unknown name says so", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const g = new IGS(hub);
+  g.user = { id: "chris", username: "chris" }; g.guest = false; g.connected = true;
+  const answers: Record<string, string[]> = {
+    "stats busy": ["9 Player:      busy", "9 Game:        go (1)", "9 Rating:      2k*  1834", "9 Rated Games:     310",
+                   "9 Wins:        160", "9 Losses:      150", "9 Idle Time:  (On server) 0s", "9 Address:  hidden",
+                   "9 Country:     Japan", "9 Info:  Hello, I like fast games"],
+    "stats zed": ["9 Player:      zed", "9 Rating:      NR", "9 Wins:        0", "9 Losses:      0", "9 Country:     -",
+                  "9 Info:  <None>", "9 Last Access(GMT):   Tue Nov 30 10:01:02 2026"],
+    "stats nobody": ["5 Cannot find player."],
+    "who": fx.cmds.who,
+    "games 12": ["7 [ 12]         opp [ 3k*] vs.        busy [ 2k*] ( 40 19  0  6.5 10  I) (  3)"],
+  };
+  const sent: string[] = [];
+  (g as any).cmd = async (text: string) => { sent.push(text); return [...(answers[text] ?? [])]; };
+  const page = fakeClient();
+  hub.adapters.set("igs", g);
+  await hub.handle(page, { id: 1, op: "player_info", server: "igs", name: "busy" });
+  assert.deepEqual(page.got.at(-1).data, { name: "busy", id: "busy", rank: "2k*", country: "Japan", about: "Hello, I like fast games",
+    wins: 160, losses: 150, online: true, playing: [{ game_id: 12, opponent: "opp", opponent_rank: "3k*" }] });
+  assert.deepEqual(await g.act("player_info", { name: "zed" }),
+    { name: "zed", id: "zed", rank: "NR", wins: 0, losses: 0, last_seen: "Tue Nov 30 10:01:02 2026", online: true });
+  await hub.handle(page, { id: 2, op: "player_info", server: "igs", name: "nobody" });
+  assert.deepEqual(page.got.at(-1), { re: 2, ok: false, error: "No such player on IGS" });
+  await assert.rejects(g.act("player_info", { name: "bad name\r\nresign" }), /No such player on IGS/);
+  assert.ok(!sent.some((s) => /resign/.test(s)));
+});
+
 test("IGS tells are private messages; the system's lines aren't", () => {
   assert.deepEqual(igsTell("24 *bo*: hi there"), ["bo", "hi there"]);
   assert.equal(igsTell("24 *SYSTEM*: bo requests undo."), null);

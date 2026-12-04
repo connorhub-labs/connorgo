@@ -171,6 +171,44 @@ export function storedGames(lines: string[], me: string): [string, string][] {
   return out;
 }
 
+/** 'who' rows, two players per line split by '|': Info flags (may be blank) | observing | playing | Name | Idle | Rank.
+ *  -> name -> { name, rank, idle, info, playing: game number or null } */
+export function parseWho(lines: string[]): Map<string, { name: string; rank: string; idle: string; info: string; playing: number | null }> {
+  const out = new Map<string, { name: string; rank: string; idle: string; info: string; playing: number | null }>();
+  for (const line of lines) {
+    if (!line.startsWith("27 ") || line.includes("Name") || line.includes("Players")) continue;
+    for (const half of line.slice(3).split("|")) {
+      const parts = half.split(/\s+/).filter(Boolean);
+      if (parts.length < 5) continue;
+      const rank = parts[parts.length - 1], idle = parts[parts.length - 2], name = parts[parts.length - 3], playing = parts[parts.length - 4];
+      out.set(name.toLowerCase(), { name, rank, idle, info: parts.length >= 6 ? parts[0] : "", playing: /^\d+$/.test(playing) ? Number(playing) : null });
+    }
+  }
+  return out;
+}
+
+/** 'stats <name>' ("9 Rating:  5k*  1234", "9 Wins:  20", "9 Info:  text", …) -> the player-card fields IGS gives.
+ *  null when IGS doesn't know the player. */
+export function parseStats(lines: string[]): Json {
+  const out: Json = {};
+  let found = false;
+  for (const line of lines) {
+    if (line.startsWith("5 ")) return null;
+    const m = /^9 ([A-Za-z ()]+?):(.*)$/.exec(line);
+    if (!m || !/^\s/.test(m[2])) continue;
+    const k = m[1].trim(), v = m[2].trim();
+    if (k === "Player") { found = true; out.name = v.split(/\s+/)[0]; }
+    else if (k === "Rating") { const r = v.split(/\s+/)[0]; if (r) out.rank = r === "0" ? "NR" : r; }
+    else if (k === "Wins" && isDigits(v)) out.wins = parseInt(v, 10);
+    else if (k === "Losses" && isDigits(v)) out.losses = parseInt(v, 10);
+    else if (k === "Country" && v && v !== "-") out.country = v;
+    else if (k === "Info" && v && !/^(<none>|-|none)$/i.test(v)) out.about = igsText(v).slice(0, 500);
+    else if (k === "Idle Time" && /on server/i.test(v)) out.online = true;
+    else if (/^Last Access/i.test(k) && v) out.last_seen = v;
+  }
+  return found ? out : null;
+}
+
 /** IGS's error for a move typed when we're no longer in the game (the "move" is then read as a command) */
 // i18n
 const NOT_IN_GAME = "IGS says you're not in this game any more: it ended or was put away while you were offline. ConnorGo is checking what happened.";
@@ -1152,6 +1190,33 @@ export class IGS implements Adapter {
     return out;
   }
 
+  /** A player's card: rank, wins/losses, info line and country from 'stats'; online and the game they're playing
+   *  (with its number, for Watch) from 'who'. IGS has no rank graph or game history over telnet. */
+  async playerInfo(name: string): Promise<Json> {
+    // i18n
+    const NO_PLAYER = "No such player on IGS";
+    if (!/^[A-Za-z0-9_]{1,20}$/.test(name)) throw new Error(NO_PLAYER);
+    const st = parseStats(await this.cmd(`stats ${name}`));
+    if (!st) throw new Error(NO_PLAYER);
+    const out: Json = { name: st.name || name, id: st.name || name };
+    for (const k of ["rank", "country", "about", "wins", "losses", "last_seen"]) if (st[k] !== undefined) out[k] = st[k];
+    const p = parseWho(await this.cmd("who", 20000)).get(name.toLowerCase());
+    out.online = Boolean(p) || st.online === true;
+    if (p?.rank && !out.rank) out.rank = p.rank;
+    if (p && p.playing !== null) {
+      const gid = p.playing;
+      let e: Json = this.info.get(gid) ?? null;
+      if (!e || (e.white.toLowerCase() !== name.toLowerCase() && e.black.toLowerCase() !== name.toLowerCase())) {
+        e = null;
+        for (const line of await this.cmd(`games ${gid}`).catch(() => [] as string[])) { const x = this.parseGameline(line); if (x?.id === gid) e = x; }
+      }
+      const white = e && e.white.toLowerCase() === name.toLowerCase();
+      out.playing = [{ game_id: gid, opponent: e ? (white ? e.black : e.white) : "",
+                       ...(e ? { opponent_rank: white ? e.brank : e.wrank } : {}) }];
+    }
+    return out;
+  }
+
   /** Taking games on IGS switched on or off: IGS's own flag, so match requests stop at the server. */
   async setAvailable(on: boolean) {
     if (this.guest || !this.connected) return;
@@ -1322,22 +1387,17 @@ export class IGS implements Adapter {
       case "presence": {
         // everyone online, from 'who' (playing or not)
         const names = (Array.isArray(m.names) ? m.names : []).map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 60);
-        const on = new Map<string, Json>();
-        for (const line of await this.cmd("who", 20000)) {
-          if (!line.startsWith("27 ") || line.includes("Name") || line.includes("Players")) continue;
-          for (const half of line.slice(3).split("|")) {
-            const parts = half.split(/\s+/).filter(Boolean);
-            if (parts.length < 5) continue;
-            const rank = parts[parts.length - 1], name = parts[parts.length - 3], playing = parts[parts.length - 4];
-            // the game column is the game's number while they play: contact cards offer Watch with it
-            on.set(name.toLowerCase(), { online: true, playing: playing !== "--", rank,
-                                         ...(/^\d+$/.test(playing) ? { game_id: Number(playing) } : {}) });
-          }
-        }
+        const who = parseWho(await this.cmd("who", 20000));
         const out: Json = {};
-        for (const n of names) out[n] = on.get(n.toLowerCase()) ?? { online: false };
+        for (const n of names) {
+          const p = who.get(n.toLowerCase());
+          // the game column is the game's number while they play: contact cards offer Watch with it
+          out[n] = p ? { online: true, playing: p.playing !== null, rank: p.rank, ...(p.playing !== null ? { game_id: p.playing } : {}) } : { online: false };
+        }
         return out;
       }
+      case "player_info":
+        return this.playerInfo(String(m.name ?? m.id ?? "").trim());
       case "pm": {
         const name = String(m.name ?? "").trim(), text = String(m.text ?? "").replace(/[\s\x00-\x1f\x7f]+/g, " ").trim().slice(0, 240);
         if (!/^[A-Za-z0-9_.-]{1,20}$/.test(name)) throw new Error("That isn't a valid IGS player name");
