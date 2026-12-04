@@ -2366,5 +2366,6 @@
 "{0} asked for {1}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "{0} žádá o {1}, což ConnorGo neumí hrát — Tygem odpověděl, že takové žádosti nepřijímáš. Běžná žádost o partii (9×9, 13×13 nebo 19×19) funguje",
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "Žádost o partii od {0} vypršela (Tygem ji drží {1} sekund)",
 "asked for": "žádá o",
-"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "což ConnorGo neumí hrát — Tygem odpověděl, že takové žádosti nepřijímáš. Běžná žádost o partii (9×9, 13×13 nebo 19×19) funguje"
+"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "což ConnorGo neumí hrát — Tygem odpověděl, že takové žádosti nepřijímáš. Běžná žádost o partii (9×9, 13×13 nebo 19×19) funguje",
+"Tygem auto-match": "Automatické párování Tygem"
 }

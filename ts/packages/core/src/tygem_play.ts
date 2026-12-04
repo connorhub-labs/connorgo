@@ -17,7 +17,7 @@ const P = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, WHO_R
   JOIN_RSP: 57, UNJOIN_REQ: 61, MATCH_REQ: 69, MATCH_RSP: 70, MATCH_IND: 113, MOVE: 104, MOVE_EX: 124, PASS: 105,
   DEAD_REQ: 106, DEAD_RSP: 107, LOSE: 112, DONE: 114, TIME: 125, USER_IND: 123, STORE_INFO: 131, USERINFO_REQ: 145, USERINFO_RSP: 146,
   TALK_GAME: 97, SERVER_NOTIFY: 27, LOGIN_KEY: 153, CREATE_INTEGRAL: 71, COUNTING_REQ: 246, COUNTING_RSP: 247,
-  BLOCK_IND: 129, JOIN_INFO: 32, GAMES_REQ: 17, JOIN_INTEGRAL: 58 };
+  BLOCK_IND: 129, JOIN_INFO: 32, GAMES_REQ: 17, JOIN_INTEGRAL: 58, IMMEDIATE_IND: 220 };
 // cmd 58 is PK_GAME_JOIN_INTEGRAL. With working servers ("integral" mode) the Tygem client doesn't send its JOIN_REQ
 // straight to the room's server: it sends the same body (lobby room number, bok, master key, password) as 58 to the
 // main server, and when the main server sends the 58 back it sends that body on as JOIN_REQ (56), which goes to the
@@ -99,8 +99,9 @@ const SIZE_FOR_POS: Record<number, number> = { 1: 19, 12: 13, 10: 9 };
 const POS_OTHER: Record<number, string> = { 11: "an 11×11 game", 100: "a Go Server game", 101: "a 9-line Go Server game",
   102: "a Go Server score game", 103: "an omok game", 104: "a renju game" };
 /** INVITE_RSP answers (Mcn): 0 = no, 1 = yes, 10 = playing, 11 = REJECT_OTHERINVITE (the Tygem app: "… is currently
- *  negotiating another game"), 12 = REJECT_SETUP (doesn't take requests), 19 = REJECT_TIMEOUT */
-const RSP = { NO: 0, YES: 1, ONDAEKUK: 10, OTHERINVITE: 11, SETUP: 12, TIMEOUT: 19 };
+ *  negotiating another game"), 12 = REJECT_SETUP (doesn't take requests). (19 = REJECT_TIMEOUT exists, but no client
+ *  sends it: the Tygem client's request box running out answers 0, the same as No.) */
+const RSP = { NO: 0, YES: 1, ONDAEKUK: 10, OTHERINVITE: 11, SETUP: 12 };
 const LINE_SETUP: Record<number, number> = { 9: 2, 13: 8, 19: 0 };
 const TIMES: Record<string, [number, number, number]> = { live: [600, 30, 3], live_fast: [300, 30, 3], blitz: [60, 20, 3], correspondence: [3600, 60, 3] };
 const WIN: Record<string, number> = { black: 0, white: 1, draw: 2, black_resign: 3, white_resign: 4, black_halt: 5, white_halt: 6, black_time: 7, white_time: 8 };
@@ -1381,6 +1382,8 @@ export class PlaySession {
       }
     } else if (cmd === P.JOIN_INTEGRAL) {
       await this.onJoinIntegral(d);
+    } else if (cmd === P.IMMEDIATE_IND) {
+      await this.onImmediate(d);
     } else if (cmd === P.PING) {
       await this.send(P.PONG, be([pongValue(u32(d, 4)), 4]));
     } else if (cmd === P.SINFO && this.me === null) {
@@ -1660,11 +1663,11 @@ export class PlaySession {
     if (old?.timer) clearTimeout(old.timer);
     const r: Json = { person: frm, pos, room, t: now(), name, rank: tygemRank(frm.geuk) };
     // Every request gets an answer: one not answered while the Tygem app still waits for it (15 s, its TIME_WAITREQ)
-    // is closed with REJECT_TIMEOUT, so neither side is left with an open request.
+    // is closed the way the Tygem client closes a request box that ran out: INVITE_RSP 0 (REJECT_BUTTON, as No).
     r.timer = setTimeout(() => {
       if (this.requests.get(frm.nick) !== r) return;
       this.requests.delete(frm.nick);
-      void this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, RSP.TIMEOUT)).catch(() => {});
+      void this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, RSP.NO)).catch(() => {});
       void this.notice(`${frm.nick}'s game request ran out (Tygem keeps it for ${REQUEST_WAIT_S} seconds)`).catch(() => {});
       void this.o.hub.broadcast(this.o.seeksMsg()).catch(() => {});
     }, this.requestWaitMs);
@@ -1672,6 +1675,24 @@ export class PlaySession {
     this.requests.set(frm.nick, r);
     await this.notice(`${frm.nick} (${tygemRank(frm.geuk)}) wants to play you (${SIZE_FOR_POS[pos]}×${SIZE_FOR_POS[pos]}) — answer in the Play tab within a few seconds`);
     await this.o.hub.broadcast(this.o.seeksMsg());
+  }
+
+  /** PK_GAME_IMMEDIATE_IND (220) from the server: its auto-match ("search the lobby") offers us as the partner for
+   *  someone's automatic matching (m_Type 0 = offer, m_PlayType 4 = 19×19 / 5 = 9×9). The Tygem client shows a 5 s
+   *  box and answers with the same packet: m_Type 1, m_Response 1 / 0, m_bAutoReject (1 when its settings refuse game
+   *  invitations), m_RecvID := m_SendID (the partner), everything else as it came. ConnorGo can't follow an
+   *  auto-match through, so it says no at once, as the client does with game invitations turned off.
+   *  Body: Type, PlayType, Response, bAutoReject, RecvID[15] (at 4), RecvBDRank, RecvNick[10], …, SendID[15] at 52. */
+  async onImmediate(d: Uint8Array) {
+    const body = d.slice(4);
+    if (body.length < 67 || body[0] !== 0) return;          // only the server's offers
+    const partner = tygemText(body.slice(52, 67));
+    body[0] = 1; body[2] = 0; body[3] = 1;
+    body.set(body.slice(52, 67), 4);
+    await this.send(P.IMMEDIATE_IND, body);
+    this.log(`Tygem: auto-match offer with ${partner} (play type ${body[1]}) declined`);
+    this.o.hub.declined?.unshift({ server: "tygem", from: partner, text: "Tygem auto-match", at: Date.now() });
+    if (this.o.hub.declined) this.o.hub.declined.length = Math.min(this.o.hub.declined.length, 20);
   }
 
   /** how long an incoming request can be answered: the Tygem app forgets its request after 15 s (TIME_WAITREQ), so a
@@ -1699,8 +1720,8 @@ export class PlaySession {
     if (!r) throw new Error("That request has expired");
     if (r.timer) clearTimeout(r.timer);
     if (accept && now() - r.t > REQUEST_WAIT_S) {
-      // the Tygem app has given up on it: close it (timed out), don't leave it open
-      await this.send(P.INVITE_RSP, this.rspBody(r.person, r.pos, r.room, RSP.TIMEOUT)).catch(() => {});
+      // the Tygem app has given up on it: close it as a run-out box does (0), don't accept it
+      await this.send(P.INVITE_RSP, this.rspBody(r.person, r.pos, r.room, RSP.NO)).catch(() => {});
       await this.o.hub.broadcast(this.o.seeksMsg());
       throw new Error("That request has expired");
     }

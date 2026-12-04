@@ -2366,5 +2366,6 @@
 "{0} asked for {1}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "{0}が{1}を申請しましたが、ConnorGoでは打てません — タイゼムには、この種類の申請は受けないと返しました。通常の対局申請（9×9、13×13、19×19）なら受けられます",
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "{0}の対局申請は時間切れになりました（タイゼムが申請を保つのは{1}秒です）",
 "asked for": "が申請しました：",
-"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ConnorGoでは打てません — タイゼムには、この種類の申請は受けないと返しました。通常の対局申請（9×9、13×13、19×19）なら受けられます"
+"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ConnorGoでは打てません — タイゼムには、この種類の申請は受けないと返しました。通常の対局申請（9×9、13×13、19×19）なら受けられます",
+"Tygem auto-match": "タイゼムの自動マッチング"
 }

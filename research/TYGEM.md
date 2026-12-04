@@ -60,9 +60,35 @@ currently negotiating another game. Please try again later." — with ConnorGo A
   ConnorGo is in fact starting another game (its own challenge was just accepted).
 - The requesting client keeps a request 15 s (`Bcn.TIME_WAITREQ = 15e3`); a later yes is ignored. ConnorGo let the
   person accept for 20 s and never answered a request it let run out. Now every request to ConnorGo is answered: yes,
-  no, REJECT_TIMEOUT after 14 s unanswered (and for a yes that comes later), REJECT_SETUP when signing out with it open.
+  no, **0 after 14 s unanswered** (and for a yes that comes later), REJECT_SETUP when signing out with it open.
+  (Round 6 sent REJECT_TIMEOUT 19 there; corrected 2026-12-04, see below: no client sends 19.)
   Outgoing: the Tygem client has no "cancel invitation" packet; the receiver's own box (7 s) ends it. Settings
   (MATCH_REQ / MATCH_RSP) already end with a MATCH_RSP or UNJOIN on every path (decline, expiry, host gave up, no start).
+
+## 2026-12-04: cmd 220 = PK_GAME_IMMEDIATE_IND (the server's auto-match offer)
+
+Capture of the official Android app (account aoeui1): a stranger, sunwoolim, "sent a game request"; the box closed by
+itself after ~4.6 s and the app sent **cmd 220**, not 68. Body (XOR key 02 39 90 80, first 48 bytes decoded):
+`01 04 00 00 | 'sunwoolim' (15) | 0b | 'aoeui1' (10) | …`, ~200 bytes.
+
+- In the web client, 220 is `PK_GAME_IMMEDIATE_IND`: `m_Type` (0 = TYPE_PACKET_REQ, 1 = TYPE_PACKET_RSP),
+  `m_PlayType` (4 = PLAY_TYPE_SERVER_AUTO_MATCH_LINE19, 5 = …_LINE9), `m_Response`, `m_bAutoReject`, `m_RecvID[15]`
+  (body 4), `m_RecvBDRank`, `m_RecvNick[10]` (20), rsvd, ccode, path u32, avatar u16, flag, rsvd, level, rsvd[2],
+  game count, T-point i64, then the same block for the sender (`m_SendID` at 52), then win/loss counts and a
+  win/loss string.
+- It is **not** an answer to an INVITE_REQ: it's the server's auto-match ("search the lobby for a partner") offering
+  this user as the partner for someone's automatic matching (`RCMD_GameImmediateInd`: "서버에서 자동매칭(대기실유저검색)으로
+  초대가 되었다"). The client shows a box with a 5 s timeout (`MB_PROGRESSTIMEOUT5`) and answers with the same packet
+  (`SCMD_GameImmediateInd_ForAutoMatch`): m_Type 1, m_Response 1 (yes) or 0 (no / ran out), m_bAutoReject (1 when
+  its settings refuse game invitations, sent at once without a box), m_RecvID := m_SendID, the rest as it came. The
+  capture is exactly that: `01 04 00 00`, RecvID = sunwoolim, RecvNick still aoeui1.
+- ConnorGo didn't handle 220 at all, so those offers went unanswered. It now answers each offer at once with a no
+  and m_bAutoReject 1, as the client does with game invitations turned off. ConnorGo can't follow an auto-match
+  through: after a yes the client waits for the creator's "join my room" in its auto-match steps. Each offer goes in
+  the declined list.
+- Ordinary requests (INVITE_REQ 67): the client's request box (`MB_PROGRESSTIMEOUT7`) running out goes down the same
+  path as No, `SCMD_GameInviteRsp(…, REJECT_BUTTON = 0)`. No client code sends REJECT_TIMEOUT (19); it only displays
+  it. So ConnorGo now closes a request it let run out with 0, not 19.
 
 ### Accepting a challenge from the Tygem app
 App: 68 INVITE_RSP -> 58 -> 56 -> 101 GAME_WHO_REQ -> 70 MATCH_RSP. ConnorGo: 68 (answer) -> on the host's "join my

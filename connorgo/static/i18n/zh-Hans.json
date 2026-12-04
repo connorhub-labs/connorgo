@@ -2366,5 +2366,6 @@
 "{0} asked for {1}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "{0} 申请了{1}，ConnorGo 下不了——已告诉弈城你不接受这类申请。普通的对局申请（9×9、13×13 或 19×19）可以",
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "{0} 的对局申请已超时（弈城只保留 {1} 秒）",
 "asked for": "申请了",
-"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ConnorGo 下不了——已告诉弈城你不接受这类申请。普通的对局申请（9×9、13×13 或 19×19）可以"
+"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ConnorGo 下不了——已告诉弈城你不接受这类申请。普通的对局申请（9×9、13×13 或 19×19）可以",
+"Tygem auto-match": "弈城自动匹配"
 }

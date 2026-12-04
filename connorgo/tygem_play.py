@@ -603,6 +603,15 @@ class PlaySession:
             self.o.acct_ok, self.o.acct_error = True, None
         elif cmd == P["PING"]:
             await self.send(P["PONG"], struct.pack(">I", pong_value(struct.unpack_from(">I", d, 4)[0])))
+        elif cmd == 220:
+            # PK_GAME_IMMEDIATE_IND: the server's auto-match offers us as someone's partner (Type 0). The Tygem client
+            # answers with the same packet: Type 1, Response 1/0, bAutoReject, RecvID := SendID (at 52). ConnorGo
+            # can't follow an auto-match through: a no at once, as the client with game invitations turned off.
+            body = bytearray(d[4:])
+            if len(body) >= 67 and body[0] == 0:
+                body[0], body[2], body[3] = 1, 0, 1
+                body[4:19] = body[52:67]
+                await self.send(220, bytes(body))
         elif cmd == P["SINFO"] and self.me is None:
             cred = self.o.read_cred(self.o.name)
             await self.send(P["USERINFO_REQ"], pad(cred[0].encode(), 15) + b"\0")
@@ -818,12 +827,13 @@ class PlaySession:
         req = self.requests[frm.nick]
 
         async def expire():
-            # not answered while the Tygem app still waits (15 s): close it with REJECT_TIMEOUT
+            # not answered while the Tygem app still waits (15 s): close it as the Tygem client's request box does when
+            # it runs out, INVITE_RSP 0 (no client sends REJECT_TIMEOUT 19)
             await asyncio.sleep(REQUEST_WAIT_S)
             if self.requests.get(frm.nick) is req:
                 del self.requests[frm.nick]
                 try:
-                    await self.send(P["INVITE_RSP"], self.rsp_body(frm, pos, room, 19))
+                    await self.send(P["INVITE_RSP"], self.rsp_body(frm, pos, room, 0))
                 except Exception:
                     pass
                 await self.o.hub.broadcast(self.o.seeks_msg())
@@ -840,7 +850,7 @@ class PlaySession:
             raise RuntimeError("That request has expired")
         if accept:
             if time.time() - r["t"] > REQUEST_WAIT_S:
-                await self.send(P["INVITE_RSP"], self.rsp_body(r["person"], r["pos"], r["room"], 19))   # REJECT_TIMEOUT
+                await self.send(P["INVITE_RSP"], self.rsp_body(r["person"], r["pos"], r["room"], 0))   # as a run-out box
                 raise RuntimeError("That request has expired")
             self.fixed = nick
             self.fixed_size = SIZE_FOR_POS.get(r["pos"], 19)

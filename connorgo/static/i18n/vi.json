@@ -2366,5 +2366,6 @@
 "{0} asked for {1}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "{0} mời {1}, loại ván ConnorGo không chơi được — Tygem đã trả lời rằng bạn không nhận loại lời mời này. Lời mời chơi thông thường (9×9, 13×13 hoặc 19×19) thì được",
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "Lời mời chơi của {0} đã hết hạn (Tygem giữ lời mời {1} giây)",
 "asked for": "mời",
-"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "loại ván ConnorGo không chơi được — Tygem đã trả lời rằng bạn không nhận loại lời mời này. Lời mời chơi thông thường (9×9, 13×13 hoặc 19×19) thì được"
+"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "loại ván ConnorGo không chơi được — Tygem đã trả lời rằng bạn không nhận loại lời mời này. Lời mời chơi thông thường (9×9, 13×13 hoặc 19×19) thì được",
+"Tygem auto-match": "Ghép cặp tự động của Tygem"
 }

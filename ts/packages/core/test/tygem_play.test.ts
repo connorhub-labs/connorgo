@@ -466,13 +466,14 @@ test("Tygem: every request to us gets an answer, and none of them is 'negotiatin
   await B.onPacket(67, invite(10));
   assert.deepEqual(answers(), [12, 12, 12]);
   delete (B.o.hub as any).available;
-  // a request nobody answers in ConnorGo: closed with REJECT_TIMEOUT (19) while the Tygem app still waits
+  // a request nobody answers in ConnorGo: closed while the Tygem app still waits, as the Tygem client's own request
+  // box closes when it runs out — INVITE_RSP 0 (no client ever sends REJECT_TIMEOUT 19)
   log.length = 0;
   B.requestWaitMs = 40;
   await B.onPacket(67, invite(10));
   assert.equal(B.requests.size, 1);
   await new Promise((r) => setTimeout(r, 80));
-  assert.deepEqual(answers(), [19]);
+  assert.deepEqual(answers(), [0]);
   assert.equal(B.requests.size, 0);
   await assert.rejects(B.answer("alice", true), /expired/);
   // answered in time: yes (1) or no (0), and the timeout answer doesn't follow
@@ -481,13 +482,13 @@ test("Tygem: every request to us gets an answer, and none of them is 'negotiatin
   await B.onPacket(67, invite(10)); await B.answer("alice", true);
   await new Promise((r) => setTimeout(r, 80));
   assert.deepEqual(answers(), [0, 1]);
-  // a yes after the Tygem app gave up on it: closed as timed out, not accepted
+  // a yes after the Tygem app gave up on it: closed (0), not accepted
   log.length = 0; B.fixed = null;
   B.requestWaitMs = 60000;
   await B.onPacket(67, invite(12));
   T += 20;
   await assert.rejects(B.answer("alice", true), /expired/);
-  assert.deepEqual(answers(), [19]);
+  assert.deepEqual(answers(), [0]);
   assert.equal(B.fixed, null);
   // signing out with a request open: it's answered first
   log.length = 0;
@@ -496,6 +497,31 @@ test("Tygem: every request to us gets an answer, and none of them is 'negotiatin
   await B.close();
   assert.deepEqual(answers(), [12]);
   assert.equal(B.requests.size, 0);
+});
+
+test("Tygem: the server's auto-match offer (PK_GAME_IMMEDIATE_IND 220) gets the Tygem client's answer: a no, at once", async () => {
+  const { log, B } = await twoSessions();
+  // the server's offer: Type 0, PlayType 4 (19×19), RecvID/Nick = bob (us), SendID/Nick = sunwoolim, then stats
+  const offer = new Uint8Array(200);
+  offer[0] = 0; offer[1] = 4;
+  offer.set(utf8("bob"), 4); offer[19] = 18; offer.set(utf8("bob"), 20);
+  offer.set(utf8("sunwoolim"), 52); offer[67] = 11; offer.set(utf8("sunwoolim"), 68);
+  offer[150] = 7;                                    // (somewhere in the stats: must come back as it was)
+  const pk = new Uint8Array(4 + offer.length); pk[3] = 220; pk.set(offer, 4);
+  await B.onPacket(220, pk);
+  const out = log.filter((e) => e[0] === "bob" && e[1] === 220);
+  assert.equal(out.length, 1);
+  const b = Buffer.from(String(out[0][2]), "hex");
+  // as the app's own answer (capture 2026-12-04): 01 04 | response 0 | auto-reject | RecvID = the partner | RecvNick = us
+  assert.deepEqual([b[0], b[1], b[2], b[3]], [1, 4, 0, 1]);
+  assert.equal(b.subarray(4, 19).toString("latin1").replace(/\0+$/, ""), "sunwoolim");
+  assert.equal(b.subarray(20, 30).toString("latin1").replace(/\0+$/, ""), "bob");
+  assert.equal(b.subarray(52, 67).toString("latin1").replace(/\0+$/, ""), "sunwoolim");
+  assert.equal(b.length, 200); assert.equal(b[150], 7);
+  // our own answer coming back (Type 1) isn't answered again
+  const back = new Uint8Array(pk); back[4] = 1;
+  await B.onPacket(220, back);
+  assert.equal(log.filter((e) => e[0] === "bob" && e[1] === 220).length, 1);
 });
 
 /** JOIN_RSP for room 77 with this answer (1 = in) */

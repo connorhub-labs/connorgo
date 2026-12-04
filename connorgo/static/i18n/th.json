@@ -2366,5 +2366,6 @@
 "{0} asked for {1}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "{0} ขอ {1} ซึ่ง ConnorGo เล่นไม่ได้ — Tygem ตอบไปแล้วว่าคุณไม่รับคำขอแบบนี้ คำขอเล่นแบบปกติ (9×9, 13×13 หรือ 19×19) ใช้ได้",
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "คำขอเล่นของ {0} หมดเวลา (Tygem เก็บคำขอไว้ {1} วินาที)",
 "asked for": "ขอ",
-"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ซึ่ง ConnorGo เล่นไม่ได้ — Tygem ตอบไปแล้วว่าคุณไม่รับคำขอแบบนี้ คำขอเล่นแบบปกติ (9×9, 13×13 หรือ 19×19) ใช้ได้"
+"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ซึ่ง ConnorGo เล่นไม่ได้ — Tygem ตอบไปแล้วว่าคุณไม่รับคำขอแบบนี้ คำขอเล่นแบบปกติ (9×9, 13×13 หรือ 19×19) ใช้ได้",
+"Tygem auto-match": "จับคู่อัตโนมัติของ Tygem"
 }

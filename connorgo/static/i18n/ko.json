@@ -2366,5 +2366,6 @@
 "{0} asked for {1}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "{0}님이 {1}을(를) 신청했지만 ConnorGo에서는 둘 수 없어요 — 타이젬에는 이런 신청을 받지 않는다고 답했어요. 일반 대국 신청(9×9, 13×13, 19×19)은 받을 수 있어요",
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "{0}님의 대국 신청 시간이 지났어요 (타이젬은 신청을 {1}초 동안 유지해요)",
 "asked for": "님이 신청했어요:",
-"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ConnorGo에서는 둘 수 없어요 — 타이젬에는 이런 신청을 받지 않는다고 답했어요. 일반 대국 신청(9×9, 13×13, 19×19)은 받을 수 있어요"
+"which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ConnorGo에서는 둘 수 없어요 — 타이젬에는 이런 신청을 받지 않는다고 답했어요. 일반 대국 신청(9×9, 13×13, 19×19)은 받을 수 있어요",
+"Tygem auto-match": "타이젬 자동 매칭"
 }
