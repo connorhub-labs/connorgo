@@ -822,7 +822,12 @@ class PlaySession:
                                    "rank": u.get("rank") or ""}
         from tygem import rank
         self.requests[frm.nick]["rank"] = rank(frm.geuk)
-        await self.notice(f"{frm.nick} ({rank(frm.geuk)}) wants to play you ({SIZE_FOR_POS[pos]}×{SIZE_FOR_POS[pos]}) — answer in the Play tab within a few seconds")
+        await self.notice(f"{frm.nick} ({rank(frm.geuk)}) wants to play you ({SIZE_FOR_POS[pos]}×{SIZE_FOR_POS[pos]}) — answer in the Play tab within {REQUEST_WAIT_S} seconds")
+        # the page's invitation card (Accept / Decline with a countdown); the notice above is its toast
+        await self.o.hub.broadcast({"ev": "invite", "server": self.o.name, "from": frm.nick, "challenge_id": "req:" + frm.nick,
+                                    "direct": True, "text": f"{SIZE_FOR_POS[pos]}×{SIZE_FOR_POS[pos]} · {rank(frm.geuk)}",
+                                    "secs": REQUEST_WAIT_S, "silent": True,
+                                    "accepted": "Accepted ✓ — their game settings come next"})
         await self.o.hub.broadcast(self.o.seeks_msg())
         req = self.requests[frm.nick]
 
@@ -836,8 +841,13 @@ class PlaySession:
                     await self.send(P["INVITE_RSP"], self.rsp_body(frm, pos, room, 0))
                 except Exception:
                     pass
+                await self.invite_gone(frm.nick)
                 await self.o.hub.broadcast(self.o.seeks_msg())
         asyncio.create_task(expire())
+
+    async def invite_gone(self, nick):
+        """The request is over (answered, ran out): its card goes from the page."""
+        await self.o.hub.broadcast({"ev": "invite_gone", "server": self.o.name, "challenge_id": "req:" + nick})
 
     def rsp_body(self, to, pos, room, response):
         body = bytearray(self.invite_body(to, pos, room))
@@ -846,6 +856,7 @@ class PlaySession:
 
     async def answer(self, nick, accept):
         r = self.requests.pop(nick, None)
+        await self.invite_gone(nick)
         if not r:
             raise RuntimeError("That request has expired")
         if accept:

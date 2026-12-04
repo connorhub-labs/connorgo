@@ -2367,5 +2367,10 @@
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "La demande de partie de {0} a expiré (Tygem la garde {1} secondes)",
 "asked for": "a demandé",
 "which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "que ConnorGo ne peut pas jouer — Tygem lui a répondu que tu n'acceptes pas ce genre de demande. Une demande de partie normale (9×9, 13×13 ou 19×19) fonctionne",
-"Tygem auto-match": "Appariement auto Tygem"
+"Tygem auto-match": "Appariement auto Tygem",
+") — answer in the Play tab within": ") — réponds dans l'onglet Jouer d'ici",
+"{0} ({1}) wants to play you ({2}×{3}) — answer in the Play tab within {4} seconds": "{0} ({1}) veut jouer contre toi ({2}×{3}) — réponds dans l'onglet Jouer d'ici {4} secondes",
+"{0} s left to answer": "{0} s pour répondre",
+"Accepted ✓": "Accepté ✓",
+"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "à côté d'un joueur. Les défis des autres s'affichent en haut de Jouer avec un compte à rebours : Tygem ne les garde que 14 secondes, alors accepte ou refuse vite. Une fois accepté, ses réglages de partie (temps, couleur, classée ou amicale) s'affichent aussi en haut : accepte-les pour commencer. Ton rang Tygem vient des parties contre des personnes ici. Règles coréennes, komi 6,5. Tant que ConnorGo est connecté à Tygem, l'app Tygem ne peut pas se connecter avec ton compte (Tygem n'autorise qu'une connexion) ; ConnorGo se déconnecte après 20 minutes d'inactivité."
 }

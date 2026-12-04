@@ -665,8 +665,10 @@ function onEvent(m){
       if((m.answers||[]).length && !(S.tab==="play"&&S.srv===m.server)) toast(`${m.answers[m.answers.length-1].name} wants to play your ${LABEL[m.server]} game — see Play`,"wait",8000);
       break;
     case "invite": // a player's newest invitation replaces their older one (that one was withdrawn or has lapsed)
+      // (secs: answer within this many seconds — the card counts down and goes when it's over)
+      if(m.secs) m._until=Date.now()+m.secs*1000;
       S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&(i.challenge_id===m.challenge_id||(m.from&&i.from===m.from)))).concat([m]);
-      play("start"); toast(`${m.from} invites you to a game on ${LABEL[m.server]} — see Play`,"wait",10000); renderInvites(); break;
+      play("start"); if(!m.silent) toast(`${m.from} invites you to a game on ${LABEL[m.server]} — see Play`,"wait",10000); renderInvites(); break;
     case "invite_gone": S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&i.challenge_id===m.challenge_id)); renderInvites(); break;
     case "automatch": { const sv=Object.entries(S.status?.servers||{}).find(([k])=>k===m.server)?.[1]; if(sv) sv.automatch=m.on;
       if(S.tab==="play"&&S.srv===m.server&&!S.game&&$("#amcard")){ $("#amcard").outerHTML=automatchHTML(m.server); wireAutomatch(m.server); } } break;
@@ -1291,10 +1293,10 @@ function renderPlay(){
       <div class="actions"><button class="b pri" id="pkopen">Open table</button></div></div>`;
   else if(k==="igs") top=`<div class="card"><b>Play on IGS</b><div class="sub" style="margin-bottom:8px">IGS has no open-game board. Either challenge someone below (players marked “looking for a game” are listed first), or tap <b>Put me up for a game</b> to show a ! by your name so others challenge you — their requests appear at the top. Choose the game settings first; they're used for challenges you send. When your ranks differ, IGS gives Black to the weaker player whatever colour you pick.</div>${formHTML("s_",k)}
       <div class="actions"><button class="b pri" id="post">Put me up for a game</button></div></div>${playCaps(k)?.automatch?automatchHTML(k):""}`;
-  else if(k==="tygem") top=`<div class="card"><b>Play people on Tygem</b><div class="sub" style="margin-bottom:8px">Pick the settings, then tap <b>Challenge</b> next to a player. Challenges from others show at the top for only a few seconds — Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.</div>${formHTML("s_")}</div>`;
+  else if(k==="tygem") top=`<div class="card"><b>Play people on Tygem</b><div class="sub" style="margin-bottom:8px">Pick the settings, then tap <b>Challenge</b> next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.</div>${formHTML("s_")}</div>`;
   else top=`<div class="card"><b>Post an offer on DGS</b><div class="sub" style="margin-bottom:8px">Turn-based: days per move. Anyone on DGS can join your offer from the waiting room, or name a player to send them an invitation instead.</div>${dgsFormHTML("dg_",true)}
       <div class="actions"><button class="b pri" id="dgpost">Post offer</button></div></div>`;
-  el.innerHTML=activeCard()+srvNote(k,true)+(k==="ogs"?eventsCard():"")+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
+  el.innerHTML=`<div id="tinvites"></div>`+activeCard()+srvNote(k,true)+(k==="ogs"?eventsCard():"")+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
       ${k==="igs"||k==="tygem"?igsFilterHTML():""}<div class="row" style="gap:8px;margin-bottom:8px${k==="igs"||k==="tygem"?";display:none":""}"><select id="fs"><option value="all">All sizes</option>${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select>
       ${k==="ogs"||k==="kgs"?`<select id="fsp"><option value="all">All speeds</option><option value="live">Live</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="correspondence">Correspondence</option></select>`:""}
       ${PULL.has(k)&&k!=="igs"?`<button class="b" id="sref">Refresh</button>`:""}</div>
@@ -1357,19 +1359,36 @@ function partsText(t){
   t=String(t||""); const all=tr(t); if(all!==t||I18N.lang==="en") return all;
   return listJoin(t.split(", ").map(p=>{ const v=tr(p); return v!==p?v:tTime(p); }));
 }
+/* Invitations to you. Ones with a short answer window (a Tygem request: 14 s) show at the top of Play whichever
+   server is picked there, with a countdown, and go when it runs out; the others show on their server's Play view. */
+const invLeft=i=>Math.max(0,Math.ceil((i._until-Date.now())/1000));
 function renderInvites(){
-  const box=$("#invites"); if(!box) return; const k=S.srv;
-  const list=(S.invites||[]).filter(i=>i.server===k);
+  S.invites=(S.invites||[]).filter(i=>!i._until||i._until>Date.now());
+  const k=S.srv;
+  inviteCards($("#invites"),S.invites.filter(i=>i.server===k&&!i._until),k);
+  inviteCards($("#tinvites"),S.invites.filter(i=>i._until),k);
+}
+function inviteCards(box,list,k){
+  if(!box) return;
   if(!list.length){ box.innerHTML=""; return; }
-  box.innerHTML=list.map((i,n)=>`<div class="card"><b>${esc(i.from)} invites you to play</b><div class="sub">${esc(partsText(i.text))}${SPEED_WORD[i.speed]?" · "+esc(tr(SPEED_WORD[i.speed])):""}</div>
-    <div class="actions"><button class="b pri" data-inv="${n}">Accept</button><button class="b" data-ign="${n}">Ignore</button></div></div>`).join("");
+  box.innerHTML=list.map((i,n)=>`<div class="card"><b>${esc(trT("{0} invites you to play",i.from))}</b>${i.server!==k?` <span class="pill">${esc(LABEL[i.server]||i.server)}</span>`:""}<div class="sub">${esc(partsText(i.text))}${SPEED_WORD[i.speed]?" · "+esc(tr(SPEED_WORD[i.speed])):""}</div>
+    ${i._until?`<div class="sub"><b data-left="${n}">${esc(trT("{0} s left to answer",invLeft(i)))}</b></div>`:""}
+    <div class="actions"><button class="b pri" data-inv="${n}">Accept</button><button class="b" data-ign="${n}">${i._until?"Decline":"Ignore"}</button></div></div>`).join("");
   const drop=i=>{ S.invites=S.invites.filter(x=>x!==i); renderInvites(); };
-  box.querySelectorAll("[data-inv]").forEach(b=>b.onclick=async()=>{ const i=list[+b.dataset.inv]; b.disabled=true;
-    try{ const d=await submit("Accepting the invitation","accept_seek",{challenge_id:i.challenge_id,room_id:i.room_id,direct:!!i.direct},"Game accepted ✓"); drop(i); if(d&&d.game_id) openGame(k,d.game_id); }
-    catch(e){ b.disabled=false; if(/isn't open|does not exist/.test(e.message)) drop(i); } });
-  box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=()=>{ const i=list[+b.dataset.ign]; b.disabled=true;
+  const busy=(b,on)=>{ box.querySelectorAll("button").forEach(x=>x.disabled=on); if(on) b.textContent=tr("Sending…"); };
+  box.querySelectorAll("[data-inv]").forEach(b=>b.onclick=async()=>{ const i=list[+b.dataset.inv], lbl=b.textContent; busy(b,true); i._busy=true;
+    try{ const d=await submit("Accepting the invitation","accept_seek",{challenge_id:i.challenge_id,room_id:i.room_id,direct:!!i.direct},i.accepted||"Game accepted ✓");
+      b.textContent=tr("Accepted ✓"); drop(i); if(d&&d.game_id) openGame(i.server,d.game_id); }
+    catch(e){ i._busy=false; busy(b,false); b.textContent=lbl; if(/isn't open|does not exist|expired/.test(e.message)) drop(i); } });
+  box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=()=>{ const i=list[+b.dataset.ign]; busy(b,true); i._busy=true;
     submit("Declining","decline_invite",{challenge_id:i.challenge_id},"Declined ✓").catch(()=>{}).finally(()=>drop(i)); });
 }
+/* the countdown on time-limited invitation cards; an invitation whose time is up goes (the server answers it) */
+setInterval(()=>{
+  const timed=(S.invites||[]).filter(i=>i._until); if(!timed.length) return;
+  if(timed.some(i=>i._until<=Date.now()&&!i._busy)){ renderInvites(); return; }
+  document.querySelectorAll("#tinvites [data-left]").forEach(el=>{ const i=timed[+el.dataset.left]; if(i) el.textContent=trT("{0} s left to answer",invLeft(i)); });
+},1000);
 function automatchHTML(k){
   const on=!!S.status?.servers?.[k]?.automatch;
   let saved={}; try{ saved=JSON.parse(localStorage.getItem("cg_am_"+k)||"{}"); }catch(e){}
@@ -1433,7 +1452,9 @@ function myRank(){ const r=S.status?.servers?.ogs?.user?.ranking; return r==null
 function renderSeeks(){
   const box=$("#seeklist"); if(!box) return; const k=S.srv;
   const pl=k==="igs"||k==="tygem";
-  let ss=(S.seeks.get(k)||[]).filter(s=>pl?igsPass(s):(playFilter.size==="all"||!s.width||s.width==+playFilter.size)&&(playFilter.speed==="all"||!$("#fsp")||s.speed===playFilter.speed));
+  // a request that has its invitation card (with the countdown) isn't listed a second time
+  const carded=new Set((S.invites||[]).filter(i=>i.server===k).map(i=>String(i.challenge_id)));
+  let ss=(S.seeks.get(k)||[]).filter(s=>!carded.has(String(s.id))).filter(s=>pl?igsPass(s):(playFilter.size==="all"||!s.width||s.width==+playFilter.size)&&(playFilter.speed==="all"||!$("#fsp")||s.speed===playFilter.speed));
   const mr=k==="ogs"?myRank():null;
   ss.sort((a,b)=>(!!b.request-!!a.request)||(b.mine-a.mine));
   const igsCount = pl ? `<div class="sub" style="margin-bottom:6px">Showing ${ss.filter(s=>s.player).length} of ${(S.seeks.get(k)||[]).filter(s=>s.player).length} open players</div>` : "";

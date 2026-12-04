@@ -2367,5 +2367,10 @@
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "{0} 的对局申请已超时（弈城只保留 {1} 秒）",
 "asked for": "申请了",
 "which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ConnorGo 下不了——已告诉弈城你不接受这类申请。普通的对局申请（9×9、13×13 或 19×19）可以",
-"Tygem auto-match": "弈城自动匹配"
+"Tygem auto-match": "弈城自动匹配",
+") — answer in the Play tab within": "）——请到“对弈”页回应，期限：",
+"{0} ({1}) wants to play you ({2}×{3}) — answer in the Play tab within {4} seconds": "{0}（{1}）想和你下一盘（{2}×{3}）——请在 {4} 秒内到“对弈”标签页回应",
+"{0} s left to answer": "还剩 {0} 秒回应",
+"Accepted ✓": "已接受 ✓",
+"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "。别人的对局申请会带着倒计时显示在“对弈”页顶部：弈城只保留 14 秒，请尽快接受或拒绝。接受后，对方的对局设置（时间、执子、升降级或友谊对局）也会显示在顶部：接受即开始。你的弈城段位来自这里与真人的对局。韩国规则，贴目 6.5。ConnorGo 在弈城在线时，弈城 App 无法用你的账号登录（弈城只允许一处登录）；ConnorGo 闲置 20 分钟后会下线。"
 }

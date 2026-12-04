@@ -737,6 +737,11 @@ class Tygem:
         if op == "seeks":
             await self.play.ensure()
             return self.play.seeks()
+        if op == "decline_invite":                  # the invitation card's Decline (a request to us)
+            cid = str(m.get("challenge_id") or "")
+            if cid.startswith("req:"):
+                await self.play.answer(cid[4:], False)
+            return None
         if op in ("accept_seek", "cancel_seek"):
             await self.play.ensure()
             cid = str(m.get("challenge_id") or "")

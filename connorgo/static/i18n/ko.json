@@ -2367,5 +2367,10 @@
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "{0}님의 대국 신청 시간이 지났어요 (타이젬은 신청을 {1}초 동안 유지해요)",
 "asked for": "님이 신청했어요:",
 "which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ConnorGo에서는 둘 수 없어요 — 타이젬에는 이런 신청을 받지 않는다고 답했어요. 일반 대국 신청(9×9, 13×13, 19×19)은 받을 수 있어요",
-"Tygem auto-match": "타이젬 자동 매칭"
+"Tygem auto-match": "타이젬 자동 매칭",
+") — answer in the Play tab within": ") — 대국 탭에서 응답하세요. 남은 시간:",
+"{0} ({1}) wants to play you ({2}×{3}) — answer in the Play tab within {4} seconds": "{0} ({1}) 님이 대국을 신청했어요 ({2}×{3}) — {4}초 안에 대국 탭에서 응답하세요",
+"{0} s left to answer": "응답까지 {0}초",
+"Accepted ✓": "수락했어요 ✓",
+"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "를 누르세요. 다른 사람의 대국 신청은 대국 탭 위쪽에 카운트다운과 함께 나타나요. 타이젬은 14초만 유지하니 빨리 수락하거나 거절하세요. 수락하면 상대의 대국 설정(시간, 흑백, 승급전/친선)도 위쪽에 나타나요: 수락하면 대국이 시작돼요. 타이젬 급수는 여기서 사람과 둔 대국으로 정해져요. 한국 규칙, 덤 6.5. ConnorGo가 타이젬에 접속해 있는 동안에는 타이젬 앱이 같은 계정으로 로그인할 수 없어요(타이젬은 한 곳만 로그인 허용). ConnorGo는 20분 동안 아무것도 하지 않으면 로그아웃해요."
 }

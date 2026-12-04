@@ -2367,5 +2367,10 @@
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "{0}の対局申請は時間切れになりました（タイゼムが申請を保つのは{1}秒です）",
 "asked for": "が申請しました：",
 "which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "ConnorGoでは打てません — タイゼムには、この種類の申請は受けないと返しました。通常の対局申請（9×9、13×13、19×19）なら受けられます",
-"Tygem auto-match": "タイゼムの自動マッチング"
+"Tygem auto-match": "タイゼムの自動マッチング",
+") — answer in the Play tab within": "）— 「対局」タブで返答してください。期限：",
+"{0} ({1}) wants to play you ({2}×{3}) — answer in the Play tab within {4} seconds": "{0}({1})から対局の申し込みです({2}×{3})。{4}秒以内に「対局」タブで返答してください",
+"{0} s left to answer": "返答まであと{0}秒",
+"Accepted ✓": "受けました ✓",
+"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "を押します。他の人からの対局申請は「対局」の上部にカウントダウン付きで表示されます。タイゼムは14秒しか保たないので、すぐに受けるか断ってください。受けると、相手の対局設定（持ち時間、手番、昇降級戦か親善対局か）も上部に表示されるので、それを受けると対局が始まります。タイゼムの段級位はここでの人との対局で決まります。韓国ルール、コミ6.5。ConnorGoがタイゼムにログインしている間は、タイゼムのアプリは同じアカウントでログインできません（タイゼムは同時ログイン1つまで）。ConnorGoは20分操作がないとログアウトします。"
 }

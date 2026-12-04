@@ -90,6 +90,22 @@ itself after ~4.6 s and the app sent **cmd 220**, not 68. Body (XOR key 02 39 90
   path as No, `SCMD_GameInviteRsp(…, REJECT_BUTTON = 0)`. No client code sends REJECT_TIMEOUT (19); it only displays
   it. So ConnorGo now closes a request it let run out with 0, not 19.
 
+## 2026-12-04 (test27): the profile's request buttons, and answering a request in ConnorGo
+
+- The user box (Search ID → profile) in the client: the head button is "19-Line Request" (`BTN_LINE19_REQ`, or
+  `BTN_LINE19_REQ_FRIEND` for the friendly variant) = `IDC_BTN_GAMEREQ` → **pos 1** (INVITEPOS_GAMEREQ, a regular
+  19×19 room game). The middle row has "9-Line Request" (`BTN_LINE9_REQ`) = `IDC_BTN_GOSERVER_9LINE_REQ` → **pos 101**
+  (Go Server), then omok / renju / score (Go Server too). A regular 9×9 request (`IDC_BTN_GAMEREQ9`, pos 10) isn't on
+  that box. So the profile's 9-line button is a Go Server game, and ConnorGo's REJECT_SETUP for it (the app's "set up
+  his status no invitation" message) is right; nothing regular is refused. The first 48 body bytes of 67 are the two
+  players; pos is body byte 56, past the part decoded in the capture.
+- cmd 163 ~4 s before each 67 is FIND_REQ (look up a player by id; ConnorGo uses it too): the profile being opened.
+  It doesn't matter for the request.
+- ConnorGo had no way to answer a request: it was only a line in the player list. Each request to ConnorGo is now an
+  invitation card (`ev: "invite"`, `secs: 14`) at the top of the Play tab whatever server is picked there, with a
+  countdown and Accept / Decline. It's withdrawn (`invite_gone`) when answered, run out (INVITE_RSP 0 at 14 s) or
+  closed. Accept = INVITE_RSP 1, then the host's "join my room" (pos 2) is joined (58 / 56) as before.
+
 ### Accepting a challenge from the Tygem app
 App: 68 INVITE_RSP -> 58 -> 56 -> 101 GAME_WHO_REQ -> 70 MATCH_RSP. ConnorGo: 68 (answer) -> on the host's "join my
 room" invitation (INVITE_REQ pos GAMEJOIN), 58 -> 56 (after the main server's answer) -> on JOIN_RSP, 101 -> 70 when the

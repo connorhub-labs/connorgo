@@ -1668,13 +1668,24 @@ export class PlaySession {
       if (this.requests.get(frm.nick) !== r) return;
       this.requests.delete(frm.nick);
       void this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, RSP.NO)).catch(() => {});
+      void this.inviteGone(frm.nick).catch(() => {});
       void this.notice(`${frm.nick}'s game request ran out (Tygem keeps it for ${REQUEST_WAIT_S} seconds)`).catch(() => {});
       void this.o.hub.broadcast(this.o.seeksMsg()).catch(() => {});
     }, this.requestWaitMs);
     (r.timer as { unref?: () => void }).unref?.();
     this.requests.set(frm.nick, r);
-    await this.notice(`${frm.nick} (${tygemRank(frm.geuk)}) wants to play you (${SIZE_FOR_POS[pos]}×${SIZE_FOR_POS[pos]}) — answer in the Play tab within a few seconds`);
+    await this.notice(`${frm.nick} (${tygemRank(frm.geuk)}) wants to play you (${SIZE_FOR_POS[pos]}×${SIZE_FOR_POS[pos]}) — answer in the Play tab within ${REQUEST_WAIT_S} seconds`);
+    // the page's invitation card (Accept / Decline with a countdown), as for other servers' invitations; the notice
+    // above is its toast
+    await this.o.hub.broadcast({ ev: "invite", server: this.o.name, from: frm.nick, challenge_id: "req:" + frm.nick, direct: true,
+                                 text: `${SIZE_FOR_POS[pos]}×${SIZE_FOR_POS[pos]} · ${tygemRank(frm.geuk)}`, secs: Math.round(this.requestWaitMs / 1000),
+                                 silent: true, accepted: "Accepted ✓ — their game settings come next" });
     await this.o.hub.broadcast(this.o.seeksMsg());
+  }
+
+  /** The request is over (answered, ran out, closed): its card goes from the page. */
+  inviteGone(nick: string) {
+    return this.o.hub.broadcast({ ev: "invite_gone", server: this.o.name, challenge_id: "req:" + nick });
   }
 
   /** PK_GAME_IMMEDIATE_IND (220) from the server: its auto-match ("search the lobby") offers us as the partner for
@@ -1705,6 +1716,7 @@ export class PlaySession {
       this.requests.delete(nick);
       if (r.timer) clearTimeout(r.timer);
       await this.send(P.INVITE_RSP, this.rspBody(r.person, r.pos, r.room, response)).catch(() => {});
+      await this.inviteGone(nick).catch(() => {});
     }
   }
 
@@ -1717,8 +1729,9 @@ export class PlaySession {
   async answer(nick: string, accept: boolean) {
     const r = this.requests.get(nick);
     this.requests.delete(nick);
-    if (!r) throw new Error("That request has expired");
+    if (!r) { await this.inviteGone(nick).catch(() => {}); throw new Error("That request has expired"); }
     if (r.timer) clearTimeout(r.timer);
+    await this.inviteGone(nick).catch(() => {});
     if (accept && now() - r.t > REQUEST_WAIT_S) {
       // the Tygem app has given up on it: close it as a run-out box does (0), don't accept it
       await this.send(P.INVITE_RSP, this.rspBody(r.person, r.pos, r.room, RSP.NO)).catch(() => {});

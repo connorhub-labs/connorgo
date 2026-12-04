@@ -2367,5 +2367,10 @@
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "Запрос на игру от {0} истёк (Tygem держит его {1} секунд)",
 "asked for": "предлагает",
 "which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "а в это ConnorGo играть не умеет — Tygem ответил, что ты такие запросы не принимаешь. Обычный запрос на игру (9×9, 13×13 или 19×19) работает",
-"Tygem auto-match": "Автоподбор Tygem"
+"Tygem auto-match": "Автоподбор Tygem",
+") — answer in the Play tab within": ") — ответь на вкладке «Играть» в течение",
+"{0} ({1}) wants to play you ({2}×{3}) — answer in the Play tab within {4} seconds": "{0} ({1}) хочет сыграть с тобой ({2}×{3}) — ответь на вкладке «Играть» в течение {4} секунд",
+"{0} s left to answer": "осталось {0} с на ответ",
+"Accepted ✓": "Принято ✓",
+"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "рядом с игроком. Вызовы от других появляются вверху вкладки «Играть» с обратным отсчётом: Tygem держит их всего 14 секунд, так что принимай или отклоняй быстро. После принятия вверху появятся и их настройки партии (время, цвет, рейтинговая или товарищеская): прими их, чтобы начать. Твой ранг на Tygem складывается из партий с людьми здесь. Корейские правила, коми 6,5. Пока ConnorGo в сети на Tygem, приложение Tygem не может войти в твою учётную запись (Tygem разрешает один вход); ConnorGo выходит после 20 минут бездействия."
 }

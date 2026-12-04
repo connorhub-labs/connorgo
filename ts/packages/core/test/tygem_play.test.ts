@@ -499,6 +499,44 @@ test("Tygem: every request to us gets an answer, and none of them is 'negotiatin
   assert.equal(B.requests.size, 0);
 });
 
+test("Tygem: a request to us is an invitation card on the page — Accept sends 1 and joins, Decline 0, 14 s and it's gone", async () => {
+  const { log, A, B } = await twoSessions();
+  const evs: Json[] = [];
+  const orig = B.o.hub.broadcast;
+  (B.o.hub as any).broadcast = async (m: Json) => { evs.push(m); return orig(m); };
+  const invite = (pos: number) => { const b = A.inviteBody(person("bob", 18), pos); const p = new Uint8Array(4 + b.length); p[3] = 67; p.set(b, 4); return p; };
+  const answers = () => log.filter((e) => e[0] === "bob" && e[1] === 68).map((e) => Buffer.from(String(e[2]), "hex")[57]);
+  const cards = () => evs.filter((m) => m.ev === "invite" || m.ev === "invite_gone").map((m) => `${m.ev} ${m.challenge_id}`);
+  assert.equal(B.requestWaitMs, 14000, "the window is 14 s (the Tygem app keeps a request 15 s)");
+  // the app's "19-Line Request" (pos 1): a card with Accept / Decline and the seconds left; the toast says 14 seconds
+  await B.onPacket(67, invite(1));
+  const card = evs.find((m) => m.ev === "invite")!;
+  assert.deepEqual([card.server, card.from, card.challenge_id, card.secs, card.direct, card.silent], ["tygem", "alice", "req:alice", 14, true, true]);
+  assert.match(card.text, /19×19/);
+  assert.ok(log.some((e) => e[0] === "notice" && /alice \(3d\) wants to play you \(19×19\) — answer in the Play tab within 14 seconds/.test(String(e[1]))));
+  // Accept: INVITE_RSP 1, the card goes; then alice's "join my room" takes bob into the room (JOIN_REQ)
+  await B.answer("alice", true);
+  assert.deepEqual(answers(), [1]);
+  assert.deepEqual(cards(), ["invite req:alice", "invite_gone req:alice"]);
+  const join = A.inviteBody(person("bob", 18), 2, 77); const jp = new Uint8Array(4 + join.length); jp[3] = 67; jp.set(join, 4);
+  await B.onPacket(67, jp);
+  assert.ok(log.some((e) => e[0] === "bob" && e[1] === 56 && String(e[2]).startsWith("004d0000")), "joins alice's room 77");
+  // Decline: INVITE_RSP 0, the card goes
+  log.length = 0; evs.length = 0; B.fixed = null;
+  await B.onPacket(67, invite(10));
+  await B.answer("alice", false);
+  assert.deepEqual(answers(), [0]);
+  assert.deepEqual(cards(), ["invite req:alice", "invite_gone req:alice"]);
+  // nobody answers: after the window, INVITE_RSP 0 and the card goes
+  log.length = 0; evs.length = 0;
+  B.requestWaitMs = 40;
+  await B.onPacket(67, invite(12));
+  await new Promise((r) => setTimeout(r, 80));
+  assert.deepEqual(answers(), [0]);
+  assert.deepEqual(cards(), ["invite req:alice", "invite_gone req:alice"]);
+  assert.equal(B.requests.size, 0);
+});
+
 test("Tygem: the server's auto-match offer (PK_GAME_IMMEDIATE_IND 220) gets the Tygem client's answer: a no, at once", async () => {
   const { log, B } = await twoSessions();
   // the server's offer: Type 0, PlayType 4 (19×19), RecvID/Nick = bob (us), SendID/Nick = sunwoolim, then stats

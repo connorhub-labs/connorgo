@@ -739,6 +739,12 @@ export class Tygem implements Adapter {
       return this.lobbies.get(gid[0])!.act(op, { ...m, game_id: pyInt(gid.slice(1)) });
     if (op === "games") { await this.refreshOverview(); return this.overview; }
     if (op === "seeks") { await this.play.ensure(); return this.play.seeks(); }
+    if (op === "decline_invite") {           // the invitation card's Decline (a request to us)
+      const cid = String(m.challenge_id || "");
+      if (!cid.startsWith("req:")) return null;
+      await this.play.answer(cid.slice(4), false);
+      return null;
+    }
     if (op === "accept_seek" || op === "cancel_seek") {
       await this.play.ensure();
       const cid = String(m.challenge_id || "");

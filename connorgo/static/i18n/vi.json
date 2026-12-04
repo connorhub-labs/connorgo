@@ -2367,5 +2367,10 @@
 "{0}'s game request ran out (Tygem keeps it for {1} seconds)": "Lời mời chơi của {0} đã hết hạn (Tygem giữ lời mời {1} giây)",
 "asked for": "mời",
 "which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works": "loại ván ConnorGo không chơi được — Tygem đã trả lời rằng bạn không nhận loại lời mời này. Lời mời chơi thông thường (9×9, 13×13 hoặc 19×19) thì được",
-"Tygem auto-match": "Ghép cặp tự động của Tygem"
+"Tygem auto-match": "Ghép cặp tự động của Tygem",
+") — answer in the Play tab within": ") — hãy trả lời trong tab Chơi trong vòng",
+"{0} ({1}) wants to play you ({2}×{3}) — answer in the Play tab within {4} seconds": "{0} ({1}) muốn đấu với bạn ({2}×{3}) — hãy trả lời trong tab Chơi trong vòng {4} giây",
+"{0} s left to answer": "còn {0} giây để trả lời",
+"Accepted ✓": "Đã nhận ✓",
+"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "bên cạnh một người chơi. Lời thách đấu của người khác hiện ở đầu tab Chơi với bộ đếm ngược: Tygem chỉ giữ trong 14 giây, nên hãy nhận hoặc từ chối nhanh. Sau khi bạn nhận, thiết lập ván của họ (thời gian, màu, tính hạng hay giao hữu) cũng hiện ở đầu: nhận để bắt đầu. Hạng Tygem của bạn tính từ các ván với người chơi ở đây. Luật Hàn Quốc, komi 6,5. Khi ConnorGo đang trực tuyến trên Tygem, ứng dụng Tygem không đăng nhập được bằng tài khoản của bạn (Tygem chỉ cho một nơi đăng nhập); ConnorGo đăng xuất sau 20 phút không hoạt động."
 }
