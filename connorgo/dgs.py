@@ -1,7 +1,8 @@
 """Dragon Go Server (DGS) adapter for ConnorGo — turn-based (correspondence) games over the DGS quick-suite.
 
 DGS has no push channel, so the adapter polls: your games every 2 minutes, an open game every 20 seconds.
-Needs an account (saved from the Me tab). New game offers can't be created through the API, only joined.
+Needs an account (saved from the Me tab). The quick suite can't post game offers or invitations: those go through
+DGS's own web forms (new_game.php, message.php).
 """
 import asyncio, logging, re, time
 
@@ -57,6 +58,142 @@ def untable(d):
         except (KeyError, TypeError, ValueError):
             pass
     return d
+
+
+def _num(v, dflt):
+    if v is None or v == "":
+        return dflt
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return float("nan")
+    return int(f) if f.is_integer() else f
+
+
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def dgs_game_form(m, invite):
+    """The web form DGS's own pages send to post a waiting-room offer (new_game.php, "Add Game") or an invitation
+    (message.php, mode=Invite): the quick suite can't do either. Same fields and checks as dgsGameForm in dgs.ts."""
+    size = _num(m.get("size"), 19)
+    if not _is_int(size) or not 5 <= size <= 25:
+        raise ValueError("DGS boards are 5×5 to 25×25")
+    rules = str(m.get("rules") or "japanese").lower()
+    if rules not in ("japanese", "chinese"):
+        raise ValueError("DGS plays Japanese or Chinese rules")
+    main = _num(m.get("main_days"), 30)
+    if not _is_int(main) or not 1 <= main <= 90:
+        raise ValueError("Main time on DGS is 1 to 90 days")
+    byo = str(m.get("byo_type") or "fischer").lower()
+    if byo not in ("fischer", "japanese", "canadian"):
+        raise ValueError("Choose the extra time after the main time")
+    byo_days = _num(m.get("byo_days"), 1)
+    if not _is_int(byo_days) or not 0 <= byo_days <= 30:
+        raise ValueError("Extra time on DGS is 0 to 30 days")
+    if byo == "fischer" and byo_days > main:
+        raise ValueError("The time added per move can't be more than the main time")
+    periods = _num(m.get("byo_periods"), 15 if byo == "canadian" else 10)
+    if byo != "fischer" and (not _is_int(periods) or not 1 <= periods <= 200):
+        raise ValueError("Byo-yomi stones on DGS are 1 to 200" if byo == "canadian" else "Byo-yomi periods on DGS are 1 to 200")
+    cat = {"conventional": "conv", "proper": "proper", "manual": "manual"}.get(str(m.get("handicap_type") or "manual").lower())
+    if not cat:
+        raise ValueError("Choose conventional, proper or manual handicap")
+    color = str(m.get("color") or "nigiri").lower()
+    if color in ("automatic", "auto", "either"):
+        color = "nigiri"
+    if color not in ("nigiri", "black", "white", "double"):
+        raise ValueError("Choose a colour: nigiri, black, white or double")
+    hc = _num(m.get("handicap"), 0) if cat == "manual" else 0
+    if not _is_int(hc) or hc < 0 or hc == 1 or hc > 21:
+        raise ValueError("Handicap on DGS is none or 2 to 21 stones")
+    komi = _num(m.get("komi"), 6.5)
+    if komi != komi or abs(komi) > 200 or not float(komi * 2).is_integer():
+        raise ValueError("Komi must be a whole or half number")
+    f = {}
+    if invite:
+        to = str(m.get("opponent") or "").strip()
+        if not to:
+            raise ValueError("Enter their DGS name")
+        if re.search(r"[\s,]", to):
+            raise ValueError("Enter one DGS name")
+        msg = m.get("message") if m.get("message") is not None else m.get("comment")
+        f.update(mode="Invite", type="INVITATION", mid="0", subject="Game invitation", to=to,
+                 message=str(msg if msg is not None else "").strip()[:2000])
+    else:
+        f.update(view="0", nrGames="1")
+    j, c, fi = byo == "japanese", byo == "canadian", byo == "fischer"
+    f.update(gsc="1", ruleset=rules.upper(), size=str(size), cat_htype=cat, color_m=color, handicap_m=str(hc),
+             komi_m=str(komi), stdhandicap="Y", adj_handicap="0", min_handicap="0", max_handicap="-1", adj_komi="0",
+             jigo_mode="KEEP_KOMI", timevalue=str(main), timeunit="days",
+             byoyomitype="JAP" if j else "CAN" if c else "FIS",
+             byotimevalue_jap=str(byo_days if j else 1), timeunit_jap="days", byoperiods_jap=str(periods if j else 10),
+             byotimevalue_can=str(byo_days if c else 15), timeunit_can="days", byoperiods_can=str(periods if c else 15),
+             byotimevalue_fis=str(byo_days if fi else 1), timeunit_fis="days", weekendclock="Y")
+    if m.get("rated"):
+        f["rated"] = "Y"
+    if invite:
+        f["send_message"] = "Send Invitation"
+    else:
+        f.update(min_rated_games="", min_hero_ratio="", same_opp="0",
+                 comment=str(m.get("comment") or "").strip()[:40], add_game="Add Game")
+    return f
+
+
+FORM_ERRORS = {
+    "not_allowed_for_guest": "Guests can't start games on DGS",
+    "max_games": "You have as many games as DGS allows",
+    "max_games_opp": "They have as many games as DGS allows",
+    "no_initial_rating": "Conventional and proper handicap need a DGS rating (for an invitation, both players')",
+    "handicap_range": "Handicap on DGS is none or 2 to 21 stones",
+    "komi_range": "Komi must be a whole or half number up to 200",
+    "time_limits_exceeded": "That's more time than DGS allows (main time up to 90 days, extra time up to 30 days)",
+    "time_limit_too_small": "That's less time than DGS allows: give at least an hour",
+    "unknown_ruleset": "DGS plays Japanese or Chinese rules",
+    "feature_disabled": "DGS doesn't allow that setting",
+    "rank_not_rating": "DGS didn't understand that rank range",
+    "invite_self": "You can't invite yourself",
+    "receiver_not_found": "There's no DGS player by that name",
+    "invalid_args": "DGS didn't accept those game settings",
+}
+
+
+def dgs_form_result(status, url, text):
+    """What DGS answered a new_game.php / message.php post with (redirects followed). Same as dgsFormResult in dgs.ts."""
+    import html as _html
+    from urllib.parse import urlsplit, parse_qs
+    u = urlsplit(url)
+    path, q = u.path, parse_qs(u.query, keep_blank_values=True)
+    if path.endswith("/error.php"):
+        code = (q.get("err") or [""])[0]
+        if "not_logged_in" in code:
+            return {"ok": False, "login": True, "error": "DGS wants a login for that"}
+        return {"ok": False, "error": FORM_ERRORS.get(code, f"DGS refused it ({code or 'no reason given'})")}
+    if "sysmsg" in q and (path.endswith("/waiting_room.php") or path.endswith("/status.php")):
+        return {"ok": True}
+    if status != 200:
+        return {"ok": False, "error": f"DGS isn't answering properly ({status})"}
+    at = text.find('<span class="ErrorMsg">')
+    if at >= 0:
+        ul = text.find("<ul>", at)
+        end = text.find("</ul>", ul) if ul >= 0 else -1
+        msgs, i = [], ul
+        while 0 <= i < end:
+            a = text.find('<span class="TWarning">', i)
+            if a < 0 or a > end:
+                break
+            b = text.find("</span>", a)
+            if b < 0:
+                break
+            t = re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]*>", "", text[a + 23:b]))).strip()
+            if t:
+                msgs.append(t)
+            i = b + 7
+        if msgs:
+            return {"ok": False, "error": "DGS: " + " · ".join(msgs[:4])}
+        return {"ok": False, "error": "DGS found a problem with those settings"}
+    return {"ok": False, "error": "DGS didn't confirm it: check on dragongoserver.net before trying again"}
 
 
 class DGS:
@@ -316,6 +453,22 @@ class DGS:
                             "rules": (w.get("ruleset") or "").lower(), "speed": "correspondence",
                             "time": w.get("time_limit"), "mine": not w.get("join") and u.get("handle") == self.user["username"],
                             "can": bool(w.get("join")), "name": w.get("comment")})
+            # our own offers (with Cancel), also when DGS leaves them out of the offers that suit us
+            try:
+                own = (await self.q(obj="wroom", cmd="list", filter_suitable="2", **{"with": "user_id"}, limit="50")).get("list_result", [])
+            except Exception:
+                own = []
+            for w in own:
+                hit = next((s for s in out if str(s["id"]) == str(w.get("id"))), None)
+                if hit:
+                    hit["mine"], hit["can"] = True, False
+                    continue
+                u = w.get("user") or {}
+                out.insert(0, {"id": w.get("id"), "user": u.get("handle") or self.user["username"], "rank": rk(u.get("rating")),
+                               "size": f"{w.get('size')}x{w.get('size')}", "width": w.get("size"),
+                               "ranked": bool(w.get("rated")), "handicap": w.get("handicap", 0),
+                               "rules": (w.get("ruleset") or "").lower(), "speed": "correspondence",
+                               "time": w.get("time_limit"), "mine": True, "can": False, "name": w.get("comment")})
             self.wroom = out
             return out
         if op == "accept_seek":
@@ -327,7 +480,27 @@ class DGS:
             await self.q(obj="wroom", cmd="delete", wrid=str(m["challenge_id"]))
             return None
         if op == "create_seek":
-            raise RuntimeError("DGS doesn't let apps post new game offers — post one on dragongoserver.net and it will show up here")
+            invite = bool(str(m.get("opponent") or "").strip())
+            try:
+                form = dgs_game_form(m, invite)
+            except ValueError as e:
+                raise RuntimeError(str(e))
+            if invite and form["to"].lower() == str(self.user["username"]).lower():
+                raise RuntimeError("You can't invite yourself")
+            if invite:
+                await self.post_form("message.php", form)
+                return {}
+
+            async def mine():
+                try:
+                    d = await self.q(obj="wroom", cmd="list", filter_suitable="2", limit="50")
+                except Exception:
+                    return []
+                return [int(w["id"]) for w in d.get("list_result", []) if str(w.get("id", "")).isdigit()]
+            before = set(await mine())
+            await self.post_form("new_game.php", form)
+            fresh = [n for n in await mine() if n not in before]
+            return {"seek_id": max(fresh) if fresh else None}
         if op == "bots":
             return []
         if op == "watchlist":
@@ -354,6 +527,18 @@ class DGS:
             tot = d.get("list_totals", -1)
             return {"total": tot if tot >= 0 else len(out) + (50 if d.get("list_has_next") else 0), "games": out}
         raise RuntimeError(f"{op} isn't available on DGS")
+
+    async def post_form(self, path, form):
+        """POST one of DGS's own web forms with the session's cookies; once more after a fresh login if DGS asks for one."""
+        for attempt in (1, 2):
+            async with self.session.post(BASE + path, data=form) as r:
+                txt = (await r.read()).decode("utf-8", "replace")
+                res = dgs_form_result(r.status, str(r.url), txt)
+            if res["ok"]:
+                return
+            if res.get("login") and attempt == 1 and await self.login():
+                continue
+            raise RuntimeError(res["error"])
 
     async def page(self, path, params):
         for attempt in (1, 2):

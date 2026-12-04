@@ -507,5 +507,311 @@
    "losses": "3",
    "rank": "5 kyu"
   }
+ ],
+ "game_form": [
+  [
+   {
+    "size": 19,
+    "main_days": 30,
+    "byo_type": "fischer",
+    "byo_days": 1,
+    "color": "nigiri",
+    "handicap_type": "manual",
+    "handicap": 0,
+    "komi": 6.5,
+    "rated": true,
+    "comment": "  friendly game  "
+   },
+   false,
+   {
+    "view": "0",
+    "nrGames": "1",
+    "gsc": "1",
+    "ruleset": "JAPANESE",
+    "size": "19",
+    "cat_htype": "manual",
+    "color_m": "nigiri",
+    "handicap_m": "0",
+    "komi_m": "6.5",
+    "stdhandicap": "Y",
+    "adj_handicap": "0",
+    "min_handicap": "0",
+    "max_handicap": "-1",
+    "adj_komi": "0",
+    "jigo_mode": "KEEP_KOMI",
+    "timevalue": "30",
+    "timeunit": "days",
+    "byoyomitype": "FIS",
+    "byotimevalue_jap": "1",
+    "timeunit_jap": "days",
+    "byoperiods_jap": "10",
+    "byotimevalue_can": "15",
+    "timeunit_can": "days",
+    "byoperiods_can": "15",
+    "byotimevalue_fis": "1",
+    "timeunit_fis": "days",
+    "weekendclock": "Y",
+    "rated": "Y",
+    "min_rated_games": "",
+    "min_hero_ratio": "",
+    "same_opp": "0",
+    "comment": "friendly game",
+    "add_game": "Add Game"
+   }
+  ],
+  [
+   {
+    "opponent": "bob",
+    "size": 13,
+    "rules": "chinese",
+    "main_days": 14,
+    "byo_type": "japanese",
+    "byo_days": 2,
+    "byo_periods": 5,
+    "color": "black",
+    "handicap_type": "conventional",
+    "message": "hi"
+   },
+   true,
+   {
+    "mode": "Invite",
+    "type": "INVITATION",
+    "mid": "0",
+    "subject": "Game invitation",
+    "to": "bob",
+    "message": "hi",
+    "gsc": "1",
+    "ruleset": "CHINESE",
+    "size": "13",
+    "cat_htype": "conv",
+    "color_m": "black",
+    "handicap_m": "0",
+    "komi_m": "6.5",
+    "stdhandicap": "Y",
+    "adj_handicap": "0",
+    "min_handicap": "0",
+    "max_handicap": "-1",
+    "adj_komi": "0",
+    "jigo_mode": "KEEP_KOMI",
+    "timevalue": "14",
+    "timeunit": "days",
+    "byoyomitype": "JAP",
+    "byotimevalue_jap": "2",
+    "timeunit_jap": "days",
+    "byoperiods_jap": "5",
+    "byotimevalue_can": "15",
+    "timeunit_can": "days",
+    "byoperiods_can": "15",
+    "byotimevalue_fis": "1",
+    "timeunit_fis": "days",
+    "weekendclock": "Y",
+    "send_message": "Send Invitation"
+   }
+  ],
+  [
+   {
+    "size": 9,
+    "main_days": 7,
+    "byo_type": "canadian",
+    "byo_days": 3,
+    "byo_periods": 20,
+    "color": "automatic",
+    "handicap_type": "manual",
+    "handicap": 3,
+    "komi": 0,
+    "rated": false,
+    "opponent": "x"
+   },
+   false,
+   {
+    "view": "0",
+    "nrGames": "1",
+    "gsc": "1",
+    "ruleset": "JAPANESE",
+    "size": "9",
+    "cat_htype": "manual",
+    "color_m": "nigiri",
+    "handicap_m": "3",
+    "komi_m": "0",
+    "stdhandicap": "Y",
+    "adj_handicap": "0",
+    "min_handicap": "0",
+    "max_handicap": "-1",
+    "adj_komi": "0",
+    "jigo_mode": "KEEP_KOMI",
+    "timevalue": "7",
+    "timeunit": "days",
+    "byoyomitype": "CAN",
+    "byotimevalue_jap": "1",
+    "timeunit_jap": "days",
+    "byoperiods_jap": "10",
+    "byotimevalue_can": "3",
+    "timeunit_can": "days",
+    "byoperiods_can": "20",
+    "byotimevalue_fis": "1",
+    "timeunit_fis": "days",
+    "weekendclock": "Y",
+    "min_rated_games": "",
+    "min_hero_ratio": "",
+    "same_opp": "0",
+    "comment": "",
+    "add_game": "Add Game"
+   }
+  ]
+ ],
+ "game_form_bad": [
+  [
+   {
+    "size": 26
+   },
+   false,
+   "DGS boards are 5\u00d75 to 25\u00d725"
+  ],
+  [
+   {
+    "main_days": 0
+   },
+   false,
+   "Main time on DGS is 1 to 90 days"
+  ],
+  [
+   {
+    "handicap": 1
+   },
+   false,
+   "Handicap on DGS is none or 2 to 21 stones"
+  ],
+  [
+   {
+    "komi": 6.3
+   },
+   false,
+   "Komi must be a whole or half number"
+  ],
+  [
+   {},
+   true,
+   "Enter their DGS name"
+  ],
+  [
+   {
+    "main_days": 2,
+    "byo_days": 3
+   },
+   false,
+   "The time added per move can't be more than the main time"
+  ],
+  [
+   {
+    "opponent": "a b"
+   },
+   true,
+   "Enter one DGS name"
+  ],
+  [
+   {
+    "byo_type": "canadian",
+    "byo_periods": 0
+   },
+   false,
+   "Byo-yomi stones on DGS are 1 to 200"
+  ],
+  [
+   {
+    "color": "green"
+   },
+   false,
+   "Choose a colour: nigiri, black, white or double"
+  ]
+ ],
+ "form_result": [
+  [
+   303,
+   "https://www.dragongoserver.net/waiting_room.php?good=2&sysmsg=Game+added!",
+   "",
+   {
+    "ok": true
+   }
+  ],
+  [
+   200,
+   "https://www.dragongoserver.net/waiting_room.php?good=2&sysmsg=Game+added!",
+   "<html>Waiting room</html>",
+   {
+    "ok": true
+   }
+  ],
+  [
+   200,
+   "https://www.dragongoserver.net/status.php?sysmsg=Message+sent!",
+   "<html>Status</html>",
+   {
+    "ok": true
+   }
+  ],
+  [
+   200,
+   "https://www.dragongoserver.net/error.php?err=time_limit_too_small&debugmsg=x",
+   "<html>Error</html>",
+   {
+    "ok": false,
+    "error": "That's less time than DGS allows: give at least an hour"
+   }
+  ],
+  [
+   200,
+   "https://www.dragongoserver.net/error.php?err=login_if_not_logged_in&page=new_game.php",
+   "",
+   {
+    "ok": false,
+    "login": true,
+    "error": "DGS wants a login for that"
+   }
+  ],
+  [
+   200,
+   "https://www.dragongoserver.net/error.php?err=something_new",
+   "",
+   {
+    "ok": false,
+    "error": "DGS refused it (something_new)"
+   }
+  ],
+  [
+   200,
+   "https://www.dragongoserver.net/message.php",
+   "<form>...</form><br>\n<table><tr><td colspan=\"1\"><span class=\"ErrorMsg\">There are some errors:<br>\n</span>\n<ul><li><span class=\"TWarning\">Unknown message receiver [nobody]</span>\n<li><span class=\"TWarning\">Komi &amp; handicap don&#039;t fit</span>\n</ul>\n</td></tr></table><table><tr><td><span class=\"WarnMsg\">There are some warnings:<br></span><ul><li><span class=\"TWarning\">ignored</span></ul>",
+   {
+    "ok": false,
+    "error": "DGS: Unknown message receiver [nobody] \u00b7 Komi & handicap don't fit"
+   }
+  ],
+  [
+   200,
+   "https://www.dragongoserver.net/new_game.php",
+   "<span class=\"ErrorMsg\">Errors</span><p>no list</p>",
+   {
+    "ok": false,
+    "error": "DGS found a problem with those settings"
+   }
+  ],
+  [
+   200,
+   "https://www.dragongoserver.net/new_game.php",
+   "<html>the form again</html>",
+   {
+    "ok": false,
+    "error": "DGS didn't confirm it: check on dragongoserver.net before trying again"
+   }
+  ],
+  [
+   502,
+   "https://www.dragongoserver.net/new_game.php",
+   "Bad gateway",
+   {
+    "ok": false,
+    "error": "DGS isn't answering properly (502)"
+   }
+  ]
  ]
 }
