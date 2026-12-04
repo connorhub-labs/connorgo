@@ -6,7 +6,7 @@
  */
 import type { Adapter, Hub } from "./hub";
 import type { SocketConn } from "./platform";
-import { Deferred, errText, latin1, Mutex, pyInt, pyStr, same, Signal, sleep, withTimeout, type Json } from "./util";
+import { Deferred, errText, latin1, Mutex, pyInt, pyRound, pyStr, same, Signal, sleep, withTimeout, type Json } from "./util";
 
 export const IGS_HOST = "igs.joyjoy.net";
 export const IGS_PORT = 6969;
@@ -19,19 +19,31 @@ const MOVELINE = /^15\s+(\d+)\((B|W)\): (.+)$/;
 const MATCHDESC = /Match\[(\d+)x\d+\] in (\d+) minutes requested with (\S+) as (White|Black)/;
 const RESULT = /^9 \{Game (\d+): (\S+) vs (\S+) : (.+)\}/;
 
-/** "... Use <match bob B 19 10 10> or <decline bob> to respond." -> [command, name]; a linear scan, no regex. */
+/** "... Use <match bob B 19 10 10> or <decline bob> to respond." -> [command, name]; also the "nmatch" form that
+ *  PandaEgg / GoPanda / glGo send (handicap and nigiri). A linear scan, no regex. */
 export function matchRequest(line: string): [string, string] | null {
-  for (let i = line.indexOf("Use <match "); i >= 0; i = line.indexOf("Use <match ", i + 1)) {
-    const gt = line.indexOf(">", i + 11);
+  for (let i = line.indexOf("Use <"); i >= 0; i = line.indexOf("Use <", i + 1)) {
+    const s = i + 5;
+    const kw = line.startsWith("match ", s) ? 6 : line.startsWith("nmatch ", s) ? 7 : 0;
+    if (!kw) continue;
+    const gt = line.indexOf(">", s + kw);
     if (gt < 0) return null;                        // no '>' after this one: none after the later ones either
-    if (gt > i + 11 && line.startsWith("> or <decline ", gt)) {
+    if (gt > s + kw && line.startsWith("> or <decline ", gt)) {
       const a = gt + 14, b = line.indexOf(">", a);
       const name = b < 0 ? "" : line.slice(a, b);
-      if (name && !/\s/.test(name) && line.startsWith("> to respond", b)) return [line.slice(i + 5, gt), name];
+      if (name && !/\s/.test(name) && line.startsWith("> to respond", b)) return [line.slice(s, gt), name];
     }
-    i = Math.max(i, gt - 11);                       // the next try starts after this '>'
+    i = Math.max(i, gt - 5);                        // the next try starts after this '>'
   }
   return null;
+}
+
+/** "28 Undo in game 207: alice vs bob:  N15" (what watchers get) -> [game, point or ""] */
+export function watchedUndo(line: string): [number, string] | null {
+  const m = /^28 Undo in game (\d+):(.*)$/.exec(line);
+  if (!m) return null;
+  const last = (m[2].trim().split(/\s+/).pop() ?? "").replace(/[().]/g, "");
+  return [parseInt(m[1], 10), /^[A-HJ-T]\d{1,2}$/i.test(last) ? last.toUpperCase() : ""];
 }
 
 export function coordToXy(c: string, size: number): [number, number] | null {
@@ -67,6 +79,13 @@ export function handicapPoints(size: number, n: number): number[][] {
 
 const isDigits = (s: string) => /^\d+$/.test(s);
 
+/** Seconds before reconnect attempt n (0 = the first). IGS forfeits a game whose player is away for 5 minutes, so
+ *  while a game of ours is in play the tries stay short (2, 5, 10, 20, then every 30 s); otherwise 5 s doubling to 5 min. */
+export function retryDelay(attempt: number, live: boolean): number {
+  if (live) return [2, 5, 10, 20, 30][Math.min(Math.max(attempt, 0), 4)];
+  return Math.min(5 * 2 ** Math.min(Math.max(attempt, 0), 10), 300);
+}
+
 class LoginFailed extends Error {}
 
 interface IgsGame {
@@ -88,9 +107,12 @@ interface IgsGame {
   seen?: number;
 }
 
-/** "match bob W 19 10 10" -> [color, size, minutes, byo] */
+/** "match bob W 19 10 10" -> [color, size, minutes, byo]; "nmatch bob N 2 19 600 300 25 0 0 0" (colour B/W/N for
+ *  nigiri, handicap, size, main and byo-yomi in seconds, stones per period) the same, in minutes. */
 function matchParams(cmd: string): [string, number, number, number] | null {
   const p = cmd.trim().split(/\s+/);
+  if (p[0] === "nmatch" && p.length >= 8)
+    return [p[2], parseInt(p[4], 10) || 19, pyRound((parseInt(p[5], 10) || 600) / 60), Math.max(1, pyRound((parseInt(p[6], 10) || 600) / 60))];
   if (p[0] !== "match" || p.length < 6) return null;
   return [p[2], parseInt(p[3], 10) || 19, parseInt(p[4], 10) || 10, parseInt(p[5], 10) || 10];
 }
@@ -100,12 +122,25 @@ function matchParams(cmd: string): [string, number, number, number] | null {
 export function matchDesc(cmd: string): string {
   const p = matchParams(cmd);
   if (!p) return "";
-  return `${p[1]}×${p[1]}, ${p[2]} min, you play ${p[0].toUpperCase() === "W" ? "White" : "Black"}`;
+  const c = p[0].toUpperCase();
+  if (cmd.trim().startsWith("nmatch")) {
+    const q = cmd.trim().split(/\s+/), hc = parseInt(q[3], 10) || 0, stones = parseInt(q[7], 10) || 0;
+    const byo = stones > 0 ? `${stones} stones / ${p[3]} min` : `${p[3]} min byo-yomi`;
+    return [`${p[1]}×${p[1]}`, `${p[2]} min`, byo, hc > 1 ? `handicap ${hc}` : "",
+            c === "N" ? "Nigiri (random)" : `you play ${c === "W" ? "White" : "Black"}`].filter(Boolean).join(", ");
+  }
+  return `${p[1]}×${p[1]}, ${p[2]} min, you play ${c === "W" ? "White" : "Black"}`;
 }
 
 /** IGS passes on plain ASCII only (anything else arrives garbled): accents come off, other characters become "?". */
 export function igsAscii(text: string): string {
   return text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/[^\x20-\x7e]/g, "?");
+}
+
+/** One command line as IGS gets it: control characters (CR, LF, tab, DEL, …) and anything latin-1 has no byte for
+ *  become "?", so nothing typed can end the line early and add a command of its own. */
+export function igsLine(text: string): string {
+  return text.replace(/[\x00-\x1f\x7f]|[^\x00-\xff]/g, "?");
 }
 
 /** Text from IGS is read byte for byte (latin-1); another client may have sent UTF-8: read it as that when it is. */
@@ -136,6 +171,57 @@ export function storedGames(lines: string[], me: string): [string, string][] {
   return out;
 }
 
+/** 'seek config_list' -> the time settings IGS's automatch offers ("63 CONFIG_LIST <n> <main s> <byo s> <stones>") */
+export function seekConfigs(lines: string[]): { id: number; main: number; period: number; stones: number }[] {
+  const out: { id: number; main: number; period: number; stones: number }[] = [];
+  for (const line of lines) {
+    const m = /^63 CONFIG_LIST (\d+) (\d+) (\d+) (\d+)/.exec(line);
+    if (m) out.push({ id: +m[1], main: +m[2], period: +m[3], stones: +m[4] });
+  }
+  return out;
+}
+
+/** Automatch "opponent within n ranks" -> the strength fields of 'seek entry' (as qGo sends them; unverified) */
+const SEEK_RANGE: Record<number, string> = { 1: "1 1 0", 2: "2 2 0", 5: "5 5 0", 9: "9 9 0" };
+
+/** 'who' rows, two players per line split by '|': Info flags (may be blank) | observing | playing | Name | Idle | Rank.
+ *  -> name -> { name, rank, idle, info, playing: game number or null } */
+export function parseWho(lines: string[]): Map<string, { name: string; rank: string; idle: string; info: string; playing: number | null }> {
+  const out = new Map<string, { name: string; rank: string; idle: string; info: string; playing: number | null }>();
+  for (const line of lines) {
+    if (!line.startsWith("27 ") || line.includes("Name") || line.includes("Players")) continue;
+    for (const half of line.slice(3).split("|")) {
+      const parts = half.split(/\s+/).filter(Boolean);
+      if (parts.length < 5) continue;
+      const rank = parts[parts.length - 1], idle = parts[parts.length - 2], name = parts[parts.length - 3], playing = parts[parts.length - 4];
+      out.set(name.toLowerCase(), { name, rank, idle, info: parts.length >= 6 ? parts[0] : "", playing: /^\d+$/.test(playing) ? Number(playing) : null });
+    }
+  }
+  return out;
+}
+
+/** 'stats <name>' ("9 Rating:  5k*  1234", "9 Wins:  20", "9 Info:  text", …) -> the player-card fields IGS gives.
+ *  null when IGS doesn't know the player. */
+export function parseStats(lines: string[]): Json {
+  const out: Json = {};
+  let found = false;
+  for (const line of lines) {
+    if (line.startsWith("5 ")) return null;
+    const m = /^9 ([A-Za-z ()]+?):(.*)$/.exec(line);
+    if (!m || !/^\s/.test(m[2])) continue;
+    const k = m[1].trim(), v = m[2].trim();
+    if (k === "Player") { found = true; out.name = v.split(/\s+/)[0]; }
+    else if (k === "Rating") { const r = v.split(/\s+/)[0]; if (r) out.rank = r === "0" ? "NR" : r; }
+    else if (k === "Wins" && isDigits(v)) out.wins = parseInt(v, 10);
+    else if (k === "Losses" && isDigits(v)) out.losses = parseInt(v, 10);
+    else if (k === "Country" && v && v !== "-") out.country = v;
+    else if (k === "Info" && v && !/^(<none>|-|none)$/i.test(v)) out.about = igsText(v).slice(0, 500);
+    else if (k === "Idle Time" && /on server/i.test(v)) out.online = true;
+    else if (/^Last Access/i.test(k) && v) out.last_seen = v;
+  }
+  return found ? out : null;
+}
+
 /** IGS's error for a move typed when we're no longer in the game (the "move" is then read as a command) */
 // i18n
 const NOT_IN_GAME = "IGS says you're not in this game any more: it ended or was put away while you were offline. ConnorGo is checking what happened.";
@@ -158,6 +244,9 @@ export class IGS implements Adapter {
   players: Json[] = [];
   overview: Json[] = [];
   looking = false;                      // our 'toggle looking' flag: shows '!' to other players
+  /** IGS automatch ('seek'): the time settings it offers, and our entry while searching */
+  seekConfigs: { id: number; main: number; period: number; stones: number }[] = [];
+  seeking: Json | null = null;
   current: number | null = null;
   private rawGid: number | null = null;
   private lastDesc = "";
@@ -197,6 +286,12 @@ export class IGS implements Adapter {
     const st: Json = { label: this.label, connected: this.connected, user: this.user, error: this.error,
                        signed_in: Boolean(this.user) && !this.guest };
     if (this.connected && this.guest) st.note = "watching as guest — save an IGS login to play";
+    if (this.connected && !this.guest) {
+      // handicap: 'nmatch' challenges; automatch: IGS's 'seek', when it sent its time settings
+      st.play_caps = { handicap: true, automatch: this.seekConfigs.length > 0 };
+      st.automatch = Boolean(this.seeking);
+      st.seek_configs = this.seekConfigs.map((c) => ({ ...c }));
+    }
     if (this.elsewhere) st.elsewhere = true;
     return st;
   }
@@ -269,11 +364,13 @@ export class IGS implements Adapter {
     const cred = await this.hub.loginFor(this.name);
     await this.readUntil(["Login:"]);
     if (cred) {
-      this.write(cred[0] + "\r\n", true);
+      // no control characters in the login: a line break there would start a command of its own
+      const noCtl = (s: string) => s.replace(/[\x00-\x1f\x7f]/g, "");
+      this.write(noCtl(cred[0]) + "\r\n", true);
       // in client mode IGS asks for the password with a bare "1 1" prompt
       let [p] = await this.readUntil(["Password:", "1 1", "#>", "1 5", "Invalid"]);
       if (p === "Password:" || p === "1 1") {
-        this.write(cred[1] + "\r\n", true);
+        this.write(noCtl(cred[1]) + "\r\n", true);
         [p] = await this.readUntil(["#>", "1 5", "Invalid password", "Login:"]);
         if (p === "Invalid password" || p === "Login:") {
           this.error = "IGS login failed: wrong password";
@@ -291,8 +388,13 @@ export class IGS implements Adapter {
     }
   }
 
+  /** A game of ours still in play (not over, not adjourned): IGS forfeits it if we stay away 5 minutes. */
+  liveGame(): boolean {
+    return [...this.mine, ...this.recheck].some((gid) => { const g = this.games.get(gid); return !!g && g.phase !== "finished" && !g.adjourned; });
+  }
+
   async run() {
-    let backoff = 5;
+    let attempt = 0;
     while (!this.stopped) {
       let keep: ReturnType<typeof setInterval> | null = null;
       try {
@@ -309,6 +411,11 @@ export class IGS implements Adapter {
         await this.cmd("toggle quiet true");
         if (!this.guest) {
           await this.cmd("toggle newundo on");      // without it the opponent can't ask us for an undo
+          await this.cmd("toggle nmatch on");       // match requests with handicap / nigiri (PandaEgg, GoPanda, glGo)
+          // automatch: IGS forgets an entry when the connection drops; its time settings are asked for again
+          this.seeking = null;
+          await this.cmd("toggle seek on");
+          this.seekConfigs = seekConfigs(await this.cmd("seek config_list"));
           // open = others can ask us for a match; off while the person only watches (not taking games on IGS)
           const open = this.hub.available(this.name);
           await this.cmd(`toggle open ${open ? "true" : "false"}`);
@@ -318,7 +425,7 @@ export class IGS implements Adapter {
         // only now: a request sent before client mode is on would get output we can't read
         this.connected = true;
         this.signedInAt = this.guest ? 0 : Date.now();
-        backoff = 5;
+        attempt = 0;
         await this.hub.broadcast(this.hub.status());
         for (const g of [...this.watching]) if (!this.mine.has(g)) await this.cmd(`observe ${g}`);
         // our games: still going (picked up again), adjourned (Resume), or over while we were away
@@ -336,6 +443,7 @@ export class IGS implements Adapter {
       }
       if (keep) clearInterval(keep);
       this.connected = false;
+      this.seeking = null;              // IGS drops an automatch entry with the connection
       this.conn?.close();
       this.prompt?.resolve(false);
       await this.hub.broadcast(this.hub.status());
@@ -353,8 +461,7 @@ export class IGS implements Adapter {
       }
       this.signedInAt = 0;
       this.kick.clear();
-      await this.kick.wait(backoff * 1000);
-      backoff = Math.min(backoff * 2, 300);
+      await this.kick.wait(retryDelay(attempt++, this.liveGame()) * 1000);
     }
   }
 
@@ -370,7 +477,7 @@ export class IGS implements Adapter {
       if (!this.conn || this.closedWhy !== null) throw new Error("IGS is not connected");
       this.collect = [];
       const prompt = (this.prompt = new Deferred<boolean>());
-      this.write(text + "\r\n");
+      this.write(igsLine(text) + "\r\n");
       try {
         await withTimeout(prompt.promise, timeoutMs);
       } catch {
@@ -612,12 +719,23 @@ export class IGS implements Adapter {
       }
       return;
     }
-    m = /^28 (\S+) undid the last move/.exec(line);
+    const wu = watchedUndo(line);
+    if (wu) {
+      // a game we watch: its last move came off (the move played instead has the same number, so it must go now)
+      const [gid, pt] = wu, g = this.games.get(gid);
+      if (g && this.undoLast(gid, pt)) {
+        g.undo = null;
+        if (g.loaded && this.watching.has(gid)) await this.pushGame(gid);
+        if (this.mine.has(gid)) this.refreshOverview();
+      }
+      return;
+    }
+    m = /^28 (\S+) undid the last move(?: \((\S+?)\))?/.exec(line);
     if (m) {
       const gid = this.gameOf(m[1]);
       if (gid !== null) {
         const g = this.games.get(gid)!;
-        if (g.moves.size) g.moves.delete(Math.max(...g.moves.keys()));
+        this.undoLast(gid, (m[2] ?? "").toUpperCase());
         g.undo = null;
         await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null, accepted: true });
         await this.pushGame(gid);
@@ -642,6 +760,31 @@ export class IGS implements Adapter {
     if (m) {
       const gid = this.gameOf(m[1]);
       if (gid !== null) await this.addChat(gid, "", `${m[2]} min added to ${m[1]}'s clock`);
+      return;
+    }
+    if (line.startsWith("63 ")) {
+      // automatch ('seek'): paired (the game then starts like any match), cancelled, or refused
+      const [, what = "", ...rest] = line.split(/\s+/);
+      if (what === "CONFIG_LIST" && this.collect === null) {
+        const c = seekConfigs([line])[0];
+        if (c && !this.seekConfigs.some((x) => x.id === c.id)) this.seekConfigs.push(c);
+      } else if (["OPPONENT_FOUND", "ENTRY_CANCEL", "ERROR"].includes(what) && this.seeking) {
+        this.seeking = null;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: false });
+        if (what === "ERROR" && this.collect === null)
+          await this.hub.broadcast({ ev: "notice", server: this.name, text: "IGS: " + rest.join(" ") });
+      }
+      return;
+    }
+    m = /^9 (\S+) withdraws the match offer/.exec(line);
+    if (m) {
+      if (this.requests.delete(m[1])) await this.hub.broadcast(this.seeksMsg());
+      return;
+    }
+    m = /^9 (\S+) declines your request for a match/.exec(line);
+    if (m) {
+      this.offered.delete(m[1]);
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: `${m[1]} declined your IGS match request` });
       return;
     }
     m = MATCHDESC.exec(line);
@@ -676,6 +819,7 @@ export class IGS implements Adapter {
       this.watching.add(gid);
       void this.fetchInfo(gid).catch(() => {});
       if (this.looking) void this.setLooking(false).catch(() => {});
+      if (this.seeking) { this.seeking = null; await this.hub.broadcast({ ev: "automatch", server: this.name, on: false }); }
       await this.hub.broadcast(this.seeksMsg());
       return;
     }
@@ -692,6 +836,18 @@ export class IGS implements Adapter {
     if (cands.length === 1) return cands[0];
     if (this.current !== null && cands.includes(this.current)) return this.current;
     return cands.length ? cands[cands.length - 1] : null;
+  }
+
+  /** Take the last move off a game. pt: the point IGS says was undone, when it says; then only if that is the last
+   *  move (the same undo reported twice doesn't take two moves off). */
+  private undoLast(gid: number, pt: string): boolean {
+    const g = this.games.get(gid);
+    if (!g || !g.moves.size) return false;
+    const n = Math.max(...g.moves.keys());
+    const last = (g.moves.get(n)![1].split(/\s+/)[0] || "").toUpperCase();
+    if (pt && /^[A-HJ-T]\d{1,2}$/.test(last) && last !== pt) return false;
+    g.moves.delete(n);
+    return true;
   }
 
   /** Our unfinished game whose opponent is named in this line. */
@@ -905,7 +1061,7 @@ export class IGS implements Adapter {
     if (e.komi < 0) parts.push(`komi ${e.komi} (Black gets ${-e.komi})`);
     const me = this.user.username, mine = g.black === me ? "B" : g.white === me ? "W" : null;
     const asked = this.params.get(gid)?.[0]?.toUpperCase();
-    const colour = mine && asked && asked !== mine ? `you play ${mine === "B" ? "Black" : "White"}` : "";
+    const colour = mine && asked && asked !== "N" && asked !== mine ? `you play ${mine === "B" ? "Black" : "White"}` : "";
     if (!parts.length && !colour) return;
     const line = { user: "", t: Date.now(), mine: false,
                    text: `IGS set ${[...parts, colour].filter(Boolean).join(", ")} from the ranks (${e.brank || "?"} Black, ${e.wrank || "?"} White)` };
@@ -1076,6 +1232,33 @@ export class IGS implements Adapter {
     return out;
   }
 
+  /** A player's card: rank, wins/losses, info line and country from 'stats'; online and the game they're playing
+   *  (with its number, for Watch) from 'who'. IGS has no rank graph or game history over telnet. */
+  async playerInfo(name: string): Promise<Json> {
+    // i18n
+    const NO_PLAYER = "No such player on IGS";
+    if (!/^[A-Za-z0-9_]{1,20}$/.test(name)) throw new Error(NO_PLAYER);
+    const st = parseStats(await this.cmd(`stats ${name}`));
+    if (!st) throw new Error(NO_PLAYER);
+    const out: Json = { name: st.name || name, id: st.name || name };
+    for (const k of ["rank", "country", "about", "wins", "losses", "last_seen"]) if (st[k] !== undefined) out[k] = st[k];
+    const p = parseWho(await this.cmd("who", 20000)).get(name.toLowerCase());
+    out.online = Boolean(p) || st.online === true;
+    if (p?.rank && !out.rank) out.rank = p.rank;
+    if (p && p.playing !== null) {
+      const gid = p.playing;
+      let e: Json = this.info.get(gid) ?? null;
+      if (!e || (e.white.toLowerCase() !== name.toLowerCase() && e.black.toLowerCase() !== name.toLowerCase())) {
+        e = null;
+        for (const line of await this.cmd(`games ${gid}`).catch(() => [] as string[])) { const x = this.parseGameline(line); if (x?.id === gid) e = x; }
+      }
+      const white = e && e.white.toLowerCase() === name.toLowerCase();
+      out.playing = [{ game_id: gid, opponent: e ? (white ? e.black : e.white) : "",
+                       ...(e ? { opponent_rank: white ? e.brank : e.wrank } : {}) }];
+    }
+    return out;
+  }
+
   /** Taking games on IGS switched on or off: IGS's own flag, so match requests stop at the server. */
   async setAvailable(on: boolean) {
     if (this.guest || !this.connected) return;
@@ -1094,7 +1277,7 @@ export class IGS implements Adapter {
   // ---------- actions ----------
   async act(op: string, m: Json): Promise<Json> {
     if (!this.connected) throw new Error(this.error || "IGS is not connected");
-    if (["move", "pass", "resign", "mark_dead", "accept_score", "accept_seek", "create_seek"].includes(op) && this.guest)
+    if (["move", "pass", "resign", "mark_dead", "accept_score", "accept_seek", "create_seek", "automatch_start"].includes(op) && this.guest)
       throw new Error("IGS guests can only watch — save an IGS login to play");
     const fail = (out: string[], dflt?: string) => { const e = this.errOf(out); if (e !== null) throw new Error(e.trim() || dflt || ""); };
     switch (op) {
@@ -1174,7 +1357,7 @@ export class IGS implements Adapter {
       }
       case "chat": {
         const gid = pyInt(m.game_id), g = this.games.get(gid);
-        const text = String(m.text ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 300);
+        const text = String(m.text ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 300);
         if (!text) throw new Error("Nothing to send");
         if (!g || !this.mine.has(gid)) throw new Error("On IGS you can only talk to your opponent in your own game");
         if (g.phase === "finished") throw new Error("The game is over, so IGS won't pass on the message");
@@ -1222,6 +1405,14 @@ export class IGS implements Adapter {
           if (!/^[A-Za-z0-9_.-]{1,20}$/.test(opp)) throw new Error("That isn't a valid IGS player name");
           const size = pyInt(m.size, 19);
           const mins = ({ blitz: 1, live_fast: 5, live: 10, correspondence: 30 } as Json)[m.time ?? "live"] ?? 10;
+          const hc = Math.max(0, Math.min(9, pyInt(m.handicap, 0)));
+          if (hc >= 2) {
+            // a handicap game: 'nmatch' (times in seconds; 10 min Canadian byo-yomi, 25 stones; colour N = nigiri)
+            const nc = ({ black: "B", white: "W" } as Json)[m.color] ?? "N";
+            this.offered.set(opp, [nc, size, mins, 10]);
+            this.matchFail(opp, await this.cmd(`nmatch ${opp} ${nc} ${hc} ${size} ${mins * 60} 600 25 0 0 0`));
+            return { sent: true };
+          }
           const color = ({ black: "B", white: "W" } as Json)[m.color] ?? "B";
           this.offered.set(opp, [color, size, mins, 10]);
           this.matchFail(opp, await this.cmd(`match ${opp} ${color} ${size} ${mins} 10`));
@@ -1246,24 +1437,38 @@ export class IGS implements Adapter {
       case "presence": {
         // everyone online, from 'who' (playing or not)
         const names = (Array.isArray(m.names) ? m.names : []).map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 60);
-        const on = new Map<string, Json>();
-        for (const line of await this.cmd("who", 20000)) {
-          if (!line.startsWith("27 ") || line.includes("Name") || line.includes("Players")) continue;
-          for (const half of line.slice(3).split("|")) {
-            const parts = half.split(/\s+/).filter(Boolean);
-            if (parts.length < 5) continue;
-            const rank = parts[parts.length - 1], name = parts[parts.length - 3], playing = parts[parts.length - 4];
-            // the game column is the game's number while they play: contact cards offer Watch with it
-            on.set(name.toLowerCase(), { online: true, playing: playing !== "--", rank,
-                                         ...(/^\d+$/.test(playing) ? { game_id: Number(playing) } : {}) });
-          }
-        }
+        const who = parseWho(await this.cmd("who", 20000));
         const out: Json = {};
-        for (const n of names) out[n] = on.get(n.toLowerCase()) ?? { online: false };
+        for (const n of names) {
+          const p = who.get(n.toLowerCase());
+          // the game column is the game's number while they play: contact cards offer Watch with it
+          out[n] = p ? { online: true, playing: p.playing !== null, rank: p.rank, ...(p.playing !== null ? { game_id: p.playing } : {}) } : { online: false };
+        }
         return out;
       }
+      case "player_info":
+        return this.playerInfo(String(m.name ?? m.id ?? "").trim());
+      case "automatch_start": {
+        // IGS's automatch ('seek entry <time setting> 19 <strength range>'); the game starts like any match
+        const cfg = this.seekConfigs.find((c) => c.id === pyInt(m.config, -1)) ?? this.seekConfigs[0];
+        if (!cfg) throw new Error("IGS didn't send its automatch settings — try again after signing in again");
+        const rr = [1, 2, 5, 9].find((n) => n >= pyInt(m.rank_range, 2)) ?? 9;
+        if (this.seeking) await this.cmd("seek entry_cancel").catch(() => []);
+        const out = await this.cmd(`seek entry ${cfg.id} 19 ${SEEK_RANGE[rr]}`);
+        const bad = out.find((l) => /^63 ERROR/.test(l))?.replace(/^63 ERROR\s*/, "") ?? this.errOf(out);
+        if (bad !== null && bad !== undefined) throw new Error(bad.trim() || "IGS refused the automatch");
+        if (out.some((l) => l.startsWith("63 OPPONENT_FOUND"))) return { searching: false };   // paired at once
+        this.seeking = { config: cfg.id, rank_range: rr };
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: true, prefs: this.seeking });
+        return { searching: true };
+      }
+      case "automatch_stop":
+        if (this.seeking) await this.cmd("seek entry_cancel");
+        this.seeking = null;
+        await this.hub.broadcast({ ev: "automatch", server: this.name, on: false });
+        return null;
       case "pm": {
-        const name = String(m.name ?? "").trim(), text = String(m.text ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
+        const name = String(m.name ?? "").trim(), text = String(m.text ?? "").replace(/[\s\x00-\x1f\x7f]+/g, " ").trim().slice(0, 240);
         if (!/^[A-Za-z0-9_.-]{1,20}$/.test(name)) throw new Error("That isn't a valid IGS player name");
         if (!text) throw new Error("Nothing to send");
         const safe = this.asciiOnly(text);

@@ -15,7 +15,8 @@ GAMELINE = re.compile(r"^7 \[\s*(\d+)\]\s+(\S+) \[\s*([^\]]*?)\s*\] vs\.\s+(\S+)
                       r"\(\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?[\d.]+)\s+(-?\d+)\s+(\w+)\)\s*\(\s*(\d+)\)")
 GAMEHDR = re.compile(r"^15 Game (\d+) I: (\S+) \((-?\d+) (-?\d+) (-?\d+)\) vs (\S+) \((-?\d+) (-?\d+) (-?\d+)\)")
 MOVELINE = re.compile(r"^15\s+(\d+)\((B|W)\): (.+)$")
-MATCHREQ = re.compile(r"Use <(match [^>]+)> or <decline (\S+)> to respond")
+MATCHREQ = re.compile(r"Use <(n?match [^>]+)> or <decline (\S+)> to respond")   # nmatch: handicap / nigiri offers
+WATCHED_UNDO = re.compile(r"^28 Undo in game (\d+):(.*)$")
 MATCHDESC = re.compile(r"Match\[(\d+)x\d+\] in (\d+) minutes requested with (\S+) as (White|Black)")
 RESULT = re.compile(r"^9 \{Game (\d+): (\S+) vs (\S+) : (.+)\}")
 
@@ -32,13 +33,39 @@ def xy_to_coord(x, y, size):
     return f"{LET[x]}{size - y}"
 
 
+def igs_line(text):
+    """One command line as IGS gets it: control characters (CR, LF, tab, DEL, ...) and anything latin-1 has no byte
+    for become "?", so nothing typed can end the line early and add a command of its own (and it never throws)."""
+    return re.sub(r"[\x00-\x1f\x7f]|[^\x00-\xff]", "?", text)
+
+
+def no_ctl(s):
+    return re.sub(r"[\x00-\x1f\x7f]", "", s)
+
+
+def retry_delay(attempt, live):
+    """Seconds before reconnect attempt n (0 = the first). IGS forfeits a game whose player is away for 5 minutes, so
+    while a game of ours is in play the tries stay short (2, 5, 10, 20, then every 30 s); otherwise 5 s doubling to 5 min."""
+    attempt = max(attempt, 0)
+    if live:
+        return [2, 5, 10, 20, 30][min(attempt, 4)]
+    return min(5 * 2 ** min(attempt, 10), 300)
+
+
 def match_desc(cmd):
     """What a match request asks for, from its answer: "match bob B 19 1 10" -> "19×19, 1 min, you play Black"."""
     p = cmd.split()
-    if len(p) < 6 or p[0] != "match":
-        return ""
     def num(s, d):
         return int(s) if s.isdigit() and int(s) else d
+    if len(p) >= 8 and p[0] == "nmatch":
+        # nmatch <opp> <B|W|N> <handicap> <size> <main secs> <byo secs> <stones> ...
+        c, hc, size, stones = p[2].upper(), num(p[3], 0), num(p[4], 19), num(p[7], 0)
+        mins, byo = round(num(p[5], 600) / 60), max(1, round(num(p[6], 600) / 60))
+        parts = [f"{size}×{size}", f"{mins} min", f"{stones} stones / {byo} min" if stones > 0 else f"{byo} min byo-yomi",
+                 f"handicap {hc}" if hc > 1 else "", "Nigiri (random)" if c == "N" else f"you play {'White' if c == 'W' else 'Black'}"]
+        return ", ".join(x for x in parts if x)
+    if len(p) < 6 or p[0] != "match":
+        return ""
     size, mins = num(p[3], 19), num(p[4], 10)
     return f"{size}×{size}, {mins} min, you play {'White' if p[2].upper() == 'W' else 'Black'}"
 
@@ -85,20 +112,25 @@ class IGS:
             pass
 
     # ---------- connection ----------
+    def live_game(self):
+        """A game of ours still in play: IGS forfeits it if we stay away 5 minutes."""
+        return any((self.games.get(gid) or {}).get("phase", "finished") != "finished" for gid in self.mine)
+
     async def run(self):
-        backoff = 5
+        attempt = 0
         while True:
             keep = reader = None
             try:
                 self.r, self.w = await asyncio.open_connection(HOST, PORT)
                 await self.login()
                 self.connected = True
-                backoff = 5
+                attempt = 0
                 await self.hub.broadcast(self.hub.status())
                 reader = asyncio.create_task(self.read_loop())
                 await self.cmd("toggle client true")
                 await self.cmd("toggle quiet true")
                 if not self.guest:
+                    await self.cmd("toggle nmatch on")   # match requests with handicap / nigiri
                     await self.cmd("toggle open true")
                     if self.looking:
                         await self.cmd("toggle looking true")
@@ -118,8 +150,8 @@ class IGS:
             except Exception:
                 pass
             await self.hub.broadcast(self.hub.status())
-            await asyncio.sleep(backoff)
-            backoff = min(backoff * 2, 300)
+            await asyncio.sleep(retry_delay(attempt, self.live_game()))
+            attempt += 1
 
     async def read_until(self, pats, timeout=15):
         buf = ""
@@ -141,11 +173,11 @@ class IGS:
         cred = self.read_cred(self.name)
         await self.read_until(["Login:"])
         if cred:
-            self.w.write((cred[0] + "\r\n").encode())
+            self.w.write((no_ctl(cred[0]) + "\r\n").encode())
             # in client mode IGS asks for the password with a bare "1 1" prompt
             p, buf = await self.read_until(["Password:", "1 1", "#>", "1 5", "Invalid"])
             if p in ("Password:", "1 1"):
-                self.w.write((cred[1] + "\r\n").encode())
+                self.w.write((no_ctl(cred[1]) + "\r\n").encode())
                 p, buf = await self.read_until(["#>", "1 5", "Invalid password", "Login:"])
                 if p in ("Invalid password", "Login:"):
                     self.error = "IGS login failed: wrong password"
@@ -192,7 +224,7 @@ class IGS:
         async with self.lock:
             self.collect = []
             self.prompt = asyncio.get_running_loop().create_future()
-            self.w.write((text + "\r\n").encode("latin-1"))
+            self.w.write((igs_line(text) + "\r\n").encode("latin-1"))
             await self.w.drain()
             try:
                 await asyncio.wait_for(asyncio.shield(self.prompt), timeout)
@@ -305,6 +337,8 @@ class IGS:
                 asyncio.create_task(self.settle_result(cands, who, how))
             return
         m = RESULT.match(line)
+        if m and re.search(r"adjourn", m.group(4), re.I):
+            return   # "{Game 12: opp vs chris : has adjourned.}": put away, not over
         if m:
             gid = int(m.group(1))
             g = self.games.get(gid)
@@ -313,6 +347,30 @@ class IGS:
                 g["result"] = m.group(4)
                 await self.push_game(gid)
                 self.refresh_overview()
+            return
+        m = WATCHED_UNDO.match(line)
+        if m:
+            # a game we watch: its last move came off (the move played instead has the same number)
+            gid = int(m.group(1))
+            last = (m.group(2).split() or [""])[-1].strip("().").upper()
+            g = self.games.get(gid)
+            if g and g["moves"]:
+                n = max(g["moves"])
+                had = (g["moves"][n][1].split() or [""])[0].upper()
+                pt = last if re.fullmatch(r"[A-HJ-T]\d{1,2}", last) else ""
+                if not (pt and re.fullmatch(r"[A-HJ-T]\d{1,2}", had) and had != pt):
+                    del g["moves"][n]
+                    if g.get("loaded") and gid in self.watching:
+                        await self.push_game(gid)
+            return
+        m = re.match(r"^9 (\S+) withdraws the match offer", line)
+        if m:
+            if self.requests.pop(m.group(1), None):
+                await self.hub.broadcast(self.seeks_msg())
+            return
+        m = re.match(r"^9 (\S+) declines your request for a match", line)
+        if m:
+            await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"{m.group(1)} declined your IGS match request"})
             return
         m = MATCHDESC.search(line)
         if m:

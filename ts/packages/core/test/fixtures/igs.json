@@ -1537,5 +1537,131 @@
     ]
    ]
   ]
+ ],
+ "line": [
+  [
+   "say hiĊresign",
+   "say hi?resign"
+  ],
+  [
+   "tell bob ačb",
+   "tell bob a?b"
+  ],
+  [
+   "say café",
+   "say café"
+  ],
+  [
+   "say 你好",
+   "say ??"
+  ],
+  [
+   "say a\rb\nc\td\u007fe\u0000f",
+   "say a?b?c?d?e?f"
+  ],
+  [
+   "match bob B 19 10 10",
+   "match bob B 19 10 10"
+  ]
+ ],
+ "retry": [
+  [
+   0,
+   false,
+   5
+  ],
+  [
+   0,
+   true,
+   2
+  ],
+  [
+   1,
+   false,
+   10
+  ],
+  [
+   1,
+   true,
+   5
+  ],
+  [
+   2,
+   false,
+   20
+  ],
+  [
+   2,
+   true,
+   10
+  ],
+  [
+   3,
+   false,
+   40
+  ],
+  [
+   3,
+   true,
+   20
+  ],
+  [
+   4,
+   false,
+   80
+  ],
+  [
+   4,
+   true,
+   30
+  ],
+  [
+   5,
+   false,
+   160
+  ],
+  [
+   5,
+   true,
+   30
+  ],
+  [
+   6,
+   false,
+   300
+  ],
+  [
+   6,
+   true,
+   30
+  ],
+  [
+   7,
+   false,
+   300
+  ],
+  [
+   7,
+   true,
+   30
+  ]
+ ],
+ "desc": [
+  [
+   "match bob B 19 10 10",
+   "19×19, 10 min, you play Black"
+  ],
+  [
+   "nmatch bob N 2 19 600 300 25 0 0 0",
+   "19×19, 10 min, 25 stones / 5 min, handicap 2, Nigiri (random)"
+  ],
+  [
+   "nmatch bob W 0 9 150 30 0 0 0 0",
+   "9×9, 2 min, 1 min byo-yomi, you play White"
+  ],
+  [
+   "nmatch bob B 1 13",
+   ""
+  ]
  ]
 }
