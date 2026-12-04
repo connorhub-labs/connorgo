@@ -618,6 +618,8 @@ function idleWarning(m){
 /** A game is on screen and ready (not still opening, not one that couldn't be opened). */
 const ready=g=>!!(g&&!g.loading&&!g.failed);
 const isCur=(m,id)=>ready(S.game) && S.game.server===m.server && S.game.id==id;
+/** The same chat line: the same server id, or (lines without one) the same sender and text within a second. */
+const sameChatLine=(a,b)=>a.id!=null&&b.id!=null?a.id===b.id:(a.user===b.user&&a.text===b.text&&a.t!=null&&b.t!=null&&Math.abs(a.t-b.t)<1000);
 function onEvent(m){
   if(typeof m.ev==="string"&&(m.ev.startsWith("lan")||m.ev==="club")){ try{ lanEv(m); if(S.tab==="players"&&(m.ev==="lan"||m.ev==="club")) renderPlayersTab(); }catch(e){ console.error(e); } return; }
   if(m.ev==="pm"&&Object.prototype.hasOwnProperty.call(LABEL,m.server)&&typeof m.from==="string"){ try{ onPm(m); if(m.mailbox) mailboxDone(m.server,[m.id]); }catch(e){ console.error(e); } return; }
@@ -703,6 +705,9 @@ function onEvent(m){
     // the dead-stone marks moved on (KGS doneId): Accept approves these
     case "marks": if(isCur(m,m.game_id)){ S.game.done_id=m.done_id; if(Array.isArray(m.removed)) S.game.removed=m.removed; renderGame(); } break;
     case "chat": if(isCur(m,m.game_id)){ const c=S.game.chat||(S.game.chat=[]);
+        // a line we already have, sent again (OGS replays a game's whole chat when the game is opened again, e.g.
+        // right after it ends, and on reconnect): not a new line
+        if(c.some(x=>!x.pending&&sameChatLine(x,m.line))) break;
         // our own line comes back from the server: replace the one shown as "sending"
         // (a server that had to change the text, IGS with non-ASCII, echoes what it sent: then the oldest one sending)
         let i=m.line.mine?c.findIndex(x=>x.pending&&x.text===m.line.text):-1;

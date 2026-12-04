@@ -617,6 +617,8 @@ export class OGS implements Adapter {
           if (line.chat_id && x.chat.some((l) => l.id === line.chat_id)) return;   // replayed on reconnect
           const out = { id: line.chat_id ?? null, user: line.username ?? "", text: String(line.body ?? ""), mine,
                         t: (line.date ?? Date.now() / 1000) * 1000, channel: ch };
+          // (a line without an id, replayed: the same player, text and time)
+          if (!line.chat_id && line.date && x.chat.some((l) => l.user === out.user && l.text === out.text && l.t === out.t)) return;
           x.chat.push(out);
           if (x.chat.length > 200) x.chat.splice(0, x.chat.length - 200);
           await this.hub.broadcast({ ev: "chat", server: this.name, game_id: gid, line: out });

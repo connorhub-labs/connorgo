@@ -511,6 +511,27 @@ export class IGS implements Adapter {
 
   /** IGS's answer to a match request. An adjourned game with that player blocks a new one (IGS may say so in a
    *  plain info line, not as an error): say so instead of leaving the challenge to vanish. */
+  /** players we challenged while not taking games on IGS: sending a match request makes IGS set us open for matches
+   *  ("Setting you open for matches."), so we set it back once the request is settled */
+  private openForChallenge = new Set<string>();
+  /** how long a challenge of ours keeps us open (IGS has no answer for a request nobody looks at) */
+  openForChallengeMs = 120000;
+
+  /** A match request of ours went out. Not taking games here: IGS has opened us; close again when it's settled. */
+  private challengeSent(opp: string) {
+    if (this.hub.available(this.name)) return;       // taking games: open is how it should be
+    this.openForChallenge.add(opp);
+    const t = setTimeout(() => { void this.challengeSettled(opp).catch(() => {}); }, this.openForChallengeMs);
+    (t as { unref?: () => void }).unref?.();
+  }
+
+  /** That request is over (a game with them started, they declined, or the time is up): not open any more, unless
+   *  another one of ours is still waiting or the person now takes games on IGS. */
+  private async challengeSettled(opp: string) {
+    if (!this.openForChallenge.delete(opp) || this.openForChallenge.size || this.hub.available(this.name) || !this.connected) return;
+    await this.cmd("toggle open false").catch(() => {});
+  }
+
   private matchFail(opp: string, out: string[]) {
     // IGS also uses its error code (5) for plain information around a match request ("Setting you open for
     // matches." when it opens you to send it, "Requesting match …"): those aren't failures; the invitation went out
@@ -584,6 +605,9 @@ export class IGS implements Adapter {
         this.watching.add(gid);
         this.loadedAgain(gid);
         void this.fetchInfo(gid).catch(() => {});
+        // a game with someone we challenged: that request is settled
+        const opp = g.black === this.user.username ? g.white : g.black;
+        if (opp && this.openForChallenge.has(opp)) void this.challengeSettled(opp).catch(() => {});
       }
       await this.flushEarlyChat(gid);
       return;
@@ -802,6 +826,7 @@ export class IGS implements Adapter {
     m = /^9 (\S+) declines your request for a match/.exec(line);
     if (m) {
       this.offered.delete(m[1]);
+      await this.challengeSettled(m[1]);
       await this.hub.broadcast({ ev: "notice", server: this.name, text: `${m[1]} declined your IGS match request` });
       return;
     }
@@ -1417,6 +1442,7 @@ export class IGS implements Adapter {
         const color = g.black === me ? "W" : "B";                  // ask for the other colour (IGS may still decide by rank)
         this.offered.set(opp, [color, size, mins, byo]);
         this.matchFail(opp, await this.cmd(`match ${opp} ${color} ${size} ${mins} ${byo}`));
+        this.challengeSent(opp);
         const e = this.info.get(gid);
         // when the ranks differ IGS gives the weaker player Black whatever was asked
         return e && e.brank !== e.wrank && igsRankVal(e.brank) !== igsRankVal(e.wrank)
@@ -1444,11 +1470,13 @@ export class IGS implements Adapter {
             const nc = ({ black: "B", white: "W" } as Json)[m.color] ?? "N";
             this.offered.set(opp, [nc, size, mins, 10]);
             this.matchFail(opp, await this.cmd(`nmatch ${opp} ${nc} ${hc} ${size} ${mins * 60} 600 25 0 0 0`));
+            this.challengeSent(opp);
             return { sent: true };
           }
           const color = ({ black: "B", white: "W" } as Json)[m.color] ?? "B";
           this.offered.set(opp, [color, size, mins, 10]);
           this.matchFail(opp, await this.cmd(`match ${opp} ${color} ${size} ${mins} 10`));
+          this.challengeSent(opp);
           return { sent: true };
         }
         const r = this.requests.get(sid);

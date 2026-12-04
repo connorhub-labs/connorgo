@@ -190,6 +190,27 @@ test("IGS: 'Setting you open for matches.' around a match request isn't a failur
   await assert.rejects(t.g.act("accept_seek", { challenge_id: "player:bob", size: 9, time: "live", color: "black" }), /not accepting matches/);
 });
 
+test("IGS: a challenge sent while not taking games doesn't leave us open for matches", async () => {
+  const t = igs({ "match xeno B 9 10 10": ["5 Setting you open for matches."], "match ann B 9 10 10": [] });
+  (t.g as any).hub.available = () => false;          // Watching on IGS
+  (t.g as any).openForChallengeMs = 40;
+  await t.g.act("accept_seek", { challenge_id: "player:xeno", size: 9, time: "live", color: "black" });
+  assert.ok(!t.sent.includes("toggle open false"), "open while the request waits for their answer");
+  await t.g.onLine("9 xeno declines your request for a match.");
+  assert.equal(t.sent.filter((s) => s === "toggle open false").length, 1, "closed again once they declined");
+  // no answer at all: closed when the time is up
+  t.sent.length = 0;
+  await t.g.act("accept_seek", { challenge_id: "player:ann", size: 9, time: "live", color: "black" });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.deepEqual(t.sent.filter((s) => s.startsWith("toggle open")), ["toggle open false"]);
+  // taking games: open is how it should be, nothing closes it
+  (t.g as any).hub.available = () => true;
+  t.sent.length = 0;
+  await t.g.act("accept_seek", { challenge_id: "player:xeno", size: 9, time: "live", color: "black" });
+  await t.g.onLine("9 xeno declines your request for a match.");
+  assert.ok(!t.sent.includes("toggle open false"));
+});
+
 test("IGS: Give 1 min shows on the opponent's clock as soon as IGS says so", async () => {
   const t = await igsGame();
   const before = t.g.norm(12).clock.white.main;
