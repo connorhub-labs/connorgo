@@ -1,6 +1,8 @@
 """Dragon Go Server (DGS) adapter for ConnorGo — turn-based (correspondence) games over the DGS quick-suite.
 
-DGS has no push channel, so the adapter polls: your games every 2 minutes, an open game every 20 seconds.
+DGS has no push channel, so the adapter polls: your games every 3 minutes, an open game every 90 seconds. DGS allows
+500 requests an hour and blocks the account for a day past that, so every answer's quota_count is watched: below
+QUOTA_LOW polling slows right down, at QUOTA_STOP nothing more is sent until the hour is up.
 Needs an account (saved from the Me tab). The quick suite can't post game offers or invitations: those go through
 DGS's own web forms (new_game.php, message.php).
 """
@@ -58,6 +60,87 @@ def untable(d):
         except (KeyError, TypeError, ValueError):
             pass
     return d
+
+
+def _try_int(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def overview_row(g, server="dgs"):
+    """A row of DGS's game list as a Home card. A game in PASS (the opponent passed) is also ours to answer."""
+    me = "black" if (g.get("black_user") or {}).get("id") == g.get("my_id") else "white"
+    opp = g.get("white_user" if me == "black" else "black_user") or {}
+    return {"server": server, "id": g.get("id"), "size": f"{g.get('size')}x{g.get('size')}",
+            "opponent": opp.get("handle"), "opponent_rank": rk(opp.get("rating")),
+            "color": me, "my_turn": g.get("move_uid") == g.get("my_id") and g.get("status") in ("PLAY", "PASS"),
+            "phase": "stone removal" if g.get("status") in ("SCORE", "SCORE2") else "play",
+            "speed": "correspondence", "moves": g.get("move_count", 0)}
+
+
+def result_for(score, color):
+    """A finished game's DGS score ("B+12.5", "W+R", 0 for jigo, "VOID") for the player of this colour."""
+    s = str("" if score is None else score).strip()
+    if s in ("0", "0.0"):
+        return "draw"
+    if not re.match(r"[BW]\+", s):
+        return ""
+    return "won" if (s[0] == "B") == (color == "black") else "lost"
+
+
+def finished_rows(rows, uid, server="dgs"):
+    """Finished games from `game list view=finished` (with=user_id), seen from the player with this DGS id."""
+    out = []
+    for g in rows or []:
+        b, w = g.get("black_user") or {}, g.get("white_user") or {}
+        color = "black" if str(b.get("id")) == str(uid) else "white" if str(w.get("id")) == str(uid) else None
+        if not color:
+            continue
+        opp = w if color == "black" else b
+        sc = str("" if g.get("score") is None else g.get("score"))
+        out.append({"server": server, "id": g.get("id"), "ended": str(g.get("time_lastmove") or ""), "t": None,
+                    "color": color, "opponent": opp.get("handle"), "opponent_rank": rk(opp.get("rating")),
+                    "result": result_for(g.get("score"), color),
+                    "outcome": sc.split("+", 1)[1] if "+" in sc else sc, "size": f"{g.get('size')}x{g.get('size')}",
+                    "moves": g.get("move_count"), "ranked": bool(g.get("rated")), "speed": "correspondence", "name": None})
+    return out
+
+
+def player_card(u, finished):
+    """The player card from `user info` and (when DGS allows it) their finished games. Same as playerCard in dgs.ts."""
+    import html as _html
+    from urllib.parse import quote
+    out = {"name": u.get("handle"), "id": u.get("id"), "online": None,
+           "profile_url": f"{BASE}userinfo.php?uid={quote(str(u.get('id') if u.get('id') is not None else ''), safe='')}"}
+    rank = rk(u.get("rating")) or _html.unescape(re.sub(r"<[^>]*>", "", str(u.get("rank") or ""))).strip()
+    if rank:
+        out["rank"] = rank
+    if u.get("country"):
+        out["country"] = str(u["country"])
+    if u.get("name") and u.get("name") != u.get("handle"):
+        out["about"] = str(u["name"])
+    if u.get("last_access"):
+        out["last_seen"] = str(u["last_access"])
+    won, lost = _try_int(u.get("games_won")), _try_int(u.get("games_lost"))
+    if won is not None:
+        out["wins"] = won
+    if lost is not None:
+        out["losses"] = lost
+    if u.get("vacation_on"):
+        out["vacation"] = str(u["vacation_on"])
+    if finished is not None:
+        out["recent"] = [{"opponent": g["opponent"], "opponent_rank": g["opponent_rank"],
+                          "color": "B" if g["color"] == "black" else "W", "result": g["result"], "ended": g["ended"],
+                          "game_id": g["id"], "size": g["size"]} for g in finished_rows(finished, u.get("id"))[:10]]
+    return out
+
+
+# DGS allows 500 requests an hour and blocks the account for a day past that (quick suite 2c, FAQ Entry273)
+QUOTA_LOW, QUOTA_STOP = 100, 5
+QUOTA_NOTE = ("DGS requests are running low this hour ({0} left): ConnorGo checks your games less often until the "
+              "limit resets, so your account isn't blocked")
 
 
 def _num(v, dflt):
@@ -212,9 +295,35 @@ class DGS:
         self.overview = []
         self.wroom = []
 
+    quota = None                  # (requests left this hour, quota_expire, time read)
+    overview_s, overview_low_s, game_poll_s = 180, 900, 90
+
     def status(self):
-        return {"label": self.label, "connected": self.connected, "user": self.user,
-                "error": self.error, "signed_in": bool(self.user)}
+        st = {"label": self.label, "connected": self.connected, "user": self.user,
+              "error": self.error, "signed_in": bool(self.user)}
+        left = self.quota_left()
+        if left is not None and left <= QUOTA_LOW:
+            st["quota_note"] = QUOTA_NOTE.replace("{0}", str(left))
+        return st
+
+    def quota_left(self):
+        """Requests left this hour, as DGS last said; None when unknown or an hour old (the allowance has reset)."""
+        if self.quota and time.time() - self.quota[2] < 3600:
+            return self.quota[0]
+        return None
+
+    def quota_low(self):
+        left = self.quota_left()
+        return left is not None and left <= QUOTA_LOW
+
+    def note_quota(self, d):
+        n = _try_int(d.get("quota_count"))
+        if n is None:
+            return
+        was = self.quota_low()
+        self.quota = (n, str(d.get("quota_expire") or ""), time.time())
+        if (was != self.quota_low() or self.quota_low()) and self.hub:
+            asyncio.ensure_future(self.hub.broadcast(self.hub.status()))
 
     async def start(self):
         self.kick = asyncio.Event()
@@ -235,7 +344,8 @@ class DGS:
         if self.session:
             await self.session.close()
         self.session = aiohttp.ClientSession(headers={"User-Agent": "ConnorGo/0.3"})
-        async with self.session.get(BASE + "login.php", params={"quick_mode": "1", "userid": cred[0], "passwd": cred[1]}) as r:
+        # a form post: the password never goes in a URL (server and proxy logs keep those); login.php reads either
+        async with self.session.post(BASE + "login.php", data={"quick_mode": "1", "userid": cred[0], "passwd": cred[1]}) as r:
             txt = await r.text()
             status = r.status
         if gen != getattr(self, "login_gen", 0):
@@ -251,7 +361,7 @@ class DGS:
 
     async def profile(self):
         out = {"extra": [], "url": "https://www.dragongoserver.net/userinfo.php"}
-        d = await self.q(obj="user", cmd="info", uid="mine")
+        d = await self.q(obj="user", cmd="info")          # no uid: yourself
         pick_stats(d, out)
         if not out.get("rank") and any(x == ["Rating status", "NONE"] for x in out["extra"]):
             out["rank"] = "not rated yet"
@@ -264,13 +374,22 @@ class DGS:
         if gid is not None:
             self.hub.gamelog.raw(self.name, gid, "out", params={k: v for k, v in params.items() if k not in ("passwd", "password")})
         for attempt in (1, 2):
+            # one request left means the next one blocks the account for a day: stop well before that
+            left = self.quota_left()
+            if left is not None and left <= QUOTA_STOP:
+                raise RuntimeError(f"DGS's hourly request limit is nearly used up ({left} left): ConnorGo waits for it "
+                                   "to reset so your account isn't blocked. Try again later")
             async with self.session.get(BASE + "quick_do.php", params=params) as r:
                 d = await r.json(content_type=None)
+            if isinstance(d, dict):
+                self.note_quota(d)
             if gid is not None:
                 self.hub.gamelog.raw(self.name, gid, "in", resp=d)
             if d.get("error") == "not_logged_in" and attempt == 1:
                 await self.login()
                 continue
+            if d.get("error") == "unknown_user":
+                raise RuntimeError("There's no DGS player by that name")
             if d.get("error"):
                 raise RuntimeError(f"DGS: {d.get('error_msg') or d.get('error')}")
             return untable(d)
@@ -290,7 +409,9 @@ class DGS:
                         except asyncio.TimeoutError:
                             pass
                         continue
-                await self.refresh_overview()
+                left = self.quota_left()
+                if left is None or left > QUOTA_STOP:
+                    await self.refresh_overview()
             except Exception as e:
                 log.warning("DGS: %r", e)
                 self.error = f"connection: {e!r}"[:200]
@@ -304,36 +425,94 @@ class DGS:
                 continue
             self.kick.clear()
             try:
-                await asyncio.wait_for(self.kick.wait(), 120)
+                await asyncio.wait_for(self.kick.wait(), self.overview_low_s if self.quota_low() else self.overview_s)
             except asyncio.TimeoutError:
                 pass
 
     async def watch_loop(self):
         while True:
-            await asyncio.sleep(20)
+            await asyncio.sleep(self.game_poll_s)
+            if self.quota_low():
+                continue                  # open boards wait while the hour's allowance is low
             for gid in list(self.watching):
                 try:
                     await self.load(gid, push=True)
                 except Exception as e:
                     log.info("DGS load %s: %r", gid, e)
 
+    async def list_all(self, max_pages=10, **params):
+        """Every row of a quick-suite list: DGS gives at most 100 a time (10 unless asked; limit=all only for view=status)."""
+        out, off = [], 0
+        for _ in range(max_pages):
+            d = await self.q(**params, limit="100", off=str(off))
+            rows = d.get("list_result") or []
+            out += rows
+            if not d.get("list_has_next") or not rows:
+                break
+            off += len(rows)
+        return out
+
     async def refresh_overview(self):
-        d = await self.q(obj="game", cmd="list", view="running", uid="mine", **{"with": "user_id"}, limit="all")
-        games = []
-        for g in d.get("list_result", []):
-            me = "black" if g.get("black_user", {}).get("id") == g.get("my_id") else "white"
-            opp = g.get("white_user" if me == "black" else "black_user") or {}
-            games.append({"server": self.name, "id": g["id"], "size": f"{g.get('size')}x{g.get('size')}",
-                          "opponent": opp.get("handle"), "opponent_rank": rk(opp.get("rating")),
-                          "color": me, "my_turn": g.get("move_uid") == g.get("my_id") and g.get("status") == "PLAY",
-                          "phase": "stone removal" if g.get("status") in ("SCORE", "SCORE2") else "play",
-                          "speed": "correspondence", "moves": g.get("move_count", 0)})
+        rows = await self.list_all(obj="game", cmd="list", view="running", uid="mine", **{"with": "user_id"})
+        games = [overview_row(g, self.name) for g in rows]
         if games != self.overview:
             self.overview = games
             await self.hub.broadcast({"ev": "games", "server": self.name, "games": games})
 
+    async def history(self):
+        """Our finished games, newest first (one request; kept a minute, as the Games and Me tabs both ask)."""
+        if not self.connected or not self.user:
+            return []
+        c = getattr(self, "_history", None)
+        if c and time.time() - c[0] < 60:
+            return c[1]
+        d = await self.q(obj="game", cmd="list", view="finished", uid="mine", **{"with": "user_id"}, limit="50")
+        rows = d.get("list_result") or []
+        out = finished_rows(rows, rows[0].get("my_id") if rows else None, self.name)
+        self._history = (time.time(), out)
+        return out
+
+    async def history_game(self, gid):
+        import sgf as _sgf
+        gid = int(gid)
+        async with self.session.get(BASE + "sgf.php", params={"gid": str(gid), "quick_mode": "1", "owned_comments": "0"}) as r:
+            text = await r.text()
+            status = r.status
+        if status != 200 or not re.match(r"\(\s*;", text.lstrip()):
+            raise RuntimeError(f"DGS has no record of game {gid}")
+        return _sgf.to_snapshot(text, self.name, gid, (self.user or {}).get("username"), f"{BASE}game.php?gid={gid}")
+
+    async def player_info(self, m):
+        """A player's card: `user info`, then their last finished games. Two requests at most (the hourly allowance)."""
+        name = str(m.get("name") or "").strip()
+        uid = _try_int(m.get("id"))
+        if not name and uid is None:
+            raise RuntimeError("Which DGS player?")
+        try:
+            u = await self.q(obj="user", cmd="info", **({"uid": str(uid)} if uid is not None else {"user": name}))
+        except RuntimeError as e:
+            if "unknown_user" in str(e):
+                raise RuntimeError("There's no DGS player by that name") from e
+            raise
+        if not isinstance(u, dict) or u.get("id") is None:
+            raise RuntimeError("There's no DGS player by that name")
+        try:
+            d = await self.q(obj="game", cmd="list", view="finished", uid=str(u["id"]), **{"with": "user_id"}, limit="10")
+            finished = d.get("list_result") or []
+        except Exception as e:
+            log.info("DGS finished games of %s: %r", u.get("handle"), e)
+            finished = None
+        return player_card(u, finished)
+
     async def load(self, gid, push=False):
-        info = await self.q(obj="game", cmd="info", gid=str(gid), **{"with": "user_id"})
+        # with notes: the start of our private notes on this game (no extra request; the whole text is game_notes)
+        info = await self.q(obj="game", cmd="info", gid=str(gid), **{"with": "user_id,notes"})
+        old = self.games.get(gid)
+        # nothing has happened since the last look (same move_id and status): no game record or score to fetch again
+        if old and info.get("move_id") is not None and old["info"].get("move_id") == info.get("move_id") \
+                and old["info"].get("status") == info.get("status"):
+            self.games[gid] = dict(old, info=info)
+            return self.games[gid]
         async with self.session.get(BASE + "sgf.php", params={"gid": str(gid), "quick_mode": "1", "no_cache": "1",
                                                                "owned_comments": "N"}) as r:
             sgf = await r.text()
@@ -526,6 +705,14 @@ class DGS:
                             "stage": "being watched"})
             tot = d.get("list_totals", -1)
             return {"total": tot if tot >= 0 else len(out) + (50 if d.get("list_has_next") else 0), "games": out}
+        if op == "player_info":
+            return await self.player_info(m)
+        if op == "game_notes":
+            # view only: notes are written on DGS's game page (the page links there)
+            gid = int(m["game_id"])
+            d = await self.q(obj="game", cmd="get_notes", gid=str(gid))
+            return {"notes": str(d.get("notes") or ""), "hidden": bool(_try_int(d.get("hidden"))),
+                    "url": f"{BASE}game.php?gid={gid}"}
         raise RuntimeError(f"{op} isn't available on DGS")
 
     async def post_form(self, path, form):

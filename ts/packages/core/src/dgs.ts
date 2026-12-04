@@ -1,11 +1,13 @@
 /**
  * Dragon Go Server (DGS): turn-based (correspondence) games over the DGS quick-suite. Port of dgs.py.
- * DGS has no push channel, so the adapter polls: your games every 2 minutes, an open game every 20 seconds.
+ * DGS has no push channel, so the adapter polls: your games every 3 minutes, an open game every 90 seconds (it's
+ * correspondence). DGS allows 500 requests an hour and blocks the account for a day past that, so every answer's
+ * quota_count is watched: below QUOTA_LOW polling slows right down, at QUOTA_STOP nothing more is sent until it resets.
  * Needs an account. The quick suite can't post game offers or invitations: those go through DGS's own web forms.
  */
 import type { Adapter, Hub } from "./hub";
 import { HttpSession, parseJson } from "./session";
-import { nodes } from "./sgf";
+import { nodes, toSnapshot } from "./sgf";
 import { errText, isObj, localShort, pyInt, qs, same, Signal, sleep, stripTags, unescapeHtml, type Json } from "./util";
 
 export const DGS_BASE = "https://www.dragongoserver.net/";
@@ -63,7 +65,8 @@ export function dgsError(code: string, msg: string): string {
     [/early_pass/, "You can't pass yet"],
     [/invalid_action.*delete|tried to delete/, "It's too late to delete this game (only in its first 10 moves)"],
     [/wrong_number_of_handicap_stone/, "That's the wrong number of handicap stones"],
-    [/move_id/, "The game moved on in the meantime: check the board and try again"],
+    [/unknown_user/, "There's no DGS player by that name"],
+    [/move_id|already_played/, "The game moved on in the meantime: check the board and try again"],
   ];
   for (const [re, words] of known) if (re.test(t)) return words;
   return `DGS: ${msg || code}`;
@@ -176,6 +179,84 @@ export function pickStats(d: Json, out: Json): Json {
     else (out.extra ??= []).push([LABELS[kl] ?? k, String(v)]);
   }
   return out;
+}
+
+/** A row of DGS's game list as a Home card. A game in PASS (the opponent passed) is also ours to answer. */
+export function overviewRow(g: Json, server = "dgs"): Json {
+  const me = (g.black_user || {}).id === g.my_id ? "black" : "white";
+  const opp = g[me === "black" ? "white_user" : "black_user"] || {};
+  return { server, id: g.id, size: `${g.size}x${g.size}`, opponent: opp.handle ?? null, opponent_rank: rk(opp.rating),
+           color: me, my_turn: g.move_uid === g.my_id && (g.status === "PLAY" || g.status === "PASS"),
+           phase: g.status === "SCORE" || g.status === "SCORE2" ? "stone removal" : "play",
+           speed: "correspondence", moves: g.move_count ?? 0 };
+}
+
+/** A finished game's DGS score ("B+12.5", "W+R", 0 for jigo, "VOID") for the player of this colour. */
+export function resultFor(score: unknown, color: "black" | "white"): string {
+  const s = String(score ?? "").trim();
+  if (s === "0" || s === "0.0") return "draw";
+  if (!/^[BW]\+/.test(s)) return "";
+  return (s[0] === "B") === (color === "black") ? "won" : "lost";
+}
+
+/** Finished games from `game list view=finished` (with=user_id), seen from the player with this DGS id. */
+export function finishedRows(rows: Json[], uid: Json, server = "dgs"): Json[] {
+  const out: Json[] = [];
+  for (const g of rows || []) {
+    const b = g.black_user || {}, w = g.white_user || {};
+    const color = String(b.id) === String(uid) ? "black" : String(w.id) === String(uid) ? "white" : null;
+    if (!color) continue;
+    const opp = color === "black" ? w : b, sc = String(g.score ?? "");
+    out.push({ server, id: g.id, ended: String(g.time_lastmove ?? ""), t: null, color, opponent: opp.handle ?? null,
+               opponent_rank: rk(opp.rating), result: resultFor(g.score, color),
+               outcome: sc.includes("+") ? sc.slice(sc.indexOf("+") + 1) : sc, size: `${g.size}x${g.size}`,
+               moves: g.move_count ?? null, ranked: Boolean(g.rated), speed: "correspondence", name: null });
+  }
+  return out;
+}
+
+/**
+ * The player card from `user info` and (when DGS allows it) their finished games. DGS has no live online state,
+ * only the last visit (in the DGS time zone the signed-in person chose), and its rank history is a web page only.
+ */
+export function playerCard(u: Json, finished: Json[] | null): Json {
+  const out: Json = { name: u.handle ?? null, id: u.id ?? null, online: null,
+                      profile_url: `${DGS_BASE}userinfo.php?uid=${encodeURIComponent(String(u.id ?? ""))}` };
+  const rank = rk(u.rating) || unescapeHtml(stripTags(String(u.rank ?? ""))).trim();
+  if (rank) out.rank = rank;
+  if (u.country) out.country = String(u.country);
+  if (u.name && u.name !== u.handle) out.about = String(u.name);
+  if (u.last_access) out.last_seen = String(u.last_access);
+  const won = tryInt(u.games_won), lost = tryInt(u.games_lost);
+  if (won !== undefined) out.wins = won;
+  if (lost !== undefined) out.losses = lost;
+  if (u.vacation_on) out.vacation = String(u.vacation_on);
+  if (finished) {
+    out.recent = finishedRows(finished, u.id).slice(0, 10).map((g) => ({
+      opponent: g.opponent, opponent_rank: g.opponent_rank, color: g.color === "black" ? "B" : "W",
+      result: g.result, ended: g.ended, game_id: g.id, size: g.size }));
+  }
+  return out;
+}
+
+/** DGS allows 500 requests an hour and blocks the account for a day past that (quick suite 2c, FAQ Entry273). */
+export const QUOTA_LOW = 100, QUOTA_STOP = 5;
+// i18n: shown on the page while DGS's hourly allowance runs low
+const QUOTA_NOTE = "DGS requests are running low this hour ({0} left): ConnorGo checks your games less often until the limit resets, so your account isn't blocked";
+// i18n: the colour on an invitation card, from DGS's calc_color (the signed-in player's colour)
+const INV_COLOR: Record<string, string> = { black: "you play Black", white: "you play White", nigiri: "colours by nigiri",
+  double: "a double game (one with each colour)", fairkomi: "fair komi: bid on the DGS website" };
+
+/** An invitation (message info) as the words on its card: the colour, handicap and komi DGS works out for us. */
+export function inviteText(msg: Json): string {
+  const gs = msg.game_settings || {};
+  const num = (v: unknown) => (v === "" || v === null || v === undefined ? undefined : Number(v));
+  const hc = num(gs.calc_handicap) ?? num(gs.handicap), komi = gs.calc_color === "fairkomi" ? undefined : num(gs.calc_komi) ?? num(gs.komi);
+  const color = String(gs.calc_color ?? "");
+  const bits = [`${gs.size}x${gs.size}`, gs.rated ? "rated" : "free", Object.hasOwn(INV_COLOR, color) ? INV_COLOR[color] : "",
+                hc && hc > 0 ? `${hc} stones` : "", komi !== undefined && Number.isFinite(komi) ? `komi ${komi}` : "",
+                gs.time_limit || "", msg.text ? `"${String(msg.text).slice(0, 80)}"` : ""];
+  return bits.filter(Boolean).join(", ");
 }
 
 /**
@@ -324,17 +405,46 @@ export class DGS implements Adapter {
   private stopped = false;
   private watchTimer: ReturnType<typeof setInterval> | null = null;
   private allTotal: [number, number, number] | null = null;
+  /** the last quota_count DGS reported (requests left this hour) and when */
+  quota: { left: number; expire: string; at: number } | null = null;
+  private history_: [number, Json[]] | null = null;
+  /** how often to poll (tests make these short) */
+  overviewMs = 180000;
+  overviewLowMs = 900000;
+  gamePollMs = 90000;
 
   constructor(private hub: Hub) {}
 
   status(): Json {
-    return { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
+    const st: Json = { label: this.label, connected: this.connected, user: this.user, error: this.error, signed_in: Boolean(this.user) };
+    const left = this.quotaLeft();
+    if (left !== null && left <= QUOTA_LOW) st.quota_note = QUOTA_NOTE.replace("{0}", String(left));
+    return st;
+  }
+
+  /** Requests left this hour, as DGS last said; null when unknown or an hour old (the allowance has reset since). */
+  quotaLeft(): number | null {
+    return this.quota && Date.now() - this.quota.at < 3600000 ? this.quota.left : null;
+  }
+
+  /** Polling that can wait (open games, invitations) stops while the allowance is low. */
+  private quotaLow(): boolean {
+    const left = this.quotaLeft();
+    return left !== null && left <= QUOTA_LOW;
+  }
+
+  private noteQuota(d: Json) {
+    const n = tryInt(d.quota_count);
+    if (n === undefined) return;
+    const wasLow = this.quotaLow();
+    this.quota = { left: n, expire: String(d.quota_expire ?? ""), at: Date.now() };
+    if (wasLow !== this.quotaLow() || this.quotaLow()) void this.hub.broadcast(this.hub.status()).catch(() => {});
   }
 
   async start() {
     this.stopped = false;
     void this.run();
-    this.watchTimer = setInterval(() => void this.watchTick(), 20000);
+    this.watchTimer = setInterval(() => void this.watchTick(), this.gamePollMs);
   }
 
   async stop() {
@@ -362,7 +472,9 @@ export class DGS implements Adapter {
       return false;
     }
     this.session = new HttpSession(this.hub.platform.http, { "User-Agent": "ConnorGo/0.3" });
-    const r = await this.get(DGS_BASE + "login.php?" + qs({ quick_mode: "1", userid: cred[0], passwd: cred[1] }));
+    // a form post: the password never goes in a URL (server and proxy logs keep those); login.php reads either
+    const r = await this.session.request("POST", DGS_BASE + "login.php",
+                                         { form: { quick_mode: "1", userid: cred[0], passwd: cred[1] }, timeoutMs: 30000 });
     if (gen !== this.loginGen) return null;
     if (r.status !== 200) {
       this.error = `DGS isn't answering properly (${r.status})`; this.user = null; this.connected = false;
@@ -378,7 +490,7 @@ export class DGS implements Adapter {
 
   async profile(): Promise<Json> {
     const out: Json = { extra: [], url: "https://www.dragongoserver.net/userinfo.php" };
-    const d = await this.q({ obj: "user", cmd: "info", uid: "mine" });
+    const d = await this.q({ obj: "user", cmd: "info" });          // no uid: yourself
     pickStats(d, out);
     if (!out.rank && out.extra.some((x: Json) => x[0] === "Rating status" && x[1] === "NONE")) {
       out.rank = "not rated yet";
@@ -395,9 +507,14 @@ export class DGS implements Adapter {
       this.hub.gamelog.raw(this.name, gid, "out", { params: shown });
     }
     for (const attempt of [1, 2]) {
+      // one request left means the next one blocks the account for a day: stop well before that
+      const left = this.quotaLeft();
+      if (left !== null && left <= QUOTA_STOP)
+        throw new Error(`DGS's hourly request limit is nearly used up (${left} left): ConnorGo waits for it to reset so your account isn't blocked. Try again later`);
       const r = await this.get(DGS_BASE + "quick_do.php?" + qs(params));
       const d = parseJson(r.text);
       if (!isObj(d)) throw new Error(`DGS sent something unexpected (${r.status})`);
+      this.noteQuota(d);
       if (gid !== undefined) this.hub.gamelog.raw(this.name, gid, "in", { resp: d });
       if (d.error === "not_logged_in" && attempt === 1) { await this.login(); continue; }
       if (d.error) throw new Error(dgsError(String(d.error), String(d.error_msg || "")));
@@ -419,7 +536,8 @@ export class DGS implements Adapter {
             continue;
           }
         }
-        await this.refreshOverview();
+        const left = this.quotaLeft();
+        if (left === null || left > QUOTA_STOP) await this.refreshOverview();
       } catch (e) {
         this.hub.platform.log.warn(`DGS: ${errText(e)}`);
         this.error = `connection: ${errText(e)}`.slice(0, 200);
@@ -432,63 +550,113 @@ export class DGS implements Adapter {
       }
       if (this.stopped) break;
       this.kick.clear();
-      await this.kick.wait(120000);
+      await this.kick.wait(this.quotaLow() ? this.overviewLowMs : this.overviewMs);
     }
   }
 
   private async watchTick() {
+    if (this.quotaLow()) return;          // open boards wait while the hour's allowance is low; Refresh still works
     for (const gid of [...this.watching]) {
       try { await this.load(gid, true); } catch (e) { this.hub.platform.log.info(`DGS load ${gid}: ${errText(e)}`); }
     }
   }
 
-  async refreshOverview() {
-    const d = await this.q({ obj: "game", cmd: "list", view: "running", uid: "mine", with: "user_id", limit: "all" });
-    const games: Json[] = [];
-    for (const g of d.list_result || []) {
-      const me = (g.black_user || {}).id === g.my_id ? "black" : "white";
-      const opp = g[me === "black" ? "white_user" : "black_user"] || {};
-      games.push({ server: this.name, id: g.id, size: `${g.size}x${g.size}`,
-                   opponent: opp.handle ?? null, opponent_rank: rk(opp.rating),
-                   color: me, my_turn: g.move_uid === g.my_id && g.status === "PLAY",
-                   phase: g.status === "SCORE" || g.status === "SCORE2" ? "stone removal" : "play",
-                   speed: "correspondence", moves: g.move_count ?? 0 });
+  /** Every row of a quick-suite list: DGS gives at most 100 a time (10 unless asked; limit=all only for view=status). */
+  async listAll(params: Record<string, string>, maxPages = 10): Promise<Json[]> {
+    const out: Json[] = [];
+    for (let page = 0, off = 0; page < maxPages; page++) {
+      const d = await this.q({ ...params, limit: "100", off: String(off) });
+      const rows: Json[] = d.list_result || [];
+      out.push(...rows);
+      if (!d.list_has_next || !rows.length) break;
+      off += rows.length;
     }
+    return out;
+  }
+
+  async refreshOverview() {
+    const rows = await this.listAll({ obj: "game", cmd: "list", view: "running", uid: "mine", with: "user_id" });
+    const games = rows.map((g) => overviewRow(g, this.name));
     if (!same(games, this.overview)) {
       this.overview = games;
       await this.hub.broadcast({ ev: "games", server: this.name, games });
     }
-    await this.checkInvites().catch((e) => this.hub.platform.log.info(`DGS invitations: ${errText(e)}`));
+    if (!this.quotaLow()) await this.checkInvites().catch((e) => this.hub.platform.log.info(`DGS invitations: ${errText(e)}`));
   }
 
-  /** Game invitations waiting for us (messages of type INVITATION): each becomes an invitation card on the page. */
+  /**
+   * Game invitations waiting for us (messages of type INVITATION): each becomes an invitation card on the page.
+   * All received folders (0), not just NEW/REPLY: an invitation opened on the website has moved to MAIN.
+   */
   async checkInvites() {
-    const d = await this.q({ obj: "message", cmd: "list", filter_folders: "NEW,REPLY", with: "user_id", limit: "30" });
+    const d = await this.q({ obj: "message", cmd: "list", filter_folders: "0", with: "user_id", limit: "30" });
     for (const msg of d.list_result || []) {
       if (msg.type !== "INVITATION" || msg.game_status !== "INVITED" || this.seenInvites.has(msg.id)) continue;
       if ((msg.user_from || {}).handle === this.user?.username) continue;      // our own invitation
       this.seenInvites.add(msg.id);
-      const gs = msg.game_settings || {};
-      const bits = [`${gs.size}x${gs.size}`, gs.rated ? "rated" : "free", gs.handicap > 0 ? `${gs.handicap} stones` : "",
-                    gs.komi !== undefined ? `komi ${gs.komi}` : "", gs.time_limit || "", msg.text ? `"${String(msg.text).slice(0, 80)}"` : ""];
       await this.hub.broadcast({ ev: "invite", server: this.name, from: (msg.user_from || {}).handle ?? "someone", challenge_id: msg.id,
-                                 direct: true, text: bits.filter(Boolean).join(", ") });
+                                 direct: true, text: inviteText(msg) });
     }
   }
 
+  /** Our finished games, newest first (one request; kept a minute, as the Games and Me tabs both ask). */
+  async history(): Promise<Json[]> {
+    if (!this.connected || !this.user) return [];
+    if (this.history_ && Date.now() - this.history_[0] < 60000) return this.history_[1];
+    const d = await this.q({ obj: "game", cmd: "list", view: "finished", uid: "mine", with: "user_id", limit: "50" });
+    const rows: Json[] = d.list_result || [];
+    const myId = rows.length ? rows[0].my_id : null;
+    const out = finishedRows(rows, myId, this.name);
+    this.history_ = [Date.now(), out];
+    return out;
+  }
+
+  async historyGame(gid: Json): Promise<Json> {
+    const id = pyInt(gid);
+    const r = await this.get(DGS_BASE + "sgf.php?" + qs({ gid: String(id), quick_mode: "1", owned_comments: "0" }));
+    if (r.status !== 200 || !/^\(\s*;/.test(r.text.trimStart())) throw new Error(`DGS has no record of game ${id}`);
+    return toSnapshot(r.text, this.name, id, this.user?.username, `${DGS_BASE}game.php?gid=${id}`);
+  }
+
+  /** A player's card: `user info`, then their last finished games. Two requests at most (the hourly allowance). */
+  async playerInfo(m: Json): Promise<Json> {
+    const name = String(m.name ?? "").trim(), id = tryInt(m.id);
+    if (!name && id === undefined) throw new Error("Which DGS player?");
+    let u: Json;
+    try {
+      u = await this.q(id !== undefined ? { obj: "user", cmd: "info", uid: String(id) } : { obj: "user", cmd: "info", user: name });
+    } catch (e) {
+      if (/unknown_user|no DGS player/i.test(errText(e))) throw new Error("There's no DGS player by that name");
+      throw e;
+    }
+    if (!isObj(u) || u.id === undefined || u.id === null) throw new Error("There's no DGS player by that name");
+    let finished: Json[] | null = null;
+    try {
+      const d = await this.q({ obj: "game", cmd: "list", view: "finished", uid: String(u.id), with: "user_id", limit: "10" });
+      finished = d.list_result || [];
+    } catch (e) { this.hub.platform.log.info(`DGS finished games of ${u.handle}: ${errText(e)}`); }
+    return playerCard(u, finished);
+  }
+
   async load(gid: number, push = false): Promise<DgsGame> {
-    const info = await this.q({ obj: "game", cmd: "info", gid: String(gid), with: "user_id" });
+    // with notes: the start of our private notes on this game (no extra request; the whole text is game_notes)
+    const info = await this.q({ obj: "game", cmd: "info", gid: String(gid), with: "user_id,notes" });
+    const old = this.games.get(gid);
+    // nothing has happened since the last look (same move_id and status): no game record or score to fetch again
+    if (old && old.info.move_id === info.move_id && old.info.status === info.status && old.info.move_id !== undefined) {
+      const g: DgsGame = { ...old, info };
+      this.games.set(gid, g);
+      return g;
+    }
     // players see the game messages (private to them during the game) only with owned_comments=1
     const mine = info.my_id && ((info.black_user || {}).id === info.my_id || (info.white_user || {}).id === info.my_id);
     const r = await this.get(DGS_BASE + "sgf.php?" + qs({ gid: String(gid), quick_mode: "1", no_cache: "1", owned_comments: mine ? "1" : "0" }));
     if (r.status !== 200 || !/^\(\s*;/.test(r.text.trimStart())) {      // DGS writes "(" and ";" on separate lines
       // an error page instead of a game record: keep what we had rather than show an empty board
-      const had = this.games.get(gid);
-      if (had) return had;
+      if (old) return old;
       throw new Error(`DGS didn't send the game record (${r.status})`);
     }
     const [root, moves] = parseSgf(r.text);
-    const old = this.games.get(gid);
     const g: DgsGame = { info, root, moves };
     const bn = (info.black_user || {}).handle ?? (root.PB || [""])[0], wn = (info.white_user || {}).handle ?? (root.PW || [""])[0];
     const me = this.user?.username;
@@ -556,6 +724,8 @@ export class DGS implements Adapter {
       // DGS lets a game be deleted only in its first 10 moves
       can_cancel: Boolean(me) && phase === "play" && (info.move_count ?? 0) - (init.black.length || 0) < 10 && !info.tournament_id,
       pending_msg: this.pendingMsg.get(gid) ?? null,
+      // our private notes on the game (DGS keeps them per player): their start; the page asks game_notes for the rest
+      notes_start: me && info.notes ? String(info.notes) : null,
     };
   }
 
@@ -709,6 +879,12 @@ export class DGS implements Adapter {
       }
       const tot = d.list_totals ?? -1;
       return { total: tot >= 0 ? tot : out.length + (d.list_has_next ? 50 : 0), games: out };
+    }
+    if (op === "player_info") return this.playerInfo(m);
+    if (op === "game_notes") {
+      // view only: notes are written on DGS's game page (the page links there)
+      const d = await this.q({ obj: "game", cmd: "get_notes", gid: String(pyInt(m.game_id)) });
+      return { notes: String(d.notes ?? ""), hidden: Boolean(tryInt(d.hidden)), url: `${DGS_BASE}game.php?gid=${pyInt(m.game_id)}` };
     }
     throw new Error(`${op} isn't available on DGS`);
   }

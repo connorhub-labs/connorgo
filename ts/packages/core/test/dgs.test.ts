@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Hub } from "../src/hub";
-import { DGS, dgsComments, dgsError, dgsFormResult, dgsGameForm, parseSgf, rk, dgsRank, untable, parseAllGames, pickStats } from "../src/dgs";
+import { DGS, dgsComments, dgsError, dgsFormResult, dgsGameForm, parseSgf, rk, dgsRank, untable, parseAllGames, pickStats,
+         overviewRow, finishedRows, playerCard, inviteText, QUOTA_LOW } from "../src/dgs";
 import { fakePlatform, fakeClient, until } from "./fake";
 
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "dgs.json"), "utf8"));
@@ -16,13 +17,16 @@ test("DGS helpers match Python", () => {
   assert.deepEqual(untable(structuredClone(fx.untable[0])), fx.untable[1]);
   assert.deepEqual(parseAllGames(fx.all_games[0]), fx.all_games[1]);
   assert.deepEqual(pickStats(fx.pick_stats[0], { extra: [] }), fx.pick_stats[1]);
+  for (const [g, want] of fx.overview_row) assert.deepEqual(overviewRow(g), want, String(g.id));
+  assert.deepEqual(finishedRows(fx.finished_rows[0], fx.finished_rows[1]), fx.finished_rows[2]);
+  for (const [u, f, want] of fx.player_card) assert.deepEqual(playerCard(u, f), want, u.handle);
 });
 
 test("DGS games look exactly like the Python version's", () => {
   const f = fakePlatform([]);
   const d = new DGS(new Hub(f.platform));
   for (const [k, g] of Object.entries<any>(fx.games)) d.games.set(Number(k), g);
-  const py = (g: any) => { const { caps, chat, undo, setup_handicap, can_cancel, pending_msg, ...rest } = g; return rest; };   // TS-only fields
+  const py = (g: any) => { const { caps, chat, undo, setup_handicap, can_cancel, pending_msg, notes_start, ...rest } = g; return rest; };   // TS-only fields
   assert.deepEqual(py(d.norm(77)), fx.norm77);
   assert.deepEqual(py(d.norm(78)), fx.norm78);
 });
@@ -59,8 +63,10 @@ const INFO = { id: 77, status: "PLAY", move_color: "B", move_id: 3, my_id: 11, s
 
 function dgsServer(state: { moves: string; moved: string[] }) {
   return fakePlatform([
-    (r) => r.url.includes("login.php") ? (r.url.includes("passwd=pw") ? { setCookies: ["cookie_handle=chris; path=/"], text: "#OK" }
-                                                                     : { text: "#Error: wrong_password" }) : undefined,
+    // login is a form post: the password is in the body, never the URL
+    (r) => r.url.includes("login.php") ? (r.method === "POST" && !r.url.includes("passwd") && new URLSearchParams(r.body || "").get("passwd") === "pw"
+                                          ? { setCookies: ["cookie_handle=chris; path=/"], text: "#OK" }
+                                          : { text: "#Error: wrong_password" }) : undefined,
     (r) => {
       if (!r.url.includes("quick_do.php")) return undefined;
       if (!(r.headers?.Cookie || "").includes("cookie_handle=chris")) return { text: JSON.stringify({ error: "not_logged_in" }) };
@@ -69,7 +75,7 @@ function dgsServer(state: { moves: string; moved: string[] }) {
         return { text: JSON.stringify({ list_header: ["id", "size", "my_id", "move_uid", "status", "move_count", "black_user.id",
           "black_user.handle", "white_user.id", "white_user.handle", "white_user.rating"],
           list_result: [[77, 9, 11, 11, "PLAY", 2, 11, "chris", 12, "bob", "4k (+3%)"]], list_totals: "1" }) };
-      if (q.get("cmd") === "info") return { text: JSON.stringify(INFO) };
+      if (q.get("cmd") === "info") return { text: JSON.stringify({ ...INFO, move_id: INFO.move_id + state.moved.length }) };
       if (q.get("cmd") === "move") { state.moved.push(q.get("move")!); state.moves += `;B[${q.get("move")}]`; return { text: "{}" }; }
       return { text: JSON.stringify({ error: "unknown", error_msg: "not in this test" }) };
     },
@@ -203,4 +209,150 @@ test("DGS errors read as words", () => {
   assert.equal(dgsError("x", "QuickHandlerGame.prepare(1,2).check.status.finished"), "The game is already over");
   assert.equal(dgsError("ko", ""), "That's a ko: play elsewhere first");
   assert.equal(dgsError("odd_thing", "something new"), "DGS: something new");
+  assert.equal(dgsError("unknown_user", ""), "There's no DGS player by that name");
+  assert.match(dgsError("already_played", "x"), /moved on/);
+});
+
+/** A signed-in DGS whose quick_do answers come from `answer` (q = the query); every request is kept. */
+function quickServer(answer: (q: URLSearchParams) => any, sgf = () => "(;GM[1]SZ[9];B[cc])") {
+  const f = fakePlatform([
+    (r) => r.url.includes("login.php") ? { setCookies: ["cookie_handle=chris; path=/"], text: "#OK" } : undefined,
+    (r) => r.url.includes("quick_do.php") ? { text: JSON.stringify(answer(new URL(r.url).searchParams)) } : undefined,
+    (r) => r.url.includes("sgf.php") ? { text: sgf() } : undefined,
+  ]);
+  f.files.set("logins/dgs.cred", "chris\npw\n");
+  const quick = () => f.requests.filter((r) => r.url.includes("quick_do.php")).map((r) => new URL(r.url).searchParams);
+  return { f, quick };
+}
+
+const runningRow = (id: number) => ({ id, size: 19, my_id: 11, move_uid: 11, status: id % 2 ? "PASS" : "PLAY", move_count: 10,
+  black_user: { id: 11, handle: "chris" }, white_user: { id: 100 + id, handle: `p${id}`, rating: "3k" } });
+
+test("DGS Home lists every running game, 100 a page, not just DGS's default 10", async () => {
+  const all = Array.from({ length: 230 }, (_, i) => runningRow(i + 1));
+  const { f, quick } = quickServer((q) => {
+    if (q.get("obj") === "game" && q.get("cmd") === "list") {
+      const off = Number(q.get("off")), lim = Number(q.get("limit"));
+      return { list_result: all.slice(off, off + lim), list_has_next: off + lim < all.length ? 1 : 0, quota_count: 400 };
+    }
+    return { list_result: [] };
+  });
+  const d = new DGS(new Hub(f.platform));
+  assert.equal(await d.login(), true);
+  await d.refreshOverview();
+  assert.equal(d.overview.length, 230);
+  assert.deepEqual(quick().filter((q) => q.get("view") === "running").map((q) => [q.get("limit"), q.get("off")]),
+                   [["100", "0"], ["100", "100"], ["100", "200"]]);
+  assert.equal(d.overview[0].my_turn, true);                       // status PASS: the opponent passed, our move
+  assert.equal(d.overview[1].my_turn, true);
+});
+
+test("DGS login is a form post: the password never goes in a URL", async () => {
+  const { f } = quickServer(() => ({}));
+  const d = new DGS(new Hub(f.platform));
+  assert.equal(await d.login(), true);
+  const r = f.requests.find((x) => x.url.includes("login.php"))!;
+  assert.equal(r.method, "POST");
+  assert.doesNotMatch(r.url, /passwd|pw/);
+  assert.equal(new URLSearchParams(r.body || "").get("passwd"), "pw");
+});
+
+test("DGS watches its hourly quota: a plain note when low, open boards stop polling, and nothing is sent near the limit", async () => {
+  let left = 450;
+  const { f, quick } = quickServer((q) => {
+    left--;
+    if (q.get("cmd") === "info") return { ...INFO, quota_count: left, quota_expire: "2026-12-03 18:00:00" };
+    return { list_result: [], quota_count: left };
+  });
+  const hub = new Hub(f.platform);
+  const d = new DGS(hub);
+  hub.adapters.set("dgs", d);
+  assert.equal(await d.login(), true);
+  d.connected = true;
+  await d.act("open", { game_id: 77 });
+  assert.equal(d.quotaLeft(), 449);
+  assert.equal(d.status().quota_note, undefined);
+  // the game record is fetched again only when the game has moved on
+  await d.load(77, true);
+  await d.load(77, true);
+  assert.equal(f.requests.filter((r) => r.url.includes("sgf.php")).length, 1);
+  // low: a note for the page, and the open-game poll skips its turn
+  left = QUOTA_LOW;
+  await d.load(77, true);
+  assert.match(d.status().quota_note, /running low this hour \(99 left\)/);
+  const before = quick().length;
+  await (d as any).watchTick();
+  assert.equal(quick().length, before);
+  // nearly gone: refused without asking DGS
+  left = 5;
+  await d.load(77);
+  const n = quick().length;
+  await assert.rejects(d.act("games", {}), /hourly request limit is nearly used up \(4 left\)/);
+  assert.equal(quick().length, n);
+  // an hour on, the allowance has reset
+  d.quota!.at -= 3600001;
+  assert.equal(d.quotaLeft(), null);
+  assert.equal(d.status().quota_note, undefined);
+});
+
+test("DGS invitations: opened on the website too (all folders), with our colour, handicap and komi", async () => {
+  const inv = { id: 501, type: "INVITATION", game_status: "INVITED", user_from: { handle: "bob" }, text: "hi",
+                game_settings: { size: 19, rated: 1, handicap: 0, komi: 6.5, calc_color: "white", calc_handicap: 3, calc_komi: 0.5,
+                                 time_limit: "F: 30d + 1d" } };
+  const { f, quick } = quickServer((q) => q.get("obj") === "message" ? { list_result: [inv] } : { list_result: [] });
+  const hub = new Hub(f.platform);
+  const d = new DGS(hub);
+  hub.adapters.set("dgs", d);
+  const page = fakeClient();
+  await hub.connect(page);
+  assert.equal(await d.login(), true);
+  await d.refreshOverview();
+  assert.equal(quick().find((q) => q.get("obj") === "message")!.get("filter_folders"), "0");
+  const card = page.got.find((m) => m.ev === "invite");
+  assert.equal(card.challenge_id, 501);
+  assert.equal(card.text, `19x19, rated, you play White, 3 stones, komi 0.5, F: 30d + 1d, "hi"`);
+  assert.equal(inviteText({ game_settings: { size: 9, rated: 0, calc_color: "fairkomi", calc_komi: "", komi: 6.5 } }),
+               "9x9, free, fair komi: bid on the DGS website");
+  assert.equal(inviteText({ game_settings: { size: 13, rated: 0, handicap: 2, komi: 0.5 } }), "13x13, free, 2 stones, komi 0.5");
+});
+
+test("DGS player card: user info and recent games in two requests; an unknown name in words", async () => {
+  const [u, fin, want] = fx.player_card[0];
+  const { f, quick } = quickServer((q) => {
+    if (q.get("obj") === "user") return q.get("user") === "nobody" ? { error: "unknown_user", error_msg: "x" } : u;
+    if (q.get("view") === "finished") return { list_result: fin };
+    return { error: "unknown" };
+  });
+  const d = new DGS(new Hub(f.platform));
+  assert.equal(await d.login(), true);
+  assert.deepEqual(await d.act("player_info", { server: "dgs", name: "chris" }), want);
+  const qs1 = quick();
+  assert.equal(qs1.length, 2);
+  assert.equal(qs1[0].get("user"), "chris");
+  assert.deepEqual([qs1[1].get("uid"), qs1[1].get("view")], ["11", "finished"]);
+  await d.act("player_info", { name: "x", id: 11 });
+  assert.equal(quick()[2].get("uid"), "11");                        // an id when the page has one
+  await assert.rejects(d.act("player_info", { name: "nobody" }), (e: any) => e.message === "There's no DGS player by that name");
+  await assert.rejects(d.act("player_info", {}), /Which DGS player/);
+});
+
+test("DGS game notes (view only), and finished games for the history", async () => {
+  const { f, quick } = quickServer((q) => {
+    if (q.get("cmd") === "get_notes") return { hidden: 0, notes: "watch the corner\nladder works" };
+    if (q.get("view") === "finished") return { list_result: fx.finished_rows[0].map((g: any) => ({ ...g, my_id: 11 })) };
+    if (q.get("cmd") === "info") return { ...INFO, notes: "watch the co" };
+    return { list_result: [] };
+  });
+  const d = new DGS(new Hub(f.platform));
+  assert.equal(await d.login(), true);
+  assert.deepEqual(await d.act("game_notes", { game_id: "77" }),
+                   { notes: "watch the corner\nladder works", hidden: false, url: "https://www.dragongoserver.net/game.php?gid=77" });
+  assert.equal((await d.act("open", { game_id: 77 })).notes_start, "watch the co");
+  assert.equal(quick().find((q) => q.get("cmd") === "info")!.get("with"), "user_id,notes");
+  const h = await d.history();
+  assert.deepEqual(h, fx.finished_rows[2]);
+  await d.history();                                               // kept a minute: no second request
+  assert.equal(quick().filter((q) => q.get("view") === "finished").length, 1);
+  const snap = await d.historyGame(90);
+  assert.equal(snap.server, "dgs");
 });
