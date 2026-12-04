@@ -145,14 +145,17 @@ test("KGS: when someone answers our open game we send the owner's CHALLENGE_PROP
     (k as any).roomId = (k as any).roomId || 7;
     const r = await k.act("create_seek", { size: 9, time: "live", ranked: false, color: "black" });
     assert.equal(r.challenge_id, 555);
-    const proposal = { gameType: "free", nigiri: false, rules: { rules: "japanese", size: 9, komi: 6.5 },
-                       players: [{ role: "black", user: { name: "chris" } }, { role: "white", user: { name: "xenograph" } }] };
+    // the challenger's client changed the terms (Shin GoKGS turns nigiri on and may swap the seats): the final offer
+    // must still be the game we posted, ConnorGo black
+    const proposal = { gameType: "free", nigiri: true, rules: { rules: "japanese", size: 9, komi: 6.5 },
+                       players: [{ role: "black", user: { name: "xenograph" } }, { role: "white", user: { name: "chris" } }] };
     queue.push([{ type: "CHALLENGE_SUBMIT", channelId: 555, user: { name: "xenograph" }, proposal }]);
     const posted = () => f.requests.filter((q) => q.method === "POST").map((q) => JSON.parse(q.body!));
     await until(() => posted().some((m) => m.type === "CHALLENGE_PROPOSAL"));
     const p = posted().find((m) => m.type === "CHALLENGE_PROPOSAL");
     assert.equal(p.channelId, 555);
     assert.deepEqual(p.players, [{ role: "black", name: "chris" }, { role: "white", name: "xenograph" }]);
+    assert.equal(p.nigiri, false, "our colour choice stands");
     assert.ok(!posted().some((m) => m.type === "CHALLENGE_SUBMIT"), "the owner never sends the challenger's message");
   } finally {
     await k.stop();

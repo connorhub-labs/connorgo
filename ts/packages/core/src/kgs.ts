@@ -150,6 +150,20 @@ export function upstream(prop: Json): Json {
   return p;
 }
 
+/**
+ * The owner's final offer to a challenger: the terms we posted (colours, nigiri, rules, time), with the open seat given
+ * to the challenger. A challenger's client may send changed terms (Shin GoKGS turns nigiri on by default); sending
+ * those back unchanged let the challenger decide colours, so ConnorGo's own choice was ignored. Without our posted
+ * terms (an older session), their proposal is used as before.
+ */
+export function ownerProposal(mine: Json | null, theirs: Json, who: string): Json {
+  if (!mine) return upstream(theirs);
+  const p = structuredClone(mine);
+  const seat = (p.players || []).find((pl: Json) => !pl.name) || (p.players || []).find((pl: Json) => pl.name === who);
+  if (seat) seat.name = who;
+  return p;
+}
+
 export function kgsRankVal(r: Json): number {
   if (!r || typeof r !== "string") return -50;
   let s = r;
@@ -221,6 +235,8 @@ export class KGS implements Adapter {
   answers = new Map<string, Json>();
   /** the one player invited to our open game (private challenge), if any */
   invitee: string | null = null;
+  /** the terms we posted for our open game (final offers go out on these, whatever the challenger sent) */
+  myProposal: Json | null = null;
   /** challenges listed in rooms we're in (private invitations show up only there) */
   roomChallenges = new Map<number, Json>();
   /** games (not challenges) in the room we're in, channel -> game channel entry */
@@ -927,7 +943,7 @@ export class KGS implements Adapter {
       if (this.invitee && who !== this.invitee) {
         await this.post({ type: "CHALLENGE_DECLINE", channelId: cid, name: who });     // not the player we invited
       } else if (this.autoAccept || this.invitee) {
-        await this.post({ type: "CHALLENGE_PROPOSAL", channelId: cid, ...upstream(m.proposal || {}) });
+        await this.post({ type: "CHALLENGE_PROPOSAL", channelId: cid, ...ownerProposal(this.myProposal, m.proposal || {}, who) });
         await this.hub.broadcast({ ev: "notice", server: this.name, text: `${who} answered your KGS game — starting` });
       } else {
         this.answers.set(who, { name: who, rank: (m.user || {}).rank ?? "", proposal: m.proposal || {} });
@@ -1482,6 +1498,7 @@ export class KGS implements Adapter {
           for (const p of prop.players) if (p.name === invitee) delete p.name;
           if (prop.gameType !== "ranked") prop.private = true;
         }
+        this.myProposal = structuredClone(prop);
         this.autoAccept = m.auto_accept !== false;
         this.answers.clear();
         this.invitee = invitee;
@@ -1522,7 +1539,7 @@ export class KGS implements Adapter {
       case "answer_accept": {
         const a = this.answers.get(String(m.name ?? ""));
         if (!this.myChallenge || !a) throw new Error("That player isn't waiting any more");
-        await this.post({ type: "CHALLENGE_PROPOSAL", channelId: this.myChallenge, ...upstream(a.proposal) });
+        await this.post({ type: "CHALLENGE_PROPOSAL", channelId: this.myChallenge, ...ownerProposal(this.myProposal, a.proposal, a.name) });
         this.answers.clear();
         await this.hub.broadcast(this.answersMsg());
         return null;

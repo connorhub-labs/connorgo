@@ -4,6 +4,7 @@ One long-poll GET is kept open at all times; upstream messages are POSTed. Games
 through sgfEvents; the main line is the path from the root to the ACTIVATED node.
 KGS has no guest access over JSON, so an account is needed (saved from the Me tab).
 """
+import copy
 import asyncio, json, logging, time
 
 import aiohttp
@@ -460,8 +461,11 @@ class KGS:
             log.info("KGS our challenge is channel %s", self.my_challenge)
         elif ty == "CHALLENGE_SUBMIT" and cid == self.my_challenge:
             # someone answered our open game: offer them the game as proposed (KGS then asks them to accept)
-            prop = m.get("proposal") or {}
-            await self.post(dict({"type": "CHALLENGE_PROPOSAL", "channelId": cid}, **upstream(prop)))
+            # the final offer is the game we posted, with the open seat given to them: a challenger's client may send
+            # changed terms (Shin GoKGS turns nigiri on), and sending those back let them decide the colours
+            who = (m.get("user") or {}).get("name")
+            prop = owner_proposal(getattr(self, "my_proposal", None), m.get("proposal") or {}, who)
+            await self.post(dict({"type": "CHALLENGE_PROPOSAL", "channelId": cid}, **prop))
             await self.hub.broadcast({"ev": "notice", "server": self.name,
                                       "text": f"{(m.get('user') or {}).get('name')} answered your KGS game — starting"})
         elif ty == "CHALLENGE_PROPOSAL" and cid in self.pending_accept:
@@ -764,6 +768,7 @@ class KGS:
             self.create_key = getattr(self, "create_key", 0) + 1
             fut = asyncio.get_running_loop().create_future()
             self.waiters.setdefault("CHALLENGE_CREATED", []).append(fut)
+            self.my_proposal = copy.deepcopy(prop)
             await self.post({"type": "CHALLENGE_CREATE", "channelId": self.room_id, "callbackKey": self.create_key,
                              "global": True, "text": m.get("name") or "ConnorGo game", "proposal": prop})
             try:
@@ -824,6 +829,18 @@ KGS_TIMES = {
     "live_fast": {"timeSystem": "byo_yomi", "mainTime": 300, "byoYomiTime": 20, "byoYomiPeriods": 5},
     "correspondence": {"timeSystem": "byo_yomi", "mainTime": 1800, "byoYomiTime": 60, "byoYomiPeriods": 5},
 }
+
+
+def owner_proposal(mine, theirs, who):
+    """Our posted terms with the open seat given to the challenger (their proposal if we have none)."""
+    if not mine:
+        return upstream(theirs)
+    p = copy.deepcopy(mine)
+    players = p.get("players") or []
+    seat = next((pl for pl in players if not pl.get("name")), None) or next((pl for pl in players if pl.get("name") == who), None)
+    if seat is not None:
+        seat["name"] = who
+    return p
 
 
 def upstream(prop):
