@@ -3377,7 +3377,7 @@ async function playerInfo(k,name,id){
   if(d.last_seen&&d.online!==true) facts.push(trT("last seen {0}",d.last_seen));
   const playing=(d.playing||[]).map(g=>`<div class="row" style="gap:6px;padding:6px 0;border-top:1px solid var(--line)"><div class="grow">${trT("Playing {0}",esc(g.opponent||"?"))} ${g.opponent_rank?`<span class="sub">${esc(rankShow(g.opponent_rank))}</span>`:""}</div><button class="b" data-piwatch="${esc(g.game_id)}" style="min-height:34px;padding:2px 12px">Watch</button></div>`).join("");
   const res={won:"won",lost:"lost",draw:"draw"};
-  const recent=(d.recent||[]).slice(0,10).map(g=>`<div class="row" style="gap:6px;padding:5px 0;border-top:1px solid var(--line);font-size:14px"><div class="grow">${g.color?`<span class="dot ${g.color==="B"?"k":"w"}"></span>`:""}${esc(g.opponent||"?")} ${g.opponent_rank?`<span class="sub">${esc(rankShow(g.opponent_rank))}</span>`:""}</div><span class="${g.result==="won"?"":"sub"}">${res[g.result]?tr(res[g.result]):""}</span><span class="sub" style="min-width:5.5em;text-align:right">${esc(String(g.ended||"").slice(0,10))}</span></div>`).join("");
+  const recent=(d.recent||[]).slice(0,10).map(g=>`<div class="row" data-piopen="${esc(g.game_id??"")}" style="gap:6px;padding:5px 0;border-top:1px solid var(--line);font-size:14px;cursor:${g.game_id!=null?"pointer":"default"}"><div class="grow">${g.color?`<span class="dot ${g.color==="B"?"k":"w"}"></span>`:""}${esc(g.opponent||"?")} ${g.opponent_rank?`<span class="sub">${esc(rankShow(g.opponent_rank))}</span>`:""}</div><span class="${g.result==="won"?"":"sub"}">${res[g.result]?tr(res[g.result]):""}</span><span class="sub" style="min-width:5.5em;text-align:right">${esc(String(g.ended||"").slice(0,10))}</span></div>`).join("");
   const rel=[];
   if(d.can_friend) rel.push(`<button class="b" id="pifriend">${d.friend?"Remove friend":"Add friend"}</button>`);
   if(d.can_block) rel.push(`<button class="b" id="piblock">${d.blocked?"Unblock":"Block"}</button>`);
@@ -3395,6 +3395,7 @@ async function playerInfo(k,name,id){
       ${d.report_url?`<a class="b" href="${esc(d.report_url)}" target="_blank" rel="noopener" style="text-decoration:none">${trT("Report on {0}",LABEL[k]||k)}</a>`:""}</div>`);
   el.querySelector("#pix").onclick=()=>el.remove();
   el.querySelectorAll("[data-piwatch]").forEach(b=>b.onclick=()=>{ el.remove(); openGame(k,b.dataset.piwatch); });
+  el.querySelectorAll("[data-piopen]").forEach(b=>{ if(b.dataset.piopen) b.onclick=()=>{ el.remove(); openGame(k,b.dataset.piopen); }; });
   el.querySelector("#pich")?.addEventListener("click",()=>{ el.remove(); challengeDialog(k,name); });
   el.querySelector("#pipm")?.addEventListener("click",()=>{ el.remove(); pmDialog(k,name); });
   el.querySelector("#pifriend")?.addEventListener("click",()=>submit(d.friend?"Removing friend":"Adding friend","player_friend",{server:k,name,id:d.id??id,on:!d.friend})
