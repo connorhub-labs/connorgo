@@ -3417,6 +3417,7 @@ async function playerInfo(k,name,id){
   const recent=(d.recent||[]).slice(0,10).map(g=>`<div class="row" data-piopen="${esc(g.game_id??"")}" style="gap:6px;padding:5px 0;border-top:1px solid var(--line);font-size:14px;cursor:${g.game_id!=null?"pointer":"default"}"><div class="grow">${g.color?`<span class="dot ${g.color==="B"?"k":"w"}"></span>`:""}${esc(g.opponent||"?")} ${g.opponent_rank?`<span class="sub">${esc(rankShow(g.opponent_rank))}</span>`:""}</div><span class="${g.result==="won"?"":"sub"}">${res[g.result]?tr(res[g.result]):""}</span><span class="sub" style="min-width:5.5em;text-align:right">${esc(String(g.ended||"").slice(0,10))}</span></div>`).join("");
   const rel=[];
   if(d.can_friend) rel.push(`<button class="b" id="pifriend">${d.friend?"Remove friend":"Add friend"}</button>`);
+  if(d.can_fan) rel.push(`<button class="b" id="pifan">${d.fan?"Stop following their games":"Follow their games"}</button>`);
   if(d.can_block) rel.push(`<button class="b" id="piblock">${d.blocked?"Unblock":"Block"}</button>`);
   el=sheet("pidlg","Player",`${head}
     <div class="row" style="gap:10px;flex-wrap:wrap;margin:8px 0">${facts.join(`<span class="sub">·</span>`)}</div>
@@ -3436,6 +3437,8 @@ async function playerInfo(k,name,id){
   el.querySelector("#pich")?.addEventListener("click",()=>{ el.remove(); challengeDialog(k,name); });
   el.querySelector("#pipm")?.addEventListener("click",()=>{ el.remove(); pmDialog(k,name); });
   el.querySelector("#pifriend")?.addEventListener("click",()=>submit(d.friend?"Removing friend":"Adding friend","player_friend",{server:k,name,id:d.id??id,on:!d.friend})
+    .then(()=>playerInfo(k,name,id)).catch(()=>{}));
+  el.querySelector("#pifan")?.addEventListener("click",()=>submit(d.fan?"Stop following":"Following","player_fan",{server:k,name,id:d.id??id,on:!d.fan})
     .then(()=>playerInfo(k,name,id)).catch(()=>{}));
   el.querySelector("#piblock")?.addEventListener("click",()=>submit(d.blocked?"Unblocking":"Blocking","player_block",{server:k,name,id:d.id??id,on:!d.blocked})
     .then(()=>playerInfo(k,name,id)).catch(()=>{}));
