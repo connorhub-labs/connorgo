@@ -1030,7 +1030,7 @@ async def handle_req(hub, ws, req):
         log.info("op %s failed: %r", req.get("op"), e)
         err = str(e) or e.__class__.__name__
         out = {"re": rid, "ok": False, "error": err}
-    if req.get("op") not in ("status", "clientlog", "history", "history_game", "profiles"):
+    if req.get("op") not in ("status", "clientlog", "history", "history_game", "profiles", "player_info"):
         try:
             hub.gamelog.on_action(dict(req, server=req.get("server") or "ogs"), err is None, res, err,
                                   int((time.time() - t0) * 1000))
