@@ -155,19 +155,25 @@ export function upstream(prop: Json): Json {
  * terms when they answer (Shin GoKGS turns nigiri on for unranked players), and they only start the game if the owner
  * offers back exactly what they sent; so a game whose terms changed is not started by itself, the person decides.
  */
+// i18n: the words for how an answer's terms differ ("Their terms: …" on the page, which passes each through tr();
+// {0} is the value, translated on its own)
+const TERMS_WORDS = { random: "random colours", play: "you play {0}", fixed: "a fixed colour", game: "{0} game",
+  handicap: "handicap {0}", komi: "komi {0}", rules: "{0} rules", time: "other time settings" };
+const termsWord = (k: keyof typeof TERMS_WORDS, v?: unknown) => TERMS_WORDS[k].replace("{0}", String(v ?? ""));
+
 export function kgsTermsDiff(mine: Json | null, theirs: Json, me: string): string[] {
   if (!mine) return [];
   const d: string[] = [];
   const role = (p: Json) => ((p.players || []).find((pl: Json) => (pl.user ? pl.user.name : pl.name) === me) || {}).role;
   const mr = mine.rules || {}, tr = theirs.rules || {};
-  if (Boolean(mine.nigiri) !== Boolean(theirs.nigiri)) d.push(theirs.nigiri ? "random colours" : `you play ${role(theirs) || "a fixed colour"}`);
-  else if (!mine.nigiri && role(mine) && role(theirs) && role(mine) !== role(theirs)) d.push(`you play ${role(theirs)}`);
-  if ((mine.gameType || "free") !== (theirs.gameType || "free")) d.push(`${theirs.gameType} game`);
+  if (Boolean(mine.nigiri) !== Boolean(theirs.nigiri)) d.push(theirs.nigiri ? termsWord("random") : termsWord("play", role(theirs) || termsWord("fixed")));
+  else if (!mine.nigiri && role(mine) && role(theirs) && role(mine) !== role(theirs)) d.push(termsWord("play", role(theirs)));
+  if ((mine.gameType || "free") !== (theirs.gameType || "free")) d.push(termsWord("game", theirs.gameType));
   if (mr.size !== tr.size) d.push(`${tr.size}×${tr.size}`);
-  if ((mr.handicap || 0) !== (tr.handicap || 0)) d.push(`handicap ${tr.handicap || 0}`);
-  if (mr.komi !== tr.komi) d.push(`komi ${tr.komi}`);
-  if ((mr.rules || "japanese") !== (tr.rules || "japanese")) d.push(`${tr.rules} rules`);
-  if (["timeSystem", "mainTime", "byoYomiTime", "byoYomiPeriods", "byoYomiStones"].some((k) => mr[k] !== tr[k])) d.push("other time settings");
+  if ((mr.handicap || 0) !== (tr.handicap || 0)) d.push(termsWord("handicap", tr.handicap || 0));
+  if (mr.komi !== tr.komi) d.push(termsWord("komi", tr.komi));
+  if ((mr.rules || "japanese") !== (tr.rules || "japanese")) d.push(termsWord("rules", tr.rules));
+  if (["timeSystem", "mainTime", "byoYomiTime", "byoYomiPeriods", "byoYomiStones"].some((k) => mr[k] !== tr[k])) d.push(termsWord("time"));
   return d;
 }
 

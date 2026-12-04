@@ -2372,5 +2372,18 @@
 "{0} ({1}) wants to play you ({2}×{3}) — answer in the Play tab within {4} seconds": "{0}({1})から対局の申し込みです({2}×{3})。{4}秒以内に「対局」タブで返答してください",
 "{0} s left to answer": "返答まであと{0}秒",
 "Accepted ✓": "受けました ✓",
-"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "を押します。他の人からの対局申請は「対局」の上部にカウントダウン付きで表示されます。タイゼムは14秒しか保たないので、すぐに受けるか断ってください。受けると、相手の対局設定（持ち時間、手番、昇降級戦か親善対局か）も上部に表示されるので、それを受けると対局が始まります。タイゼムの段級位はここでの人との対局で決まります。韓国ルール、コミ6.5。ConnorGoがタイゼムにログインしている間は、タイゼムのアプリは同じアカウントでログインできません（タイゼムは同時ログイン1つまで）。ConnorGoは20分操作がないとログアウトします。"
+"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "を押します。他の人からの対局申請は「対局」の上部にカウントダウン付きで表示されます。タイゼムは14秒しか保たないので、すぐに受けるか断ってください。受けると、相手の対局設定（持ち時間、手番、昇降級戦か親善対局か）も上部に表示されるので、それを受けると対局が始まります。タイゼムの段級位はここでの人との対局で決まります。韓国ルール、コミ6.5。ConnorGoがタイゼムにログインしている間は、タイゼムのアプリは同じアカウントでログインできません（タイゼムは同時ログイン1つまで）。ConnorGoは20分操作がないとログアウトします。",
+"'s game settings weren't answered in time — ConnorGo said no and left the room": "の対局設定に時間内に返答しなかったため、ConnorGoが断って部屋を出ました",
+") — play or decline in the Play tab": "）— 「対局」タブで打つか断ってください",
+"{0} answered your KGS game with different terms ({1}) — play or decline in the Play tab": "{0}が条件を変えてKGSの対局に応じました（{1}）。「対局」タブで打つか断ってください",
+"{0} game": "{0}対局",
+"{0} rules": "{0}ルール",
+"{0}'s game settings — accept to start the game": "{0}の対局設定 — 受けると対局が始まります",
+"{0}'s game settings weren't answered in time — ConnorGo said no and left the room": "{0}の対局設定に時間内に返答しなかったため、ConnorGoが断って部屋を出ました",
+"a fixed colour": "決まった手番",
+"answered your KGS game with different terms (": "が条件を変えてKGSの対局に応じました（",
+"other time settings": "別の持ち時間設定",
+"random colours": "ランダムな手番",
+"Their terms: {0}": "相手の条件: {0}",
+"you play {0}": "あなたは{0}"
 }

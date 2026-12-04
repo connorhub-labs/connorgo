@@ -2372,5 +2372,18 @@
 "{0} ({1}) wants to play you ({2}×{3}) — answer in the Play tab within {4} seconds": "{0} ({1}) хоче зіграти з тобою ({2}×{3}) — дай відповідь у вкладці «Грати» протягом {4} секунд",
 "{0} s left to answer": "лишилося {0} с на відповідь",
 "Accepted ✓": "Прийнято ✓",
-"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "поруч із гравцем. Виклики від інших з'являються вгорі вкладки «Грати» зі зворотним відліком: Tygem тримає їх лише 14 секунд, тож приймай або відхиляй швидко. Після прийняття вгорі з'являться і їхні налаштування партії (час, колір, рейтингова чи товариська): прийми їх, щоб почати. Твій ранг на Tygem складається з партій з людьми тут. Корейські правила, комі 6,5. Поки ConnorGo в мережі на Tygem, застосунок Tygem не може увійти у твій обліковий запис (Tygem дозволяє один вхід); ConnorGo виходить після 20 хвилин бездіяльності."
+"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "поруч із гравцем. Виклики від інших з'являються вгорі вкладки «Грати» зі зворотним відліком: Tygem тримає їх лише 14 секунд, тож приймай або відхиляй швидко. Після прийняття вгорі з'являться і їхні налаштування партії (час, колір, рейтингова чи товариська): прийми їх, щоб почати. Твій ранг на Tygem складається з партій з людьми тут. Корейські правила, комі 6,5. Поки ConnorGo в мережі на Tygem, застосунок Tygem не може увійти у твій обліковий запис (Tygem дозволяє один вхід); ConnorGo виходить після 20 хвилин бездіяльності.",
+"'s game settings weren't answered in time — ConnorGo said no and left the room": "— на налаштування партії не відповіли вчасно: ConnorGo відмовився і вийшов з кімнати",
+") — play or decline in the Play tab": ") — грай або відмовся у вкладці «Грати»",
+"{0} answered your KGS game with different terms ({1}) — play or decline in the Play tab": "{0} відповів на твою партію на KGS з іншими умовами ({1}) — грай або відмовся у вкладці «Грати»",
+"{0} game": "партія {0}",
+"{0} rules": "правила {0}",
+"{0}'s game settings — accept to start the game": "Налаштування партії від {0} — прийми, щоб почати партію",
+"{0}'s game settings weren't answered in time — ConnorGo said no and left the room": "На налаштування партії від {0} не відповіли вчасно — ConnorGo відмовився і вийшов з кімнати",
+"a fixed colour": "фіксований колір",
+"answered your KGS game with different terms (": "відповів на твою партію на KGS з іншими умовами (",
+"other time settings": "інші налаштування часу",
+"random colours": "випадкові кольори",
+"Their terms: {0}": "Їхні умови: {0}",
+"you play {0}": "ти граєш {0}"
 }

@@ -1359,8 +1359,9 @@ function partsText(t){
   t=String(t||""); const all=tr(t); if(all!==t||I18N.lang==="en") return all;
   return listJoin(t.split(", ").map(p=>{ const v=tr(p); return v!==p?v:tTime(p); }));
 }
-/* Invitations to you. Ones with a short answer window (a Tygem request: 14 s) show at the top of Play whichever
-   server is picked there, with a countdown, and go when it runs out; the others show on their server's Play view. */
+/* Invitations to you. Ones with an answer window (a Tygem request: 14 s; a Tygem host's game settings: 120 s) show at
+   the top of Play whichever server is picked there, with a countdown, and go when it runs out; the others show on their
+   server's Play view. */
 const invLeft=i=>Math.max(0,Math.ceil((i._until-Date.now())/1000));
 function renderInvites(){
   S.invites=(S.invites||[]).filter(i=>!i._until||i._until>Date.now());
@@ -1371,7 +1372,8 @@ function renderInvites(){
 function inviteCards(box,list,k){
   if(!box) return;
   if(!list.length){ box.innerHTML=""; return; }
-  box.innerHTML=list.map((i,n)=>`<div class="card"><b>${esc(trT("{0} invites you to play",i.from))}</b>${i.server!==k?` <span class="pill">${esc(LABEL[i.server]||i.server)}</span>`:""}<div class="sub">${esc(partsText(i.text))}${SPEED_WORD[i.speed]?" · "+esc(tr(SPEED_WORD[i.speed])):""}</div>
+  // (kind "settings": a Tygem host's game settings after you accepted their request — accepting them starts the game)
+  box.innerHTML=list.map((i,n)=>`<div class="card"><b>${esc(i.kind==="settings"?trT("{0}'s game settings — accept to start the game",i.from):trT("{0} invites you to play",i.from))}</b>${i.server!==k?` <span class="pill">${esc(LABEL[i.server]||i.server)}</span>`:""}<div class="sub">${esc(partsText(i.text))}${SPEED_WORD[i.speed]?" · "+esc(tr(SPEED_WORD[i.speed])):""}</div>
     ${i._until?`<div class="sub"><b data-left="${n}">${esc(trT("{0} s left to answer",invLeft(i)))}</b></div>`:""}
     <div class="actions"><button class="b pri" data-inv="${n}">Accept</button><button class="b" data-ign="${n}">${i._until?"Decline":"Ignore"}</button></div></div>`).join("");
   const drop=i=>{ S.invites=S.invites.filter(x=>x!==i); renderInvites(); };

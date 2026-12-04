@@ -34,6 +34,7 @@ SIZE_FOR_POS = {v: k for k, v in POS_FOR_SIZE.items()}
 POS_OTHER = {11: "an 11×11 game", 100: "a Go Server game", 101: "a 9-line Go Server game", 102: "a Go Server score game",
              103: "an omok game", 104: "a renju game"}
 REQUEST_WAIT_S = 14                               # the requesting Tygem client keeps its request 15 s (TIME_WAITREQ)
+OFFER_WAIT_S = 120                                # how long a host's game settings can be answered here
 LINE_SETUP = {9: 2, 13: 8, 19: 0}                 # ROOMSETUP_LINE9 / LINE13
 # main seconds, byo-yomi seconds, periods (Tygem's lists: main 0/60/300/600/..., byo 15/20/30/40/60, periods 1/3/5)
 TIMES = {"live": (600, 30, 3), "live_fast": (300, 30, 3), "blitz": (60, 20, 3), "correspondence": (3600, 60, 3)}
@@ -944,8 +945,10 @@ class PlaySession:
         main, per, cnt = TIMES.get(st.get("time", "live"), TIMES["live"])
         color = st.get("color", "automatic")
         if "_dolsel" not in st:                                                  # pick once per offer
-            st["_dolsel"] = {"black": 1, "white": 0}.get(color, random.choice((0, 1)))
-        dolsel = st["_dolsel"]                                  # in MATCH_REQ / MATCH_RSP: 1 = the sender plays Black
+            st["_dolsel"] = {"black": 0, "white": 1}.get(color, random.choice((0, 1)))
+        # in MATCH_REQ / MATCH_RSP / MATCH_IND: 1 = the packet's sender plays WHITE (the Tygem client; confirmed live
+        # 2026-12-04: the Tygem app hosting as White sent 1). ConnorGo used to read 1 as "the sender plays Black".
+        dolsel = st["_dolsel"]
         kind = 0 if st.get("ranked") else 1                                     # UPDOWN (rated) / FRIEND
         return (receiver.raw + bytes([receiver.geuk]) + sender.raw + bytes([sender.geuk]) +
                 struct.pack(">HHBBBBBBBB", room, main, per, cnt, 0, 0, dolsel, 0, kind, response) +
@@ -981,24 +984,41 @@ class PlaySession:
         if m["response"] == 3:                                                  # host gave up
             self.offers.pop(m["s_nick"], None)
             self.fixed = None
+            await self.offer_gone(m["s_nick"])
             await self.notice(f"{m['s_nick']} cancelled the game")
             await self.send(P["UNJOIN_REQ"], struct.pack(">HBB", m["room"], 0, 0))
             await self.o.hub.broadcast(self.o.seeks_msg())
             return
         # Show the host's settings and let you decide (Accept / Decline in the Play tab).
         size = self.fixed_size
+        # dolsel 1 = the host (the sender) plays White, so we (the receiver) play Black; handicap stones are Black's
+        mine = {1: "black", 0: "white"}.get(m["dolsel"])
+        colour = {"black": "you play Black", "white": "you play White"}.get(mine, "colours by lot")
+        stones_for = {"black": " for you", "white": f" for {m['s_nick']}"}.get(mine, "")
         if m["rule"] > 1:
-            colour, extra = "White" if m["dolsel"] == 1 else "Black", f"{m['rule']} handicap stones" + (" (ConnorGo plays 2 to 9: Accept asks for an even game instead)" if m["rule"] > 9 else "")
+            extra = f"{m['rule']} handicap stones{stones_for}" + (" (ConnorGo plays 2 to 9: Accept asks for an even game instead)" if m["rule"] > 9 else "")
         else:
-            colour, extra = "White" if m["dolsel"] == 1 else "Black", f"komi {6.5 - m['dum']:g}"
-        if m["dolsel"] not in (0, 1):
-            colour = "colour by lot"
+            extra = f"komi {6.5 - m['dum']:g}"
         mins = m["time"] // 60
         text = (f"{size}×{size} · {mins} min + {m['seccnt']}×{m['sec']}s · {'rated' if m['kind'] == 0 else 'friendly'} · "
-                f"you play {colour} · {extra}")
-        self.offers[m["s_nick"]] = {"d": bytes(d), "t": time.time(), "text": text, "room": m["room"]}
+                f"{colour} · {extra}")
+        o = {"d": bytes(d), "t": time.time(), "text": text, "room": m["room"]}
+        self.offers[m["s_nick"]] = o
         await self.notice(f"{m['s_nick']}'s game settings: {text} — Accept or Decline in the Play tab")
+        # the page's card (whatever server Play shows), with how long is left
+        await self.o.hub.broadcast({"ev": "invite", "server": self.o.name, "from": m["s_nick"], "challenge_id": "set:" + m["s_nick"],
+                                    "direct": True, "kind": "settings", "text": text, "secs": OFFER_WAIT_S, "silent": True,
+                                    "accepted": "Accepted ✓ — the game starts when Tygem opens it"})
         await self.o.hub.broadcast(self.o.seeks_msg())
+
+        async def expire():
+            await asyncio.sleep(OFFER_WAIT_S)
+            await self.expire_offer(m["s_nick"], o)
+        asyncio.create_task(expire())
+
+    async def offer_gone(self, nick):
+        """The settings offer is over: its card goes from the page."""
+        await self.o.hub.broadcast({"ev": "invite_gone", "server": self.o.name, "challenge_id": "set:" + nick})
 
     async def expire_offer(self, nick, o):
         if self.offers.get(nick) is o:    # still the same offer (not a newer one from that player)
@@ -1009,6 +1029,7 @@ class PlaySession:
 
     async def answer_offer(self, nick, accept):
         off = self.offers.pop(nick, None)
+        await self.offer_gone(nick)
         if not off:
             raise RuntimeError("Those settings are no longer on offer")
         d = off["d"]
@@ -1047,7 +1068,7 @@ class PlaySession:
             # the way the Tygem app's "retry" does: names swapped back, colour flipped, response 2.
             out["modifies"] = out.get("modifies", 0) + 1
             st = out["settings"]
-            st["_dolsel"] = 1 - m["dolsel"]
+            st["_dolsel"] = 1 - m["dolsel"] if m["dolsel"] in (0, 1) else m["dolsel"]   # theirs is from their side
             st["_time"] = (m["time"], m["sec"], m["seccnt"])
             st["ranked"] = m["kind"] == 0
             b = bytearray(d[4:])
@@ -1071,7 +1092,7 @@ class PlaySession:
         st = out["settings"]
         size = st.get("size", 19)
         main, per, cnt = st.get("_time") or TIMES.get(st.get("time", "live"), TIMES["live"])
-        dolsel = 1 - st.get("_dolsel", 1)               # MATCH_IND carries the partner's answer: 1 = partner plays Black
+        dolsel = st.get("_dolsel", 0)                   # as in our settings: 1 = the host (me) plays White
         kind = 0 if st.get("ranked") else 1
         rcv, snd = out["person"], self.me
         body = (struct.pack(">HBB", room, 0, 1) + rcv.raw + bytes([rcv.geuk]) + snd.raw + bytes([snd.geuk]) +

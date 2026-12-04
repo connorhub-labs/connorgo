@@ -741,6 +741,8 @@ class Tygem:
             cid = str(m.get("challenge_id") or "")
             if cid.startswith("req:"):
                 await self.play.answer(cid[4:], False)
+            elif cid.startswith("set:"):                 # the settings card's Decline
+                await self.play.answer_offer(cid[4:], False)
             return None
         if op in ("accept_seek", "cancel_seek"):
             await self.play.ensure()

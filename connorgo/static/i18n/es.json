@@ -2372,5 +2372,18 @@
 "{0} ({1}) wants to play you ({2}×{3}) — answer in the Play tab within {4} seconds": "{0} ({1}) quiere jugar contigo ({2}×{3}): responde en la pestaña Jugar en {4} segundos",
 "{0} s left to answer": "quedan {0} s para responder",
 "Accepted ✓": "Aceptado ✓",
-"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "junto a un jugador. Los desafíos de otros aparecen arriba en Jugar con una cuenta atrás: Tygem solo los guarda 14 segundos, así que acepta o rechaza rápido. Cuando aceptas, sus ajustes de partida (tiempo, color, clasificatoria o amistosa) también aparecen arriba: acéptalos para empezar. Tu rango en Tygem sale de las partidas contra personas aquí. Reglas coreanas, komi 6,5. Mientras ConnorGo está conectado a Tygem, la app de Tygem no puede iniciar sesión con tu cuenta (Tygem permite una sola sesión); ConnorGo cierra la sesión tras 20 minutos sin actividad."
+"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "junto a un jugador. Los desafíos de otros aparecen arriba en Jugar con una cuenta atrás: Tygem solo los guarda 14 segundos, así que acepta o rechaza rápido. Cuando aceptas, sus ajustes de partida (tiempo, color, clasificatoria o amistosa) también aparecen arriba: acéptalos para empezar. Tu rango en Tygem sale de las partidas contra personas aquí. Reglas coreanas, komi 6,5. Mientras ConnorGo está conectado a Tygem, la app de Tygem no puede iniciar sesión con tu cuenta (Tygem permite una sola sesión); ConnorGo cierra la sesión tras 20 minutos sin actividad.",
+"'s game settings weren't answered in time — ConnorGo said no and left the room": "— sus ajustes de partida no se respondieron a tiempo: ConnorGo dijo que no y salió de la sala",
+") — play or decline in the Play tab": ") — juega o rechaza en la pestaña Jugar",
+"{0} answered your KGS game with different terms ({1}) — play or decline in the Play tab": "{0} respondió a tu partida de KGS con otras condiciones ({1}): juega o rechaza en la pestaña Jugar",
+"{0} game": "partida {0}",
+"{0} rules": "reglas {0}",
+"{0}'s game settings — accept to start the game": "Ajustes de partida de {0}: acepta para empezar la partida",
+"{0}'s game settings weren't answered in time — ConnorGo said no and left the room": "Los ajustes de partida de {0} no se respondieron a tiempo: ConnorGo dijo que no y salió de la sala",
+"a fixed colour": "un color fijo",
+"answered your KGS game with different terms (": "respondió a tu partida de KGS con otras condiciones (",
+"other time settings": "otros ajustes de tiempo",
+"random colours": "colores al azar",
+"Their terms: {0}": "Sus condiciones: {0}",
+"you play {0}": "juegas con {0}"
 }

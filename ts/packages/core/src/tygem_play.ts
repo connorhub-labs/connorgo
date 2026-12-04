@@ -120,6 +120,8 @@ export const AGREE_SECONDS = 20;
 export const INVITE_BOX_SECONDS = 7;
 /** how long ConnorGo lets the person answer a request to us (the requesting Tygem client keeps it 15 s) */
 export const REQUEST_WAIT_S = 14;
+/** how long ConnorGo lets the person answer a host's game settings before saying no */
+export const OFFER_WAIT_S = 120;
 /** PK_COUNTING_REQ: action 2 = count a game in a room (the server counts from its own record). */
 const COUNT_ACTION = 2;
 /** board codes in PK_COUNTING_RSP (19 × 19, index 19·x + y) */
@@ -1843,8 +1845,11 @@ export class PlaySession {
   matchBody(room: number, sender: Person, receiver: Person, st: Json, response = 0): Uint8Array {
     const [main, per, cnt] = TIMES[st.time ?? "live"] ?? TIMES.live;
     const color = st.color ?? "automatic";
-    // dolsel in the settings (MATCH_REQ / MATCH_RSP): 1 = the sender plays Black (checked against the Tygem app)
-    if (!("_dolsel" in st)) st._dolsel = color === "black" ? 1 : color === "white" ? 0 : (Math.random() < 0.5 ? 0 : 1);   // pick once
+    // dolsel in the settings (MATCH_REQ / MATCH_RSP) and MATCH_IND: 1 = the packet's sender plays WHITE, 0 = Black,
+    // 2 = by lot. From the Tygem client: its settings text is "White: sender vs Black: receiver" when dolsel is 1, and
+    // MATCH_IND's GetWhite() is the room's host when dolsel != 0. (Confirmed live 2026-12-04: the Tygem app hosting
+    // as White sent 1.) Until then ConnorGo read 1 as "the sender plays Black".
+    if (!("_dolsel" in st)) st._dolsel = color === "black" ? 0 : color === "white" ? 1 : (Math.random() < 0.5 ? 0 : 1);   // pick once
     const dolsel = st._dolsel;
     const kind = st.ranked ? 0 : 1;                  // UPDOWN (rated) / FRIEND
     return cat(receiver.raw, Uint8Array.from([receiver.geuk]), sender.raw, Uint8Array.from([sender.geuk]),
@@ -1874,36 +1879,63 @@ export class PlaySession {
     return m;
   }
 
-  /** The host offers settings: show them and let the person decide (Accept / Decline in the Play tab). */
+  /** how long a host's settings offer can be answered here before ConnorGo says no to it */
+  offerAnswerMs = OFFER_WAIT_S * 1000;
+
+  /** The host offers settings: show them as a card (Accept / Decline, with how long is left) and let the person decide. */
   async onMatchReq(d: Uint8Array) {
     const m = this.parseQcn(d);
     if (this.fixed !== m.s_nick) return;
     if (m.response === 3) {                          // host gave up
+      const o = this.offers.get(m.s_nick);
+      if (o?.timer) clearTimeout(o.timer);
       this.offers.delete(m.s_nick);
       this.fixed = null;
+      await this.offerGone(m.s_nick);
       await this.notice(`${m.s_nick} cancelled the game`);
       await this.send(P.UNJOIN_REQ, be([m.room, 2], [0, 1], [0, 1]));
       await this.o.hub.broadcast(this.o.seeksMsg());
       return;
     }
     const size = this.fixedSize;
-    let colour = m.dolsel === 1 ? "White" : "Black";       // 1 = the host (sender) plays Black
-    const extra = m.rule > 1 ? `${m.rule} handicap stones${m.rule > 9 ? " (ConnorGo plays 2 to 9: Accept asks for an even game instead)" : ""}` : `komi ${fmtG(6.5 - m.dum)}`;
-    if (m.dolsel !== 0 && m.dolsel !== 1) colour = "colour by lot";
-    const text = `${size}×${size} · ${Math.floor(m.time / 60)} min + ${m.seccnt}×${m.sec}s · ${m.kind === 0 ? "rated" : "friendly"} · you play ${colour} · ${extra}`;
-    this.offers.set(m.s_nick, { d: d.slice(), t: now(), text, room: m.room });
+    // dolsel 1 = the host (the sender) plays White, so we (the receiver) play Black; handicap stones are Black's
+    const mine = m.dolsel === 1 ? "black" : m.dolsel === 0 ? "white" : null;
+    const colour = mine === "black" ? "you play Black" : mine === "white" ? "you play White" : "colours by lot";
+    const stonesFor = mine === "black" ? " for you" : mine === "white" ? ` for ${m.s_nick}` : "";
+    const extra = m.rule > 1 ? `${m.rule} handicap stones${stonesFor}${m.rule > 9 ? " (ConnorGo plays 2 to 9: Accept asks for an even game instead)" : ""}` : `komi ${fmtG(6.5 - m.dum)}`;
+    const text = `${size}×${size} · ${Math.floor(m.time / 60)} min + ${m.seccnt}×${m.sec}s · ${m.kind === 0 ? "rated" : "friendly"} · ${colour} · ${extra}`;
+    const old = this.offers.get(m.s_nick);
+    if (old?.timer) clearTimeout(old.timer);
+    const o: Json = { d: d.slice(), t: now(), text, room: m.room };
+    // not answered in time: say no (MATCH_RSP 0 and leave the room), as when it's declined
+    o.timer = setTimeout(() => { void this.expireOffer(m.s_nick, o); }, this.offerAnswerMs);
+    (o.timer as { unref?: () => void }).unref?.();
+    this.offers.set(m.s_nick, o);
     await this.notice(`${m.s_nick}'s game settings: ${text} — Accept or Decline in the Play tab`);
+    // the page's card, in the same place as the request was (whatever server Play shows)
+    await this.o.hub.broadcast({ ev: "invite", server: this.o.name, from: m.s_nick, challenge_id: "set:" + m.s_nick, direct: true,
+                                 kind: "settings", text, secs: Math.round(this.offerAnswerMs / 1000), silent: true,
+                                 accepted: "Accepted ✓ — the game starts when Tygem opens it" });
     await this.o.hub.broadcast(this.o.seeksMsg());
   }
 
+  /** The settings offer is over (answered, expired, withdrawn): its card goes from the page. */
+  offerGone(nick: string) {
+    return this.o.hub.broadcast({ ev: "invite_gone", server: this.o.name, challenge_id: "set:" + nick });
+  }
+
   async expireOffer(nick: string, o: Json) {
-    if (this.offers.get(nick) === o) await this.answerOffer(nick, false).catch(() => {});   // still the same offer
+    if (this.offers.get(nick) !== o) return;          // answered (or replaced) already
+    await this.answerOffer(nick, false).catch(() => {});
+    await this.notice(`${nick}'s game settings weren't answered in time — ConnorGo said no and left the room`).catch(() => {});
   }
 
   async answerOffer(nick: string, accept: boolean) {
     const off = this.offers.get(nick);
     this.offers.delete(nick);
+    await this.offerGone(nick).catch(() => {});
     if (!off) throw new Error("Those settings are no longer on offer");
+    if (off.timer) clearTimeout(off.timer);
     const d: Uint8Array = off.d;
     const m = this.parseQcn(d);
     // more than 9 handicap stones: accepting sends the settings back without the stones, at komi 6.5
@@ -1918,8 +1950,9 @@ export class PlaySession {
     const dsAt = 32 + 2 + 2 + 4;
     if (body[dsAt] === 0 || body[dsAt] === 1) {
       body[dsAt] ^= 1;
-      // the colour we agreed to: the Tygem app's start notice (MATCH_IND) doesn't say it the way ConnorGo's does
-      if (accept) this.agreedColour.set(m.room, body[dsAt] === 1 ? "black" : "white");
+      // the colour we agreed to (our answer's dolsel is from our side: 1 = we, now the sender, play White). Kept for
+      // the start notice, in case its colour doesn't come the way we read it.
+      if (accept) this.agreedColour.set(m.room, body[dsAt] === 1 ? "white" : "black");
     }
     body[dsAt + 3] = accept ? (even ? 2 : 1) : 0;
     if (even) { body[dsAt - 2] = 0; body[dsAt - 1] = 0; }       // no handicap stones, komi 6.5
@@ -1956,10 +1989,11 @@ export class PlaySession {
     const out = this.pendingSettings.get(room);
     if (!out) return;
     if (m.response === 2 && (out.modifies ?? 0) < 3) {
-      // MATCH_RSP_MODIFY: they changed the conditions. Take theirs and offer them back (the Tygem app's "retry")
+      // MATCH_RSP_MODIFY: they changed the conditions. Take theirs and offer them back (the Tygem app's "retry").
+      // Their dolsel is from their side (1 = they, the sender, play White): ours is the other one.
       out.modifies = (out.modifies ?? 0) + 1;
       const st = out.settings;
-      st._dolsel = 1 - m.dolsel;
+      st._dolsel = m.dolsel === 0 || m.dolsel === 1 ? 1 - m.dolsel : m.dolsel;
       st._time = [m.time, m.sec, m.seccnt];
       st.ranked = m.kind === 0;
       const b = d.slice(4);
@@ -1980,11 +2014,11 @@ export class PlaySession {
       await this.o.hub.broadcast(this.o.seeksMsg());
       return;
     }
-    // MATCH_IND: sender = host (me), receiver = partner; its dolsel is the partner's answer (1 = the partner plays Black)
+    // MATCH_IND: sender = host (me), receiver = partner; dolsel as in our settings (1 = the host plays White)
     const st = out.settings;
     const size = st.size ?? 19;
     const [main, per, cnt] = st._time ?? TIMES[st.time ?? "live"] ?? TIMES.live;
-    const dolsel = 1 - (st._dolsel ?? 1);
+    const dolsel = st._dolsel ?? 0;
     const kind = st.ranked ? 0 : 1;
     const rcv: Person = out.person, snd = this.me!;
     this.watchStart(room, rcv.nick, `${size}×${size}, ${Math.floor(main / 60)} min + ${cnt}×${per}s`);

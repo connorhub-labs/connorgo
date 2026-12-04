@@ -2372,5 +2372,18 @@
 "{0} ({1}) wants to play you ({2}×{3}) — answer in the Play tab within {4} seconds": "{0} ({1}) chce s tebou hrát ({2}×{3}) — odpověz na kartě Hrát do {4} sekund",
 "{0} s left to answer": "zbývá {0} s na odpověď",
 "Accepted ✓": "Přijato ✓",
-"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "vedle hráče. Výzvy od ostatních se ukážou nahoře na kartě Hrát s odpočtem: Tygem je drží jen 14 sekund, takže rychle přijmi nebo odmítni. Po přijetí se nahoře ukážou i jejich nastavení partie (čas, barva, hodnocená nebo přátelská): přijmi je a začne se. Tvůj rank na Tygemu vychází z partií proti lidem zde. Korejská pravidla, komi 6,5. Dokud je ConnorGo na Tygemu online, aplikace Tygem se s tvým účtem nepřihlásí (Tygem dovolí jedno přihlášení); ConnorGo se po 20 minutách nečinnosti odhlásí."
+"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "vedle hráče. Výzvy od ostatních se ukážou nahoře na kartě Hrát s odpočtem: Tygem je drží jen 14 sekund, takže rychle přijmi nebo odmítni. Po přijetí se nahoře ukážou i jejich nastavení partie (čas, barva, hodnocená nebo přátelská): přijmi je a začne se. Tvůj rank na Tygemu vychází z partií proti lidem zde. Korejská pravidla, komi 6,5. Dokud je ConnorGo na Tygemu online, aplikace Tygem se s tvým účtem nepřihlásí (Tygem dovolí jedno přihlášení); ConnorGo se po 20 minutách nečinnosti odhlásí.",
+"'s game settings weren't answered in time — ConnorGo said no and left the room": "— na nastavení partie nikdo včas neodpověděl: ConnorGo odmítl a opustil místnost",
+") — play or decline in the Play tab": ") — hraj, nebo odmítni na kartě Hrát",
+"{0} answered your KGS game with different terms ({1}) — play or decline in the Play tab": "{0} odpověděl na tvou partii na KGS s jinými podmínkami ({1}) — hraj, nebo odmítni na kartě Hrát",
+"{0} game": "partie {0}",
+"{0} rules": "pravidla {0}",
+"{0}'s game settings — accept to start the game": "Nastavení partie od {0} — přijmi a partie začne",
+"{0}'s game settings weren't answered in time — ConnorGo said no and left the room": "Na nastavení partie od {0} nikdo včas neodpověděl — ConnorGo odmítl a opustil místnost",
+"a fixed colour": "pevná barva",
+"answered your KGS game with different terms (": "odpověděl na tvou partii na KGS s jinými podmínkami (",
+"other time settings": "jiné nastavení času",
+"random colours": "náhodné barvy",
+"Their terms: {0}": "Jejich podmínky: {0}",
+"you play {0}": "hraješ za {0}"
 }

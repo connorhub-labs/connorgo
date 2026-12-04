@@ -741,8 +741,8 @@ export class Tygem implements Adapter {
     if (op === "seeks") { await this.play.ensure(); return this.play.seeks(); }
     if (op === "decline_invite") {           // the invitation card's Decline (a request to us)
       const cid = String(m.challenge_id || "");
-      if (!cid.startsWith("req:")) return null;
-      await this.play.answer(cid.slice(4), false);
+      if (cid.startsWith("req:")) await this.play.answer(cid.slice(4), false);
+      else if (cid.startsWith("set:")) await this.play.answerOffer(cid.slice(4), false);   // the settings card's Decline
       return null;
     }
     if (op === "accept_seek" || op === "cancel_seek") {

@@ -76,6 +76,35 @@ test("a Tygem request is a card at the top of Play (even with another server pic
   assert.equal(ctx.S.invites.length, 0); assert.equal(boxes["#tinvites"].innerHTML, "");
 });
 
+test("a Tygem host's game settings are a card in the same box: all the terms, its countdown, Accept / Decline to Tygem", async () => {
+  const { ctx, boxes, calls, reply } = page();
+  const terms = "19×19 · 10 min + 3×20s · friendly · you play Black · 4 handicap stones for you";
+  ctx.S.invites.push({ ev: "invite", server: "tygem", from: "aoeui1", challenge_id: "set:aoeui1", direct: true, kind: "settings",
+                       text: terms, secs: 120, silent: true, accepted: "Accepted ✓ — the game starts when Tygem opens it", _until: Date.now() + 120000 });
+  ctx.api.renderInvites();
+  const html = boxes["#tinvites"].innerHTML;
+  assert.match(html, /aoeui1's game settings — accept to start the game/);
+  assert.ok(html.includes(terms), "every term is on the card");
+  assert.match(html, /Tygem/);
+  assert.match(html, /1(19|20) s left to answer/);
+  const [acc, dec] = boxes["#tinvites"].buttons;
+  assert.deepEqual([acc.textContent, dec.textContent], ["Accept", "Decline"]);
+  const p = acc.onclick();
+  assert.deepEqual(plain([calls.at(-1).op, calls.at(-1).args, calls.at(-1).ok]),
+    ["accept_seek", { server: "tygem", challenge_id: "set:aoeui1", direct: true }, "Accepted ✓ — the game starts when Tygem opens it"]);
+  assert.equal(acc.textContent, "Sending…");
+  reply(true, { status: "accepted" }); await p;
+  assert.equal(ctx.S.invites.length, 0);
+  // Decline goes to Tygem too
+  ctx.S.invites.push({ ev: "invite", server: "tygem", from: "aoeui1", challenge_id: "set:aoeui1", kind: "settings", text: terms, _until: Date.now() + 120000 });
+  ctx.api.renderInvites();
+  void dec;
+  boxes["#tinvites"].buttons[1].onclick();
+  assert.deepEqual(plain([calls.at(-1).op, calls.at(-1).args]), ["decline_invite", { server: "tygem", challenge_id: "set:aoeui1" }]);
+  reply(true); await new Promise((r) => setTimeout(r, 0));
+  assert.equal(ctx.S.invites.length, 0);
+});
+
 test("Decline sends decline_invite and the card goes; an Accept that comes too late drops it; a run-out card goes", async () => {
   const { ctx, boxes, calls, reply } = page();
   ctx.S.invites.push(tygemCard());

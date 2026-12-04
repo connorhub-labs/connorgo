@@ -2372,5 +2372,18 @@
 "{0} ({1}) wants to play you ({2}×{3}) — answer in the Play tab within {4} seconds": "{0} ({1}) อยากเล่นกับคุณ ({2}×{3}) — ตอบในแท็บเล่นภายใน {4} วินาที",
 "{0} s left to answer": "เหลือ {0} วินาทีให้ตอบ",
 "Accepted ✓": "ตอบรับแล้ว ✓",
-"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "ข้างชื่อผู้เล่น คำท้าจากคนอื่นจะขึ้นด้านบนของแท็บเล่นพร้อมนับถอยหลัง: Tygem เก็บไว้แค่ 14 วินาที จึงต้องรับหรือปฏิเสธให้เร็ว หลังรับแล้ว การตั้งค่าเกมของอีกฝ่าย (เวลา สี จัดอันดับหรือเล่นกันเอง) จะขึ้นด้านบนด้วย: รับเพื่อเริ่มเกม อันดับ Tygem ของคุณมาจากเกมที่เล่นกับคนที่นี่ กติกาเกาหลี โคมิ 6.5 ขณะที่ ConnorGo ออนไลน์บน Tygem แอป Tygem จะเข้าสู่ระบบด้วยบัญชีของคุณไม่ได้ (Tygem ให้เข้าได้ที่เดียว) ConnorGo จะออกจากระบบเมื่อไม่มีการใช้งาน 20 นาที"
+"next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.": "ข้างชื่อผู้เล่น คำท้าจากคนอื่นจะขึ้นด้านบนของแท็บเล่นพร้อมนับถอยหลัง: Tygem เก็บไว้แค่ 14 วินาที จึงต้องรับหรือปฏิเสธให้เร็ว หลังรับแล้ว การตั้งค่าเกมของอีกฝ่าย (เวลา สี จัดอันดับหรือเล่นกันเอง) จะขึ้นด้านบนด้วย: รับเพื่อเริ่มเกม อันดับ Tygem ของคุณมาจากเกมที่เล่นกับคนที่นี่ กติกาเกาหลี โคมิ 6.5 ขณะที่ ConnorGo ออนไลน์บน Tygem แอป Tygem จะเข้าสู่ระบบด้วยบัญชีของคุณไม่ได้ (Tygem ให้เข้าได้ที่เดียว) ConnorGo จะออกจากระบบเมื่อไม่มีการใช้งาน 20 นาที",
+"'s game settings weren't answered in time — ConnorGo said no and left the room": "— ไม่ได้ตอบการตั้งค่าเกมทันเวลา ConnorGo จึงปฏิเสธและออกจากห้อง",
+") — play or decline in the Play tab": ") — เล่นหรือปฏิเสธในแท็บเล่น",
+"{0} answered your KGS game with different terms ({1}) — play or decline in the Play tab": "{0} ตอบเกม KGS ของคุณด้วยเงื่อนไขที่ต่างออกไป ({1}) — เล่นหรือปฏิเสธในแท็บเล่น",
+"{0} game": "เกม{0}",
+"{0} rules": "กติกา{0}",
+"{0}'s game settings — accept to start the game": "การตั้งค่าเกมของ {0} — รับเพื่อเริ่มเกม",
+"{0}'s game settings weren't answered in time — ConnorGo said no and left the room": "ไม่ได้ตอบการตั้งค่าเกมของ {0} ทันเวลา — ConnorGo จึงปฏิเสธและออกจากห้อง",
+"a fixed colour": "สีที่กำหนดไว้",
+"answered your KGS game with different terms (": "ตอบเกม KGS ของคุณด้วยเงื่อนไขที่ต่างออกไป (",
+"other time settings": "การตั้งเวลาแบบอื่น",
+"random colours": "สุ่มสี",
+"Their terms: {0}": "เงื่อนไขของเขา: {0}",
+"you play {0}": "คุณเล่น{0}"
 }

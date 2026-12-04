@@ -106,6 +106,28 @@ itself after ~4.6 s and the app sent **cmd 220**, not 68. Body (XOR key 02 39 90
   countdown and Accept / Decline. It's withdrawn (`invite_gone`) when answered, run out (INVITE_RSP 0 at 14 s) or
   closed. Accept = INVITE_RSP 1, then the host's "join my room" (pos 2) is joined (58 / 56) as before.
 
+## 2026-12-04 (test31): the host's game settings, and what dolsel means
+
+- After ConnorGo accepts a request, the Tygem app (host) sends its settings (MATCH_REQ 69). They were only a row in
+  the Tygem view of Play, so with Play on another server there was nothing to answer; ConnorGo's expiry then said no
+  and left, and the app sat in an empty room. They're now a card in the same box as the request (`ev: "invite"`,
+  `kind: "settings"`, `challenge_id: "set:<host>"`, `secs: 120`): all the terms, the countdown, Accept (MATCH_RSP 1)
+  / Decline (MATCH_RSP 0 + UNJOIN). Not answered in 120 s: the same no, now on a real timer (it used to run out only
+  when the list happened to be redrawn). The host withdrawing (response 3) takes the card away.
+- **dolsel** (settings 69 / 70 and MATCH_IND 113) = the colour of the packet's **sender**: **1 = the sender plays
+  White**, 0 = Black, 2 = by lot. In the client: the settings text is "White: sender vs Black: receiver" when dolsel is
+  1 (and the other way round for 0); MATCH_IND (built from the host's settings, host = sender) has
+  `GetWhite() = dolsel != 0 ? host : partner`. Answering, the receiver's dialog flips the colour and swaps sender and
+  receiver (`SwapColor`, `SwapName(false)`), so the answer's dolsel is from the answerer's side. Live: the Tygem app
+  hosting as White (the stronger 7k giving 4 stones) sent 1.
+- ConnorGo read 1 as "the sender plays Black". Between two ConnorGos that was consistent (the game colours came out
+  right), but against the Tygem app it said "you play White" for Black, and `agreedColour` would have given ConnorGo
+  the wrong colour in a game the app hosts. Fixed: the offer says "you play Black · 4 handicap stones for you",
+  agreedColour follows the same reading, and ConnorGo's own settings send 0 for "I (the host) play Black", so the
+  app's settings screen shows the right colours. The start notice ConnorGo sends as host has the same bytes as
+  before.
+- Handicap stones (daekukrule > 1) are always Black's.
+
 ### Accepting a challenge from the Tygem app
 App: 68 INVITE_RSP -> 58 -> 56 -> 101 GAME_WHO_REQ -> 70 MATCH_RSP. ConnorGo: 68 (answer) -> on the host's "join my
 room" invitation (INVITE_REQ pos GAMEJOIN), 58 -> 56 (after the main server's answer) -> on JOIN_RSP, 101 -> 70 when the

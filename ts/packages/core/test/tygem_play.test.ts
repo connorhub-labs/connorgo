@@ -537,6 +537,84 @@ test("Tygem: a request to us is an invitation card on the page — Accept sends 
   assert.equal(B.requests.size, 0);
 });
 
+/** a host's settings (MATCH_REQ) from alice to bob for room 77: dolsel as given (1 = alice, the sender, plays White) */
+function settingsFrom(A: PlaySession, dolsel: number, stones = 0): Uint8Array {
+  const b = A.matchBody(77, person("alice", 20), person("bob", 18), { size: 19, time: "live", _dolsel: dolsel });
+  b[38] = stones;                                    // daekukrule: handicap stones (Black's)
+  const p = new Uint8Array(4 + b.length); p[3] = 69; p.set(b, 4);
+  return p;
+}
+
+test("Tygem colours: dolsel 1 = the settings' sender plays White (the Tygem app hosting as White, 4 stones for the 11k)", async (tc) => {
+  const { log, A, B, settle } = await twoSessions();
+  // as live: the Tygem app (alice here) accepted, hosts, takes White and gives 4 handicap stones to bob (ConnorGo)
+  B.fixed = "alice"; B.fixedSize = 19;
+  A.pendingSettings.set(77, { person: person("bob", 18), settings: { size: 19, time: "live", _dolsel: 1 } });
+  await B.onPacket(69, settingsFrom(A, 1, 4));
+  const notice = log.filter((e) => e[0] === "notice").map((e) => String(e[1])).pop()!;
+  assert.match(notice, /you play Black · 4 handicap stones for you/);
+  // accepting: our answer is from our side (we're its sender now): 0 = we play Black
+  await B.answerOffer("alice", true);
+  const rsp = Buffer.from(String(log.filter((e) => e[0] === "bob" && e[1] === 70).pop()![2]), "hex");
+  assert.equal(rsp[40], 0, "bob's answer says its sender (bob) plays Black");
+  assert.equal(rsp[43], 1);
+  assert.equal(B.agreedColour.get(77), "black");
+  // the host starts the game (MATCH_IND, dolsel 1 = the host plays White): bob is Black, alice White
+  await settle(300);
+  const ga = A.games.get(77) as HumanGame, gb = B.games.get(77) as HumanGame;
+  tc.after(() => { ga?.stopWatch(); gb?.stopWatch(); });
+  assert.equal(gb.me, "black"); assert.equal(ga.me, "white");
+  // ConnorGo hosting and wanting Black: its settings say 0 (the sender plays Black), the game agrees
+  const st: Json = { size: 9, time: "live", color: "black" };
+  const mine = Buffer.from(A.matchBody(78, person("alice", 20), person("bob", 18), st));
+  assert.equal(mine[40], 0);
+  // and the other way round: dolsel 0 = alice (the sender) plays Black, so bob plays White
+  B.fixed = "alice";
+  log.length = 0;
+  await B.onPacket(69, settingsFrom(A, 0));
+  assert.match(log.filter((e) => e[0] === "notice").map((e) => String(e[1])).pop()!, /you play White · komi/);
+});
+
+test("Tygem: the host's game settings are a card too — Accept, Decline (MATCH_RSP 0 and leave), and it runs out", async () => {
+  const { log, A, B } = await twoSessions();
+  const evs: Json[] = [];
+  const orig = B.o.hub.broadcast;
+  (B.o.hub as any).broadcast = async (m: Json) => { evs.push(m); return orig(m); };
+  const cards = () => evs.filter((m) => m.ev === "invite" || m.ev === "invite_gone").map((m) => `${m.ev} ${m.challenge_id}`);
+  const sent = (cmd: number) => log.filter((e) => e[0] === "bob" && e[1] === cmd).map((e) => Buffer.from(String(e[2]), "hex"));
+  B.fixed = "alice"; B.fixedSize = 19;
+  await B.onPacket(69, settingsFrom(A, 1, 4));
+  const card = evs.find((m) => m.ev === "invite")!;
+  assert.deepEqual([card.server, card.from, card.challenge_id, card.kind, card.secs, card.silent], ["tygem", "alice", "set:alice", "settings", 120, true]);
+  assert.match(card.text, /19×19 · .* · friendly · you play Black · 4 handicap stones for you/);
+  // Decline: MATCH_RSP with response 0, then we leave the room; the card goes
+  await B.answerOffer("alice", false);
+  assert.equal(sent(70).pop()![43], 0);
+  assert.ok(sent(61).length, "left the room");
+  assert.deepEqual(cards(), ["invite set:alice", "invite_gone set:alice"]);
+  // Accept: MATCH_RSP 1, the card goes
+  evs.length = 0; B.fixed = "alice";
+  await B.onPacket(69, settingsFrom(A, 1, 4));
+  await B.answerOffer("alice", true);
+  assert.equal(sent(70).pop()![43], 1);
+  assert.deepEqual(cards(), ["invite set:alice", "invite_gone set:alice"]);
+  // not answered: when its time is up ConnorGo says no (MATCH_RSP 0, leaves), and the card goes
+  evs.length = 0; log.length = 0; B.fixed = "alice";
+  B.offerAnswerMs = 40;
+  await B.onPacket(69, settingsFrom(A, 1, 4));
+  await new Promise((r) => setTimeout(r, 90));
+  assert.equal(sent(70).pop()![43], 0);
+  assert.ok(sent(61).length);
+  assert.deepEqual(cards(), ["invite set:alice", "invite_gone set:alice"]);
+  assert.equal(B.offers.size, 0);
+  // the host withdrawing its offer (response 3) takes the card away too
+  evs.length = 0; B.fixed = "alice"; B.offerAnswerMs = 60000;
+  await B.onPacket(69, settingsFrom(A, 1, 4));
+  const gaveUp = settingsFrom(A, 1, 4); gaveUp[4 + 43] = 3;
+  await B.onPacket(69, gaveUp);
+  assert.deepEqual(cards(), ["invite set:alice", "invite_gone set:alice"]);
+});
+
 test("Tygem: the server's auto-match offer (PK_GAME_IMMEDIATE_IND 220) gets the Tygem client's answer: a no, at once", async () => {
   const { log, B } = await twoSessions();
   // the server's offer: Type 0, PlayType 4 (19×19), RecvID/Nick = bob (us), SendID/Nick = sunwoolim, then stats
