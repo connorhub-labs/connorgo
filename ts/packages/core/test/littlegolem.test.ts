@@ -118,8 +118,13 @@ test("Little Golem: sign in, my games, moves (with a stale count retried), invit
   chatHtml += '<article data-message-id="2" data-incoming="true"><div class="lg-chat-meta"><a href="/web/players/2"></a><span>2026-12-01 22:22 UTC</span></div><div class="markdown"><p>white won by 3.5 points</p></div></article>';
   await a.refresh();
   assert.deepEqual([a.norm(2574512).winner, a.norm(2574512).outcome], ["white", "3.5 points"]);
-  // the game ends by resignation
+  // a finished game is never fetched again
+  const fetched = f.requests.filter((r: any) => r.url.includes("/gamedetail/")).length;
+  await a.refresh();
+  assert.equal(f.requests.filter((r: any) => r.url.includes("/gamedetail/")).length, fetched);
+  // the game ends by resignation (seen by a fresh start: what we had is forgotten)
   game = GAME(["cc", "gg", "ee", "dd", "pass", "resign"], { status: 2, results: [2, 0] });
+  a.games.delete(2574512);
   await a.refresh();
   g = a.norm(2574512);
   assert.deepEqual([g.phase, g.winner, g.outcome, g.clock.to_move], ["finished", "black", "resignation", null]);
@@ -171,6 +176,54 @@ test("Little Golem: 'too many requests' is reported as rate limiting, with no im
   await assert.rejects(a.call("GET", "/games/mygames"), /limiting sign-ins/);
   assert.equal(calls, 1);
   assert.match(a.status().error, /limiting sign-ins/);
+});
+
+test("Little Golem: the minute poll fetches a game's detail only when mygames says it changed", async () => {
+  const RATED = (g: any) => ({ ...g, players: g.players.map((e: any) => ({ ...e, rating_available: true })) });
+  let game: any = RATED(GAME(["cc"]));                             // their turn
+  const done: any = { ...GAME(["cc", "resign"], { status: 2, results: [2, 0] }), gid: 2500000 };
+  const lists = () => game.onmove === 178302 ? { onmove: [game], waiting: [], recent: [done] } : { onmove: [], waiting: [game], recent: [done] };
+  const f = fakePlatform([(r) => {
+    if (r.url.endsWith("/admin/loginPassword"))
+      return { text: JSON.stringify({ token: "t", vacation: 3, player: { plid: 178302, real_name: "aoeui1", country: "cz" } }) };
+    if (r.url.endsWith("/games/mygames")) return { text: JSON.stringify(lists()) };
+    if (r.url.endsWith("/games/gamedetail/2574512")) return { text: JSON.stringify(game) };
+    if (r.url.endsWith("/games/gamedetail/2500000")) return { text: JSON.stringify(done) };
+    if (r.url.endsWith("/invitations")) return { text: "[]" };
+    if (r.url.endsWith("/players/search")) return { text: JSON.stringify([{ plid: 5, real_name: "someone" }]) };
+    return { status: 404, text: "" };
+  }]);
+  const hub = new Hub(f.platform);
+  await hub.store.saveCred("littlegolem", "me@example.com", "pw");
+  const a = new LittleGolem(hub, "https://api.test");
+  const details = () => f.requests.filter((r) => r.url.includes("/gamedetail/")).map((r) => r.url.split("/").pop());
+  await a.refresh();
+  assert.deepEqual(details(), ["2574512"], "a game already over when first seen isn't fetched");
+  await a.refresh();
+  await a.refresh();
+  assert.deepEqual(details(), ["2574512"], "nothing changed: no detail fetches");
+  game = RATED(GAME(["cc", "gg"]));                                // they moved: it's in onmove now
+  await a.refresh();
+  assert.deepEqual(details(), ["2574512", "2574512"]);
+  assert.equal(a.norm(2574512).moves.length, 2);
+  await a.refresh();
+  assert.equal(details().length, 2);
+  game = RATED(GAME(["cc", "gg", "resign"], { status: 2, results: [0, 2] }));
+  await a.refresh();                                               // it ended: fetched once…
+  await a.refresh();                                               // …and never again
+  assert.equal(details().length, 3);
+  assert.equal(a.norm(2574512).winner, "white");
+
+  // the player card from what we have: rating, games between us, our own country and vacation
+  const card = await a.act("player_info", { name: "xenograph" });
+  assert.deepEqual([card.name, card.id, card.rank, card.profile_url], ["xenograph", "178303", "1500", "https://www.littlegolem.net/web/players/178303"]);
+  assert.deepEqual(card.recent, [{ opponent: "aoeui1", opponent_rank: "1500", color: "W", result: "won", game_id: "2574512", size: 9 }]);
+  assert.deepEqual(card.playing, []);
+  const own = await a.act("player_info", { name: "aoeui1" });
+  assert.deepEqual([own.id, own.country, own.about], ["178302", "CZ", "On vacation: Little Golem's clocks are paused"]);
+  const other = await a.act("player_info", { name: "someone" });
+  assert.deepEqual([other.id, other.recent.length], ["5", 0]);
+  await assert.rejects(a.act("player_info", { name: "nobody" }), /No Little Golem player called nobody/);
 });
 
 test("Little Golem: watching needs no login (public game list and game detail)", async () => {
