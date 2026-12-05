@@ -2397,5 +2397,12 @@
 "Request withdrawn ✓": "Demande retirée ✓",
 "seconds) — you can ask again": "secondes) — tu peux redemander",
 "Withdrawing the request": "Retrait de la demande",
-"You've already asked — wait for the answer, or withdraw the request": "Tu as déjà demandé — attends la réponse ou retire la demande"
+"You've already asked — wait for the answer, or withdraw the request": "Tu as déjà demandé — attends la réponse ou retire la demande",
+"→ sent by ConnorGo · ← from the server · • what you asked ConnorGo to do. Passwords and tokens are left out.": "→ envoyé par ConnorGo · ← reçu du serveur · • ce que tu as demandé à ConnorGo. Les mots de passe et jetons sont omis.",
+"Connection log": "Journal de connexion",
+"Connection log: what ConnorGo sent to the server and got back for this game": "Journal de connexion : ce que ConnorGo a envoyé au serveur et reçu pour cette partie",
+"Couldn't copy": "Impossible de copier",
+"Couldn't load the connection log": "Impossible de charger le journal de connexion",
+"Log": "Journal",
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "Rien n'est journalisé pour cette partie. ConnorGo ne journalise que le trafic de tes propres parties."
 }

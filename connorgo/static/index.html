@@ -193,6 +193,7 @@ body.ingame #idlebar{display:none}
       <button class="b" id="back">← Back</button>
       <button class="b" id="snd" title="Game sounds on/off" style="margin-left:6px">🔊</button>
       <button class="b" id="grev" style="margin-left:6px">Review</button>
+      <button class="b" id="glog" style="margin-left:6px" title="Connection log: what ConnorGo sent to the server and got back for this game">Log</button>
       <span id="goff" role="status" hidden></span>
       <!-- the game's details and links: beside the buttons when there's room, otherwise on their own full-width line below -->
       <div class="sub" id="ginfo" style="text-align:right;flex:1 1 15em;min-width:0"></div>
@@ -1371,8 +1372,9 @@ const invLeft=i=>Math.max(0,Math.ceil((i._until-Date.now())/1000));
 function renderInvites(){
   S.invites=(S.invites||[]).filter(i=>!i._until||i._until>Date.now());
   const k=S.srv;
-  inviteCards($("#invites"),S.invites.filter(i=>i.server===k&&!i._until),k);
-  inviteCards($("#tinvites"),S.invites.filter(i=>i._until),k);
+  // (anywhere: an invitation that also waits, but should be seen whichever server Play shows — PlayGo's)
+  inviteCards($("#invites"),S.invites.filter(i=>i.server===k&&!i._until&&!i.anywhere),k);
+  inviteCards($("#tinvites"),S.invites.filter(i=>i._until||i.anywhere),k);
 }
 function inviteCards(box,list,k){
   if(!box) return;
@@ -1394,7 +1396,8 @@ function inviteCards(box,list,k){
 setInterval(()=>{
   const timed=(S.invites||[]).filter(i=>i._until); if(!timed.length) return;
   if(timed.some(i=>i._until<=Date.now()&&!i._busy)){ renderInvites(); return; }
-  document.querySelectorAll("#tinvites [data-left]").forEach(el=>{ const i=timed[+el.dataset.left]; if(i) el.textContent=trT("{0} s left to answer",invLeft(i)); });
+  const boxed=(S.invites||[]).filter(i=>i._until||i.anywhere);     // (the cards' order in the top box)
+  document.querySelectorAll("#tinvites [data-left]").forEach(el=>{ const i=boxed[+el.dataset.left]; if(i&&i._until) el.textContent=trT("{0} s left to answer",invLeft(i)); });
 },1000);
 function automatchHTML(k){
   const on=!!S.status?.servers?.[k]?.automatch;
@@ -1700,6 +1703,25 @@ function closeGame(silent){
 }
 $("#back").onclick=()=>closeGame(false);
 $("#grev").onclick=()=>{ const g=S.game; if(!ready(g)) return; openReviewFromGame(g); };
+$("#glog").onclick=()=>{ const g=S.game; if(ready(g)) connLog(g.server,g.id); };
+/** The game's Connection log: the frames ConnorGo sent (→) and got (←) for it, and what it was asked to do (•), from
+ *  its own game log with secrets taken out — to check from ConnorGo's side what reached the server. */
+async function connLog(k,id){
+  const b=$("#glog"); if(b){ b.disabled=true; b.textContent=tr("Loading…"); }
+  let r; try{ r=await call("connection_log",{server:k,game_id:id,limit:300}); }
+  catch(e){ toast(tr("Couldn't load the connection log")+": "+(e.message||e),"bad",6000); return; }
+  finally{ if(b){ b.disabled=false; b.textContent=tr("Log"); } }
+  const fr=(r&&Array.isArray(r.frames))?r.frames:[];
+  const line=f=>`${String(f.iso||"").replace("T"," ").slice(0,19)} ${f.dir==="out"?"→":f.dir==="in"?"←":"•"} ${JSON.stringify(f.data)}`;
+  const text=fr.map(line).join("\n");
+  const el=sheet("connlog","Connection log",`<div class="row" style="gap:8px"><b class="grow">Connection log <span class="sub">${esc(LABEL[k]||k)} · ${esc(String(id))}</span></b><button class="b" id="clcopy" ${fr.length?"":"disabled"}>Copy</button><button class="b" id="clx">Close</button></div>
+    <div class="sub" style="margin:4px 0">→ sent by ConnorGo · ← from the server · • what you asked ConnorGo to do. Passwords and tokens are left out.</div>
+    ${fr.length?`<pre data-noi18n id="clpre" style="max-height:60vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:11px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 8px;margin:0">${esc(text)}</pre>`
+      :`<div class="sub">Nothing logged for this game. ConnorGo logs the traffic of your own games only.</div>`}`);
+  el.querySelector("#clx").onclick=()=>el.remove();
+  const pre=el.querySelector("#clpre"); if(pre) pre.scrollTop=pre.scrollHeight;
+  el.querySelector("#clcopy").onclick=async()=>{ try{ await navigator.clipboard.writeText(text); toast("Copied ✓","ok",1500); }catch(e){ toast(tr("Couldn't copy")+": "+(e.message||e),"bad",5000); } };
+}
 function boardState(g,upto){
   // sizes and coordinates come from the Go server: keep them to real board sizes and whole numbers
   const clamp=v=>Math.min(52,Math.max(1,(v|0)||19)), W=clamp(g.width), H=clamp(g.height);

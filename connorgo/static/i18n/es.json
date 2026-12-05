@@ -2397,5 +2397,12 @@
 "Request withdrawn ✓": "Petición retirada ✓",
 "seconds) — you can ask again": "segundos): puedes volver a pedirlo",
 "Withdrawing the request": "Retirando la petición",
-"You've already asked — wait for the answer, or withdraw the request": "Ya lo has pedido: espera la respuesta o retira la petición"
+"You've already asked — wait for the answer, or withdraw the request": "Ya lo has pedido: espera la respuesta o retira la petición",
+"→ sent by ConnorGo · ← from the server · • what you asked ConnorGo to do. Passwords and tokens are left out.": "→ enviado por ConnorGo · ← del servidor · • lo que pediste a ConnorGo. Se omiten contraseñas y tokens.",
+"Connection log": "Registro de conexión",
+"Connection log: what ConnorGo sent to the server and got back for this game": "Registro de conexión: lo que ConnorGo envió al servidor y recibió en esta partida",
+"Couldn't copy": "No se pudo copiar",
+"Couldn't load the connection log": "No se pudo cargar el registro de conexión",
+"Log": "Registro",
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "No hay nada registrado de esta partida. ConnorGo solo registra el tráfico de tus propias partidas."
 }

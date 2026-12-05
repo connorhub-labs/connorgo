@@ -19,6 +19,27 @@ GAME_OPS = {"move", "pass", "resign", "mark_dead", "accept_score", "reject_score
 START_OPS = {"challenge_bot", "create_seek", "accept_seek", "cancel_seek"}
 
 
+import re as _re
+
+_SECRET_KEY = _re.compile(r"pass|token|secret|auth|cookie|session|jwt|credential|apikey|api_key|^key$|private", _re.I)
+_JWT = _re.compile(r"\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}")
+
+
+def redact(v, depth=0):
+    """Secrets out of a logged frame, for showing it (as gamelog.ts redact)."""
+    if depth > 8:
+        return "…"
+    if isinstance(v, str):
+        if _JWT.search(v):
+            return "[redacted]"
+        return v[:400] + "…" if len(v) > 400 else v
+    if isinstance(v, list):
+        return [redact(x, depth + 1) for x in v[:200]]
+    if isinstance(v, dict):
+        return {k: "[redacted]" if _SECRET_KEY.search(str(k)) else redact(x, depth + 1) for k, x in v.items()}
+    return v
+
+
 def _safe(s):
     return "".join(c if c.isalnum() or c in "-_" else "_" for c in str(s))[:80]
 
@@ -212,6 +233,26 @@ class GameLog:
         if not g:
             raise RuntimeError("That game's record has no board in it")
         return g
+
+    def frames(self, server, gid, limit=200):
+        """The last frames exchanged with the server for one game ("raw" lines and the actions asked for), newest last,
+        secrets taken out: the page's Connection log."""
+        p = self._path(server, gid) if self.is_mine(server, gid) else next(iter(sorted(DIR.glob(f"*-{_safe(server)}-{_safe(gid)}.jsonl"))), None)
+        if not p or not p.exists():
+            return []
+        out = []
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("kind") == "raw":
+                rest = {k: v for k, v in r.items() if k not in ("t", "iso", "kind", "dir")}
+                out.append({"iso": r.get("iso"), "dir": r.get("dir"), "data": redact(rest)})
+            elif r.get("kind") == "action":
+                out.append({"iso": r.get("iso"), "dir": "op", "data": redact({"op": r.get("op"), "args": r.get("args"),
+                                                                              "ok": r.get("ok"), "error": r.get("error")})})
+        return out[-max(1, min(1000, int(limit))):]
 
     def raw(self, server, gid, direction, **data):
         """Adapters call this for protocol traffic of the user's own games."""

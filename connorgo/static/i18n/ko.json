@@ -2397,5 +2397,12 @@
 "Request withdrawn ✓": "요청을 취소했어요 ✓",
 "seconds) — you can ask again": "초 동안 열려요) — 다시 요청할 수 있어요",
 "Withdrawing the request": "요청을 취소하는 중",
-"You've already asked — wait for the answer, or withdraw the request": "이미 요청했어요 — 답을 기다리거나 요청을 취소하세요"
+"You've already asked — wait for the answer, or withdraw the request": "이미 요청했어요 — 답을 기다리거나 요청을 취소하세요",
+"→ sent by ConnorGo · ← from the server · • what you asked ConnorGo to do. Passwords and tokens are left out.": "→ ConnorGo가 보냄 · ← 서버에서 받음 · • ConnorGo에 요청한 작업. 비밀번호와 토큰은 빼고 보여요.",
+"Connection log": "연결 기록",
+"Connection log: what ConnorGo sent to the server and got back for this game": "연결 기록: 이 대국에서 ConnorGo가 서버에 보내고 받은 내용",
+"Couldn't copy": "복사하지 못했어요",
+"Couldn't load the connection log": "연결 기록을 불러오지 못했어요",
+"Log": "기록",
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "이 대국에 기록된 것이 없어요. ConnorGo는 자신의 대국 통신만 기록해요."
 }

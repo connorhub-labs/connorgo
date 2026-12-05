@@ -93,6 +93,16 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    ignores another ask for 30 s); pauseGame / resumeGame (either player resumes). abort works only in automatch
    games before both have moved ("friend games must wait 5 hours"). forceCount when forceCountAvailable for your
    colour. Handicap: initialStones, initialPlayerTurn 1 = White first. gameEnd score is {black, white, margin}.
+   Checked 2026-12-04 against PlayGo's current web client (a local copy, not kept in the repo): a direct challenge is
+   exactly ConnorGo's (POST /challenges/send {targetUserId, size, initialTime, increment, challengerColor, handicap,
+   komi}, optional freeHandicap / perMoveTime / gameMode; the name comes from /users/search?q=&limit=10; same API
+   host). Challenges to you arrive on the websocket (challengeReceived: a toast and the bell list) and are listed by
+   GET /challenges/received, shown on your own profile under Games → Challenges (received and sent); no friendship
+   is needed. The client no longer calls /users/{id}/active-games or /me/active-game for its own games: it loads
+   GET /me/correspondence-games (games waiting for your move: gameId, fromUserId / fromDisplayName, size,
+   moveNumber, lastMoveTime, createdAt; games from a challenge included) and GET /challenges/accepted (your
+   challenges accepted while you were away; it marks them seen with /challenges/accepted/seen). ConnorGo now reads
+   both for Home (without marking anything seen) and shows a challenge to you as a card at the top of Play.
    PlayGo has emotes but no chat. Send `{action:"emote", gameId, emoteId}`; both players get
    `{type:"emote", gameId, color:"black"|"white", emoteId, ts}` (your own comes back too). The app allows one every 10 s,
    and for 15 s after the end. Emote ids are `<kind>_<character>` (wave/confused/sad/cheer); everyone has

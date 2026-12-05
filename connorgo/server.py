@@ -1099,6 +1099,9 @@ async def handle_req(hub, ws, req):
                     log.info("history_game %s %s: %r", req.get("server"), req.get("game_id"), e)
             if res is None:
                 res = hub.gamelog.snapshot(req.get("server"), req.get("game_id"))
+        elif req.get("op") == "connection_log":
+            # what ConnorGo itself sent and got for one game (from its game log), secrets taken out
+            res = {"frames": hub.gamelog.frames(req.get("server"), req.get("game_id"), int(req.get("limit") or 200))}
         elif req.get("op") == "ogs_public":
             res = await ogs_public(req.get("path"))
         elif req.get("op") == "watchlist" and (req.get("server") == "all" or (req.get("phase") or "all") != "all"):
@@ -1128,7 +1131,7 @@ async def handle_req(hub, ws, req):
         log.info("op %s failed: %r", req.get("op"), e)
         err = str(e) or e.__class__.__name__
         out = {"re": rid, "ok": False, "error": err}
-    if req.get("op") not in ("status", "clientlog", "history", "history_game", "profiles", "player_info"):
+    if req.get("op") not in ("status", "clientlog", "history", "history_game", "connection_log", "profiles", "player_info"):
         try:
             hub.gamelog.on_action(dict(req, server=req.get("server") or "ogs"), err is None, res, err,
                                   int((time.time() - t0) * 1000))

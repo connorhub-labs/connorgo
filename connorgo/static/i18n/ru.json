@@ -2397,5 +2397,12 @@
 "Request withdrawn ✓": "Запрос отозван ✓",
 "seconds) — you can ask again": "секунд) — можно спросить снова",
 "Withdrawing the request": "Отзываем запрос",
-"You've already asked — wait for the answer, or withdraw the request": "Ты уже спросил — дождись ответа или отзови запрос"
+"You've already asked — wait for the answer, or withdraw the request": "Ты уже спросил — дождись ответа или отзови запрос",
+"→ sent by ConnorGo · ← from the server · • what you asked ConnorGo to do. Passwords and tokens are left out.": "→ отправлено ConnorGo · ← от сервера · • что ты просил сделать ConnorGo. Пароли и токены скрыты.",
+"Connection log": "Журнал соединения",
+"Connection log: what ConnorGo sent to the server and got back for this game": "Журнал соединения: что ConnorGo отправил серверу и получил в ответ по этой партии",
+"Couldn't copy": "Не удалось скопировать",
+"Couldn't load the connection log": "Не удалось загрузить журнал соединения",
+"Log": "Журнал",
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "По этой партии ничего не записано. ConnorGo записывает обмен только по твоим собственным партиям."
 }

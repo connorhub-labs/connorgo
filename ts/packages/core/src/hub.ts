@@ -62,11 +62,13 @@ export interface GameLog {
   onAction(req: Json, ok: boolean, res: Json, err: string | null, ms: number): void;
   history(): Promise<Json[]>;
   snapshot(server: Json, gameId: Json): Promise<Json>;
+  /** the last frames sent / received for a game, secrets taken out (the page's Connection log) */
+  frames?(server: Json, gameId: Json, limit?: number): Promise<Json[]>;
 }
 
 export const nullGameLog: GameLog = {
   onBroadcast() {}, raw() {}, isMine: () => false, mineOf: () => [], client() {}, writeActions() {}, onAction() {},
-  history: async () => [], snapshot: async () => null,
+  history: async () => [], snapshot: async () => null, frames: async () => [],
 };
 
 export interface UpdateInfo {
@@ -321,6 +323,9 @@ export class Hub {
         res = await this.mergedHistory();
       } else if (op === "profiles") {
         res = await this.mergedProfiles();
+      } else if (op === "connection_log") {
+        // what ConnorGo itself sent and got for one game (from its game log), secrets taken out
+        res = { frames: (await this.gamelog.frames?.(req.server, req.game_id, Math.max(1, Math.min(1000, Number(req.limit) || 200)))) ?? [] };
       } else if (op === "history_game") {
         const a = this.adapters.get(req.server);
         if (a?.historyGame) {
@@ -362,7 +367,7 @@ export class Hub {
       err = plainNetError(err, String(op), label) ?? err;
     }
     const out = err === null ? { re: rid, ok: true, data: res ?? null } : { re: rid, ok: false, error: err };
-    if (!["status", "clientlog", "history", "history_game", "profiles", "take_back", "visible", "player_info"].includes(op) && !/^(lan|club)_/.test(String(op)) && op !== "pm" && op !== "presence") {
+    if (!["status", "clientlog", "history", "history_game", "connection_log", "profiles", "take_back", "visible", "player_info"].includes(op) && !/^(lan|club)_/.test(String(op)) && op !== "pm" && op !== "presence") {
       try {
         this.gamelog.onAction({ ...req, server: req.server || "ogs" }, err === null, res, err, Date.now() - t0);
       } catch (e) { this.platform.log.error("game log action", e); }

@@ -2397,5 +2397,12 @@
 "Request withdrawn ✓": "请求已撤回 ✓",
 "seconds) — you can ask again": "秒）——可以再申请",
 "Withdrawing the request": "正在撤回请求",
-"You've already asked — wait for the answer, or withdraw the request": "你已经申请过了——请等待回应，或撤回请求"
+"You've already asked — wait for the answer, or withdraw the request": "你已经申请过了——请等待回应，或撤回请求",
+"→ sent by ConnorGo · ← from the server · • what you asked ConnorGo to do. Passwords and tokens are left out.": "→ ConnorGo 发出 · ← 服务器发来 · • 你让 ConnorGo 做的操作。密码和令牌已略去。",
+"Connection log": "连接日志",
+"Connection log: what ConnorGo sent to the server and got back for this game": "连接日志：这盘棋 ConnorGo 发给服务器和收到的内容",
+"Couldn't copy": "无法复制",
+"Couldn't load the connection log": "无法加载连接日志",
+"Log": "日志",
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "这盘棋没有记录。ConnorGo 只记录你自己对局的通信。"
 }

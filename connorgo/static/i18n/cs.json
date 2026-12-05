@@ -2397,5 +2397,12 @@
 "Request withdrawn ✓": "Žádost stažena ✓",
 "seconds) — you can ask again": "sekund) — můžeš požádat znovu",
 "Withdrawing the request": "Stahuji žádost",
-"You've already asked — wait for the answer, or withdraw the request": "Už jsi požádal — počkej na odpověď, nebo žádost stáhni"
+"You've already asked — wait for the answer, or withdraw the request": "Už jsi požádal — počkej na odpověď, nebo žádost stáhni",
+"→ sent by ConnorGo · ← from the server · • what you asked ConnorGo to do. Passwords and tokens are left out.": "→ odesláno z ConnorGo · ← ze serveru · • co jsi po ConnorGo chtěl. Hesla a tokeny jsou vynechány.",
+"Connection log": "Záznam spojení",
+"Connection log: what ConnorGo sent to the server and got back for this game": "Záznam spojení: co ConnorGo k této partii poslal na server a co dostal zpět",
+"Couldn't copy": "Nepodařilo se zkopírovat",
+"Couldn't load the connection log": "Záznam spojení se nepodařilo načíst",
+"Log": "Záznam",
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "K této partii není nic zaznamenáno. ConnorGo zaznamenává jen provoz tvých vlastních partií."
 }

@@ -75,6 +75,24 @@ export function summarize(text: string): Json {
            moves: (g.moves || []).length, name: g.name ?? null };
 }
 
+/** Secrets out of a logged frame, for showing it: values under a key that names one (password, token, auth, cookie,
+ *  secret, session, key…) and anything that looks like a JWT or a long hex/base64 blob. Long text is cut short. */
+export function redact(v: Json, depth = 0): Json {
+  if (depth > 8) return "…";
+  if (typeof v === "string") {
+    if (/^eyJ[\w-]+\.[\w-]+\.[\w-]*$/.test(v) || /\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}/.test(v)) return "[redacted]";
+    return v.length > 400 ? v.slice(0, 400) + "…" : v;
+  }
+  if (Array.isArray(v)) return v.slice(0, 200).map((x) => redact(x, depth + 1));
+  if (v && typeof v === "object") {
+    const o: Json = {};
+    for (const [k, x] of Object.entries(v))
+      o[k] = /pass|token|secret|auth|cookie|session|jwt|credential|apikey|api_key|^key$|private/i.test(k) ? "[redacted]" : redact(x, depth + 1);
+    return o;
+  }
+  return v;
+}
+
 export class StorageGameLog implements GameLog {
   private mine = new Map<string, string>();        // "server|id" -> file name
   private names = new Set<string>();               // file names already in gamelogs/
@@ -243,6 +261,26 @@ export class StorageGameLog implements GameLog {
       if (out.length >= limit) break;
     }
     return out;
+  }
+
+  /** The last frames ConnorGo exchanged with the server for one game ("raw" lines, with what ConnorGo was asked to
+   *  do), newest last, secrets taken out: the Connection log the person can look at. */
+  async frames(server: Json, gid: Json, limit = 200): Promise<Json[]> {
+    await this.flush();
+    const tail = `-${safeName(server)}-${safeName(gid)}.jsonl`;
+    const name = this.isMine(server, gid) ? this.pathOf(server, gid)
+      : [...this.names].filter((n) => n.endsWith(tail) && !n.startsWith("actions-")).sort().pop();
+    const text = name ? await this.storage.get(DIR + name) : null;
+    if (text === null || text === undefined) return [];
+    const out: Json[] = [];
+    for (const line of text.split("\n")) {
+      if (!line.trim()) continue;
+      let r: Json;
+      try { r = JSON.parse(line); } catch { continue; }
+      if (r.kind === "raw") { const { t, iso, kind, dir, ...rest } = r; void t; void kind; out.push({ iso, dir, data: redact(rest) }); }
+      else if (r.kind === "action") out.push({ iso: r.iso, dir: "op", data: redact({ op: r.op, args: r.args, ok: r.ok, error: r.error ?? null }) });
+    }
+    return out.slice(-Math.max(1, Math.min(1000, limit)));
   }
 
   async snapshot(server: Json, gid: Json): Promise<Json> {

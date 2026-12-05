@@ -203,7 +203,9 @@ class PlayGo:
         """A challenge to us: show it as an invitation (accept or decline)."""
         cc = c.get("challengerColor")
         mine = c.get("yourColor") or ("white" if cc == "black" else "black" if cc == "white" else None)
-        inv = {"from": c.get("fromDisplayName") or "someone", "challenge_id": c["gameId"], "text": self.challenge_text(c, mine)}
+        # (anywhere: a card at the top of Play whichever server is picked there)
+        inv = {"from": c.get("fromDisplayName") or "someone", "challenge_id": c["gameId"], "text": self.challenge_text(c, mine),
+               "anywhere": True}
         self.received[c["gameId"]] = inv
         await self.hub.broadcast({"ev": "invite", "server": self.name, **inv})
         await self.hub.broadcast(self.seeks_msg())
@@ -589,6 +591,22 @@ class PlayGo:
                 ids.add(gid)
         except Exception as e:
             log.info("PlayGo me/active-game: %r", e)
+        # what PlayGo's own web client loads: games waiting for our move (games from a challenge included), and our
+        # challenges accepted while we were away (not marked seen: that's the PlayGo app's own notice)
+        try:
+            d = await self.rest("GET", "/me/correspondence-games")
+            for it in d.get("games") or []:
+                if isinstance(it, dict) and it.get("gameId"):
+                    ids.add(str(it["gameId"]))
+        except Exception as e:
+            log.info("PlayGo me/correspondence-games: %r", e)
+        try:
+            d = await self.rest("GET", "/challenges/accepted")
+            for it in d.get("challenges") or []:
+                if isinstance(it, dict) and it.get("gameId"):
+                    ids.add(str(it["gameId"]))
+        except Exception as e:
+            log.info("PlayGo challenges/accepted: %r", e)
         for gid in ids:
             if gid not in self.games:
                 self.watching.add(gid)

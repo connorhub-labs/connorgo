@@ -2397,5 +2397,12 @@
 "Request withdrawn ✓": "ถอนคำขอแล้ว ✓",
 "seconds) — you can ask again": "วินาที) — ขอใหม่ได้",
 "Withdrawing the request": "กำลังถอนคำขอ",
-"You've already asked — wait for the answer, or withdraw the request": "คุณขอไปแล้ว — รอคำตอบหรือถอนคำขอ"
+"You've already asked — wait for the answer, or withdraw the request": "คุณขอไปแล้ว — รอคำตอบหรือถอนคำขอ",
+"→ sent by ConnorGo · ← from the server · • what you asked ConnorGo to do. Passwords and tokens are left out.": "→ ConnorGo ส่ง · ← จากเซิร์ฟเวอร์ · • สิ่งที่คุณสั่ง ConnorGo รหัสผ่านและโทเค็นถูกตัดออก",
+"Connection log": "บันทึกการเชื่อมต่อ",
+"Connection log: what ConnorGo sent to the server and got back for this game": "บันทึกการเชื่อมต่อ: สิ่งที่ ConnorGo ส่งไปและได้รับจากเซิร์ฟเวอร์สำหรับเกมนี้",
+"Couldn't copy": "คัดลอกไม่ได้",
+"Couldn't load the connection log": "โหลดบันทึกการเชื่อมต่อไม่ได้",
+"Log": "บันทึก",
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "ไม่มีบันทึกสำหรับเกมนี้ ConnorGo บันทึกเฉพาะการรับส่งของเกมที่คุณเล่นเอง"
 }

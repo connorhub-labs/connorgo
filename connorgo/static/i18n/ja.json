@@ -2397,5 +2397,12 @@
 "Request withdrawn ✓": "申請を取り下げました ✓",
 "seconds) — you can ask again": "秒で閉じます）。もう一度申請できます",
 "Withdrawing the request": "申請を取り下げています",
-"You've already asked — wait for the answer, or withdraw the request": "すでに申請済みです — 返事を待つか、申請を取り下げてください"
+"You've already asked — wait for the answer, or withdraw the request": "すでに申請済みです — 返事を待つか、申請を取り下げてください",
+"→ sent by ConnorGo · ← from the server · • what you asked ConnorGo to do. Passwords and tokens are left out.": "→ ConnorGoが送信 · ← サーバーから · • ConnorGoに頼んだ操作。パスワードとトークンは省いています。",
+"Connection log": "接続ログ",
+"Connection log: what ConnorGo sent to the server and got back for this game": "接続ログ：この対局でConnorGoがサーバーに送ったものと受け取ったもの",
+"Couldn't copy": "コピーできませんでした",
+"Couldn't load the connection log": "接続ログを読み込めませんでした",
+"Log": "ログ",
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "この対局の記録はありません。ConnorGoは自分の対局の通信だけを記録します。"
 }

@@ -2397,5 +2397,12 @@
 "Request withdrawn ✓": "Đã rút yêu cầu ✓",
 "seconds) — you can ask again": "giây) — bạn có thể yêu cầu lại",
 "Withdrawing the request": "Đang rút yêu cầu",
-"You've already asked — wait for the answer, or withdraw the request": "Bạn đã yêu cầu rồi — hãy chờ trả lời hoặc rút yêu cầu"
+"You've already asked — wait for the answer, or withdraw the request": "Bạn đã yêu cầu rồi — hãy chờ trả lời hoặc rút yêu cầu",
+"→ sent by ConnorGo · ← from the server · • what you asked ConnorGo to do. Passwords and tokens are left out.": "→ do ConnorGo gửi · ← từ máy chủ · • việc bạn yêu cầu ConnorGo làm. Mật khẩu và token được lược bỏ.",
+"Connection log": "Nhật ký kết nối",
+"Connection log: what ConnorGo sent to the server and got back for this game": "Nhật ký kết nối: những gì ConnorGo đã gửi tới máy chủ và nhận lại cho ván này",
+"Couldn't copy": "Không sao chép được",
+"Couldn't load the connection log": "Không tải được nhật ký kết nối",
+"Log": "Nhật ký",
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "Không có gì được ghi cho ván này. ConnorGo chỉ ghi lưu lượng của các ván của chính bạn."
 }

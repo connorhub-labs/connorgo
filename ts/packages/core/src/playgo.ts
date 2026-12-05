@@ -191,7 +191,8 @@ export class PlayGo implements Adapter {
   /** A challenge to us: show it as an invitation (accept or decline). */
   async onChallenge(c: Json) {
     const mine = c.yourColor ?? (c.challengerColor === "black" ? "white" : c.challengerColor === "white" ? "black" : null);
-    const inv = { from: c.fromDisplayName || "someone", challenge_id: c.gameId, text: this.challengeText(c, mine) };
+    // (anywhere: a card at the top of Play whichever server is picked there, as PlayGo's own app shows it as a notice)
+    const inv = { from: c.fromDisplayName || "someone", challenge_id: c.gameId, text: this.challengeText(c, mine), anywhere: true };
     this.received.set(c.gameId, inv);
     await this.hub.broadcast({ ev: "invite", server: this.name, ...inv });
     await this.hub.broadcast(this.seeksMsg());
@@ -399,6 +400,7 @@ export class PlayGo implements Adapter {
     } else if (ty === "challengeRevoked" && gid) {
       const inv = this.received.get(gid);
       this.received.delete(gid);
+      await this.hub.broadcast({ ev: "invite_gone", server: this.name, challenge_id: gid });
       if (inv) await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayGo: ${inv.from} withdrew their challenge` });
       await this.hub.broadcast(this.seeksMsg());
     } else if ((ty === "challengeAccepted" || ty === "challengeDeclined") && gid) {
@@ -550,6 +552,22 @@ export class PlayGo implements Adapter {
       const gid = d.gameId || (d.game || {}).gameId;
       if (gid) ids.add(gid);
     } catch (e) { this.hub.platform.log.info(`PlayGo me/active-game: ${errText(e)}`); }
+    // what PlayGo's own web client loads (2026-12 build): games waiting for our move, including games from a
+    // challenge (they last until played; the app lists them under "Currently Playing") ...
+    try {
+      const d = await this.rest("GET", "/me/correspondence-games");
+      for (const it of Array.isArray(d.games) ? d.games : []) if (isObj(it) && it.gameId) ids.add(String(it.gameId));
+    } catch (e) { this.hub.platform.log.info(`PlayGo me/correspondence-games: ${errText(e)}`); }
+    // ... and our challenges accepted while we were away (not marked seen: that's the PlayGo app's own notice)
+    try {
+      const d = await this.rest("GET", "/challenges/accepted");
+      let was = false;
+      for (const it of Array.isArray(d.challenges) ? d.challenges : []) if (isObj(it) && it.gameId) {
+        ids.add(String(it.gameId));
+        was = this.sentCh.delete(String(it.gameId)) || was;
+      }
+      if (was) await this.hub.broadcast(this.seeksMsg());
+    } catch (e) { this.hub.platform.log.info(`PlayGo challenges/accepted: ${errText(e)}`); }
     for (const gid of ids) {
       if (!this.games.has(gid)) {
         this.watching.add(gid);
