@@ -57,11 +57,8 @@ async function summaryText(): Promise<string> {
       const st = await (await fetch(PROBE + "/api/settings")).json() as any;
       lines.push(`- Experimental servers on: ${(st.experimental || []).join(", ") || "none"}`);
       const rs = await (await fetch(PROBE + "/api/report/status")).json() as any;
-      lines.push("", "### Servers");
-      for (const [k, s] of Object.entries<any>(rs.servers || {})) {
-        const state2 = s.signed_in ? "signed in" : s.connected ? "connected (guest)" : "not connected";
-        lines.push(`- ${s.label || k}: ${state2}` + (s.error ? ` — ${String(s.error).slice(0, 160)}` : ""));
-      }
+      // every server it knows: running ones with their state, the others as off (and why)
+      lines.push("", "### Servers", ...report.serverLines(rs.servers || {}));
     } catch { /* not answering */ }
   }
   lines.push("", "### Last log lines", "```", ...(d.logTail?.length ? d.logTail : ["(no log yet)"]), "```");

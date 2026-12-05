@@ -1684,9 +1684,21 @@ async def api_copy_receive(request):
 
 
 def _report_servers(hub):
-    # state and error only: no usernames
-    return {k: {"label": st.get("label") or k, "connected": st.get("connected"), "signed_in": st.get("signed_in"),
-                "error": st.get("error")} for k, st in hub.status()["servers"].items()}
+    """Every server ConnorGo knows: running ones with their state (and whether they only watch), the others as off;
+    state and error only, no usernames (as report.ts)."""
+    running = hub.status()["servers"]
+    modes = {k: mode_of(load_settings(), k) for k in CATALOG}
+    out = {}
+    for k in list(CATALOG) + [k for k in running if k not in CATALOG]:
+        st, c = running.get(k), CATALOG.get(k) or {}
+        if st:
+            out[k] = {"label": st.get("label") or c.get("label") or k, "connected": bool(st.get("connected")),
+                      "signed_in": bool(st.get("signed_in")), "error": st.get("error"),
+                      **({"mode": "watch"} if modes.get(k) == "watch" else {}),
+                      **({"experimental": True} if c.get("experimental") else {})}
+        elif c:
+            out[k] = {"label": c["label"], "off": True, **({"experimental": True} if c.get("experimental") else {})}
+    return out
 
 
 def _report_diag(hub):

@@ -108,10 +108,16 @@ def summary(running=None, autostart=None, servers=None, experimental=None, port=
         lines.append(f"- Experimental servers on: {', '.join(experimental) or 'none'}")
     if servers:
         lines += ["", "### Servers"]
-        for k, st in servers.items():
+        for k, st in servers.items():          # every known server: running ones' state, the others off (as report.ts)
+            if st.get("off"):
+                why = "experimental: off until turned on" if st.get("experimental") else "turned off"
+                lines.append(f"- {st.get('label') or k}: off ({why} in Me > Servers)")
+                continue
             state = "signed in" if st.get("signed_in") else "connected (guest)" if st.get("connected") else "not connected"
+            extra = ", ".join(x for x in ("watching only" if st.get("mode") == "watch" else "",
+                                          "experimental" if st.get("experimental") else "") if x)
             err = st.get("error")
-            lines.append(f"- {st.get('label') or k}: {state}" + (f" — {str(err)[:160]}" if err else ""))
+            lines.append(f"- {st.get('label') or k}: {state}" + (f" ({extra})" if extra else "") + (f" — {str(err)[:160]}" if err else ""))
     tail = []
     for p in (HOME_DIR / "connorgo.log", HOME_DIR / "connorgo-stdout.log"):
         tail = _tail(p, 40)

@@ -5,6 +5,7 @@
  */
 import type { Hub } from "./hub";
 import { EXPERIMENTAL } from "./hub";
+import { CATALOG, SERVER_ORDER } from "./servers";
 import { errText, isObj, type Json } from "./util";
 
 export const REPORT_URL = "https://connorgo-report.cmconnor.workers.dev/report";
@@ -87,11 +88,32 @@ export async function savedSecrets(hub: Hub): Promise<string[]> {
   return [...out].sort((a, b) => b.length - a.length);
 }
 
+/** Every server ConnorGo knows, in its usual order: the ones running with their state (and whether they only watch),
+ *  the others as off and why, so a report says why a server is missing (round 35: doctor listed four servers and
+ *  nothing about the experimental ones, which stay off until turned on in Me > Servers). No usernames or tokens. */
 function reportServers(hub: Hub): Json {
-  const out: Json = {};
-  for (const [k, st] of Object.entries<Json>(hub.status().servers))
-    out[k] = { label: st.label || k, connected: st.connected, signed_in: st.signed_in, error: st.error };
+  const out: Json = {}, running = hub.status().servers;
+  const keys = [...SERVER_ORDER, ...Object.keys(running).filter((k) => !SERVER_ORDER.includes(k))];
+  for (const k of keys) {
+    const st = running[k];
+    if (st) out[k] = { label: st.label || CATALOG[k]?.label || k, connected: Boolean(st.connected), signed_in: Boolean(st.signed_in),
+                       error: st.error ?? null, ...(hub.modes[k] === "watch" ? { mode: "watch" } : {}),
+                       ...(CATALOG[k]?.experimental ? { experimental: true } : {}) };
+    else if (CATALOG[k]) out[k] = { label: CATALOG[k].label, off: true, ...(CATALOG[k].experimental ? { experimental: true } : {}) };
+  }
   return out;
+}
+
+/** The "### Servers" lines of a report, from reportServers (the page's endpoint gives the same to the desktop CLI). */
+export function serverLines(servers: Json): string[] {
+  const lines: string[] = [];
+  for (const [k, st] of Object.entries<Json>(servers || {})) {
+    if (st?.off) { lines.push(`- ${st.label || k}: off (${st.experimental ? "experimental: off until turned on" : "turned off"} in Me > Servers)`); continue; }
+    const state = st?.signed_in ? "signed in" : st?.connected ? "connected (guest)" : "not connected";
+    const extra = [st?.mode === "watch" ? "watching only" : "", st?.experimental ? "experimental" : ""].filter(Boolean).join(", ");
+    lines.push(`- ${st?.label || k}: ${state}${extra ? ` (${extra})` : ""}` + (st?.error ? ` — ${String(st.error).slice(0, 160)}` : ""));
+  }
+  return lines;
 }
 
 /** The redacted diagnostics block (markdown). */
@@ -107,13 +129,7 @@ export async function summary(hub: Hub): Promise<string> {
     lines.push("- " + Object.entries(d.tools).map(([k, v]) => `${k}: ${v ? "yes" : "no"}`).join(" · "));
   lines.push(`- Experimental servers on: ${Object.keys(EXPERIMENTAL).filter((k) => hub.adapters.has(k)).join(", ") || "none"}`);
   const servers = reportServers(hub);
-  if (Object.keys(servers).length) {
-    lines.push("", "### Servers");
-    for (const [k, st] of Object.entries<Json>(servers)) {
-      const state = st.signed_in ? "signed in" : st.connected ? "connected (guest)" : "not connected";
-      lines.push(`- ${st.label || k}: ${state}` + (st.error ? ` — ${String(st.error).slice(0, 160)}` : ""));
-    }
-  }
+  if (Object.keys(servers).length) lines.push("", "### Servers", ...serverLines(servers));
   lines.push("", "### Last log lines", "```", ...(d.logTail?.length ? d.logTail.slice(-40) : ["(no log yet)"]), "```");
   if (d.updateTail?.length) lines.push("", "### Last update", "```", ...d.updateTail.slice(-12), "```");
   return redact(lines.join("\n"), { secrets: await savedSecrets(hub), home: d.home, user: d.user });
