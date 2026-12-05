@@ -2434,5 +2434,10 @@
 "PlayOK didn't move ConnorGo to the room {0} {1}": "PlayOK n'a pas fait passer ConnorGo dans la salle {0} {1}",
 "PlayOK doesn't list that room": "PlayOK ne propose pas cette salle",
 "Room": "Salle",
-"You're at a PlayOK table: leave it to look at another room": "Tu es à une table PlayOK : quitte-la pour voir une autre salle"
+"You're at a PlayOK table: leave it to look at another room": "Tu es à une table PlayOK : quitte-la pour voir une autre salle",
+"PlayOK took your seat at table #": "PlayOK t'a retiré ta place à la table #",
+"PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK t'a retiré ta place à la table #{0}, donc ConnorGo l'a fermée — ouvres-en une nouvelle depuis Jouer",
+"so ConnorGo closed it — open a new one from Play": "donc ConnorGo l'a fermée — ouvres-en une nouvelle depuis Jouer",
+"Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "Table ouverte ✓ — quiconque s'assoit commence une partie avec toi (Annuler dans Jouer ferme la table)",
+"The table closed before the game started": "La table a été fermée avant le début de la partie"
 }

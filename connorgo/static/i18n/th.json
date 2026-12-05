@@ -2434,5 +2434,10 @@
 "PlayOK didn't move ConnorGo to the room {0} {1}": "PlayOK ไม่ได้ย้าย ConnorGo ไปยังห้อง {0} {1}",
 "PlayOK doesn't list that room": "PlayOK ไม่มีห้องนั้น",
 "Room": "ห้อง",
-"You're at a PlayOK table: leave it to look at another room": "คุณนั่งอยู่ที่โต๊ะ PlayOK: ออกจากโต๊ะก่อนเพื่อดูห้องอื่น"
+"You're at a PlayOK table: leave it to look at another room": "คุณนั่งอยู่ที่โต๊ะ PlayOK: ออกจากโต๊ะก่อนเพื่อดูห้องอื่น",
+"PlayOK took your seat at table #": "PlayOK เอาที่นั่งของคุณที่โต๊ะ #",
+"PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK เอาที่นั่งของคุณที่โต๊ะ #{0} ไป ConnorGo จึงปิดโต๊ะ — เปิดโต๊ะใหม่ได้ที่หน้าเล่น",
+"so ConnorGo closed it — open a new one from Play": "ConnorGo จึงปิดโต๊ะ — เปิดโต๊ะใหม่ได้ที่หน้าเล่น",
+"Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "เปิดโต๊ะแล้ว ✓ — ใครก็ตามที่นั่งลงจะเริ่มเกมกับคุณ (ยกเลิกในหน้าเล่นเพื่อปิดโต๊ะ)",
+"The table closed before the game started": "โต๊ะปิดก่อนที่เกมจะเริ่ม"
 }

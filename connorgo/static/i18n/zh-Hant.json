@@ -2434,5 +2434,10 @@
 "PlayOK didn't move ConnorGo to the room {0} {1}": "PlayOK 沒有把 ConnorGo 移到房間 {0} {1}",
 "PlayOK doesn't list that room": "PlayOK 沒有那個房間",
 "Room": "房間",
-"You're at a PlayOK table: leave it to look at another room": "你正坐在 PlayOK 的桌旁：離開後才能看別的房間"
+"You're at a PlayOK table: leave it to look at another room": "你正坐在 PlayOK 的桌旁：離開後才能看別的房間",
+"PlayOK took your seat at table #": "PlayOK 取消了你在桌子 # 的座位",
+"PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK 取消了你在桌子 #{0} 的座位，所以 ConnorGo 關閉了它——請在「對局」裡重新開一桌",
+"so ConnorGo closed it — open a new one from Play": "所以 ConnorGo 關閉了它——請在「對局」裡重新開一桌",
+"Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "桌子已開 ✓ —— 誰坐下就會和你開始對局（在「對局」裡取消即可關桌）",
+"The table closed before the game started": "對局開始前桌子就關閉了"
 }

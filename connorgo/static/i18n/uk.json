@@ -2434,5 +2434,10 @@
 "PlayOK didn't move ConnorGo to the room {0} {1}": "PlayOK не перевів ConnorGo до кімнати {0} {1}",
 "PlayOK doesn't list that room": "У PlayOK немає такої кімнати",
 "Room": "Кімната",
-"You're at a PlayOK table: leave it to look at another room": "Ти за столом PlayOK: вийди з-за нього, щоб подивитися іншу кімнату"
+"You're at a PlayOK table: leave it to look at another room": "Ти за столом PlayOK: вийди з-за нього, щоб подивитися іншу кімнату",
+"PlayOK took your seat at table #": "PlayOK забрав твоє місце за столом #",
+"PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK забрав твоє місце за столом #{0}, тож ConnorGo закрив його — відкрий новий у розділі «Грати»",
+"so ConnorGo closed it — open a new one from Play": "тож ConnorGo закрив його — відкрий новий у розділі «Грати»",
+"Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "Стіл відкрито ✓ — будь-хто, хто сяде, почне з тобою партію («Скасувати» в розділі «Грати» закриває стіл)",
+"The table closed before the game started": "Стіл закрився до початку партії"
 }

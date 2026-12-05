@@ -2434,5 +2434,10 @@
 "PlayOK didn't move ConnorGo to the room {0} {1}": "PlayOK không chuyển ConnorGo sang phòng {0} {1}",
 "PlayOK doesn't list that room": "PlayOK không có phòng đó",
 "Room": "Phòng",
-"You're at a PlayOK table: leave it to look at another room": "Bạn đang ngồi ở một bàn PlayOK: hãy rời bàn để xem phòng khác"
+"You're at a PlayOK table: leave it to look at another room": "Bạn đang ngồi ở một bàn PlayOK: hãy rời bàn để xem phòng khác",
+"PlayOK took your seat at table #": "PlayOK đã lấy chỗ ngồi của bạn ở bàn #",
+"PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK đã lấy chỗ ngồi của bạn ở bàn #{0}, nên ConnorGo đã đóng bàn — hãy mở bàn mới ở mục Chơi",
+"so ConnorGo closed it — open a new one from Play": "nên ConnorGo đã đóng bàn — hãy mở bàn mới ở mục Chơi",
+"Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "Đã mở bàn ✓ — ai ngồi vào sẽ bắt đầu ván với bạn (Hủy ở mục Chơi sẽ đóng bàn)",
+"The table closed before the game started": "Bàn đã đóng trước khi ván bắt đầu"
 }

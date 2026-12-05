@@ -273,7 +273,9 @@ export class StorageGameLog implements GameLog {
       }
       const s = c[1];
       // (a game IGS restarted under a new number isn't a completed game: it goes on under that one)
-      if (s && s.phase === "finished" && s.color && s.outcome !== "continued") out.push({ ...s });
+      // (nor is a PlayOK table that closed before its first move)
+      if (s && s.phase === "finished" && s.color && s.outcome !== "continued"
+          && !(s.moves === 0 && !s.winner && /closed before the game started/.test(String(s.outcome)))) out.push({ ...s });
       if (out.length >= limit) break;
     }
     return out;

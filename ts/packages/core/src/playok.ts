@@ -42,6 +42,7 @@ import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { HttpSession } from "./session";
 import { resultCode } from "./sgf";
+import { redact } from "./gamelog";
 import { errText, isObj, Signal, sleep, type Json } from "./util";
 
 const PAGE = "https://www.playok.com/en/go/";
@@ -53,6 +54,8 @@ const PASS = 400, NOT_A_POINT = 484, CONTINUE = 441;
 /** The game and byo-yomi times PlayOK's table settings offer (minutes). */
 export const POK_GAME_MIN = [1, 2, 3, 5, 7, 10, 15, 20, 30, 60];
 export const POK_BYO_MIN = [1, 2, 3, 5, 7, 10, 20];
+// i18n: the result line of a PlayOK table that closed before any move was played
+const POK_NO_GAME = "The table closed before the game started";
 
 /** One of PlayOK's rooms, from its room list ([32]): "#200 chengdu (32)", "#100 bogart (full)". `token` is the first
  *  word, which the page's own room menu sends back as "/join <token>". */
@@ -130,7 +133,11 @@ interface MyTable {
   t: number; desc: string; names: [string, string]; opts: Record<string, number>; operator: string;
   va: number; z: number; seat: number; vals: number[]; state: Pok90 | null; stateAt: number;
   request: { kind: number; mine: boolean } | null; re: string | null; komi: number | null; chat: Json[];
+  /** press start whenever the table waits for it (until its first game starts): PlayOK unseats a seated player who
+   *  doesn't press within its countdown, and asks again each time someone sits down */
   startWanted: boolean; invited: string | null; started: boolean;
+  /** the seat we sat in, when we last pressed start, and when PlayOK last took our seat */
+  wantSeat?: number; startAt?: number; lostAt?: number;
 }
 
 export interface PlayokTable { desc: string; black: string; white: string; flag: number }
@@ -192,6 +199,8 @@ export class PlayOK implements Adapter {
   private opened: ((t: number) => void)[] = [];
   /** how long to wait for PlayOK to put us at a table (tests shorten it) */
   openWaitMs = 10000;
+  /** the least time between two automatic presses of start (the same flags can come twice) */
+  startGapMs = 1000;
   /** PlayOK's rooms (its room list, [32]) and the number of the one this connection is in (null until it says) */
   rooms: PokRoom[] = [];
   room: number | null = null;
@@ -313,6 +322,8 @@ export class PlayOK implements Adapter {
     try { d = JSON.parse(line); } catch { return; }
     if (!isObj(d) || !Array.isArray(d.i) || !d.i.length) return;
     const i: number[] = d.i, s: string[] = Array.isArray(d.s) ? d.s : [];
+    const ours = this.ourFrame(i);
+    if (ours !== undefined) this.logFrame(ours, "in", s.length ? { i, s } : { i });
     switch (i[0]) {
       case 1: this.ws?.send(pokFrame([2])); break;
       case 18:                                            // who we are: a guest name, or the account
@@ -413,6 +424,35 @@ export class PlayOK implements Adapter {
     }
   }
 
+  /** Every frame for our own tables (each way, with the seat and start flags), newest last — in memory only, capped:
+   *  the game's Connection log (round 25: PlayOK games had none). Frames before PlayOK names the table go to `opening`. */
+  private frameLogs = new Map<number, Json[]>();
+  private openingLog: Json[] | null = null;
+  static FRAME_LOG_MAX = 400;
+  logFrame(t: number | null, dir: string, data: Json) {
+    const d = new Date();
+    const p2 = (n: number) => String(n).padStart(2, "0");
+    const rec = { iso: `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`,
+                  dir, data: redact(data) };
+    const list = t === null ? this.openingLog : (this.frameLogs.get(t) ?? (this.frameLogs.set(t, []), this.frameLogs.get(t)!));
+    if (!list) return;
+    list.push(rec);
+    if (list.length > PlayOK.FRAME_LOG_MAX) list.splice(0, list.length - PlayOK.FRAME_LOG_MAX);
+    if (t !== null && this.frameLogs.size > 20) this.frameLogs.delete(this.frameLogs.keys().next().value!);
+  }
+  /** The Connection log of one of our tables (the hub asks this before the game log on disk). */
+  framesFor(gid: Json): Json[] | null {
+    const t = Number(gid);
+    return Number.isInteger(t) && this.frameLogs.has(t) ? [...this.frameLogs.get(t)!] : null;
+  }
+  /** Is this incoming frame about our table (or, while one is being opened, about anything but the room's lists)? */
+  private ourFrame(i: number[]): number | null | undefined {
+    if (this.my && i.length >= 2 && i[0] >= 70 && i[0] !== 71 && i[1] === this.my.t) return this.my.t;
+    if (this.my && (i[0] === 52 || i[0] === 75)) return this.my.t;
+    if (this.openingLog && ![71, 70, 27, 25, 1].includes(i[0])) return null;
+    return undefined;
+  }
+
   /** Frame types ConnorGo doesn't handle, logged once a connection (the room list and PlayOK's refusals are among
    *  them: what they look like isn't known yet), and every one while a table is being opened. */
   private otherSeen = new Set<number>();
@@ -494,17 +534,44 @@ export class PlayOK implements Adapter {
 
   private async onTableFlags(va: number, z: number, seat: number) {
     const m = this.my!;
-    const wasOn = (m.z & 1) !== 0;
+    const wasOn = (m.z & 1) !== 0, wasSeated = m.seat >= 0;
     m.va = va; m.z = z; m.seat = (va & 4) ? seat : -1;
+    if (m.seat >= 0) m.wantSeat = m.seat;
     const tb = this.tables.get(m.t);
     if (tb) m.names = [tb.black || m.names[0], tb.white || m.names[1]];
-    // we sat down to play: press start once both seats are taken (the opponent has to press it too)
-    if (m.startWanted && m.seat >= 0 && (z & 8) && !(z & 1)) { m.startWanted = false; this.ws?.send(pokFrame([85, m.t])); }
-    if (z & 1) m.started = true;
+    // the table waits for start (flag 8) and we haven't pressed it (our flag 8; go.js's start button shows exactly
+    // then): press it now, every time — PlayOK runs a short countdown and unseats whoever hasn't pressed, and asks again
+    // whenever someone sits down (live test: pressing only the first time lost us the seat on the guest's second try)
+    if (m.startWanted && m.seat >= 0 && (z & 8) && !(va & 8) && !(z & 1) && !(z & 16) && now() - (m.startAt ?? 0) >= this.startGapMs / 1000) {
+      m.startAt = now();
+      try { this.send([85, m.t]); } catch { /* the reconnect puts us back at the table */ }
+    }
+    if (z & 1) { m.started = true; m.startWanted = false; }              // the game is on: no more automatic starts
     if (!wasOn && (z & 1)) { m.re = null; m.request = null; }
+    // PlayOK took our seat while the table was waiting for its game: sit again once; a second time, close the table
+    if (wasSeated && m.seat < 0 && m.startWanted && !m.started && !(z & 1)) await this.onUnseated(m);
     await this.pushGame();
     await this.hub.broadcast(this.seeksMsg());
     this.refreshOverview();
+  }
+
+  /** Our seat at a table still waiting for its game is empty again (live test: seat #1 empty at our own table while
+   *  ConnorGo still showed "waiting for …"). Sit down again once; if it happens again within a minute, close the
+   *  table and say so, so Play doesn't keep offering a table nobody sits at. */
+  private async onUnseated(m: MyTable) {
+    const t = m.t, again = m.lostAt !== undefined && now() - m.lostAt < 60;
+    m.lostAt = now();
+    this.logFrame(t, "note", { event: again ? "seat lost again: closing the table" : "seat lost: sitting down again" });
+    if (!again) {
+      const names = this.tables.get(t);
+      const free = [m.wantSeat ?? 0, 0, 1].find((s) => !(s === 0 ? names?.black : names?.white)) ?? (m.wantSeat ?? 0);
+      try { this.send([83, t, free]); return; } catch { /* not connected: close below */ }
+    }
+    this.my = null;
+    try { this.send([73, t]); } catch { /* gone anyway */ }
+    this.refreshOverview();
+    await this.hub.broadcast(this.seeksMsg());
+    await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayOK took your seat at table #${t}, so ConnorGo closed it — open a new one from Play` });
   }
 
   private async onState(i: number[]) {
@@ -599,6 +666,9 @@ export class PlayOK implements Adapter {
       else if (r >= 0 && r < 8) winner = this.colorOf(r);
       else if (r < 0) winner = this.colorOf(1 - (-r - 1));
     }
+    // over without a single move and without PlayOK's game record: the table closed (or a player left) before the game
+    // began — no result to show (live test: a stranger sat down, the table was closed at once, "Game over. <you> wins")
+    if (over && !moves.length && !m.re) { winner = null; outcome = POK_NO_GAME; }
     const time = (c: "black" | "white") => {
       const v = st?.seats[seatOf(c)], types: number[] = (st as Json)?.types || [];
       const k = types.indexOf(2);
@@ -683,6 +753,9 @@ export class PlayOK implements Adapter {
 
   private send(i: number[], s?: string[]) {
     if (!this.ws || !this.connected) throw new Error(this.error || "PlayOK is not connected");
+    // our table's frames, opening one ([71]) and moving rooms ([20] /join) go in the table's Connection log
+    if (this.my && i.length >= 2 && i[1] === this.my.t) this.logFrame(this.my.t, "out", s ? { i, s } : { i });
+    else if (this.openingLog && (i[0] === 71 || i[0] === 20 || i[0] === 72)) this.logFrame(null, "out", s ? { i, s } : { i });
     this.ws.send(pokFrame(i, s));
   }
 
@@ -695,6 +768,7 @@ export class PlayOK implements Adapter {
     const got = new Promise<number>((res) => this.opened.push(res));
     for (const o of [...this.watching.keys()]) { this.watching.delete(o); try { this.send([73, o]); } catch { /* gone */ } }
     this.openNotes = [];
+    this.openingLog ??= [];
     let notes: string[] = [];
     try {
       this.send(frame);
@@ -705,6 +779,10 @@ export class PlayOK implements Adapter {
       this.wantTable = false;
       this.openNotes = null;
       this.opened.length = 0;
+      // what was sent and said while opening (a room move, [71], PlayOK's answer) starts the table's Connection log
+      const pre = this.openingLog;
+      this.openingLog = null;
+      if (pre && this.my) this.frameLogs.set(this.my.t, [...pre, ...(this.frameLogs.get(this.my.t) ?? [])].slice(-PlayOK.FRAME_LOG_MAX));
     }
     // what PlayOK said instead, if it said anything we can show; else the likely reason (live test: our room full)
     if (notes.length) throw new Error(`PlayOK didn't open the table: ${notes.join(" · ").slice(0, 300)}`);
@@ -744,7 +822,10 @@ export class PlayOK implements Adapter {
         // a full room takes no new table (live test: bogart, #100–199, full): open it in a room with space, as the page does
         const space = this.roomWithSpace();
         if (this.rooms.length && !space) throw new Error("Every PlayOK room is full right now — try again in a while");
-        if (space && space.num !== this.room) await this.joinRoom(space);
+        this.openingLog = [];                              // (a room move below is part of this table's Connection log)
+        if (space && space.num !== this.room) {
+          try { await this.joinRoom(space); } catch (e) { this.openingLog = null; throw e; }
+        }
         let t: MyTable;
         try { t = await this.goToTable([71]); }
         catch (e) {
@@ -766,7 +847,12 @@ export class PlayOK implements Adapter {
         await this.hub.broadcast(this.seeksMsg());
         return { challenge_id: String(t.t) };
       }
-      case "cancel_seek": this.needTable(m); await this.leaveTable(); return null;
+      case "cancel_seek": {
+        const t = this.needTable(m);
+        await this.leaveTable();
+        this.logFrame(t.t, "note", { event: "table closed (Cancel)" });
+        return { ok: true, closed: String(t.t) };          // (the page's sending / done / failed feedback needs an answer)
+      }
       case "accept_seek": {
         const t = Number(m.challenge_id);
         if (!Number.isInteger(t)) throw new Error("no such table");

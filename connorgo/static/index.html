@@ -1329,7 +1329,8 @@ function renderPlay(){
         `Invitation sent ✓ — the game appears on Home once ${opp} accepts`).catch(()=>{}); };
   if($("#pkopen")) $("#pkopen").onclick=()=>{ const opp=$("#pk_opp").value.trim();
       submit(opp?`Opening a table and inviting ${opp}`:"Opening a table","create_seek",{size:+$("#pk_size").value,main_time:+$("#pk_main").value*60,byo_minutes:+$("#pk_byo").value,rated:$("#pk_rated").checked,opponent:opp||undefined},
-        opp?`Table open ✓ — ${opp} is invited; the game opens when they sit down`:"Table open ✓ — waiting for an opponent").catch(()=>{}); };
+        // (a public table: anyone who sits down starts a game with you — the table's card on Play has Cancel until then)
+        opp?`Table open ✓ — ${opp} is invited; the game opens when they sit down`:"Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)").catch(()=>{}); };
   if($("#finv")) $("#finv").onclick=()=>{ const opp=$("#fi_opp").value.trim(); if(!opp){ toast(`Enter their ${l} name`,"bad",4000); return; }
       const v={opponent:opp,size:+$("#fi_size").value,main_time:Math.round(+($("#fi_main").value||5)*60),color:$("#fi_color").value,handicap:+$("#fi_hc").value};
       if($("#fi_inc")) v.increment=+($("#fi_inc").value||0); else { v.byo_time=+($("#fi_byo").value||30); v.byo_periods=+($("#fi_per").value||3); }
