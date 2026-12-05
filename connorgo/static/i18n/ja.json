@@ -2404,5 +2404,8 @@
 "Couldn't copy": "コピーできませんでした",
 "Couldn't load the connection log": "接続ログを読み込めませんでした",
 "Log": "ログ",
-"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "この対局の記録はありません。ConnorGoは自分の対局の通信だけを記録します。"
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "この対局の記録はありません。ConnorGoは自分の対局の通信だけを記録します。",
+") — it's on Home": ") — ホームにあります",
+"goes on (IGS restarted it as game": "は続いています（パンダネットが再開した対局番号",
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "{0}とのパンダネットの対局は続いています（対局番号{1}として再開されました）— ホームにあります"
 }

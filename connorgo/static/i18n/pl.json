@@ -2404,5 +2404,8 @@
 "Couldn't copy": "Nie udało się skopiować",
 "Couldn't load the connection log": "Nie udało się wczytać dziennika połączenia",
 "Log": "Dziennik",
-"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "Nic nie zapisano dla tej gry. ConnorGo zapisuje tylko ruch twoich własnych gier."
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "Nic nie zapisano dla tej gry. ConnorGo zapisuje tylko ruch twoich własnych gier.",
+") — it's on Home": ") — jest na stronie głównej",
+"goes on (IGS restarted it as game": "trwa dalej (IGS uruchomił ją ponownie jako grę",
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Twoja gra na IGS z {0} trwa dalej (IGS uruchomił ją ponownie jako grę {1}) — jest na stronie głównej"
 }

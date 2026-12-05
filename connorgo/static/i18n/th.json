@@ -2404,5 +2404,8 @@
 "Couldn't copy": "คัดลอกไม่ได้",
 "Couldn't load the connection log": "โหลดบันทึกการเชื่อมต่อไม่ได้",
 "Log": "บันทึก",
-"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "ไม่มีบันทึกสำหรับเกมนี้ ConnorGo บันทึกเฉพาะการรับส่งของเกมที่คุณเล่นเอง"
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "ไม่มีบันทึกสำหรับเกมนี้ ConnorGo บันทึกเฉพาะการรับส่งของเกมที่คุณเล่นเอง",
+") — it's on Home": ") — อยู่ที่หน้าแรก",
+"goes on (IGS restarted it as game": "เล่นต่อ (IGS เริ่มเกมใหม่เป็นเกม",
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "เกม IGS ของคุณกับ {0} เล่นต่อ (IGS เริ่มใหม่เป็นเกม {1}) — อยู่ที่หน้าแรก"
 }

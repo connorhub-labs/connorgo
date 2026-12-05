@@ -2404,5 +2404,8 @@
 "Couldn't copy": "无法复制",
 "Couldn't load the connection log": "无法加载连接日志",
 "Log": "日志",
-"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "这盘棋没有记录。ConnorGo 只记录你自己对局的通信。"
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "这盘棋没有记录。ConnorGo 只记录你自己对局的通信。",
+") — it's on Home": ") —— 在首页",
+"goes on (IGS restarted it as game": "继续进行（IGS 重新开局为第",
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "你与 {0} 的 IGS 对局继续进行（IGS 重新开局为第 {1} 局）—— 在首页"
 }

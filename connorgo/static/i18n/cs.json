@@ -2404,5 +2404,8 @@
 "Couldn't copy": "Nepodařilo se zkopírovat",
 "Couldn't load the connection log": "Záznam spojení se nepodařilo načíst",
 "Log": "Záznam",
-"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "K této partii není nic zaznamenáno. ConnorGo zaznamenává jen provoz tvých vlastních partií."
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "K této partii není nic zaznamenáno. ConnorGo zaznamenává jen provoz tvých vlastních partií.",
+") — it's on Home": ") — je na Domů",
+"goes on (IGS restarted it as game": "pokračuje (IGS ji znovu spustil jako partii",
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Tvoje partie na IGS s {0} pokračuje (IGS ji znovu spustil jako partii {1}) — je na Domů"
 }

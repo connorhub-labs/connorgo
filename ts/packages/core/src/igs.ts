@@ -18,6 +18,8 @@ const GAMEHDR = /^15 Game (\d+) I: (\S+) \((-?\d+) (-?\d+) (-?\d+)\) vs (\S+) \(
 const MOVELINE = /^15\s+(\d+)\((B|W)\): (.+)$/;
 const MATCHDESC = /Match\[(\d+)x\d+\] in (\d+) minutes requested with (\S+) as (White|Black)/;
 const RESULT = /^9 \{Game (\d+): (\S+) vs (\S+) : (.+)\}/;
+/** after our own drop, IGS holds a game for us 5 minutes (and the opponent may 'load' it): a little more than that */
+const RECONNECT_HOLD_MS = 6 * 60_000;
 /** IGS's information lines (code 5, like its errors) around a match request that aren't failures */
 export const IGS_MATCH_INFO = /^(setting you open for matches|requesting match|match \[\d+x\d+\] in \d+ minutes requested)/i;
 
@@ -280,6 +282,10 @@ export class IGS implements Adapter {
   /** Stepped aside: the account signed in on another device. IGS doesn't say so; it just drops the older session. */
   elsewhere = false;
   private signedInAt = 0;
+  /** the last connection dropped while a game of ours was going (IGS then holds it for us 5 minutes) */
+  dropBefore = false;
+  /** games we've already tried to 'load' ourselves after coming back */
+  private autoLoaded = new Set<number>();
   private drops: number[] = [];
 
   constructor(private hub: Hub) {}
@@ -434,9 +440,9 @@ export class IGS implements Adapter {
         if (!this.guest) void this.afterSignIn().catch((e) => this.hub.platform.log.warn(`IGS: checking games after signing in: ${errText(e)}`));
         let beat = 0;
         keep = setInterval(() => {
-          if (++beat % 8 === 0) this.cmd("ayt").catch(() => {});
+          if (++beat % 24 === 0) this.cmd("ayt").catch(() => {});
           void this.watchdog().catch(() => {});
-        }, 30000);
+        }, 10000);
         await closed;
       } catch (e) {
         this.hub.platform.log.warn(`IGS connection: ${errText(e)}`);
@@ -462,6 +468,8 @@ export class IGS implements Adapter {
         continue;
       }
       this.signedInAt = 0;
+      // our connection dropped with a game of ours going: IGS holds it for us for 5 minutes once we're back
+      this.dropBefore = this.liveGame();
       this.kick.clear();
       await this.kick.wait(retryDelay(attempt++, this.liveGame()) * 1000);
     }
@@ -704,11 +712,13 @@ export class IGS implements Adapter {
       return;
     }
     m = /^51 Say in game (\d+)/.exec(line);
-    if (m) { this.sayGame = parseInt(m[1], 10); return; }
+    if (m) { this.sayGame = parseInt(m[1], 10); this.hub.gamelog.raw(this.name, this.sayGame, "in", { line }); return; }
     const say = igsSay(line);
     if (say) {
-      const gid = this.sayGame ?? this.gameOf(say[1]);
+      const gid = this.sayGame ?? this.gameOf(say[1]) ?? this.onlyGame();
       this.sayGame = null;
+      // in the game's log too (its Connection log), so what reached us can be checked
+      if (gid !== null) this.hub.gamelog.raw(this.name, gid, "in", { line });
       if (this.autoHi(say[1], say[2])) return;
       if (gid !== null && this.games.has(gid)) await this.addChat(gid, say[1], igsText(say[2]));
       else {
@@ -1006,14 +1016,15 @@ export class IGS implements Adapter {
     this.refreshOverview();
   }
 
-  /** Every 30 s: a game of ours where nothing has happened for a minute (their move, or adjourned) is checked with
-   *  IGS, so a game that ended without a line we understood doesn't wait forever. */
+  /** Every 10 s: a game of ours where nothing has happened for a minute (their move) is checked with IGS, so a game
+   *  that ended without a line we understood doesn't wait forever; an adjourned one every time (the opponent's
+   *  'load' restarts it under a new number, and IGS doesn't always tell us: our clock would run unseen). */
   async watchdog() {
     if (!this.connected || this.guest) return;
     const t = Date.now();
     for (const gid of [...this.mine]) {
       const g = this.games.get(gid);
-      if (!g || g.phase === "finished" || t - (g.seen ?? t) < 60000) continue;
+      if (!g || g.phase === "finished" || t - (g.seen ?? t) < (g.adjourned ? 9000 : 60000)) continue;
       g.seen = t;
       await this.verify(gid).catch(() => {});
     }
@@ -1036,9 +1047,26 @@ export class IGS implements Adapter {
         return;
       }
       if (g.phase === "finished") return;
+      // gone under this number: the same two players' game under another number is this one, restarted ('load')
+      if (await this.followGame(gid)) return;
       const opp = g.black === this.user?.username ? g.white : g.black;
       await this.loadStored().catch(() => {});
-      if (opp && this.stored.has(opp)) { await this.adjourn(gid); return; }
+      if (opp && this.stored.has(opp)) {
+        await this.adjourn(gid);
+        // back from our own drop: continue it ourselves (as the Pandanet app does), if they're on; else Resume waits
+        if (afterDrop && !this.autoLoaded.has(gid)) {
+          this.autoLoaded.add(gid);
+          const out = await this.cmd(`load ${opp}`).catch(() => [] as string[]);
+          if (this.errOf(out) === null) setTimeout(() => { void this.followGame(gid).catch(() => {}); }, 1500);
+        }
+        return;
+      }
+      // Not found and not adjourned. After our own drop IGS holds a game 5 minutes for us, and the opponent's 'load'
+      // may still bring it back under a new number: not over yet, keep looking (Resume stays)
+      if (this.signedInAt && Date.now() - this.signedInAt < RECONNECT_HOLD_MS && this.dropBefore) {
+        if (!g.adjourned) await this.adjourn(gid);
+        return;
+      }
       // gone, and not adjourned: over. IGS sends the result only to players who are online at the time.
       g.phase = "finished";
       g.adjourned = false;
@@ -1053,6 +1081,36 @@ export class IGS implements Adapter {
     } finally {
       this.checking.delete(gid);
     }
+  }
+
+  /** Our game is gone under its number: is the same two players' game going on under another one (the opponent's
+   *  'load' after our drop restarts it with a new number, and IGS doesn't always send us its first lines)? Then
+   *  follow it: the new number is the game, with the moves read again and the chat kept; the old one is closed as
+   *  continued. */
+  async followGame(gid: number): Promise<number | null> {
+    const g = this.games.get(gid);
+    if (!g?.white || !g.black) return null;
+    let e: Json = null;
+    for (const line of await this.cmd("games", 20000).catch(() => [] as string[])) {
+      const x = gameline(line);
+      if (x && x.id !== gid && x.white === g.white && x.black === g.black) e = x;
+    }
+    if (!e) return null;
+    const nid: number = e.id;
+    if (!this.games.has(nid) || this.games.get(nid)!.white !== e.white || this.games.get(nid)!.black !== e.black) this.games.set(nid, newGame());
+    const n = this.games.get(nid)!;
+    n.white = e.white; n.black = e.black; n.seen = Date.now();
+    if (g.chat?.length) n.chat = [...g.chat, ...(n.chat || [])];
+    this.info.set(nid, e);
+    this.mine.add(nid); this.watching.add(nid);
+    g.adjourned = false; g.phase = "finished"; g.result = g.result || "continued";
+    this.mine.delete(gid);
+    await this.pushGame(gid).catch(() => {});
+    await this.fetchInfo(nid).catch(() => {});
+    this.refreshOverview();
+    const opp = g.black === this.user?.username ? g.white : g.black;
+    await this.hub.broadcast({ ev: "notice", server: this.name, text: `Your IGS game with ${opp} goes on (IGS restarted it as game ${nid}) — it's on Home` });
+    return nid;
   }
 
   async addChat(gid: number, user: string, text: string) {
@@ -1378,16 +1436,23 @@ export class IGS implements Adapter {
         const opp = String(m.timestamp ?? (g ? (g.black === me ? g.white : g.black) : "") ?? "");
         if (!/^[A-Za-z0-9_]{1,20}$/.test(opp)) throw new Error("Couldn't tell whose game to continue");
         const pair = this.stored.get(opp) ?? (g?.white && g.black ? [g.white, g.black] as [string, string] : null);
+        // the opponent may have restarted it already ('load' from their side): then it's going on under a new number
+        if (gid !== null) { const moved = await this.followGame(gid); if (moved !== null) return { game_id: moved }; }
         let out = await this.cmd(`load ${opp}`);
         if (this.errOf(out) !== null && pair) out = await this.cmd(`load ${pair[0]}-${pair[1]}`);
         const err = this.errOf(out);
-        if (err !== null) throw new Error(/not (logged|on)|isn't on|not online/i.test(err) ? `${opp} isn't on IGS right now — the game goes on when you're both online` : err.trim());
+        if (err !== null) {
+          if (gid !== null) { const moved = await this.followGame(gid); if (moved !== null) return { game_id: moved }; }
+          throw new Error(/not (logged|on)|isn't on|not online/i.test(err) ? `${opp} isn't on IGS right now — the game goes on when you're both online` : err.trim());
+        }
         // the game comes back under a new number with its first lines
         for (let i = 0; i < 20; i++) {
           const now = [...this.mine].find((id) => { const x = this.games.get(id); return x && x.phase !== "finished" && !x.adjourned && (x.black === opp || x.white === opp); });
           if (now !== undefined) return { game_id: now };
           await sleep(250);
         }
+        // its first lines didn't come: look it up
+        if (gid !== null) { const moved = await this.followGame(gid); if (moved !== null) return { game_id: moved }; }
         return {};
       }
       case "reject_score":

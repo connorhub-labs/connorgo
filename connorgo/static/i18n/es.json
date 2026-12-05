@@ -2404,5 +2404,8 @@
 "Couldn't copy": "No se pudo copiar",
 "Couldn't load the connection log": "No se pudo cargar el registro de conexión",
 "Log": "Registro",
-"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "No hay nada registrado de esta partida. ConnorGo solo registra el tráfico de tus propias partidas."
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "No hay nada registrado de esta partida. ConnorGo solo registra el tráfico de tus propias partidas.",
+") — it's on Home": ") — está en Inicio",
+"goes on (IGS restarted it as game": "sigue (IGS la reinició como la partida",
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Tu partida de IGS con {0} sigue (IGS la reinició como la partida {1}) — está en Inicio"
 }

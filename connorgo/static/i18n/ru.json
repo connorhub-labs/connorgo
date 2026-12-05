@@ -2404,5 +2404,8 @@
 "Couldn't copy": "Не удалось скопировать",
 "Couldn't load the connection log": "Не удалось загрузить журнал соединения",
 "Log": "Журнал",
-"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "По этой партии ничего не записано. ConnorGo записывает обмен только по твоим собственным партиям."
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "По этой партии ничего не записано. ConnorGo записывает обмен только по твоим собственным партиям.",
+") — it's on Home": ") — она на главной",
+"goes on (IGS restarted it as game": "продолжается (IGS перезапустил её как партию",
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Твоя партия на IGS с {0} продолжается (IGS перезапустил её как партию {1}) — она на главной"
 }

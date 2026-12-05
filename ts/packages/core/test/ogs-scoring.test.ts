@@ -45,6 +45,15 @@ test("OGS scoring: marking, their accept and OGS's updates never make ConnorGo a
   assert.equal(sent.filter((s) => s[0] === "game/removed_stones/accept").length, 1);
 });
 
+test("OGS: a cancelled game has no winner (OGS's own page says 'White wins by Cancellation')", async () => {
+  const { ogs, gd } = ogsIn("finished");
+  await ogs.onMessage(["game/9/gamedata", { ...gd, outcome: "Cancellation", winner: 7 }]);
+  assert.equal(ogs.norm(9).winner, null);
+  assert.equal(ogs.norm(9).outcome, "Cancellation");
+  await ogs.onMessage(["game/9/gamedata", { ...gd, outcome: "Resignation", winner: 7 }]);
+  assert.equal(ogs.norm(9).winner, "white", "other results keep their winner");
+});
+
 test("OGS chat: lines OGS sends again (the game reopened at its end, or a reconnect) aren't added twice", async () => {
   const { ogs, gd } = ogsIn("play");
   await ogs.onMessage(["game/9/gamedata", gd]);

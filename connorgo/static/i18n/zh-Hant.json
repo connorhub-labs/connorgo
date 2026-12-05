@@ -2404,5 +2404,8 @@
 "Couldn't copy": "無法複製",
 "Couldn't load the connection log": "無法載入連線紀錄",
 "Log": "紀錄",
-"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "這盤棋沒有紀錄。ConnorGo 只記錄你自己對局的通訊。"
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "這盤棋沒有紀錄。ConnorGo 只記錄你自己對局的通訊。",
+") — it's on Home": ") — 在首頁",
+"goes on (IGS restarted it as game": "繼續進行（IGS 重新開局為第",
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "你與 {0} 的 IGS 對局繼續進行（IGS 重新開局為第 {1} 局）— 在首頁"
 }

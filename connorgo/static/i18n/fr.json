@@ -2404,5 +2404,8 @@
 "Couldn't copy": "Impossible de copier",
 "Couldn't load the connection log": "Impossible de charger le journal de connexion",
 "Log": "Journal",
-"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "Rien n'est journalisé pour cette partie. ConnorGo ne journalise que le trafic de tes propres parties."
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "Rien n'est journalisé pour cette partie. ConnorGo ne journalise que le trafic de tes propres parties.",
+") — it's on Home": ") — elle est sur l'Accueil",
+"goes on (IGS restarted it as game": "continue (IGS l'a relancée sous le numéro",
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Ta partie IGS contre {0} continue (IGS l'a relancée sous le numéro {1}) — elle est sur l'Accueil"
 }

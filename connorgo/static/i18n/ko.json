@@ -2404,5 +2404,8 @@
 "Couldn't copy": "복사하지 못했어요",
 "Couldn't load the connection log": "연결 기록을 불러오지 못했어요",
 "Log": "기록",
-"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "이 대국에 기록된 것이 없어요. ConnorGo는 자신의 대국 통신만 기록해요."
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "이 대국에 기록된 것이 없어요. ConnorGo는 자신의 대국 통신만 기록해요.",
+") — it's on Home": ") — 홈에 있어요",
+"goes on (IGS restarted it as game": "계속돼요 (IGS가 다시 시작한 대국 번호",
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "{0}님과의 IGS 대국이 계속돼요 (IGS가 {1}번 대국으로 다시 시작했어요) — 홈에 있어요"
 }

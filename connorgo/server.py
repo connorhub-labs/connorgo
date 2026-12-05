@@ -582,7 +582,8 @@ class OGS:
             "komi": g.get("komi"), "rules": g.get("rules"),
             "moves": [[m[0], m[1]] for m in g.get("moves", []) if isinstance(m, list) and len(m) >= 2],
             "phase": g.get("phase"), "removed": dec_list(g.get("removed") or ""),
-            "outcome": g.get("outcome"), "winner": ("black" if g.get("winner") == players.get("black", {}).get("id")
+            # (OGS names a "winner" of a cancelled game too: a cancelled game has none)
+            "outcome": g.get("outcome"), "winner": None if "cancel" in str(g.get("outcome") or "").lower() else ("black" if g.get("winner") == players.get("black", {}).get("id")
                                                    else "white" if g.get("winner") == players.get("white", {}).get("id") else None),
             "clock": self.norm_clock(g.get("clock")),
             "speed": tcp.get("speed"), "time": tc_str(tcp),

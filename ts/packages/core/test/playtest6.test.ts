@@ -181,6 +181,63 @@ test("IGS: chat at the very start of a game, before its header, isn't lost (the 
   assert.ok(t.page.got.some((e: any) => e.ev === "chat" && e.game_id === 71 && e.line.text === "Hi!"));
 });
 
+test("IGS reconnect: the opponent's 'load' restarted our game under a new number — ConnorGo follows it, not 'over'", async () => {
+  const t = await igsGame();                            // game 12, xeno (White) vs chris (Black)
+  await t.g.onLine("51 Say in game 12"); await t.g.onLine("19 *xeno*: good luck");
+  // back after a drop: 12 is gone; Pandanet loaded it again, now game 228 (same players), and IGS sent us nothing
+  (t.g as any).dropBefore = true; (t.g as any).signedInAt = Date.now();
+  delete t.answers["games 12"];
+  t.answers["games"] = [GL(5, "ann", "bob"), GL(228, "xeno", "chris", 19, 0, "6.5", 4)];
+  t.page.got.length = 0;
+  await t.g.verify(12, true);
+  assert.equal(t.g.norm(12).phase, "finished");
+  assert.equal(t.g.norm(12).outcome, "continued", "the old number is closed as continued, not 'ended on IGS'");
+  assert.ok((t.g as any).mine.has(228), "the new number is our game");
+  assert.equal(t.g.norm(228).black.name, "chris");
+  assert.deepEqual(t.g.norm(228).chat.map((c: any) => c.text), ["good luck"], "its chat came along");
+  assert.ok(t.page.got.some((e: any) => e.ev === "notice" && /goes on \(IGS restarted it as game 228\)/.test(e.text)));
+  assert.ok(!t.page.got.some((e: any) => e.ev === "notice" && /is over/.test(e.text)));
+});
+
+test("IGS reconnect: a game not found right after our drop isn't called over within IGS's 5 minutes; stored: we load it", async () => {
+  const t = await igsGame();
+  (t.g as any).dropBefore = true; (t.g as any).signedInAt = Date.now();
+  delete t.answers["games 12"];
+  t.answers["games"] = [];
+  t.answers["stored"] = [];
+  await t.g.verify(12, true);
+  assert.notEqual(t.g.norm(12).phase, "finished", "kept (Resume), not 'ended on IGS'");
+  assert.equal(t.g.norm(12).clock.adjourned, true);
+  // IGS has it stored: ConnorGo loads it itself (once), as the Pandanet app does
+  const t2 = await igsGame({ "stored": ["18 xeno-chris"], "load xeno": [] });
+  (t2.g as any).dropBefore = true; (t2.g as any).signedInAt = Date.now();
+  delete t2.answers["games 12"];
+  t2.answers["games"] = [];
+  await t2.g.verify(12, true);
+  assert.ok(t2.sent.includes("load xeno"));
+  // long after the drop, still nowhere: over (IGS sends results only to players online then)
+  const t3 = await igsGame();
+  (t3.g as any).dropBefore = true; (t3.g as any).signedInAt = Date.now() - 10 * 60_000;
+  delete t3.answers["games 12"];
+  await t3.g.verify(12, true);
+  assert.equal(t3.g.norm(12).phase, "finished");
+});
+
+test("IGS: Pandanet's 'Hi!' in the order captured for game 149 (we're Black; its say comes before its first move)", async () => {
+  const t = igs({ "games 149": [GL(149, "aoeui1", "chris", 9)], "D4": ["15 Game 149 I: aoeui1 (0 600 -1) vs chris (0 594 -1)", "15   0(B): D4"] });
+  await t.g.onLine("9 Match [149] with aoeui1 in 10 accepted.");
+  await t.g.onLine("15 Game 149 I: aoeui1 (0 600 -1) vs chris (0 600 -1)");
+  await ticks();
+  await t.g.act("move", { game_id: 149, x: 3, y: 5 });           // our first move (its answer comes in the command's output)
+  for (const l of ["15 Game 149 I: aoeui1 (0 600 -1) vs chris (0 594 -1)", "15   0(B): D4"]) await t.g.onLine(l);
+  // the app's 'say Hi!' as IGS passes it on (with and without IGS's "51 Say in game" line before it), then its G3
+  await t.g.onLine("51 Say in game 149"); await t.g.onLine("19 *aoeui1*: Hi!");
+  for (const l of ["15 Game 149 I: aoeui1 (0 596 -1) vs chris (0 594 -1)", "15   1(W): G3"]) await t.g.onLine(l);
+  await t.g.onLine("19 *aoeui1*: Hi!");
+  await ticks();
+  assert.deepEqual(t.g.norm(149).chat.filter((c: any) => c.text === "Hi!").map((c: any) => c.user), ["aoeui1", "aoeui1"]);
+});
+
 test("IGS: 'Setting you open for matches.' around a match request isn't a failure; a real refusal is", async () => {
   const t = igs({
     "match xeno B 9 10 10": ["5 Setting you open for matches.", "9 Requesting match in 10 min with xeno as Black."],

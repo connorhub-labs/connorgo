@@ -2404,5 +2404,8 @@
 "Couldn't copy": "Не вдалося скопіювати",
 "Couldn't load the connection log": "Не вдалося завантажити журнал з'єднання",
 "Log": "Журнал",
-"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "Для цієї партії нічого не записано. ConnorGo записує обмін лише для твоїх власних партій."
+"Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "Для цієї партії нічого не записано. ConnorGo записує обмін лише для твоїх власних партій.",
+") — it's on Home": ") — вона на головній",
+"goes on (IGS restarted it as game": "триває (IGS перезапустив її як партію",
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Твоя партія на IGS з {0} триває (IGS перезапустив її як партію {1}) — вона на головній"
 }

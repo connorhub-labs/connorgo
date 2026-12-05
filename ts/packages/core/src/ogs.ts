@@ -725,7 +725,9 @@ export class OGS implements Adapter {
       moves: (g.moves || []).filter((m: Json) => Array.isArray(m) && m.length >= 2).map((m: Json) => [m[0], m[1]]),
       phase: g.phase ?? null, removed: decList(g.removed || ""),
       outcome: g.outcome ?? null,
-      winner: g.winner !== undefined && g.winner === bid ? "black" : g.winner !== undefined && g.winner === wid ? "white" : null,
+      // OGS names a "winner" of a cancelled game too ("White wins by Cancellation"): a cancelled game has none
+      winner: /cancel/i.test(String(g.outcome ?? "")) ? null
+        : g.winner !== undefined && g.winner === bid ? "black" : g.winner !== undefined && g.winner === wid ? "white" : null,
       clock: this.normClock(g.clock),
       speed: tcp.speed ?? null, time: tcStr(tcp),
       me: this.user && bid === this.user.id ? "black" : this.user && wid === this.user.id ? "white" : null,
