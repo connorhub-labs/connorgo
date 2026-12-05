@@ -584,9 +584,11 @@ export class PlayGo implements Adapter {
   /** After our resign PlayGo may not send this connection the game's end (live test: the website showed W+Res at
    *  once, ConnorGo kept "Your move"): read the game back from PlayGo, then ask for it again on the socket. */
   resignChecks = [2000, 4000, 8000];
+  /** the wait between those checks (tests step through it themselves) */
+  pause: (ms: number) => Promise<unknown> = sleep;
   async afterResign(gid: string) {
     for (const [i, ms] of this.resignChecks.entries()) {
-      await sleep(ms);
+      await this.pause(ms);
       if ((this.games.get(gid) || {}).gameEnded) return;
       if (await this.fetchRecord(gid).catch(() => false)) return;
       if (i === 0) try { await this.connectGame(gid); } catch { /* not connected: the next check reads it */ }

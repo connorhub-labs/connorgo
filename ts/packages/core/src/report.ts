@@ -73,6 +73,10 @@ export async function savedSecrets(hub: Hub): Promise<string[]> {
   const out = new Set<string>();
   try {
     for (const k of await hub.platform.storage.list("logins/")) {
+      if (k.endsWith(".session.json")) {          // a kept sign-in token (Little Golem)
+        try { const s = JSON.parse((await hub.platform.storage.get(k)) ?? "{}"); if (typeof s.token === "string" && s.token.length >= 3) out.add(s.token); } catch { /* skip */ }
+        continue;
+      }
       if (!k.endsWith(".cred")) continue;
       for (const line of ((await hub.platform.storage.get(k)) ?? "").split(/\r?\n/).slice(0, 2))
         if (line.trim().length >= 3) out.add(line.trim());

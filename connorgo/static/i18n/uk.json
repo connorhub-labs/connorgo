@@ -2413,5 +2413,7 @@
 "challenge sent {0} ago — still open on PlayGo": "виклик надіслано {0} тому — досі відкритий на PlayGo",
 "isn't open any more": "більше не відкритий",
 "PlayGo: your challenge to": "PlayGo: твій виклик гравцю",
-"PlayGo: your challenge to {0} isn't open any more": "PlayGo: твій виклик гравцю {0} більше не відкритий"
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo: твій виклик гравцю {0} більше не відкритий",
+"Little Golem didn't accept the email or password — check the saved login (Me → Manage logins)": "Little Golem не прийняв адресу електронної пошти або пароль — перевір збережений логін (Я → Керувати логінами)",
+"Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golem зараз не відповідає на вхід — нова спроба за хвилину"
 }

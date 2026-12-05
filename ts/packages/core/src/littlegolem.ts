@@ -149,7 +149,11 @@ export class LittleGolem implements Adapter {
 
   async start() { this.stopped = false; void this.loop(); }
   async stop() { this.stopped = true; if (this.timer) clearTimeout(this.timer); }
-  async relogin() { this.token = ""; this.user = null; await this.refresh().catch(() => {}); }
+  async relogin() {
+    this.token = ""; this.user = null; this.refused = null; this.limitedUntil = 0; this.limitStep = 0;
+    await this.hub.store.removeSession(this.name);
+    await this.refresh().catch(() => {});
+  }
 
   private async loop() {
     while (!this.stopped) {
@@ -159,7 +163,37 @@ export class LittleGolem implements Adapter {
     }
   }
 
-  /** Sign in with the saved login (Little Golem now and then answers 500: try again after a pause). */
+  /** Which saved login Little Golem refused (a fingerprint, not the password): no sign-in with it until it changes. */
+  private refused: string | null = null;
+  pause: (ms: number) => Promise<unknown> = sleep;
+
+  private credKey(cred: [string, string]): string {
+    let h = 5381;
+    for (const ch of `${cred[0]}\u0000${cred[1]}`) h = ((h * 33) ^ ch.codePointAt(0)!) >>> 0;
+    return `${cred[0].toLowerCase()}#${h.toString(36)}`;
+  }
+
+  /** The token from an earlier sign-in with this login, kept on the device: used until Little Golem stops taking it. */
+  private async resume(cred: [string, string]): Promise<boolean> {
+    const s = await this.hub.store.readSession(this.name);
+    if (!s || typeof s.token !== "string" || !s.token || String(s.email ?? "").toLowerCase() !== cred[0].toLowerCase()) return false;
+    this.token = s.token;
+    this.webOk = false;
+    this.user = { id: Number(s.plid), username: String(s.name || cred[0]), rank: "" };
+    this.account = { country: typeof s.country === "string" ? s.country : "", vacation: Boolean(s.vacation) };
+    this.connected = true; this.error = null;
+    await this.hub.broadcast(this.hub.status());
+    return true;
+  }
+
+  /** The kept token stopped working (401): forget it, so the next sign-in uses the password. */
+  private async dropToken() {
+    this.token = ""; this.webOk = false;
+    await this.hub.store.removeSession(this.name);
+  }
+
+  /** Sign in with the saved login (Little Golem now and then answers 500: try again after a pause). A token kept from
+   *  an earlier sign-in is used first; a login Little Golem refused isn't tried again until it's changed. */
   private async login(): Promise<boolean> {
     const cred = await this.hub.loginFor(this.name);
     if (!cred) { this.user = null; this.token = ""; this.connected = true; this.error = null; return false; }   // watching needs no login
@@ -169,6 +203,9 @@ export class LittleGolem implements Adapter {
       await this.hub.broadcast(this.hub.status());
       return false;
     }
+    const key = this.credKey(cred);
+    if (this.refused === key) return false;              // refused: the error says so; waits for a changed login
+    if (await this.resume(cred)) return true;
     if (Date.now() < this.limitedUntil) return false;   // rate limited: wait it out (the error already says so)
     for (let i = 0; i < 4; i++) {
       const r = await this.http.request("POST", `${this.api}/admin/loginPassword`, { json: { email: cred[0], password: cred[1] } });
@@ -182,8 +219,22 @@ export class LittleGolem implements Adapter {
         this.user = { id: p.plid, username: p.real_name || cred[0], rank: "" };
         this.account = { country: typeof p.country === "string" ? p.country : "", vacation: Number(d.vacation) > 0 };
         this.connected = true; this.error = null;
+        await this.hub.store.writeSession(this.name, { email: cred[0], token: d.token, plid: p.plid ?? null, name: this.user.username,
+                                                       country: this.account.country, vacation: this.account.vacation })
+          .catch((e) => this.hub.platform.log.warn(`Little Golem: couldn't keep the sign-in: ${errText(e)}`));
         await this.hub.broadcast(this.hub.status());
         return true;
+      }
+      // a wrong email or password: Little Golem answers 500 {"name":"fault","message":"sql: no rows in result set"} — a
+      // refusal, not a hiccup. Trying it again (every start, every minute, from every copy) only gets the home address
+      // rate limited, so it waits for the login to be changed.
+      if (/sql: no rows in result set/i.test(r.text) || (r.status >= 400 && r.status < 500 && r.status !== 429)) {
+        this.refused = key;
+        this.connected = false; this.user = null;
+        this.error = "Little Golem didn't accept the email or password — check the saved login (Me → Manage logins)";
+        this.hub.platform.log.warn(`Little Golem refused the saved login (${r.status}); not trying it again until it's changed`);
+        await this.hub.broadcast(this.hub.status());
+        return false;
       }
       // "too many requests" (it comes as a 500 too): trying again now only makes it worse, so back off for minutes
       if (r.status === 429 || /too many requests/i.test(r.text)) {
@@ -194,11 +245,11 @@ export class LittleGolem implements Adapter {
         await this.hub.broadcast(this.hub.status());
         return false;
       }
-      if (r.status >= 200 && r.status < 500) break;     // a real refusal (wrong password, bad format), not a hiccup
-      await sleep(4000 * (i + 1));
+      if (r.status >= 200 && r.status < 500) break;     // an answer we don't understand: not a hiccup to retry now
+      await this.pause(4000 * (i + 1));
     }
     this.connected = false; this.user = null;
-    this.error = "Little Golem didn't accept the saved login";
+    this.error = "Little Golem isn't answering sign-ins right now — trying again in a minute";
     await this.hub.broadcast(this.hub.status());
     return false;
   }
@@ -208,7 +259,7 @@ export class LittleGolem implements Adapter {
     if (!this.token && !(await this.login())) throw new Error(this.error || "Save a Little Golem login first (Me → Manage logins)");
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await this.http.request(method, `${this.api}${path}`, { json: body, headers: { Authorization: `Bearer ${this.token}` } });
-      if (r.status === 401 && attempt === 0) { this.token = ""; if (!(await this.login())) break; continue; }
+      if (r.status === 401 && attempt === 0) { await this.dropToken(); if (!(await this.login())) break; continue; }
       let d: Json = null;
       try { d = r.text ? JSON.parse(r.text) : null; } catch { d = r.text; }
       if (r.status >= 200 && r.status < 300) return d;
@@ -225,6 +276,7 @@ export class LittleGolem implements Adapter {
     if (this.webOk) return;
     if (!this.token && !(await this.login())) throw new Error(this.error || "Save a Little Golem login first");
     const r = await this.web.request("POST", `${LG_WEB}/web/session`, { json: { action: "login" }, headers: { Authorization: `Bearer ${this.token}` } });
+    if (r.status === 401) await this.dropToken();       // a kept token that lapsed: the next call signs in afresh
     if (r.status !== 200) throw new Error(`Little Golem's website didn't sign in (${r.status})`);
     this.webOk = true;
   }
@@ -373,7 +425,7 @@ export class LittleGolem implements Adapter {
     for (const [gid, g] of this.games) {
       if (g.status !== 0) continue;
       const n = this.norm(gid);
-      if (!n.me) continue;
+      if (!n.me || n.phase !== "play") continue;          // (a resign Little Golem hasn't marked finished yet)
       const opp = n[n.me === "black" ? "white" : "black"];
       games.push({ server: this.name, id: String(gid), size: `${n.width}x${n.width}`, opponent: opp.name, opponent_rank: opp.rank,
                    color: n.me, my_turn: n.clock.to_move === n.me, phase: "play", speed: "correspondence", moves: n.moves.length });
@@ -395,20 +447,25 @@ export class LittleGolem implements Adapter {
     const entries: Json[] = g.moves || [];
     const komi = Number(String((entries[0] || {}).jmove || "").split("|")[0]);
     const moves: number[][] = [];
-    let last = "";
+    let last = "", lastBy: Json = null;
     for (const m of entries.slice(1)) {
       last = String(m.jmove || "");
+      lastBy = m.plid ?? null;
       const p = lgPoint(last, size);
       if (p) moves.push(p);
     }
     const me = black.id === this.user?.id ? "black" : white.id === this.user?.id ? "white" : null;
-    const over = g.status !== 0;
+    const over = g.status !== 0 || last === "resign";
     let winner: Json = null, outcome = "";
     if (over) {
       const r: number[] = g.results || [];
       winner = r[0] === 2 ? "black" : r[1] === 2 ? "white" : null;
+      // a resignation: the other player won, whatever the results say yet (right after our own resign the reply can
+      // still have results [0, 0])
+      if (last === "resign" && !winner) winner = lastBy === black.id ? "white" : lastBy === white.id ? "black" : null;
       const count = (this.chats.get(gid) || []).filter((l) => l.user === "Little Golem").map((l) => lgCount(l.text)).find(Boolean);
-      outcome = last === "resign" ? "resignation" : last === "pass" ? (count ? count.margin : "counting") : winner ? "time" : "draw";
+      outcome = last === "resign" ? (winner ? `${winner === "black" ? "B" : "W"}+Resign` : "resignation")
+        : last === "pass" ? (count ? count.margin : "counting") : winner ? "time" : "draw";
     }
     const toMove = over ? null : g.onmove === black.id ? "black" : g.onmove === white.id ? "white" : null;
     const deadline = g.expire_time ? new Date(g.expire_time) : null;
@@ -420,7 +477,10 @@ export class LittleGolem implements Adapter {
       black, white, initial: { black: [], white: [] }, initial_player: "black",
       handicap: 0, free_handicap: false, komi: Number.isFinite(komi) ? komi : 6.5, rules: "area",
       moves, phase: over ? "finished" : "play", removed: [], outcome, winner,
-      clock: { to_move: toMove, black: side("black"), white: side("white"), elapsed: 0, last_move: null, paused: true },
+      // no pause on Little Golem (each move has a deadline, shown as the clock text, which the page doesn't count down):
+      // paused only while our account is on vacation, which stops Little Golem's clocks, said in its own words
+      clock: { to_move: toMove, black: side("black"), white: side("white"), elapsed: 0, last_move: null,
+               paused: over ? false : Boolean(me && this.account.vacation), ...(me && this.account.vacation && !over ? { pause_text: LG_VACATION } : {}) },
       speed: "correspondence", time: "days per move", ranked: false, me,
       url: `https://www.littlegolem.net/web/game?id=${gid}`, can_mark: false,
       caps: me ? { chat: true } : {},

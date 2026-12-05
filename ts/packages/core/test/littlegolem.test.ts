@@ -78,6 +78,7 @@ test("Little Golem: sign in, my games, moves (with a stale count retried), invit
   const hub = new Hub(f.platform);
   await hub.store.saveCred("littlegolem", "me@example.com", "pw");
   const a = new LittleGolem(hub);
+  a.pause = async () => {};                       // (the pause before trying again after a 500)
   hub.adapters.set("littlegolem", a);
   await a.refresh();
   assert.equal(logins, 2, "signs in again after the 500");
@@ -127,7 +128,7 @@ test("Little Golem: sign in, my games, moves (with a stale count retried), invit
   a.games.delete(2574512);
   await a.refresh();
   g = a.norm(2574512);
-  assert.deepEqual([g.phase, g.winner, g.outcome, g.clock.to_move], ["finished", "black", "resignation", null]);
+  assert.deepEqual([g.phase, g.winner, g.outcome, g.clock.to_move], ["finished", "black", "B+Resign", null]);
   assert.deepEqual(a.overview, []);
 });
 

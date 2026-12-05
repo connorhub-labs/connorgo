@@ -41,6 +41,7 @@ export async function login(hub: Hub, body: Json): Promise<ApiResult> {
   if (!isObj(body)) return bad(400, "bad request");
   const srv = String(body.server ?? "").toLowerCase();
   if (!(LOGIN_SERVERS as readonly string[]).includes(srv)) return bad(400, "unknown server");
+  await hub.store.removeSession(srv);           // a kept sign-in token belongs to the login being replaced
   if (body.remove) {
     await hub.store.removeCred(srv);
     hub.platform.log.info(`login for ${srv} removed`);

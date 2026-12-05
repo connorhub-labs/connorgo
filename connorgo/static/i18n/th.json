@@ -2413,5 +2413,7 @@
 "challenge sent {0} ago — still open on PlayGo": "ส่งคำท้าเมื่อ {0} ที่แล้ว — ยังเปิดอยู่บน PlayGo",
 "isn't open any more": "ไม่เปิดอยู่แล้ว",
 "PlayGo: your challenge to": "PlayGo: คำท้าของคุณถึง",
-"PlayGo: your challenge to {0} isn't open any more": "PlayGo: คำท้าของคุณถึง {0} ไม่เปิดอยู่แล้ว"
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo: คำท้าของคุณถึง {0} ไม่เปิดอยู่แล้ว",
+"Little Golem didn't accept the email or password — check the saved login (Me → Manage logins)": "Little Golem ไม่ยอมรับอีเมลหรือรหัสผ่าน — ตรวจสอบข้อมูลเข้าสู่ระบบที่บันทึกไว้ (ฉัน → จัดการข้อมูลเข้าสู่ระบบ)",
+"Little Golem isn't answering sign-ins right now — trying again in a minute": "ตอนนี้ Little Golem ไม่ตอบการเข้าสู่ระบบ — จะลองใหม่ในอีกหนึ่งนาที"
 }

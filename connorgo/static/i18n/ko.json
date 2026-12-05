@@ -2413,5 +2413,7 @@
 "challenge sent {0} ago — still open on PlayGo": "{0} 전에 대국 요청을 보냈어요 — PlayGo에서 아직 열려 있어요",
 "isn't open any more": "더 이상 열려 있지 않아요",
 "PlayGo: your challenge to": "PlayGo: 보낸 대국 요청 대상",
-"PlayGo: your challenge to {0} isn't open any more": "PlayGo: {0}님에게 보낸 대국 요청이 더 이상 열려 있지 않아요"
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo: {0}님에게 보낸 대국 요청이 더 이상 열려 있지 않아요",
+"Little Golem didn't accept the email or password — check the saved login (Me → Manage logins)": "Little Golem이 이메일 또는 비밀번호를 받아들이지 않았어요 — 저장된 로그인 정보를 확인하세요 (Me → 로그인 관리)",
+"Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golem이 지금 로그인에 응답하지 않아요 — 1분 후에 다시 시도해요"
 }

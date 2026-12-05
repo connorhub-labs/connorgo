@@ -2413,5 +2413,7 @@
 "challenge sent {0} ago — still open on PlayGo": "đã gửi lời thách đấu {0} trước — vẫn mở trên PlayGo",
 "isn't open any more": "không còn mở nữa",
 "PlayGo: your challenge to": "PlayGo: lời thách đấu của bạn tới",
-"PlayGo: your challenge to {0} isn't open any more": "PlayGo: lời thách đấu của bạn tới {0} không còn mở nữa"
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo: lời thách đấu của bạn tới {0} không còn mở nữa",
+"Little Golem didn't accept the email or password — check the saved login (Me → Manage logins)": "Little Golem không chấp nhận email hoặc mật khẩu — hãy kiểm tra thông tin đăng nhập đã lưu (Tôi → Quản lý đăng nhập)",
+"Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golem hiện không phản hồi việc đăng nhập — sẽ thử lại sau một phút"
 }

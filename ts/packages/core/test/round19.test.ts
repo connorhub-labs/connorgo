@@ -8,7 +8,12 @@ import { StorageGameLog } from "../src/gamelog";
 import { type Json } from "../src/util";
 import { fakePlatform, fakeClient } from "./fake";
 
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Let pending work run until `cond` holds (no wall-clock timing: the re-reads after a resign are stepped by the
+ *  test through PlayGo.pause, so a slow machine can't make them race the test). */
+async function until(cond: () => boolean, what: string) {
+  for (let i = 0; i < 2000 && !cond(); i++) await new Promise((r) => setImmediate(r));
+  assert.ok(cond(), what);
+}
 
 async function setup(answers: Record<string, any> = {}, log = false) {
   const f = fakePlatform([]);
@@ -16,7 +21,7 @@ async function setup(answers: Record<string, any> = {}, log = false) {
   if (log) hub.gamelog = await StorageGameLog.open(f.platform.storage, f.platform.log);
   const p = new PlayGo(hub);
   p.connected = true; p.user = { id: "u1", username: "test" };
-  p.resignChecks = [5, 5, 5];
+  p.pause = async () => {};                  // the checks after a resign run at once (test 2 steps them itself)
   const asked: string[] = [];
   (p as any).rest = async (method: string, path: string, body?: Json) => {
     asked.push(`${method} ${path}${body ? " " + JSON.stringify(body) : ""}`);
@@ -43,9 +48,8 @@ test("PlayGo: after our resign the game ends in ConnorGo from PlayGo's record wh
   assert.equal(p.norm("b0d5835eaa8d").phase, "play");
   await p.act("resign", { game_id: "b0d5835eaa8d" });
   assert.deepEqual(sent.filter((m) => m.action === "resign"), [{ action: "resign", gameId: "b0d5835eaa8d" }], "the web client's own frame");
-  await wait(60);
+  await until(() => p.norm("b0d5835eaa8d").phase === "finished", "the game ends from PlayGo's record");
   const n = p.norm("b0d5835eaa8d");
-  assert.equal(n.phase, "finished");
   assert.equal(n.winner, "white");
   assert.equal(n.outcome, "resign");
   assert.ok(asked.includes("GET /games/b0d5835eaa8d"));
@@ -56,13 +60,21 @@ test("PlayGo: after our resign the game ends in ConnorGo from PlayGo's record wh
 
 test("PlayGo: the record not over yet → ConnorGo asks for the game again on the socket, and its end then counts", async () => {
   let ended = false;
-  const { p, sent } = await setup({ "/games/b0d5835eaa8d": () => ({ ok: true, game: ended ? { gameEnded: true, winnerColor: 2, winReason: "resign" } : { gameEnded: false } }) });
+  const { p, sent, asked } = await setup({ "/games/b0d5835eaa8d": () => ({ ok: true, game: ended ? { gameEnded: true, winnerColor: 2, winReason: "resign" } : { gameEnded: false } }) });
+  // each wait between checks is a gate the test opens
+  const gates: (() => void)[] = [];
+  p.pause = () => new Promise<void>((r) => gates.push(r));
   await p.act("resign", { game_id: "b0d5835eaa8d" });
-  await wait(20);
+  await until(() => gates.length === 1, "waiting before the first check");
+  gates[0]();
+  await until(() => gates.length === 2, "first check done, waiting before the second");
+  assert.equal(asked.filter((a) => a === "GET /games/b0d5835eaa8d").length, 1);
+  assert.equal(p.norm("b0d5835eaa8d").phase, "play", "PlayGo's record isn't over yet");
   assert.ok(sent.some((m) => m.action === "connectToGame" && m.gameId === "b0d5835eaa8d" && m.size === 9));
   ended = true;
-  await wait(40);
-  assert.equal(p.norm("b0d5835eaa8d").phase, "finished");
+  gates[1]();
+  await until(() => p.norm("b0d5835eaa8d").phase === "finished", "the second check ends it");
+  assert.equal(gates.length, 2, "no third check once it's over");
   assert.equal(p.norm("b0d5835eaa8d").winner, "white");
 });
 
@@ -92,7 +104,8 @@ test("PlayGo games get a game log: the Connection log shows the frames and the r
   hub.adapters.set("playgo", p as any);
   await p.act("move", { game_id: "b0d5835eaa8d", x: 2, y: 2 });
   await (hub as any).handle(fakeClient(), { id: 1, op: "resign", server: "playgo", game_id: "b0d5835eaa8d" });
-  await wait(60);
+  await until(() => p.norm("b0d5835eaa8d").phase === "finished", "the game ends");
+  await (hub.gamelog as any).flush();
   const names = await f.platform.storage.list("gamelogs/");
   assert.ok(names.some((n: string) => /-playgo-b0d5835eaa8d\.jsonl$/.test(n)), "a PlayGo file in gamelogs/");
   const fr = await (hub.gamelog as any).frames("playgo", "b0d5835eaa8d");

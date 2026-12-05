@@ -2413,5 +2413,7 @@
 "challenge sent {0} ago — still open on PlayGo": "{0}前發送了對局邀請 — 在 PlayGo 上仍有效",
 "isn't open any more": "已不再有效",
 "PlayGo: your challenge to": "PlayGo：你發給",
-"PlayGo: your challenge to {0} isn't open any more": "PlayGo：你發給 {0} 的對局邀請已不再有效"
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo：你發給 {0} 的對局邀請已不再有效",
+"Little Golem didn't accept the email or password — check the saved login (Me → Manage logins)": "Little Golem 不接受該電子郵件或密碼——請檢查已儲存的登入資料（我 → 管理登入資料）",
+"Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golem 目前沒有回應登入——一分鐘後重試"
 }

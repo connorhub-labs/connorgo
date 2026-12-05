@@ -44,6 +44,25 @@ export class Store {
     return this.storage.remove(`logins/${name}.cred`);
   }
 
+  /** A server's sign-in token kept between starts (logins/<server>.session.json, next to the login; it stays on this
+   *  device: Copy to another device takes only the .cred files), so the password isn't sent on every start. */
+  async readSession(name: string): Promise<Record<string, Json> | null> {
+    try {
+      const v = parseJson((await this.storage.get(`logins/${name}.session.json`)) ?? "");
+      return isObj(v) ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  writeSession(name: string, d: Record<string, Json>) {
+    return this.storage.set(`logins/${name}.session.json`, JSON.stringify(d));
+  }
+
+  async removeSession(name: string) {
+    try { await this.storage.remove(`logins/${name}.session.json`); } catch { /* none */ }
+  }
+
   async readOauth(): Promise<Record<string, Json> | null> {
     try {
       const v = parseJson((await this.storage.get("logins/ogs.oauth.json")) ?? "");

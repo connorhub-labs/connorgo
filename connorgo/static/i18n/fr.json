@@ -2413,5 +2413,7 @@
 "challenge sent {0} ago — still open on PlayGo": "défi envoyé il y a {0} — toujours ouvert sur PlayGo",
 "isn't open any more": "n'est plus ouvert",
 "PlayGo: your challenge to": "PlayGo : ton défi à",
-"PlayGo: your challenge to {0} isn't open any more": "PlayGo : ton défi à {0} n'est plus ouvert"
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo : ton défi à {0} n'est plus ouvert",
+"Little Golem didn't accept the email or password — check the saved login (Me → Manage logins)": "Little Golem n'a pas accepté l'adresse e-mail ou le mot de passe — vérifie l'identifiant enregistré (Me → Gérer les identifiants)",
+"Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golem ne répond pas aux connexions en ce moment — nouvel essai dans une minute"
 }
