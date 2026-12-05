@@ -20,6 +20,12 @@ def sgf_xy(s):
     return ord(s[0]) - 97, ord(s[1]) - 97
 
 
+def _result_code(winner, outcome):
+    """DGS's "W+R" -> "W+Resign", as KGS and IGS say it (sgf.result_code)."""
+    import sgf as _sgf
+    return _sgf.result_code(winner, outcome)
+
+
 def parse_sgf(txt):
     """DGS game record: the root info and the main line only (variations are skipped, not mixed into the moves)."""
     import sgf as _sgf
@@ -103,7 +109,7 @@ def finished_rows(rows, uid, server="dgs"):
         out.append({"server": server, "id": g.get("id"), "ended": str(g.get("time_lastmove") or ""), "t": None,
                     "color": color, "opponent": opp.get("handle"), "opponent_rank": rk(opp.get("rating")),
                     "result": result_for(g.get("score"), color),
-                    "outcome": sc.split("+", 1)[1] if "+" in sc else sc, "size": f"{g.get('size')}x{g.get('size')}",
+                    "outcome": _result_code(None, sc), "size": f"{g.get('size')}x{g.get('size')}",
                     "moves": g.get("move_count"), "ranked": bool(g.get("rated")), "speed": "correspondence", "name": None})
     return out
 
@@ -546,8 +552,9 @@ class DGS:
         def side(c):
             rt = ((info.get(c + "_gameinfo") or {}).get("remtime") or "")
             return {"main": 0, "periods": 0, "period_time": 0, "text": rt}
+        # no pause the players control: the time left is the clock text, so no "Clock paused" line (as dgs.ts)
         return {"to_move": to_move, "black": side("black"), "white": side("white"), "elapsed": 0, "last_move": None,
-                "paused": True}
+                "paused": False}
 
     def norm(self, gid):
         g = self.games[gid]
@@ -576,7 +583,7 @@ class DGS:
                 "initial_player": moves[0][0] == "W" and "white" or "black" if moves else ("white" if init["black"] else "black"),
                 "handicap": info.get("handicap", 0), "free_handicap": False, "komi": info.get("komi"),
                 "rules": (info.get("ruleset") or "").lower(), "moves": [list(m[1]) for m in moves],
-                "phase": phase, "removed": removed, "outcome": score.split("+", 1)[1] if "+" in str(score) else str(score),
+                "phase": phase, "removed": removed, "outcome": _result_code(winner, score),
                 "winner": winner, "clock": self.clock(gid), "speed": "correspondence", "time": info.get("time_limit"),
                 "me": me, "url": f"{BASE}game.php?gid={gid}", "can_mark": True}
 

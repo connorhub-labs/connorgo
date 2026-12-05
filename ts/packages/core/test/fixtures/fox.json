@@ -510,7 +510,7 @@
      ],
      "phase": "finished",
      "removed": [],
-     "outcome": "13 points",
+     "outcome": "W+13",
      "winner": "white",
      "clock": {
       "to_move": null,
@@ -583,7 +583,7 @@
   ],
   "phase": "finished",
   "removed": [],
-  "outcome": "13 points",
+  "outcome": "W+13",
   "winner": "white",
   "clock": {
    "to_move": null,
@@ -644,7 +644,7 @@
   "moves": [],
   "phase": "finished",
   "removed": [],
-  "outcome": "resignation",
+  "outcome": "B+Resign",
   "winner": "black",
   "clock": {
    "to_move": null,
@@ -954,7 +954,7 @@
      ],
      "phase": "finished",
      "removed": [],
-     "outcome": "7 points",
+     "outcome": "B+7",
      "winner": "black",
      "clock": {
       "to_move": null,

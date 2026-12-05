@@ -2415,5 +2415,8 @@
 "PlayGo: your challenge to": "PlayGo: seu desafio para",
 "PlayGo: your challenge to {0} isn't open any more": "PlayGo: seu desafio para {0} não está mais aberto",
 "Little Golem didn't accept the email or password — check the saved login (Me → Manage logins)": "O Little Golem não aceitou o e-mail ou a senha — confira o login salvo (Me → Gerenciar logins)",
-"Little Golem isn't answering sign-ins right now — trying again in a minute": "O Little Golem não está respondendo a logins agora — tentando de novo em um minuto"
+"Little Golem isn't answering sign-ins right now — trying again in a minute": "O Little Golem não está respondendo a logins agora — tentando de novo em um minuto",
+"On vacation: OGS has paused the clocks": "De férias: o OGS pausou os relógios",
+"Paused by an OGS moderator": "Pausada por um moderador do OGS",
+"Weekend: OGS stops this game's clocks until Monday": "Fim de semana: o OGS para os relógios desta partida até segunda-feira"
 }

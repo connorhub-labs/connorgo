@@ -4,6 +4,27 @@ import type { Json } from "./util";
 
 export type Node = Record<string, string[]>;
 
+/**
+ * A game's result in the form KGS and IGS give it, for every server: "B+Resign", "W+Time", "B+Forfeit", "W+7.5".
+ * `outcome` is the server's own words ("resignation", "R", "time", "12.5 points", or a code already). Without a winner
+ * (a draw, a cancelled or voided game) or for words that aren't one of those (Fox's "by disconnection"), they stay.
+ * Port: sgf.py result_code.
+ */
+export function resultCode(winner: Json, outcome: Json): string {
+  let o = String(outcome ?? "").trim();
+  let c: string | null = winner === "black" ? "B" : winner === "white" ? "W" : null;
+  const m = /^([BW])\+(.*)$/i.exec(o);
+  if (m) { c = m[1].toUpperCase(); o = m[2].trim(); }
+  if (!c) return o;
+  const how = o.toLowerCase();
+  if (/^(r|res|resign|resigned|resignation|by resignation)$/.test(how)) return `${c}+Resign`;
+  if (/^(t|time|timeout|on time|by time|time out|time-out)$/.test(how)) return `${c}+Time`;
+  if (/^(f|forfeit|by forfeit)$/.test(how)) return `${c}+Forfeit`;
+  const n = /^(?:by\s+)?(\d+(?:\.\d+)?)(?:\s*points?)?$/.exec(how);
+  if (n) return `${c}+${n[1]}`;
+  return m ? `${c}+${o}` : o;
+}
+
 const isUpper = (c: string) => c >= "A" && c <= "Z";
 const isSpace = (c: string) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v";
 

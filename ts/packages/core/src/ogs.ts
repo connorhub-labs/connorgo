@@ -136,6 +136,13 @@ export function ogsRatingHistory(tsv: string): Json[] {
   return pts;
 }
 
+// i18n: the game view's line while OGS has stopped the clock by itself (no player can resume it)
+const OGS_PAUSE_WHY = {
+  vacation: "On vacation: OGS has paused the clocks",
+  weekend: "Weekend: OGS stops this game's clocks until Monday",
+  moderator: "Paused by an OGS moderator",
+};
+
 export class OGS implements Adapter {
   readonly name = "ogs";
   readonly label = "OGS";
@@ -684,6 +691,17 @@ export class OGS implements Adapter {
   }
 
   // ---------- normalising ----------
+  /** Why OGS stopped the clock when no player paused it (correspondence games stop for weekends and vacations,
+   *  which neither player can resume): the game view says that instead of "Either player can resume it". */
+  static pauseWhy(c: Json): string | null {
+    const pc = isObj(c?.pause) ? c.pause.pause_control : null;
+    if (!isObj(pc) || pc.paused) return null;          // a player's pause: either player can resume it
+    if (Object.keys(pc).some((k) => k.startsWith("vacation"))) return OGS_PAUSE_WHY.vacation;
+    if (pc.weekend) return OGS_PAUSE_WHY.weekend;
+    if (pc.moderator_paused) return OGS_PAUSE_WHY.moderator;
+    return null;
+  }
+
   normClock(c: Json): Json {
     if (!c) return null;
     const cur = c.current_player;
@@ -695,10 +713,12 @@ export class OGS implements Adapter {
     };
     const toMove = cur === c.black_player_id ? "black" : cur === c.white_player_id ? "white" : null;
     const now = Date.now();
+    // OGS keeps paused_since after a resume; pause.paused says whether it's paused now
+    const paused = isObj(c.pause) ? Boolean(c.pause.paused) : Boolean(c.paused_since);
+    const why = paused ? OGS.pauseWhy(c) : null;
     return { to_move: toMove, black: side(c.black_time), white: side(c.white_time),
              last_move: c.last_move ?? null,
-             // OGS keeps paused_since after a resume; pause.paused says whether it's paused now
-             paused: isObj(c.pause) ? Boolean(c.pause.paused) : Boolean(c.paused_since),
+             paused, ...(why ? { pause_text: why } : {}),
              pauses_left: this.pausesLeft(c),
              // seconds the player to move has used since their clock was last set
              elapsed: Math.max(0, ((c.now || now) - (c.last_move || now)) / 1000) };

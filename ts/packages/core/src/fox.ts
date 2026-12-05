@@ -22,7 +22,7 @@ import type { Adapter, Hub } from "./hub";
 import type { SocketConn } from "./platform";
 import { HttpSession, parseJson } from "./session";
 import { adler32, b64decode, ByteReader, cat, fBytes, fInt, md5, pb, pbList, pd, pn, readable, s64, txt, type PbVal } from "./bytes";
-import { toSnapshot } from "./sgf";
+import { resultCode, toSnapshot } from "./sgf";
 import { Deferred, errText, isObj, pyInt, same, Signal, sleep, withTimeout, type Json } from "./util";
 
 export const FOX_HTTP = "https://newframe.foxwq.com";
@@ -708,7 +708,7 @@ export class Fox implements Adapter {
       server: this.name, id: gid, name: g.title || null, width: g.size, height: g.size,
       black: p("black"), white: p("white"), initial: g.initial, initial_player: first,
       handicap: g.handicap, free_handicap: false, komi: g.komi, rules: "",
-      moves: [...g.moves], phase: g.phase, removed: [], outcome: g.outcome,
+      moves: [...g.moves], phase: g.phase, removed: [], outcome: resultCode(g.winner, g.outcome),   // "W+Resign", "B+6.5"…
       winner: g.winner, clock: this.clock(gid), speed: "live", time: tc,
       me: this.mine.has(gid) || g.mine ? (g.uids.get(this.uid) ?? null) : null,
       caps: (this.mine.has(gid) || g.mine || this.ended.has(gid)) && !g.ai ? FOX_CAPS : {},

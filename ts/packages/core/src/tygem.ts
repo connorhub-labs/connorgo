@@ -8,6 +8,7 @@ import { fmtG, fmtResult, HumanGame, PlaySession, TYGEM_CAPS, tygemHandicapPoint
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { cat, hex, utf8 } from "./bytes";
+import { resultCode } from "./sgf";
 import { AIGame, gradeRank, LEVELS, type AIOwner } from "./tygem_ai";
 import { Deferred, errText, latin1, pyInt, same, Signal, sleep, withTimeout, type Json } from "./util";
 
@@ -501,7 +502,7 @@ export class Tygem implements Adapter {
     return { server: this.name, id: this.gid(room), name: info.comment || null, width: size, height: size,
              black: p("black"), white: p("white"), initial: { black: tygemHandicapPoints(size, mt.handicap ?? 0), white: [] },
              initial_player: (mt.handicap ?? 0) > 1 ? "white" : "black", handicap: mt.handicap ?? 0, free_handicap: false, komi: mt.komi ?? null, rules: mt.rules ?? "",
-             moves, phase: g.phase, removed: [], outcome: g.outcome ?? "", winner: g.winner ?? null,
+             moves, phase: g.phase, removed: [], outcome: resultCode(g.winner ?? null, g.outcome ?? ""), winner: g.winner ?? null,
              clock: this.clock(room), speed: "live", time: mt.time_text ?? "", me: null, url: "https://www.tygem.com/", can_mark: false };
   }
 
@@ -573,7 +574,7 @@ export class Tygem implements Adapter {
     const meName = (this.cred || ["you"])[0];
     const players: Json = { [a.me]: { id: meName, name: meName, rank: "" },
                             [a.ai]: { id: "AI_KataGo", name: "Tygem KataGo", rank: gradeRank(a.level) } };
-    const outcome = a.error && a.outcome === "AI disconnected" ? "AI disconnected — the game ended without a result" : a.outcome;
+    const outcome = a.error && a.outcome === "AI disconnected" ? "AI disconnected — the game ended without a result" : resultCode(a.winner, a.outcome);
     return { server: this.name, id: a.id, name: "vs Tygem's KataGo AI", width: a.n, height: a.n,
              black: players.black, white: players.white, initial: { black: [], white: [] }, initial_player: "black",
              handicap: 0, free_handicap: false, komi: a.komi, rules: "Korean", moves: a.moves.map((m) => [...m]),
@@ -593,7 +594,7 @@ export class Tygem implements Adapter {
     return { server: this.name, id: g.id, name: null, width: g.n, height: g.n, black: players.black, white: players.white,
              initial: { black: g.stones.map((p) => [...p]), white: [] }, initial_player: g.hcap ? "white" : "black", handicap: g.hcap, free_handicap: false, komi: g.komi,
              rules: m.rules ?? "Korean", moves: g.moves.map((x) => [...x]), phase: g.phase === "ending" ? "play" : g.phase,
-             removed: g.removedSorted(), outcome: g.outcome, winner: g.winner, clock: g.clockMsg(), speed: "live", time: tm,
+             removed: g.removedSorted(), outcome: resultCode(g.winner, g.outcome), winner: g.winner, clock: g.clockMsg(), speed: "live", time: tm,
              me: g.me, url: "https://www.tygem.com/", can_mark: g.phase === "stone removal", score: g.score,
              caps: { ...TYGEM_CAPS, undo: g.undoAllowed }, halted: g.halted, dropped: g.dropped, chat: g.chat, undo: g.undo, draw: g.draw, count: g.count,
              ...(g.phase === "stone removal" ? { score_note: this.marksNote(g), agree_by: g.agreeBy ? Math.round(g.agreeBy * 1000) : null,

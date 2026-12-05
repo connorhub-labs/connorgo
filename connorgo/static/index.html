@@ -1896,7 +1896,8 @@ function renderActions(){
       if(caps.draw && (!caps.draw_my_turn||myTurn(g)) && !(g.draw&&g.draw.state==="asked")) h+=`<button class="b" id="a-draw">Offer draw</button>`;
       if(caps.count && !g.count) h+=`<button class="b" id="a-count">Ask to count</button>`;
       if(caps.force_count && g.force_count) h+=`<button class="b" id="a-fc">Force count</button>`;
-      if(caps.pause && !(g.undo&&g.undo.state==="asked")){ const cl=g.clock||{}; h+= cl.paused ? `<button class="b" id="a-resume">Resume clock</button>`
+      // (a pause the server made itself — a weekend, a vacation — has its reason and no Resume)
+      if(caps.pause && !(g.undo&&g.undo.state==="asked") && !(g.clock&&g.clock.pause_text)){ const cl=g.clock||{}; h+= cl.paused ? `<button class="b" id="a-resume">Resume clock</button>`
           : `<button class="b" id="a-pause" ${cl.pauses_left===0?"disabled":""}>Pause${cl.pauses_left!=null?` (${cl.pauses_left} left)`:""}</button>`; }
       if(caps.cancel && g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
       if(g.clock && g.clock.adjourned) h+=`<button class="b pri" id="a-kresume">Resume game</button>`;
@@ -1975,7 +1976,7 @@ function gameSgf(g){
   add("KM",g.komi); add("RU",g.rules); if(g.handicap) add("HA",g.handicap); add("PC",g.url||LABEL[g.server]); add("GN",g.name);
   add("DT",new Date().toISOString().slice(0,10));
   if(g.phase==="finished"&&g.winner){ const w=g.winner==="black"?"B":"W", o=String(g.outcome||"").toLowerCase(), n=o.match(/[\d.]+/);
-    add("RE",w+"+"+(o.includes("resign")?"R":o.includes("time")?"T":n?n[0]:"")); }
+    add("RE",w+"+"+(o.includes("resign")?"R":o.includes("time")?"T":o.includes("forfeit")?"F":n?n[0]:"")); }
   const ab=(g.initial?.black||[]).map(pt).filter(Boolean), aw=(g.initial?.white||[]).map(pt).filter(Boolean);
   if(ab.length) p.push("AB"+ab.map(c=>`[${c}]`).join("")); if(aw.length) p.push("AW"+aw.map(c=>`[${c}]`).join(""));
   let c=(g.initial_player||"black")==="white"?"W":"B";

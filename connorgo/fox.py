@@ -680,10 +680,11 @@ class Fox:
             x = g["players"].get(col) or {}
             return {"id": x.get("id"), "name": x.get("name") or "?", "rank": x.get("rank", "")}
         first = "white" if (g["initial"]["black"] and g["handicap"] > 1) else "black"
+        import sgf as _sgf
         return {"server": self.name, "id": gid, "name": g["title"] or None, "width": n, "height": n,
                 "black": p("black"), "white": p("white"), "initial": g["initial"], "initial_player": first,
                 "handicap": g["handicap"], "free_handicap": False, "komi": g["komi"], "rules": "",
-                "moves": list(g["moves"]), "phase": g["phase"], "removed": [], "outcome": g["outcome"],
+                "moves": list(g["moves"]), "phase": g["phase"], "removed": [], "outcome": _sgf.result_code(g["winner"], g["outcome"]),
                 "winner": g["winner"], "clock": self.clock(gid), "speed": "live", "time": tc, "me": g["uids"].get(self.uid) if gid in self.mine or g.get("mine") else None,
                 "url": "https://www.foxwq.com/", "can_mark": False}
 

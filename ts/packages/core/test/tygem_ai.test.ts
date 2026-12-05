@@ -116,7 +116,7 @@ test("a whole game against a fake Tygem AI server: login, moves both ways, AI pa
   // black: C3 plus the whole board as territory minus... white's dead stone counts as a prisoner
   assert.equal(done.phase, "finished");
   assert.equal(done.winner, "black");
-  assert.match(done.outcome, /points$/);
+  assert.match(done.outcome, /^B\+[\d.]+$/);
   assert.ok(reported, "the result went to the AI server");
   assert.equal(reported![19], 10);                   // the AI level
   assert.equal(reported![20], 0);                    // result code 0: black won by points

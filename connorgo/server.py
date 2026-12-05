@@ -559,8 +559,19 @@ class OGS:
             return {"main": t.get("thinking_time", 0), "periods": t.get("periods", 0),
                     "period_time": t.get("period_time", 0), "moves_left": t.get("moves_left")}
         to_move = "black" if cur == c.get("black_player_id") else "white" if cur == c.get("white_player_id") else None
+        paused = bool(c["pause"].get("paused")) if isinstance(c.get("pause"), dict) else bool(c.get("paused_since"))
+        # OGS stopped the clock by itself (a weekend, a vacation): said instead of "Either player can resume it" (as ogs.ts)
+        pc = c["pause"].get("pause_control") if isinstance(c.get("pause"), dict) else None
+        why = None
+        if paused and isinstance(pc, dict) and not pc.get("paused"):
+            if any(str(k).startswith("vacation") for k in pc):
+                why = "On vacation: OGS has paused the clocks"
+            elif pc.get("weekend"):
+                why = "Weekend: OGS stops this game's clocks until Monday"
+            elif pc.get("moderator_paused"):
+                why = "Paused by an OGS moderator"
         return {"to_move": to_move, "black": side(c.get("black_time")), "white": side(c.get("white_time")),
-                "last_move": c.get("last_move"), "paused": bool(c.get("paused_since")),
+                "last_move": c.get("last_move"), "paused": paused, **({"pause_text": why} if why else {}),
                 # seconds the player to move has used since their clock was last set
                 "elapsed": max(0.0, ((c.get("now") or time.time() * 1000) - (c.get("last_move") or time.time() * 1000)) / 1000)}
 

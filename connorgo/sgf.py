@@ -1,6 +1,30 @@
 """Minimal SGF reader -> ConnorGo game snapshot (main line only), for replaying finished games."""
 import re
 
+def result_code(winner, outcome):
+    """A result in the form KGS and IGS give it, for every server: "B+Resign", "W+Time", "B+Forfeit", "W+7.5".
+    outcome is the server's own words ("resignation", "R", "time", "12.5 points", or a code already). Without a
+    winner, or for other words (Fox's "by disconnection"), they stay. (as sgf.ts resultCode)"""
+    o = str(outcome if outcome is not None else "").strip()
+    c = "B" if winner == "black" else "W" if winner == "white" else None
+    m = re.match(r"^([BW])\+(.*)$", o, re.I | re.S)
+    if m:
+        c, o = m.group(1).upper(), m.group(2).strip()
+    if not c:
+        return o
+    how = o.lower()
+    if re.fullmatch(r"r|res|resign|resigned|resignation|by resignation", how):
+        return f"{c}+Resign"
+    if re.fullmatch(r"t|time|timeout|on time|by time|time out|time-out", how):
+        return f"{c}+Time"
+    if re.fullmatch(r"f|forfeit|by forfeit", how):
+        return f"{c}+Forfeit"
+    n = re.fullmatch(r"(?:by\s+)?(\d+(?:\.\d+)?)(?:\s*points?)?", how)
+    if n:
+        return f"{c}+{n.group(1)}"
+    return f"{c}+{o}" if m else o
+
+
 _PROP = re.compile(r"([A-Z]+)((?:\s*\[(?:\\.|[^\]\\])*\])+)", re.S)
 _VAL = re.compile(r"\[((?:\\.|[^\]\\])*)\]", re.S)
 

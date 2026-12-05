@@ -195,7 +195,7 @@ test("Fox: counting, rematch and how an invitation ended (TS-only)", async () =>
   assert.equal(f.ex(gid).count, null);
   // game over by counting (points in stones, Chinese rules), then a rematch both ways
   await f.onMessage(402, 31000, cat(fInt(1, 0), fInt(2, 2), fInt(3, 325), fInt(4, 1)));
-  assert.equal(f.norm(gid).outcome, "6.5 points");
+  assert.equal(f.norm(gid).outcome, "W+6.5");
   await f.act("rematch", { game_id: gid });
   assert.deepEqual(sent.at(-1), [505, 31000, hex(fBytes(1, key)), 61]);
   page.got.length = 0;
@@ -213,7 +213,7 @@ test("Fox: counting, rematch and how an invitation ended (TS-only)", async () =>
   await f.onMessage(107, 31000, start);
   const n = f.norm(gid + "-2");
   assert.equal(n.phase, "play"); assert.equal(n.me, "white"); assert.equal(n.width, 9); assert.equal(n.komi, 7.5); assert.equal(n.moves.length, 0);
-  assert.equal(f.norm(gid).phase, "finished"); assert.equal(f.norm(gid).outcome, "6.5 points");
+  assert.equal(f.norm(gid).phase, "finished"); assert.equal(f.norm(gid).outcome, "W+6.5");
   // its moves, requests and chat go by the room key and reach the new game; what's sent uses the room key
   await f.onMessage(203, 31000, cat(fInt(1, 2), fInt(2, 2), fInt(3, 1)));
   assert.equal(f.norm(gid + "-2").moves.length, 1); assert.equal(f.norm(gid).moves.length, 0);
@@ -354,7 +354,7 @@ test("Fox: the captured end reasons (402 field 4: 2 = time, 7 = disconnection) a
   await f.startMyGame(g2, 31000, 43, { users });
   await f.onMessage(402, 31000, cat(fInt(1, 0), fInt(2, 1), fInt(3, (1n << 64n) - 1n), fInt(4, 2)));
   assert.equal(f.norm(g2).winner, "black");
-  assert.equal(f.norm(g2).outcome, "time");
+  assert.equal(f.norm(g2).outcome, "B+Time");
 });
 
 test("Fox: a player's name skips a placeholder label; closing a finished game keeps its room for a rematch", async () => {

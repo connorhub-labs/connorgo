@@ -2415,5 +2415,8 @@
 "PlayGo: your challenge to": "PlayGo: tvoje výzva pro",
 "PlayGo: your challenge to {0} isn't open any more": "PlayGo: tvoje výzva pro {0} už není otevřená",
 "Little Golem didn't accept the email or password — check the saved login (Me → Manage logins)": "Little Golem nepřijal e-mail nebo heslo — zkontroluj uložené údaje (Já → Spravovat přihlášení)",
-"Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golem teď na přihlášení neodpovídá — zkusí se to znovu za minutu"
+"Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golem teď na přihlášení neodpovídá — zkusí se to znovu za minutu",
+"On vacation: OGS has paused the clocks": "Dovolená: OGS pozastavil hodiny",
+"Paused by an OGS moderator": "Pozastaveno moderátorem OGS",
+"Weekend: OGS stops this game's clocks until Monday": "Víkend: OGS zastavuje hodiny této partie do pondělí"
 }

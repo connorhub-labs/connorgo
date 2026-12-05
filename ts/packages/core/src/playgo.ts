@@ -9,6 +9,7 @@ import { redact } from "./gamelog";
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { HttpSession, parseJson } from "./session";
+import { resultCode } from "./sgf";
 import { Deferred, errText, floorDiv, isObj, pyInt, pyRound, pyStr, same, Signal, sleep, withTimeout, type Json } from "./util";
 
 export const PLAYGO_API = "https://api2.playgo.gg/api/v2";
@@ -358,7 +359,7 @@ export class PlayGo implements Adapter {
       d._recv = now();
       const old = this.games.get(gid);
       if (old?._undoDeclined) d._undoDeclined = old._undoDeclined;      // our own notes, not in PlayGo's state
-      for (const k of ["_endedAt", "_emoteAt", "_emoteOff"]) if (old && old[k] != null) d[k] = old[k];
+      for (const k of ["_endedAt", "_emoteAt", "_emoteOff", "_resigned", "_result"]) if (old && old[k] != null) d[k] = old[k];
       if (d.gameEnded && old && !old.gameEnded && d._endedAt == null) d._endedAt = now();   // ended while we watched (resign comes this way)
       this.games.set(gid, d);
       const ws = this.waiters.get(gid) || [];
@@ -532,6 +533,10 @@ export class PlayGo implements Adapter {
     let outcome = g.winReason || "";
     if (typeof sc === "number" && ["territory", "score", ""].includes(outcome)) outcome = `${Math.abs(sc)} points`;
     else if (isObj(sc) && typeof sc.margin === "number" && ["territory", "score", ""].includes(outcome)) outcome = `${Math.abs(sc.margin)} points`;
+    // no reason given (the record read back after our resign has only the winner): PlayGo's result line, or our resign
+    if (!outcome && g.gameEnded && typeof g._result === "string") outcome = g._result;
+    if (!outcome && g.gameEnded && g._resigned && winner && winner !== g._resigned) outcome = "resign";
+    if (g.gameEnded) outcome = resultCode(winner, outcome);   // "W+Resign", "B+Time", "W+12.5", as KGS and IGS say it
     const ini = g.initialTime ?? 0;
     const tc = g.initialTime ? `${ini >= 60 ? floorDiv(ini, 60) : ini}${ini >= 60 ? "m" : "s"} +${pyStr(g.increment)}s` : "";
     const xy = (v: Json) => ((v ?? -1) >= 0 ? (v ?? -1) : -1);
@@ -616,6 +621,7 @@ export class PlayGo implements Adapter {
     for (const k of ["winner", "winnerColor", "winReason", "score", "autoscored_removed", "blackTime", "whiteTime"])
       if (d[k] !== undefined && d[k] !== null) g[k] = d[k];
     if (!g.winReason && typeof d.reason === "string") g.winReason = d.reason;
+    if (typeof d.result === "string" && /^[BW]\+/i.test(d.result)) g._result = d.result;
     if (g.score === undefined && typeof d.margin === "number") g.score = d.margin;
     // a winner given as a player's name or id, or "you won" (gameOver): which colour that is
     if (!colorName(g.winnerColor)) {
@@ -811,7 +817,9 @@ export class PlayGo implements Adapter {
       }
       case "resign": {
         const gid = String(m.game_id);
+        const rg = this.games.get(gid);
         await this.send({ action: "resign", gameId: gid });
+        if (rg) rg._resigned = this.myColor(rg);             // so the end reads "W+Resign" when PlayGo gives no reason
         void this.afterResign(gid).catch(() => {});
         return null;
       }

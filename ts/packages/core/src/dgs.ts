@@ -7,7 +7,7 @@
  */
 import type { Adapter, Hub } from "./hub";
 import { HttpSession, parseJson } from "./session";
-import { nodes, toSnapshot } from "./sgf";
+import { nodes, resultCode, toSnapshot } from "./sgf";
 import { errText, isObj, localShort, pyInt, qs, same, Signal, sleep, stripTags, unescapeHtml, type Json } from "./util";
 
 export const DGS_BASE = "https://www.dragongoserver.net/";
@@ -209,7 +209,7 @@ export function finishedRows(rows: Json[], uid: Json, server = "dgs"): Json[] {
     const opp = color === "black" ? w : b, sc = String(g.score ?? "");
     out.push({ server, id: g.id, ended: String(g.time_lastmove ?? ""), t: null, color, opponent: opp.handle ?? null,
                opponent_rank: rk(opp.rating), result: resultFor(g.score, color),
-               outcome: sc.includes("+") ? sc.slice(sc.indexOf("+") + 1) : sc, size: `${g.size}x${g.size}`,
+               outcome: resultCode(null, sc), size: `${g.size}x${g.size}`,
                moves: g.move_count ?? null, ranked: Boolean(g.rated), speed: "correspondence", name: null });
   }
   return out;
@@ -685,7 +685,9 @@ export class DGS implements Adapter {
     const info = this.games.get(gid)!.info;
     const toMove = ({ B: "black", W: "white" } as Json)[info.move_color] ?? null;
     const side = (c: string) => ({ main: 0, periods: 0, period_time: 0, text: (info[c + "_gameinfo"] || {}).remtime || "" });
-    return { to_move: toMove, black: side("black"), white: side("white"), elapsed: 0, last_move: null, paused: true };
+    // DGS has no pause the players control: the time left is the clock text (the page doesn't count that down), so
+    // no "Clock paused. Either player can resume it." line (DGS stops clocks on weekends/vacation by itself)
+    return { to_move: toMove, black: side("black"), white: side("white"), elapsed: 0, last_move: null, paused: false };
   }
 
   norm(gid: number): Json {
@@ -714,7 +716,7 @@ export class DGS implements Adapter {
       initial_player: moves.length ? (moves[0][0] === "W" ? "white" : "black") : (init.black.length ? "white" : "black"),
       handicap: info.handicap ?? 0, free_handicap: false, komi: info.komi ?? null,
       rules: String(info.ruleset || "").toLowerCase(), moves: moves.map((m) => [...m[1]]),
-      phase, removed, outcome: ss.includes("+") ? ss.slice(ss.indexOf("+") + 1) : ss,
+      phase, removed, outcome: resultCode(winner, ss),          // DGS's "W+R" -> "W+Resign", as KGS and IGS say it
       winner, clock: this.clock(gid), speed: "correspondence", time: info.time_limit ?? null,
       me, url: `${DGS_BASE}game.php?gid=${gid}`, can_mark: true,
       caps: me && phase !== "finished" ? DGS_CAPS : { chat: Boolean((g.chat || []).length) },

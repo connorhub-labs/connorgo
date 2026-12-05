@@ -6,7 +6,7 @@ Login: AWS Cognito (us-east-1) USER_SRP_AUTH via pycognito; tokens refreshed bef
 Games are scored automatically by PlayGo, so there is no dead-stone marking.
 See research/NOTES.md for how the protocol was worked out.
 """
-import asyncio, json, logging, math, time, uuid
+import asyncio, json, logging, math, re, time, uuid
 
 import aiohttp
 from urllib.parse import quote
@@ -386,7 +386,7 @@ class PlayGo:
         if ty == "joined" and gid:
             d["_recv"] = time.time()
             old = self.games.get(gid) or {}
-            for k in ("_undoDeclined", "_endedAt", "_emoteAt", "_emoteOff"):    # our own notes, not in PlayGo's state
+            for k in ("_undoDeclined", "_endedAt", "_emoteAt", "_emoteOff", "_resigned", "_result"):    # our own notes, not in PlayGo's state
                 if old.get(k) is not None:
                     d[k] = old[k]
             if d.get("gameEnded") and old and not old.get("gameEnded") and d.get("_endedAt") is None:
@@ -563,6 +563,8 @@ class PlayGo:
                 g[k] = d[k]
         if not g.get("winReason") and isinstance(d.get("reason"), str):
             g["winReason"] = d["reason"]
+        if isinstance(d.get("result"), str) and re.match(r"^[BW]\+", d["result"], re.I):
+            g["_result"] = d["result"]
         if g.get("score") is None and isinstance(d.get("margin"), (int, float)):
             g["score"] = d["margin"]
         if not color_name(g.get("winnerColor")):
@@ -651,6 +653,14 @@ class PlayGo:
             outcome = f"{abs(sc['margin'])} points"
         elif isinstance(sc, (int, float)) and outcome in ("territory", "score", ""):
             outcome = f"{abs(sc)} points"
+        # no reason given (the record read back after our resign has only the winner): PlayGo's result line, or our resign
+        if not outcome and g.get("gameEnded") and isinstance(g.get("_result"), str):
+            outcome = g["_result"]
+        if not outcome and g.get("gameEnded") and g.get("_resigned") and winner and winner != g.get("_resigned"):
+            outcome = "resign"
+        if g.get("gameEnded"):
+            import sgf as _sgf
+            outcome = _sgf.result_code(winner, outcome)     # "W+Resign", "B+Time", "W+12.5" (as playgo.ts)
         tc = f"{g.get('initialTime', 0) // 60 if g.get('initialTime', 0) >= 60 else g.get('initialTime')}{'m' if g.get('initialTime', 0) >= 60 else 's'} +{g.get('increment')}s" if g.get("initialTime") else ""
         return {"server": self.name, "id": gid, "name": None, "width": size, "height": size,
                 "black": p("black"), "white": p("white"), "initial": init, "initial_player": first,
@@ -912,7 +922,10 @@ class PlayGo:
                              "clientElapsed": int(max(0, time.time() - g.get("_recv", time.time())) * 1000)})
             return None
         if op == "resign":
+            rg = self.games.get(str(gid))
             await self.send({"action": "resign", "gameId": str(gid)})
+            if rg is not None:
+                rg["_resigned"] = self.my_color(rg)     # so the end reads "W+Resign" when PlayGo gives no reason
             asyncio.create_task(self.after_resign(str(gid)))
             return None
         if op in ("mark_dead", "accept_score", "reject_score"):

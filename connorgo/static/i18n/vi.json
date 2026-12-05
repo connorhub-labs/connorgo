@@ -2415,5 +2415,8 @@
 "PlayGo: your challenge to": "PlayGo: lời thách đấu của bạn tới",
 "PlayGo: your challenge to {0} isn't open any more": "PlayGo: lời thách đấu của bạn tới {0} không còn mở nữa",
 "Little Golem didn't accept the email or password — check the saved login (Me → Manage logins)": "Little Golem không chấp nhận email hoặc mật khẩu — hãy kiểm tra thông tin đăng nhập đã lưu (Tôi → Quản lý đăng nhập)",
-"Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golem hiện không phản hồi việc đăng nhập — sẽ thử lại sau một phút"
+"Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golem hiện không phản hồi việc đăng nhập — sẽ thử lại sau một phút",
+"On vacation: OGS has paused the clocks": "Đang nghỉ phép: OGS đã tạm dừng đồng hồ",
+"Paused by an OGS moderator": "Bị một điều hành viên OGS tạm dừng",
+"Weekend: OGS stops this game's clocks until Monday": "Cuối tuần: OGS dừng đồng hồ của ván này đến thứ Hai"
 }

@@ -608,7 +608,7 @@
      ],
      "phase": "finished",
      "removed": [],
-     "outcome": "6.5 points",
+     "outcome": "W+6.5",
      "winner": "white",
      "clock": {
       "to_move": null,
@@ -690,7 +690,7 @@
   ],
   "phase": "finished",
   "removed": [],
-  "outcome": "6.5 points",
+  "outcome": "W+6.5",
   "winner": "white",
   "clock": {
    "to_move": null,

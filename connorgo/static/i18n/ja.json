@@ -2415,5 +2415,8 @@
 "PlayGo: your challenge to": "PlayGo：対局申し込み（相手：",
 "PlayGo: your challenge to {0} isn't open any more": "PlayGo：{0}への対局申し込みはもう有効ではありません",
 "Little Golem didn't accept the email or password — check the saved login (Me → Manage logins)": "Little Golemがメールアドレスまたはパスワードを受け付けませんでした。保存済みのログイン情報を確認してください（Me → ログイン管理）",
-"Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golemが現在ログインに応答していません。1分後に再試行します"
+"Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golemが現在ログインに応答していません。1分後に再試行します",
+"On vacation: OGS has paused the clocks": "休暇中：OGSが時計を止めています",
+"Paused by an OGS moderator": "OGSのモデレーターが一時停止しました",
+"Weekend: OGS stops this game's clocks until Monday": "週末：OGSはこの対局の時計を月曜日まで止めます"
 }

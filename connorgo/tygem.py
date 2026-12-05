@@ -18,6 +18,12 @@ import aiohttp
 import tygem_ai
 import tygem_play
 
+
+def _result_code(winner, outcome):
+    """"W+Resign", "B+6.5" for the page, as KGS and IGS say it (sgf.result_code; the internal words stay)."""
+    import sgf as _sgf
+    return _sgf.result_code(winner, outcome)
+
 log = logging.getLogger("goclient.tygem")
 WATCH_URL = "ws://150.109.82.29:12420"     # Championship / live room server (Tencent set)
 # More room servers with games to watch (same protocol, guest login); ids "g<room>" / "p<room>"
@@ -498,7 +504,8 @@ class Tygem:
                 "black": p("black"), "white": p("white"), "initial": {"black": handicap_points(size, mt.get("handicap", 0)), "white": []},
                 "initial_player": "white" if mt.get("handicap", 0) > 1 else "black", "handicap": mt.get("handicap", 0), "free_handicap": False,
                 "komi": mt.get("komi"), "rules": mt.get("rules", ""),
-                "moves": moves, "phase": g["phase"], "removed": [], "outcome": g.get("outcome", ""), "winner": g.get("winner"),
+                "moves": moves, "phase": g["phase"], "removed": [], "outcome": _result_code(g.get("winner"), g.get("outcome", "")),
+                "winner": g.get("winner"),
                 "clock": self.clock(room), "speed": "live", "time": mt.get("time_text", ""), "me": None,
                 "url": "https://www.tygem.com/", "can_mark": False}
 
@@ -584,7 +591,7 @@ class Tygem:
         me_name = (self.read_cred(self.name) or ["you"])[0]
         players = {a.me: {"id": me_name, "name": me_name, "rank": ""},
                    a.ai: {"id": "AI_KataGo", "name": "Tygem KataGo", "rank": tygem_ai.grade_rank(a.level)}}
-        outcome = a.outcome
+        outcome = _result_code(a.winner, a.outcome)
         if a.error and a.outcome == "AI disconnected":
             outcome = "AI disconnected — the game ended without a result"
         return {"server": self.name, "id": a.id, "name": "vs Tygem's KataGo AI", "width": a.n, "height": a.n,
@@ -607,7 +614,7 @@ class Tygem:
                 "black": players["black"], "white": players["white"], "initial": {"black": [list(p) for p in g.stones], "white": []},
                 "initial_player": "white" if g.hcap else "black", "handicap": g.hcap, "free_handicap": False, "komi": g.komi,
                 "rules": m.get("rules", "Korean"), "moves": [list(x) for x in g.moves], "phase": phase,
-                "removed": [list(p) for p in sorted(g.removed)], "outcome": g.outcome, "winner": g.winner,
+                "removed": [list(p) for p in sorted(g.removed)], "outcome": _result_code(g.winner, g.outcome), "winner": g.winner,
                 "clock": g.clock_msg(), "speed": "live", "time": tm, "me": g.me, "url": "https://www.tygem.com/",
                 "can_mark": g.phase == "stone removal", "score": g.score}
 

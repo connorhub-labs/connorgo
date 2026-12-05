@@ -51,7 +51,7 @@ test("PlayGo: after our resign the game ends in ConnorGo from PlayGo's record wh
   await until(() => p.norm("b0d5835eaa8d").phase === "finished", "the game ends from PlayGo's record");
   const n = p.norm("b0d5835eaa8d");
   assert.equal(n.winner, "white");
-  assert.equal(n.outcome, "resign");
+  assert.equal(n.outcome, "W+Resign");
   assert.ok(asked.includes("GET /games/b0d5835eaa8d"));
   assert.ok(page.got.some((e: any) => e.ev === "game" && e.game.id === "b0d5835eaa8d" && e.game.phase === "finished"));
   await p.refreshOverview(0, true);
@@ -84,7 +84,7 @@ test("PlayGo: a 'gameOver' message (reason, won) ends the game with the right wi
   const n = p.norm("b0d5835eaa8d");
   assert.equal(n.phase, "finished");
   assert.equal(n.winner, "white", "we (Black) didn't win");
-  assert.equal(n.outcome, "resign");
+  assert.equal(n.outcome, "W+Resign");
 });
 
 test("PlayGo: a game Home still has but PlayGo's own list shows over is ended from its record", async () => {
