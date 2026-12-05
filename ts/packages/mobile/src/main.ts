@@ -4,7 +4,7 @@ import { startCore, api, type Hub } from "@connorgo/core";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { CapacitorBarcodeScanner, CapacitorBarcodeScannerTypeHint } from "@capacitor/barcode-scanner";
-import { capacitorPlatform, memoryLogger } from "./platform-capacitor";
+import { appStorage, capacitorPlatform, fileLog, memoryLogger } from "./platform-capacitor";
 import { installBridge } from "./bridge";
 import { ConnorNet } from "./connornet";
 
@@ -39,7 +39,10 @@ async function takeShared(): Promise<void> {
 void ConnorNet.addListener("shared", () => void takeShared()).catch(() => {});
 void takeShared();
 
-const log = memoryLogger();
+// the app's log: in memory (reports, Me → App log), to logcat with tag ConnorGo (`adb logcat -s ConnorGo`), and to
+// connorgo/connorgo.log in the app's data (round 37: release builds don't pass the WebView console to logcat)
+const toFile = fileLog(appStorage());
+const log = memoryLogger((lvl, line) => { ConnorNet.log({ level: lvl, text: line }).catch(() => {}); toFile(line); });
 const hubReady: Promise<Hub> = startCore(capacitorPlatform(__CONNORGO_VERSION__, log));
 installBridge(hubReady);
 hubReady.then(() => log.info(`ConnorGo ${__CONNORGO_VERSION__} app started`), (e) => log.error("ConnorGo didn't start", e));

@@ -257,10 +257,20 @@ export class KGS implements Adapter {
    *  KGS may store them differently from what we sent (round 36: random colours on KGS and in the answer, but the
    *  answer filed as "different terms: random colours", and neither an open game nor a rematch started by itself).
    *  What we sent only when KGS hasn't said. */
-  termsBase(): Json | null {
-    const stored = this.myChallenge !== null ? (this.challenges.get(this.myChallenge) || {}).initialProposal : null;
-    return isObj(stored) ? stored : this.createdProposal ?? this.myProposal;
+  termsBase(): Json | null { return this.kgsTerms() ?? this.myProposal; }
+  /** KGS's own copy of our open game's terms, or null if it hasn't sent one: the global challenge list (a public game),
+   *  the room's list (a private one — a rematch or an invitation is only listed in our room: round 37, the rematch was
+   *  still compared with the fixed colours we sent although KGS keeps it as random colours), our own CHALLENGE_JOIN,
+   *  or what CHALLENGE_CREATED reported. */
+  kgsTerms(): Json | null {
+    const c = this.myChallenge;
+    if (c === null) return null;
+    for (const p of [(this.challenges.get(c) || {}).initialProposal, (this.roomChallenges.get(c) || {}).initialProposal,
+                     this.joinedProposal.get(c), this.createdProposal]) if (isObj(p)) return p;
+    return null;
   }
+  /** proposals KGS sent with our joining a challenge channel (CHALLENGE_JOIN), by channel */
+  private joinedProposal = new Map<number, Json>();
   /** challenges listed in rooms we're in (private invitations show up only there) */
   roomChallenges = new Map<number, Json>();
   /** games (not challenges) in the room we're in, channel -> game channel entry */
@@ -912,6 +922,8 @@ export class KGS implements Adapter {
       if (ty === "CHALLENGE_JOIN") {
         if (!this.challenges.has(cid)) this.challenges.set(cid, {});
         Object.assign(this.challenges.get(cid)!, m.gameSummary || {});
+        const jp = isObj(m.proposal) ? m.proposal : isObj(m.initialProposal) ? m.initialProposal : null;
+        if (jp) this.joinedProposal.set(cid, structuredClone(jp));
       }
       const fut = this.pendingAccept.get(cid);
       if (fut && !fut.done) {
@@ -971,7 +983,16 @@ export class KGS implements Adapter {
       if (this.invitee && who !== this.invitee) {
         await this.post({ type: "CHALLENGE_DECLINE", channelId: cid, name: who });     // not the player we invited
       } else if (this.autoAccept || this.invitee) {
-        const diff = kgsTermsDiff(this.termsBase(), m.proposal || {}, this.user.username);
+        let diff = kgsTermsDiff(this.termsBase(), m.proposal || {}, this.user.username);
+        // Random colours where we sent fixed ones is KGS's doing, not theirs, when KGS keeps the game that way — and
+        // for the player we invited (a rematch), whose client shows and sends back the game as KGS lists it, even
+        // before KGS's copy reached us. Offering our fixed colours back would only make their client leave.
+        const kept = this.kgsTerms();
+        if (diff.length === 1 && diff[0] === "random colours" && (m.proposal || {}).nigiri
+            && ((kept && kept.nigiri) || (this.invitee && who === this.invitee))) {
+          this.hub.platform.log.info(`KGS answer from ${who}: random colours as KGS keeps the game (${kept ? "its copy" : "invited player"}) — the same game`);
+          diff = [];
+        }
         if (!diff.length) {
           await this.post({ type: "CHALLENGE_PROPOSAL", channelId: cid, ...upstream(m.proposal || {}) });
           await this.hub.broadcast({ ev: "notice", server: this.name, text: `${who} answered your KGS game — starting` });
@@ -1003,7 +1024,7 @@ export class KGS implements Adapter {
       const fut = this.pendingAccept.get(cid);
       this.pendingAccept.delete(cid);
       fut?.resolve(gid);
-      if (cid === this.myChallenge) { this.myChallenge = null; this.answers.clear(); this.invitee = null; }
+      if (cid === this.myChallenge) { this.myChallenge = null; this.answers.clear(); this.invitee = null; await this.myGameChanged(); }
       if (gid) this.watching.add(gid);
       this.refreshOverview();
     } else if (ty === "UNJOIN" || ty === "CLOSE") {
@@ -1233,7 +1254,17 @@ export class KGS implements Adapter {
 
   seeksMsg(robots = false): Json {
     const out: Json[] = [];
+    // our own open game, first and always (with Cancel): KGS lists a public one only once its list catches up, and a
+    // private one (an invitation, a rematch) never (round 37: nothing on Play although status had my_seek)
+    if (!robots && this.myChallenge !== null) {
+      const prop = this.termsBase() || {}, rules = prop.rules || {};
+      out.push({ id: this.myChallenge, user: this.invitee ? `waiting for ${this.invitee}` : "Your open game", rank: "",
+                 size: `${rules.size ?? 19}x${rules.size ?? 19}`, width: rules.size ?? 19, ranked: prop.gameType === "ranked",
+                 handicap: rules.handicap ?? 0, rules: rules.rules ?? null, speed: kgsSpeed(rules), time: kgsTime(rules),
+                 mine: true, name: null, min_rank: null, max_rank: null });
+    }
     for (const [cid, c] of this.challenges) {
+      if (cid === this.myChallenge) continue;
       const prop = c.initialProposal || {};
       const rules = prop.rules || {};
       const owner = (c.players || {}).challengeCreator || {};
@@ -1246,6 +1277,13 @@ export class KGS implements Adapter {
                  name: c.name ?? null, min_rank: null, max_rank: null });
     }
     return robots ? { ev: "bots", server: this.name, bots: out } : { ev: "seeks", server: this.name, seeks: out };
+  }
+
+  /** Our open game was posted, taken down or started: the page's Play list and its status (my_seek) follow at once. */
+  async myGameChanged() {
+    await this.hub.broadcast(this.seeksMsg());
+    await this.hub.broadcast(this.answersMsg());
+    await this.hub.broadcast(this.hub.status());
   }
 
   /** Send a private message, opening the conversation first. */
@@ -1569,15 +1607,17 @@ export class KGS implements Adapter {
             // nobody to invite: take the private game down again
             await this.post({ type: "UNJOIN_REQUEST", channelId: cid }).catch(() => {});
             this.myChallenge = null; this.invitee = null;
+            await this.myGameChanged();
             throw e;
           }
         }
+        await this.myGameChanged();
         return this.myChallenge ? { challenge_id: this.myChallenge } : {};
       }
       case "cancel_seek":
         if (m.challenge_id === undefined) throw new Error("'challenge_id'");
         await this.post({ type: "UNJOIN_REQUEST", channelId: pyInt(m.challenge_id) });
-        if (pyInt(m.challenge_id) === this.myChallenge) { this.myChallenge = null; this.answers.clear(); }
+        if (pyInt(m.challenge_id) === this.myChallenge) { this.myChallenge = null; this.answers.clear(); this.invitee = null; await this.myGameChanged(); }
         return null;
       case "seek_answers":
         return this.answersMsg();

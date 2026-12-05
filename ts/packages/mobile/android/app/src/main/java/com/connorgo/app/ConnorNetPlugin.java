@@ -291,6 +291,22 @@ public class ConnorNetPlugin extends Plugin {
         call.resolve();
     }
 
+    /** One line of ConnorGo's own log to logcat, tag "ConnorGo" (`adb logcat -s ConnorGo`): release builds don't pass
+     *  the WebView's console on, so this is how the app's log is read on a phone. Long lines go in pieces. */
+    @PluginMethod
+    public void log(PluginCall call) {
+        String level = call.getString("level", "INFO");
+        String text = call.getString("text", "");
+        for (int i = 0; i < text.length() || i == 0; i += 3000) {
+            String part = text.substring(i, Math.min(text.length(), i + 3000));
+            if ("ERROR".equals(level)) android.util.Log.e("ConnorGo", part);
+            else if ("WARNING".equals(level)) android.util.Log.w("ConnorGo", part);
+            else android.util.Log.i("ConnorGo", part);
+            if (text.isEmpty()) break;
+        }
+        call.resolve();
+    }
+
     /** A short text (a profile code) to Android's share sheet: messages, email, chat apps. */
     @PluginMethod
     public void shareText(PluginCall call) {

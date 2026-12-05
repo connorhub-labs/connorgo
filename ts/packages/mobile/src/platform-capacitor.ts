@@ -36,7 +36,7 @@ function tcpConn(id: string): SocketConn {
 }
 
 /** Records under the app's private data folder ("connorgo/<key>"): not visible to other apps or in backups' clear text. */
-function appStorage(): Storage {
+export function appStorage(): Storage {
   const dir = Directory.Data;
   const p = (k: string) => {
     if (k.includes("..") || k.startsWith("/") || k.includes("\0")) throw new Error(`bad storage key ${k}`);
@@ -80,16 +80,39 @@ function appStorage(): Storage {
   };
 }
 
-/** A log kept in memory (the last 400 lines) for problem reports, and on the console for debugging. */
-export function memoryLogger(): Logger & { lines: string[] } {
+/** A log kept in memory (the last 400 lines) for problem reports and Me → App log, on the console, and passed to
+ *  `sink` (the app: logcat with tag ConnorGo, and the log file connorgo/connorgo.log). */
+export function memoryLogger(sink?: (lvl: string, line: string) => void): Logger & { lines: string[] } {
   const lines: string[] = [];
   const add = (lvl: string, m: string) => {
     const s = `${new Date().toISOString().replace("T", " ").slice(0, 23)} ${lvl} ${m}`;
     lines.push(s); if (lines.length > 400) lines.shift();
     (lvl === "ERROR" ? console.error : console.log)(s);
+    try { sink?.(lvl, s); } catch { /* the log never stops the app */ }
   };
   return { lines, info: (m) => add("INFO", m), warn: (m) => add("WARNING", m),
            error: (m, e) => add("ERROR", e ? `${m}: ${(e as Error)?.stack || e}` : m) };
+}
+
+/** The app's log file (connorgo/connorgo.log in the app's data): lines written in batches every 2 s, the file cut to
+ *  its last half once it passes 400 KB. */
+export function fileLog(storage: Storage, key = "connorgo.log", maxBytes = 400_000): (line: string) => void {
+  let buf: string[] = [], timer: ReturnType<typeof setTimeout> | null = null, busy = Promise.resolve();
+  const flush = () => {
+    timer = null;
+    const text = buf.join(""); buf = [];
+    if (!text) return;
+    busy = busy.then(async () => {
+      await storage.append(key, text);
+      const st = await storage.stat(key);
+      if (st && st.size > maxBytes) {
+        const all = (await storage.get(key)) ?? "";
+        const keep = all.slice(-Math.floor(maxBytes / 2));
+        await storage.set(key, keep.slice(keep.indexOf("\n") + 1));
+      }
+    }).catch(() => {});
+  };
+  return (line) => { buf.push(line + "\n"); if (!timer) timer = setTimeout(flush, 2000); };
 }
 
 export function capacitorPlatform(version: string, log: ReturnType<typeof memoryLogger>): Platform {

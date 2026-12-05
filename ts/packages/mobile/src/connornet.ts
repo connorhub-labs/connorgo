@@ -23,6 +23,8 @@ export interface ConnorNetPlugin {
   shareText(o: { text: string; subject?: string }): Promise<void>;
   /** Android: save a text file where the person picks (file picker). Rejects with code CANCELLED if they back out. */
   saveFile(o: { name: string; text: string; b64?: string; mime?: string }): Promise<{ uri: string }>;
+  /** Android: one line of ConnorGo's log to logcat (tag "ConnorGo"). */
+  log(o: { level: string; text: string }): Promise<void>;
   /** Android: say a short phrase with the phone's text-to-speech. */
   speak(o: { text: string }): Promise<void>;
   /** Wi-Fi lobbies: the device's home-network address, a TCP listener (accepted connections arrive as "lan" accept
