@@ -43,6 +43,8 @@ h2{font-size:15px;margin:14px 2px 8px;color:var(--dim);font-weight:600;text-tran
 body.nocoords text[fill="#5a4320"]{display:none}
 body.flatstones circle[fill="url(#gk)"],body.flatstones circle[fill="url(#rgk)"]{fill:#151515}
 body.flatstones circle[fill="url(#gw)"],body.flatstones circle[fill="url(#rgw)"]{fill:#f4f4f0;stroke:#777;stroke-width:.8}
+#turnchip{position:fixed;left:50%;bottom:calc(70px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:59;background:rgba(44,52,64,.96);border:1px solid var(--warn);color:inherit;padding:7px 14px;border-radius:99px;font-size:14px;max-width:90vw;box-shadow:0 4px 14px #0006;cursor:pointer}
+#turnchip.quiet{border-color:#5a6676;font-size:13px;padding:5px 12px;opacity:.9}#turnchip b{color:var(--warn)}
 #toast.ok{border-color:var(--accent)}#toast.bad{border-color:var(--bad);color:#ffc9c9}#toast.wait{border-color:var(--warn)}#toast.info{border-color:#5a6676}
 /* game view */
 #game{display:none}
@@ -213,6 +215,7 @@ body.ingame #idlebar{display:none}
   </section>
 </main>
 <div id="toast"></div>
+<button id="turnchip" type="button" hidden></button>
 <script>
 "use strict";
 /* ---------- languages: the page is written in English and translated as it appears on screen ----------
@@ -1685,6 +1688,7 @@ $("#snd").onclick=()=>{ SND.on=!SND.on; try{localStorage.setItem("cg_snd",SND.on
 sndButton();
 async function openGame(srv,id){
   id=(srv==="playgo"||srv==="fox")?String(id):(isNaN(+id)?id:+id);
+  { const c=$("#turnchip"); if(c&&!c.hidden&&c.dataset.key===srv+":"+id) c.hidden=true; }   // (its "Your move" chip)
   S.sel=null; S.view=null; $("#gnav").innerHTML="";
   document.querySelectorAll("main>section").forEach(s=>s.hidden=true);
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
@@ -2706,14 +2710,16 @@ function renderStudy(){
 /* ---------- "your move" notifications (when ConnorGo isn't on screen, or another game is open) ---------- */
 const TURN={seen:new Set(),ready:new Set()};
 function turnWatch(){
-  if(LOOK.notify===false) return;
   const now=new Set();
   for(const [k,gs] of S.games){ if(!S.gamesLoaded?.has(k)) continue;
     for(const g of gs||[]) if(g.my_turn) now.add(k+":"+g.id); }
   for(const key of now){ if(TURN.seen.has(key)) continue;
     const [k,id]=[key.slice(0,key.indexOf(":")),key.slice(key.indexOf(":")+1)], g=(S.games.get(k)||[]).find(x=>String(x.id)===id);
     const viewing=!document.hidden&&S.game&&S.game.server===k&&String(S.game.id)===id;
-    if(TURN.ready.has(k)&&!viewing&&(document.hidden||g?.speed==="correspondence")) turnNotify(k,g); }
+    if(!TURN.ready.has(k)||viewing) continue;
+    // on screen with another game open: a chip that opens this one (round 31: only the page title said so)
+    if(!document.hidden&&S.game&&!S.game.archived) turnChip(k,g);
+    if(LOOK.notify!==false&&(document.hidden||g?.speed==="correspondence")) turnNotify(k,g); }
   // no longer our move there (we played, here or elsewhere, or the game ended or left Home): its alert goes
   for(const key of TURN.shown.keys()) if(!now.has(key)){ const i=key.indexOf(":"); turnClear(key.slice(0,i),key.slice(i+1)); }
   TURN.seen=now; for(const k of S.games.keys()) if(S.gamesLoaded?.has(k)) TURN.ready.add(k);
@@ -2730,9 +2736,26 @@ function turnNotify(k,g){
     if(!document.hidden) toast(`${title}${text?" "+text:""}`,"wait",5000);
   }catch(e){}
 }
+/* "Your move on PlayOK vs X · Open": in the app, for a game other than the one on screen. One per game a minute;
+   a live game's stays 15 s, a correspondence game's is quieter and shorter. Tapping it opens that game. */
+TURN.chipAt=new Map();
+function turnChip(k,g){
+  if(!g) return;
+  const key=k+":"+g.id, t=Date.now();
+  if(t-(TURN.chipAt.get(key)||0)<60000) return;
+  TURN.chipAt.set(key,t);
+  const c=$("#turnchip"); if(!c) return;
+  const opp=typeof g.opponent==="string"?g.opponent:(g.opponent&&g.opponent.name)||"";
+  const corr=g.speed==="correspondence";
+  c.innerHTML=`${esc(opp?trT("Your move on {0} vs {1}",LABEL[k]||k,opp):trT("Your move on {0}",LABEL[k]||k))} · <b>${esc(tr("Open"))}</b>`;
+  c.className=corr?"quiet":""; c.dataset.key=key; c.hidden=false;
+  c.onclick=()=>{ c.hidden=true; openGame(k,g.id); };
+  clearTimeout(TURN.chipT); TURN.chipT=setTimeout(()=>{ if(c.dataset.key===key) c.hidden=true; }, corr?8000:15000);
+}
 /** Take back a game's "Your move" alert: the game was opened, we moved, or it ended. */
 function turnClear(k,gid){
   const key=k+":"+gid, s=TURN.shown.get(key);
+  const c=$("#turnchip"); if(c&&!c.hidden&&c.dataset.key===key) c.hidden=true;
   // the app may have restarted since the alert went up: its id is the same, so take it back all the same
   if(!s){ try{ if(window.ConnorGoNotifyCancel) window.ConnorGoNotifyCancel(turnId(key)).catch(()=>{}); }catch(e){} return; }
   TURN.shown.delete(key);
@@ -3870,15 +3893,22 @@ function clockText(cl,color){
   if(!cl) return ["",false];
   const t=cl[color]; if(!t) return ["",false];
   if(t.text!=null) return [tTime(t.text),false];
+  if(t.out) return [fmt(0),true];                                   // ran out (the game ended on time): 0:00
   if(!t.main && !t.periods && !t.period_time && !t.moves_left && !t.bank) return [trT("No time limit"),false];
   let main=t.main, periods=t.periods, pt=t.period_time;
+  // byo-yomi: main is what's left of the current period and periods the ones after it ("0:17 ×3" = 3 periods left,
+  // this one included). A clock at 0 with periods left (OGS) is at the start of a period.
+  let inByo=!!t.byo && !t.bank && !t.moves_left;
+  if(!inByo && !t.bank && !t.moves_left && pt && periods>0 && main<=0){ main=pt; periods--; inByo=true; }
   if(cl.to_move===color && !cl.paused && cl.last_move){
     if(!cl._recv) cl._recv=Date.now();
     const el=(cl.elapsed||0) + (Date.now()-cl._recv)/1000;
     main-=el;
-    while(main<0 && periods>0 && pt){ main+=pt; periods--; if(main<0 && periods===0){main=0;break} }
+    while(main<0 && periods>0 && pt){ main+=pt; periods--; inByo=!t.bank&&!t.moves_left; if(main<0 && periods===0){main=0;break} }
+    if(main<0) main=0;
   }
   const txt = t.bank ? (periods ? trT("{0} + {1} bank",fmt(main),fmt(pt)) : trT("{0} left",fmt(main)))
+    : inByo ? `${fmt(main)} ×${periods+1}`
     : fmt(main) + (t.periods?` +${periods}×${fmt(pt)}`:"") + (t.moves_left?" "+trT("({0} stones)",t.moves_left):"");
   return [txt, main<30 && (!t.periods || periods<=1)];
 }

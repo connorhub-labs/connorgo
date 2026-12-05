@@ -2475,5 +2475,6 @@
 "Rematch: taking your seat again…": "再來一局：正在重新坐回你的座位…",
 "The game is still going": "對局仍在進行",
 "There's no finished game at this table to rematch": "這張桌子沒有可以再來一局的已結束對局",
-"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "對手的座位空了：對手離開了桌子，或 PlayOK 空出了座位。"
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "對手的座位空了：對手離開了桌子，或 PlayOK 空出了座位。",
+"Your move on {0} vs {1}": "{0} 上對 {1}：輪到你了"
 }

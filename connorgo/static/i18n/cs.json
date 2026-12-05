@@ -2475,5 +2475,6 @@
 "Rematch: taking your seat again…": "Odveta: znovu zasedáš na své místo…",
 "The game is still going": "Partie ještě běží",
 "There's no finished game at this table to rematch": "U tohoto stolu není žádná dohraná partie pro odvetu",
-"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Místo soupeře je prázdné: odešel od stolu, nebo ho PlayOK uvolnil."
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Místo soupeře je prázdné: odešel od stolu, nebo ho PlayOK uvolnil.",
+"Your move on {0} vs {1}": "Jsi na tahu na {0} proti {1}"
 }

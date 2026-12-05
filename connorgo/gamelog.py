@@ -216,13 +216,24 @@ class GameLog:
                     if want is not None and str(g.get("id")) != want:
                         continue                  # a different game that landed in this file
                     # the side we played stays ours when a later snapshot of the game lacks it (as gamelog.ts)
-                    was = game.get("me") if game and str(game.get("id")) == str(g.get("id")) else None
+                    same = bool(game) and str(game.get("id")) == str(g.get("id"))
+                    was = game.get("me") if same else None
+                    # a finished game saved again ended when it first said so: its end time stays (as gamelog.ts)
+                    done_already = same and game.get("phase") == "finished" and g.get("phase") == "finished"
                     game = dict(g)
                     if game.get("me") is None and was:
                         game["me"] = was
-                    last_iso, last_t = r.get("iso"), r.get("t")
+                    if not done_already:
+                        last_iso, last_t = r.get("iso"), r.get("t")
                     continue
                 if game is None or (r.get("game_id") is not None and str(r.get("game_id")) != str(game.get("id"))):
+                    continue
+                if game.get("phase") == "finished":     # later lines don't move a finished game's end
+                    if ev == "removed" and "removed" in r:
+                        game["removed"] = r["removed"]
+                    elif ev == "phase" and isinstance(r.get("phase"), str) and r["phase"] != "finished":
+                        game["phase"] = r["phase"]
+                        last_iso, last_t = r.get("iso"), r.get("t")
                     continue
                 if ev == "move":
                     game["moves"] = list(game.get("moves") or []) + [[r.get("x", -1), r.get("y", -1)]]

@@ -422,7 +422,14 @@ export class PlayOK implements Adapter {
       case 70:
         if (i.length >= 3) {
           this.setTable(i[1], i[2], s[0] ?? "", s[1] ?? "", s[2] ?? "");
-          if (this.my && i[1] === this.my.t && (s[1] || s[2])) { this.my.names = [s[1] ?? "", s[2] ?? ""]; this.my.desc = s[0] || this.my.desc; }
+          const my = this.my;
+          if (my && i[1] === my.t && (s[1] || s[2])) {
+            // (after a game its players' names stay on it when a seat empties; the note under it says whose)
+            const over = my.started && !(my.z & 1);
+            my.names = over ? [s[1] || my.names[0], s[2] || my.names[1]] : [s[1] ?? "", s[2] ?? ""];
+            my.desc = s[0] || my.desc;
+          }
+          if (my && i[1] === my.t && my.started && !(my.z & 1)) void this.pushGame();   // (whose seat is empty: the note)
           this.seeksSoon();
         }
         break;
@@ -805,8 +812,11 @@ export class PlayOK implements Adapter {
     if (over && me) {
       const tb = this.tables.get(m.t);
       const mySeat = seatOf(me), oppName = tb ? (mySeat === 0 ? tb.white : tb.black) : "x";
-      const oppGone = !oppName || /^#\d$/.test(oppName);
       const rm = m.rematch;
+      // the opponent's seat is empty: the table list says so, or — while a Rematch waits with us seated — PlayOK's
+      // table flags say it waits for an opponent (4) rather than for start (8): it freed their seat (round 31: the
+      // status kept saying "your opponent must press start" after PlayOK had unseated them)
+      const oppGone = !oppName || /^#\d$/.test(oppName) || Boolean(rm && rm.state === "waiting" && m.seat >= 0 && (m.z & 4) && !(m.z & 8));
       finishNote = rm ? (rm.state === "failed" ? rm.why ?? POK_RM_TIMEOUT : rm.state === "seating" ? POK_RM_SEATING : oppGone ? POK_RM_NO_OPP : POK_RM_WAITING)
         : m.seat < 0 ? POK_SEAT_FREED : oppGone ? POK_OPP_LEFT : null;
     }

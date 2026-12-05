@@ -188,10 +188,12 @@ export function parsePerson(d: Uint8Array, p: number): [Person, string] {
 export class Clock {
   periods: number;
   start: number | null = null;
-  constructor(public main: number, public per: number, public cnt: number, public fischer = 0) { this.periods = cnt; }
+  readonly limited: boolean;
+  constructor(public main: number, public per: number, public cnt: number, public fischer = 0) { this.periods = cnt; this.limited = main > 0 || per > 0; }
 
   /** [seconds left in main or the current period, periods left, out of time, in byo-yomi] */
   left(at?: number): [number, number, boolean, boolean] {
+    if (this.final) return this.final;
     let used = this.start ? (at ?? now()) - this.start : 0;
     if (this.main > 0 || this.fischer) {
       if (used <= this.main) return [this.main - used, this.periods, false, false];
@@ -204,13 +206,25 @@ export class Clock {
     return [this.per - (used - lost * this.per), this.periods - lost, false, true];
   }
 
+  /** the clock as it stood when the game ended (or ran out): it shows that from then on, not the time at the turn's
+   *  start (round 31: after a loss on time the loser's clock showed 1:00 again) */
+  final: [number, number, boolean, boolean] | null = null;
+
   run() { this.start = now(); }
+
+  /** The game is over: keep the clock as it stands now; out of time (`out`) shows 0:00. */
+  freeze(out = false) {
+    const l = this.left();
+    this.start = null;
+    if (!this.limited) return;                                         // (no time limit: nothing to keep)
+    this.final = out || l[2] ? [0, 0, true, l[3] || Boolean(this.per)] : l;
+  }
 
   stop(): boolean {
     if (!this.start) return true;
     const [left, periods, out, byo] = this.left();
     this.start = null;
-    if (out) return false;
+    if (out) { this.final = [0, 0, true, byo]; return false; }
     if (byo) { this.main = 0; this.periods = periods; }
     else this.main = left + (this.fischer === 1 ? this.per : 0);
     return true;
@@ -383,8 +397,10 @@ export class HumanGame {
                         paused: this.phase === "stone removal" || (this.phase === "play" && this.halted) };
     for (const c of ["black", "white"]) {
       const ck = this.clocks[c];
-      const [left, periods, , byo] = ck.left();
-      out[c] = byo ? { main: left, periods: Math.max(periods - 1, 0), period_time: ck.per }
+      const [left, periods, gone, byo] = ck.left();
+      // byo: `main` is what's left of the current period, `periods` the ones after it (the page shows "0:17 ×3")
+      out[c] = gone && ck.final ? { main: 0, periods: 0, period_time: ck.per, out: true }
+        : byo ? { main: left, periods: Math.max(periods - 1, 0), period_time: ck.per, byo: true }
                    : { main: left, periods: ck.per && !ck.fischer ? ck.periods : 0, period_time: !ck.fischer ? ck.per : 0 };
     }
     return out;
@@ -939,7 +955,9 @@ export class HumanGame {
     }
     this.phase = "finished"; this.winner = winner; this.outcome = how || (winner ? "" : "draw");
     this.undo = this.draw = this.count = null;
-    for (const c of Object.values(this.clocks)) c.start = null;
+    // the clocks stay as they were at the end: the loser on time at 0:00
+    const timeLoser = how === "time" && winner ? (winner === "black" ? "white" : "black") : null;
+    for (const [col, c] of Object.entries(this.clocks)) c.freeze(col === timeLoser);
     this.stopWatch();
     await this.s.push(this);
     // leave the finished game's room: while we're in it Tygem shows us as watching it and greys out challenges

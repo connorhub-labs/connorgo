@@ -2475,5 +2475,6 @@
 "Rematch: taking your seat again…": "Đấu lại: đang ngồi lại ghế của bạn…",
 "The game is still going": "Ván vẫn đang diễn ra",
 "There's no finished game at this table to rematch": "Bàn này không có ván đã kết thúc để đấu lại",
-"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Ghế của đối thủ trống: họ đã rời bàn, hoặc PlayOK đã bỏ trống ghế."
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Ghế của đối thủ trống: họ đã rời bàn, hoặc PlayOK đã bỏ trống ghế.",
+"Your move on {0} vs {1}": "Đến lượt bạn trên {0} với {1}"
 }

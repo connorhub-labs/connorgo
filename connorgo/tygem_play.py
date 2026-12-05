@@ -85,9 +85,13 @@ class Clock:
         self.main, self.per, self.cnt, self.fischer = float(main), per, cnt, fischer
         self.periods = cnt
         self.start = None
+        self.limited = main > 0 or per > 0
+        self.final = None    # the clock as it stood at the game's end (or when it ran out), as tygem_play.ts
 
     def left(self, now=None):
         """(seconds left in main or the current period, periods left, out of time, in byo-yomi)"""
+        if self.final:
+            return self.final
         used = ((now or time.time()) - self.start) if self.start else 0
         if self.main > 0 or self.fischer:
             if used <= self.main:
@@ -105,12 +109,21 @@ class Clock:
     def run(self):
         self.start = time.time()
 
+    def freeze(self, out=False):
+        """The game is over: keep the clock as it stands now; out of time shows 0:00."""
+        l = self.left()
+        self.start = None
+        if not self.limited:
+            return
+        self.final = (0, 0, True, l[3] or bool(self.per)) if out or l[2] else l
+
     def stop(self):
         if not self.start:
             return True
         left, periods, out, byo = self.left()
         self.start = None
         if out:
+            self.final = (0, 0, True, byo)
             return False
         if byo:
             self.main, self.periods = 0, periods
@@ -178,8 +191,10 @@ class HumanGame:
         for c in ("black", "white"):
             ck = self.clocks[c]
             left, periods, outt, byo = ck.left()
-            if byo:      # left = what's left of the current period
-                out[c] = {"main": left, "periods": max(periods - 1, 0), "period_time": ck.per}
+            if outt and ck.final:
+                out[c] = {"main": 0, "periods": 0, "period_time": ck.per, "out": True}
+            elif byo:      # left = what's left of the current period (the page shows "0:17 ×3")
+                out[c] = {"main": left, "periods": max(periods - 1, 0), "period_time": ck.per, "byo": True}
             else:
                 out[c] = {"main": left, "periods": ck.periods if (ck.per and not ck.fischer) else 0,
                           "period_time": ck.per if not ck.fischer else 0}
@@ -445,8 +460,9 @@ class HumanGame:
             if self.score and abs(abs(self.score["black"] - self.score["white"]) - zipcnt / 10) > 0.01:
                 self.score = None
         self.phase, self.winner, self.outcome = "finished", winner, how or ("" if winner else "draw")
-        for c in self.clocks.values():
-            c.start = None
+        time_loser = ("white" if winner == "black" else "black") if how == "time" and winner else None
+        for col, c in self.clocks.items():
+            c.freeze(col == time_loser)    # the loser on time shows 0:00, not the time at the turn's start
         self.watch.cancel()
         await self.s.push(self)
 

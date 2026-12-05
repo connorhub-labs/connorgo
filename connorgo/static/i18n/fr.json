@@ -2475,5 +2475,6 @@
 "Rematch: taking your seat again…": "Revanche : tu reprends ta place…",
 "The game is still going": "La partie est encore en cours",
 "There's no finished game at this table to rematch": "Il n'y a pas de partie terminée à cette table pour une revanche",
-"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "La place de ton adversaire est vide : il a quitté la table, ou PlayOK l'a libérée."
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "La place de ton adversaire est vide : il a quitté la table, ou PlayOK l'a libérée.",
+"Your move on {0} vs {1}": "À toi de jouer sur {0} contre {1}"
 }

@@ -2475,5 +2475,6 @@
 "Rematch: taking your seat again…": "재대국: 자리에 다시 앉는 중…",
 "The game is still going": "대국이 아직 진행 중입니다",
 "There's no finished game at this table to rematch": "이 테이블에는 재대국할 끝난 대국이 없습니다",
-"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "상대 자리가 비었습니다: 상대가 테이블을 떠났거나 PlayOK가 자리를 비웠습니다."
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "상대 자리가 비었습니다: 상대가 테이블을 떠났거나 PlayOK가 자리를 비웠습니다.",
+"Your move on {0} vs {1}": "{0}에서 {1} 상대로 내 차례입니다"
 }

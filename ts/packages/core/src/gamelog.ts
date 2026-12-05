@@ -50,13 +50,22 @@ export function readLog(text: string, gid: Json = null): [string | null, string 
       if (want !== null && String(g.id) !== want) continue;           // a different game that landed in this file
       // the side we played stays ours when a later snapshot of the same game lacks it (PlayOK after the game, once
       // it has unseated us: the game then had no colour and dropped out of Completed — round 29)
-      const was = game && String(game.id) === String(g.id) ? game.me : null;
+      const same = game !== null && String(game.id) === String(g.id);
+      const was = same ? game.me : null;
+      // a finished game saved again (a Rematch's status, the game opened again) ended when it first said so: its
+      // end time stays (round 31: a row said 03:39, when the failed rematch was saved, for a game over at 03:36)
+      const doneAlready = same && game.phase === "finished" && g.phase === "finished";
       game = { ...g };
       if ((game.me === null || game.me === undefined) && was) game.me = was;
-      lastIso = r.iso ?? null; lastT = r.t ?? null;
+      if (!doneAlready) { lastIso = r.iso ?? null; lastT = r.t ?? null; }
       continue;
     }
     if (game === null || (r.game_id !== null && r.game_id !== undefined && String(r.game_id) !== String(game.id))) continue;
+    if (game.phase === "finished") {                                  // (later lines don't move a finished game's end)
+      if (ev === "removed" && "removed" in r) game.removed = r.removed;
+      else if (ev === "phase" && typeof r.phase === "string" && r.phase !== "finished") { game.phase = r.phase; lastIso = r.iso ?? null; lastT = r.t ?? null; }
+      continue;
+    }
     if (ev === "move") game.moves = [...(game.moves || []), [r.x ?? -1, r.y ?? -1]];
     else if (ev === "phase" && typeof r.phase === "string") game.phase = r.phase;
     else if (ev === "removed" && "removed" in r) game.removed = r.removed;

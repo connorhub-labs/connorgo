@@ -2475,5 +2475,6 @@
 "Rematch: taking your seat again…": "Реванш: занимаем ваше место снова…",
 "The game is still going": "Партия ещё идёт",
 "There's no finished game at this table to rematch": "За этим столом нет законченной партии для реванша",
-"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Место соперника пусто: он ушёл из-за стола, или PlayOK его освободил."
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Место соперника пусто: он ушёл из-за стола, или PlayOK его освободил.",
+"Your move on {0} vs {1}": "Ваш ход на {0} против {1}"
 }
