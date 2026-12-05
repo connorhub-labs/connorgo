@@ -19,6 +19,7 @@
  *     sends 200 every second (ms), 305/3 every 5 s and 110 every 10 s while a game of its is in play (gameBeat).
  */
 import type { Adapter, Hub } from "./hub";
+import { Liveness } from "./live";
 import type { SocketConn } from "./platform";
 import { HttpSession, parseJson } from "./session";
 import { adler32, b64decode, ByteReader, cat, fBytes, fInt, md5, pb, pbList, pd, pn, readable, s64, txt, type PbVal } from "./bytes";
@@ -311,6 +312,7 @@ export class Fox implements Adapter {
     let backoff = 5;
     while (!this.stopped) {
       let beat: ReturnType<typeof setInterval> | null = null, gbeat: ReturnType<typeof setInterval> | null = null;
+      let pulse: Liveness | null = null;
       try {
         const d = await this.httpLogin(new HttpSession(this.hub.platform.http, { "User-Agent": "UnityPlayer" }));
         const uid = pyInt(d.uid);
@@ -350,8 +352,14 @@ export class Fox implements Adapter {
         beat = setInterval(() => void this.heartbeat(++n).catch(() => {}), 20000);
         let g = 0;
         gbeat = setInterval(() => void this.gameBeat(++g).catch(() => {}), 1000);
+        // while a game of ours is in play Fox answers our in-game keepalive (110 every 10 s): 30 s with nothing at all
+        // means a dead connection (a short network drop leaves it "open"), so close it and reconnect (which rejoins)
+        pulse = new Liveness({ quietMs: this.deadMs, deadMs: this.deadMs, when: () => this.livePlay(),
+          dead: () => { this.hub.platform.log.warn(`Fox: nothing for ${this.deadMs / 1000} s during our game — reconnecting`); this.deadAt = Date.now(); conn?.close(); } });
+        pulse.start();
         for (;;) {
           const [mt, fr] = await this.readFrame(reader);
+          pulse.seen();
           if (mt !== FGW_MSG) continue;
           const [head, payload] = this.splitFgw(fr);
           try { await this.onMessage(opt(head, 1), opt(head, 7), payload); }
@@ -364,6 +372,7 @@ export class Fox implements Adapter {
       } finally {
         if (beat) clearInterval(beat);
         if (gbeat) clearInterval(gbeat);
+        pulse?.stop();
       }
       this.connected = false;
       this.conn?.close();
@@ -383,8 +392,19 @@ export class Fox implements Adapter {
         backoff = 3;
         continue;
       }
-      if (!(await this.kick.wait(backoff * 1000))) backoff = Math.min(backoff * 2, 300);
+      if (this.deadAt && Date.now() - this.deadAt < 5000) { this.deadAt = 0; backoff = 3; continue; }   // found dead: straight back
+      // with a game of ours in play, never wait long between tries (its clock runs; Fox gives about a minute to come back)
+      if (!(await this.kick.wait(backoff * 1000))) backoff = Math.min(backoff * 2, this.livePlay() ? 10 : 300);
     }
+  }
+
+  /** the time with nothing from Fox during our game after which the connection counts as dead (see live.ts) */
+  deadMs = 30000;
+  private deadAt = 0;
+  /** A game of ours against a person in play (Fox answers our in-game keepalive then). */
+  livePlay(): boolean {
+    for (const gid of this.mine.keys()) { const g = this.games.get(gid); if (g && g.phase === "play" && !g.ai) return true; }
+    return false;
   }
 
   async heartbeat(n: number) {

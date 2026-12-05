@@ -2447,5 +2447,11 @@
 "You're already playing": "이미",
 "You're already playing {0} on Fox — finish that game first": "이미 {0}님과 Fox에서 대국 중이에요 — 그 대국을 먼저 끝내세요",
 "Your invitation to {0} is being sent": "{0}님에게 초대를 보내는 중이에요",
-"Your invitation to {0} is still open — wait for their answer (about {1} s)": "{0}님에게 보낸 초대가 아직 열려 있어요 — 답을 기다리세요 (약 {1}초)"
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "{0}님에게 보낸 초대가 아직 열려 있어요 — 답을 기다리세요 (약 {1}초)",
+"Back online — {0} reconnected": "다시 온라인이에요 — {0} 재연결됨",
+"Connection to {0} lost — reconnecting…": "{0} 연결이 끊겼어요 — 다시 연결하는 중…",
+"PlayGo didn't take the move — try again": "PlayGo가 수를 받지 않았어요 — 다시 시도하세요",
+"PlayGo is reconnecting — try again in a moment": "PlayGo가 다시 연결하는 중이에요 — 잠시 후 다시 시도하세요",
+"PlayGo: reconnected to your game — try that again": "PlayGo: 대국에 다시 연결됐어요 — 다시 시도하세요",
+"PlayGo: reconnecting to your game…": "PlayGo: 대국에 다시 연결하는 중…"
 }

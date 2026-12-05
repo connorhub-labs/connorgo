@@ -2447,5 +2447,11 @@
 "You're already playing": "Bạn đang chơi với",
 "You're already playing {0} on Fox — finish that game first": "Bạn đang chơi với {0} trên Fox — hãy chơi xong ván đó trước",
 "Your invitation to {0} is being sent": "Lời mời của bạn tới {0} đang được gửi",
-"Your invitation to {0} is still open — wait for their answer (about {1} s)": "Lời mời của bạn tới {0} vẫn còn mở — hãy chờ trả lời (khoảng {1} giây)"
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "Lời mời của bạn tới {0} vẫn còn mở — hãy chờ trả lời (khoảng {1} giây)",
+"Back online — {0} reconnected": "Đã trực tuyến lại — {0} đã kết nối lại",
+"Connection to {0} lost — reconnecting…": "Mất kết nối với {0} — đang kết nối lại…",
+"PlayGo didn't take the move — try again": "PlayGo không nhận nước đi — hãy thử lại",
+"PlayGo is reconnecting — try again in a moment": "PlayGo đang kết nối lại — hãy thử lại sau giây lát",
+"PlayGo: reconnected to your game — try that again": "PlayGo: đã kết nối lại với ván của bạn — hãy thử lại",
+"PlayGo: reconnecting to your game…": "PlayGo: đang kết nối lại với ván của bạn…"
 }

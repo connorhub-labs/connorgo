@@ -22,6 +22,8 @@ async function setup(answers: Record<string, any> = {}, log = false) {
   const p = new PlayGo(hub);
   p.connected = true; p.user = { id: "u1", username: "test" };
   p.pause = async () => {};                  // the checks after a resign run at once (test 2 steps them itself)
+  p.moveWaitMs = 0;                          // (no server here to show a move back: round 27's tests cover that wait)
+  p.resignRevive = false;
   const asked: string[] = [];
   (p as any).rest = async (method: string, path: string, body?: Json) => {
     asked.push(`${method} ${path}${body ? " " + JSON.stringify(body) : ""}`);

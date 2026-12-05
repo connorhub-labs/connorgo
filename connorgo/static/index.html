@@ -645,7 +645,14 @@ function onEvent(m){
         const got=v.mailbox.filter(x=>x&&typeof x.from==="string"&&typeof x.id==="string");
         got.forEach(x=>{ try{ onPm({...x,ev:"pm",server:k}); }catch(e){ console.error(e); } }); mailboxDone(k,got.map(x=>x.id)); }
       if(S.tab==="watch"&&!S.game&&W.srv&&W.srv!=="all"&&W.srv===S.srv&&srvState(W.srv)[0]!==W.st){ W.srv=null; renderWatch(); }
-      renderStatus(); updDot(); renderOffline(); if(S.tab==="profile"&&!S.game&&!meTyping()&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
+      renderStatus(); updDot(); renderOffline();
+      // the open game's server dropped (or came back): say so in the game view at once, not "Waiting for opponent…"
+      if(S.game&&!S.game.archived&&S.game.server&&ready(S.game)){ const off=srvState(S.game.server)[0]==="off";
+        if(off!==!!S.gameOff){ const was=!!S.gameOff; S.gameOff=off;
+          if(off) toast(trT("Connection to {0} lost — reconnecting…",LABEL[S.game.server]),"bad",6000);
+          else if(was) toast(trT("Back online — {0} reconnected",LABEL[S.game.server]),"ok");
+          renderGame(); } }
+      if(S.tab==="profile"&&!S.game&&!meTyping()&&!S.updating&&!S.srvBusy&&!($("#rwhat")&&$("#rwhat").value)) renderProfile(); break;
     case "games": {
         // a game of mine that wasn't there before (automatch found someone, a seek or challenge was accepted): open it
         S.seenGames=S.seenGames||new Set(); const first=!S.gamesLoaded?.has(m.server);
@@ -1891,7 +1898,8 @@ function renderActions(){
     if(g.caps&&g.caps.cancel&&g.can_cancel) h+=`<button class="b" id="a-cancel">Cancel game</button>`;
   } else if(g.phase==="play"){
     if(g.me){
-      stt.innerHTML = g.halted ? (g.dropped?`<b>Reconnecting to Tygem…</b> The game is paused until you're back in the room.`:`<b>Game paused.</b> Your opponent's connection dropped: Tygem gives them 3 minutes to come back, then you win.`)
+      stt.innerHTML = (!g.archived&&srvState(g.server)[0]==="off") ? `<b>${esc(trT("Connection to {0} lost — reconnecting…",LABEL[g.server]))}</b>`
+        : g.halted ? (g.dropped?`<b>Reconnecting to Tygem…</b> The game is paused until you're back in the room.`:`<b>Game paused.</b> Your opponent's connection dropped: Tygem gives them 3 minutes to come back, then you win.`)
         : (g.clock&&g.clock.adjourned) ? (g.server==="kgs"?`<b>Adjourned.</b> A player left, so KGS stopped the clock. Resume, and the game goes on once both players are back.`:`<b>Adjourned.</b> A player left, so ${esc(LABEL[g.server]||g.server)} put the game away. Resume, and the game goes on once both players are online.`)
         : (g.clock&&g.clock.paused&&g.undo&&g.undo.state==="asked") ? `<b>Clock stopped</b> while the undo request is open.` : g.status_note ? `<b>${esc(tr(g.status_note))}</b>` : (g.clock&&g.clock.paused&&g.clock.pause_text) ? `<b>${esc(tr(g.clock.pause_text))}</b>` : (g.clock&&g.clock.paused) ? `<b>Clock paused.</b> Either player can resume it.` : myTurn(g) ? `<span class="turn">Your move</span> — tap a point, then tap again (or Confirm) to play`+(S.sel?` · <b>${coord(g,S.sel[0],S.sel[1])}</b>`:"") : "Waiting for opponent…";
       if(g.server==="igs" && g.moves.length && g.moves[g.moves.length-1][0]<0) stt.innerHTML+=`<div class="sub">IGS starts counting after three passes in a row.</div>`;

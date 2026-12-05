@@ -285,9 +285,15 @@ export class PlayGo implements Adapter {
     let backoff = 3;
     while (!this.stopped) {
       try {
-        this.session = new HttpSession(this.hub.platform.http, { ...HEADERS });
         const gen = this.loginGen;
-        await this.login();
+        // a reconnect with a token that still works doesn't sign in again (a short network drop used to mean a whole
+        // Cognito sign-in, and each failed try doubled the wait — live test: PlayGo half-dead for minutes)
+        if (this.idToken && this.user && this.signedGen === gen && now() < this.tokenExp - 300) await this.refreshToken();
+        else {
+          this.session = new HttpSession(this.hub.platform.http, { ...HEADERS });
+          await this.login();
+          this.signedGen = gen;
+        }
         if (gen !== this.loginGen) continue;     // the login changed while signing in: sign in again with the new one
         const url = this.idToken ? `${PLAYGO_WS}?idToken=${this.idToken}` : `${PLAYGO_WS}?guestId=${this.guest}`;
         const ws = await this.hub.platform.ws.connect(url, { ...HEADERS });
@@ -321,9 +327,58 @@ export class PlayGo implements Adapter {
       this.ws = null;
       await this.hub.broadcast(this.hub.status());
       if (this.stopped) break;
+      if (this.quick) { this.quick = false; backoff = 3; continue; }   // a socket we found dead: straight back
       this.kick.clear();
       if (await this.kick.wait(backoff * 1000)) backoff = 3;
-      else backoff = Math.min(backoff * 2, 120);
+      // with a game of ours going, never wait long between tries (its clock runs)
+      else backoff = Math.min(backoff * 2, this.overview.length ? 10 : 120);
+    }
+  }
+
+  /** set by revive(): reconnect without waiting */
+  private quick = false;
+  /** the login generation this session signed in with (a reconnect reuses a token that still works) */
+  private signedGen = -1;
+  /** how long an action waits for the connection to come back, and for PlayGo to show our move back */
+  reconnectWaitMs = 12000;
+  moveWaitMs = 8000;
+
+  /** Connected (or back within the wait): an action needs the socket. */
+  async waitConnected(ms = this.reconnectWaitMs): Promise<boolean> {
+    if (this.connected && this.ws) return true;
+    this.kick.set();                                      // reconnect now, not after the back-off
+    const until = Date.now() + ms;
+    while (Date.now() < until && !this.stopped) {
+      if (this.connected && this.ws) return true;
+      await sleep(50);
+    }
+    return Boolean(this.connected && this.ws);
+  }
+
+  /** The socket looks dead (our move never came back, PlayGo "lost" a live game): drop it, reconnect at once, and wait
+   *  until the game is joined again on the new connection. True when that happened in time. */
+  async revive(gid?: string): Promise<boolean> {
+    const old = this.ws, t0 = now();
+    this.hub.platform.log.warn(`PlayGo: the connection looks dead${gid ? ` (game ${gid})` : ""} — reconnecting`);
+    if (gid) this.watching.add(gid);                      // (the new connection joins every watched game first thing)
+    if (old) { this.quick = true; try { old.close(); } catch { /* gone */ } }
+    else this.kick.set();
+    const until = Date.now() + this.reconnectWaitMs;
+    while (Date.now() < until && !this.stopped && !(this.ws && this.ws !== old && this.connected)) await sleep(50);
+    if (!(this.ws && this.ws !== old && this.connected)) return false;
+    if (!gid) return true;
+    while (Date.now() < until && !this.stopped && !((this.games.get(gid)?._recv ?? 0) >= t0)) await sleep(50);
+    return (this.games.get(gid)?._recv ?? 0) >= t0;
+  }
+
+  /** PlayGo shows our move back (or the game ends) within the wait. */
+  private async moveTaken(gid: string, before: number, ms = this.moveWaitMs): Promise<boolean> {
+    const until = Date.now() + ms;
+    for (;;) {
+      const g = this.games.get(gid);
+      if (!g || (g.moves || []).length > before || g.gameEnded) return true;
+      if (Date.now() >= until || this.stopped) return false;
+      await sleep(Math.min(50, ms));
     }
   }
 
@@ -458,6 +513,18 @@ export class PlayGo implements Adapter {
       await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo found you a game — it's on Home" });
       this.refreshOverviewSoon();
     } else if (ty === "error") {
+      // "game not found" for a game of ours that's still going (live test, after a short network drop: "that game is
+      // gone" while the game was live on playgo.gg): this connection lost the game's channel — reconnect and rejoin
+      // instead of saying it's gone
+      const raw = String(d.message || d.error || "");
+      const live = (id: Json) => { const g = this.games.get(String(id)); return g && !g.gameEnded && this.myColor(g); };
+      const ours = gid ? (live(gid) ? String(gid) : null) : ([...this.games.keys()].find((k) => live(k)) ?? null);
+      if (/game_not_found|not.?found/i.test(raw) && ours) {
+        this.hub.platform.log.warn(`PlayGo said ${raw} for our live game ${ours}: reconnecting`);
+        void this.revive(ours).then((ok) => this.hub.broadcast({ ev: "notice", server: this.name,
+          text: ok ? "PlayGo: reconnected to your game — try that again" : "PlayGo: reconnecting to your game…" })).catch(() => {});
+        return;
+      }
       const text = errWords(d.message || d.error);
       await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo: " + text });
       if (gid) await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: text });
@@ -589,6 +656,8 @@ export class PlayGo implements Adapter {
   /** After our resign PlayGo may not send this connection the game's end (live test: the website showed W+Res at
    *  once, ConnorGo kept "Your move"): read the game back from PlayGo, then ask for it again on the socket. */
   resignChecks = [2000, 4000, 8000];
+  /** at the second check, reconnect and resign again (off in tests that step the checks without a server) */
+  resignRevive = true;
   /** the wait between those checks (tests step through it themselves) */
   pause: (ms: number) => Promise<unknown> = sleep;
   async afterResign(gid: string) {
@@ -597,6 +666,9 @@ export class PlayGo implements Adapter {
       if ((this.games.get(gid) || {}).gameEnded) return;
       if (await this.fetchRecord(gid).catch(() => false)) return;
       if (i === 0) try { await this.connectGame(gid); } catch { /* not connected: the next check reads it */ }
+      // still not over: our resign may have gone into a dead socket (a short network drop) — reconnect, rejoin, resign again
+      if (i === 1 && this.resignRevive && await this.revive(gid) && !(this.games.get(gid) || {}).gameEnded)
+        try { await this.send({ action: "resign", gameId: gid }); } catch { /* the last check reads the record */ }
     }
   }
 
@@ -767,7 +839,9 @@ export class PlayGo implements Adapter {
 
   // ---------- actions ----------
   async act(op: string, m: Json): Promise<Json> {
-    if (!this.connected && op !== "watchlist") throw new Error(this.error || "PlayGo is not connected");
+    // not connected (a dropped network): reconnect now and wait a little, rather than failing an action at once
+    if (!this.connected && op !== "watchlist" && !(await this.waitConnected()))
+      throw new Error(this.error && !/^connection:/.test(this.error) ? this.error : "PlayGo is reconnecting — try again in a moment");
     if (["move", "pass", "resign", "challenge_bot", "create_seek", "cancel_seek", "accept_score", "accept_seek", "decline_invite",
          "undo_request", "undo_accept", "undo_decline", "pause", "resume", "cancel_game", "force_count", "emote"].includes(op) && !this.user)
       throw new Error("Save a PlayGo login first (Me → Manage logins)");
@@ -810,10 +884,23 @@ export class PlayGo implements Adapter {
         const g = this.games.get(gid) || {};
         const me = this.myColor(g);
         const [x, y] = op === "move" ? [pyInt(m.x), pyInt(m.y)] : [-1, -1];
-        await this.send({ action: "playMove", method: "game.playMove", gameId: gid, x, y, color: me === "black" ? 1 : 2,
-                          userId: this.user.id, idToken: this.idToken, moveSubmittedAt: Date.now(),
-                          clientElapsed: Math.trunc(Math.max(0, now() - (g._recv ?? now())) * 1000) });
-        return null;
+        const play = () => {
+          const gg = this.games.get(gid) || g;
+          return this.send({ action: "playMove", method: "game.playMove", gameId: gid, x, y, color: me === "black" ? 1 : 2,
+                             userId: this.user.id, idToken: this.idToken, moveSubmittedAt: Date.now(),
+                             clientElapsed: Math.trunc(Math.max(0, now() - (gg._recv ?? now())) * 1000) });
+        };
+        const before = (g.moves || []).length;
+        await play();
+        if (!this.moveWaitMs || await this.moveTaken(gid, before)) return null;
+        // PlayGo didn't show the move back: the socket is likely dead with no close (a short network drop). Reconnect,
+        // rejoin the game, and if the move still isn't there and it's still our turn, send it once more
+        if (await this.revive(gid)) {
+          const g2 = this.games.get(gid) || {};
+          if ((g2.moves || []).length > before || g2.gameEnded) return null;
+          if (this.norm(gid).clock.to_move === me) { await play(); if (await this.moveTaken(gid, before)) return null; }
+        }
+        throw new Error("PlayGo didn't take the move — try again");
       }
       case "resign": {
         const gid = String(m.game_id);

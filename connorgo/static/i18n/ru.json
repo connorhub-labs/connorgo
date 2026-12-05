@@ -2447,5 +2447,11 @@
 "You're already playing": "Ты уже играешь",
 "You're already playing {0} on Fox — finish that game first": "Ты уже играешь с {0} на Fox — сначала закончи эту партию",
 "Your invitation to {0} is being sent": "Твоё приглашение для {0} отправляется",
-"Your invitation to {0} is still open — wait for their answer (about {1} s)": "Твоё приглашение для {0} ещё открыто — дождись ответа (около {1} с)"
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "Твоё приглашение для {0} ещё открыто — дождись ответа (около {1} с)",
+"Back online — {0} reconnected": "Снова в сети — {0} переподключён",
+"Connection to {0} lost — reconnecting…": "Связь с {0} потеряна — переподключение…",
+"PlayGo didn't take the move — try again": "PlayGo не принял ход — попробуй ещё раз",
+"PlayGo is reconnecting — try again in a moment": "PlayGo переподключается — попробуй через минуту",
+"PlayGo: reconnected to your game — try that again": "PlayGo: снова подключено к твоей партии — попробуй ещё раз",
+"PlayGo: reconnecting to your game…": "PlayGo: переподключение к твоей партии…"
 }

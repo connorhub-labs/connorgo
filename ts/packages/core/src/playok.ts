@@ -306,7 +306,6 @@ export class PlayOK implements Adapter {
     this.ws = ws;
     ws.onMessage((t) => { for (const line of t.split("\n")) this.onLine(line); });
     this.tables.clear();
-    this.otherSeen.clear();
     ws.send(pokFrame([1721], [session, "en", "b", "", UA, `/${Date.now()}/1`, "w", "1200x900 1", `ref:${PAGE}`, "ver:263"]));
     this.ping = setInterval(() => { try { this.ws?.send(pokFrame([])); } catch { /* the close handler reconnects */ } }, 30000);
     this.connected = true;
@@ -456,8 +455,8 @@ export class PlayOK implements Adapter {
     return undefined;
   }
 
-  /** Frame types ConnorGo doesn't handle, logged once a connection (the room list and PlayOK's refusals are among
-   *  them: what they look like isn't known yet), and every one while a table is being opened. */
+  /** Frame types ConnorGo doesn't handle, logged once per type for the whole run (not on every connect: dozens of lines
+   *  each time, round 27), and every one while a table is being opened. */
   private otherSeen = new Set<number>();
   /** while opening a table: the text of frames we don't know, PlayOK's likely reason when no table comes */
   private openNotes: string[] | null = null;

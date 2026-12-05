@@ -2447,5 +2447,11 @@
 "You're already playing": "すでに",
 "You're already playing {0} on Fox — finish that game first": "すでに{0}とFoxで対局中です。先にその対局を終えてください",
 "Your invitation to {0} is being sent": "{0}への招待を送信中です",
-"Your invitation to {0} is still open — wait for their answer (about {1} s)": "{0}への招待はまだ有効です。返事を待ってください（約{1}秒）"
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "{0}への招待はまだ有効です。返事を待ってください（約{1}秒）",
+"Back online — {0} reconnected": "オンラインに戻りました — {0}に再接続しました",
+"Connection to {0} lost — reconnecting…": "{0}との接続が切れました — 再接続中…",
+"PlayGo didn't take the move — try again": "PlayGoがこの手を受け付けませんでした。もう一度お試しください",
+"PlayGo is reconnecting — try again in a moment": "PlayGoに再接続中です。少ししてからもう一度お試しください",
+"PlayGo: reconnected to your game — try that again": "PlayGo：対局に再接続しました。もう一度お試しください",
+"PlayGo: reconnecting to your game…": "PlayGo：対局に再接続中…"
 }

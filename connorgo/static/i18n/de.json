@@ -2447,5 +2447,11 @@
 "You're already playing": "Du spielst bereits",
 "You're already playing {0} on Fox — finish that game first": "Du spielst bereits gegen {0} auf Fox — beende zuerst diese Partie",
 "Your invitation to {0} is being sent": "Deine Einladung an {0} wird gesendet",
-"Your invitation to {0} is still open — wait for their answer (about {1} s)": "Deine Einladung an {0} ist noch offen — warte auf die Antwort (etwa {1} s)"
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "Deine Einladung an {0} ist noch offen — warte auf die Antwort (etwa {1} s)",
+"Back online — {0} reconnected": "Wieder online — {0} ist neu verbunden",
+"Connection to {0} lost — reconnecting…": "Verbindung zu {0} verloren — verbinde neu…",
+"PlayGo didn't take the move — try again": "PlayGo hat den Zug nicht angenommen — versuch es noch einmal",
+"PlayGo is reconnecting — try again in a moment": "PlayGo verbindet neu — versuch es gleich noch einmal",
+"PlayGo: reconnected to your game — try that again": "PlayGo: wieder mit deiner Partie verbunden — versuch es noch einmal",
+"PlayGo: reconnecting to your game…": "PlayGo: verbinde neu mit deiner Partie…"
 }

@@ -1,5 +1,6 @@
 /** OGS (online-go.com): REST + its WebSocket. Port of the OGS class in server.py; behaviour must match it. */
 import type { Adapter, Hub } from "./hub";
+import { Liveness } from "./live";
 import type { WebSocketConn } from "./platform";
 import { HttpSession, parseJson } from "./session";
 import { resultCode, toSnapshot } from "./sgf";
@@ -189,6 +190,10 @@ export class OGS implements Adapter {
   private reqId = 0;
   private pending = new Map<number, Pending>();
   keepalive = new Map<number, [Json, number]>();   // challenge id -> [game id, until (ms)]
+  /** the connection's pulse (see live.ts): probe after quietMs without a message, give the socket up after deadMs */
+  quietMs = 12000;
+  deadMs = 25000;
+  private deadAt = 0;
   private kaCount = new Map<Json, number>();
   /** challenges we sent to one player (or bot): withdrawn under /me/challenges */
   private direct = new Set<Json>();
@@ -293,7 +298,13 @@ export class OGS implements Adapter {
         // messages are handled one at a time, in order (like the Python `async for`)
         let queue: Promise<void> = Promise.resolve();
         const closed = new Promise<string>((resolve) => ws.onClose(resolve));
+        // OGS answers net/ping with net/pong: a socket with nothing arriving for 25 s is dead (a short network drop can
+        // leave it "open" with no close event), so close it and reconnect
+        const pulse = new Liveness({ quietMs: this.quietMs, deadMs: this.deadMs, tickMs: Math.max(5, Math.min(1000, this.quietMs / 4)),
+          probe: () => { this.send("net/ping", { client: Date.now(), drift: 0, latency: 0 }).catch(() => {}); },
+          dead: () => { this.hub.platform.log.warn(`OGS: nothing from the server for ${this.deadMs / 1000} s — reconnecting`); this.deadAt = Date.now(); ws.close(); } });
         ws.onMessage((text) => {
+          pulse.seen();
           queue = queue.then(async () => {
             const msg = parseJson(text);
             if (msg === undefined) return;
@@ -318,7 +329,8 @@ export class OGS implements Adapter {
             this.send("net/ping", { client: Date.now(), drift: 0, latency: 0 }).catch(() => {});
           }, 10000);
           this.send("net/ping", { client: Date.now(), drift: 0, latency: 0 }).catch(() => {});
-          try { await closed; } finally { clearInterval(pinger); }
+          pulse.start();
+          try { await closed; } finally { clearInterval(pinger); pulse.stop(); }
           await queue;
         }
       } catch (e) {
@@ -339,8 +351,11 @@ export class OGS implements Adapter {
         await this.nap(500);
         continue;
       }
+      // a socket found dead (no close frame): straight back; with a live game of ours, never wait long between tries
+      // (a phone back from a dead spot shouldn't sit a minute offline with its clock running)
+      if (this.deadAt && Date.now() - this.deadAt < 5000) { this.deadAt = 0; await this.nap(300); continue; }
       await this.nap(backoff * 1000);
-      backoff = Math.min(backoff * 2, 60);
+      backoff = Math.min(backoff * 2, this.hub.liveGameOn?.(this.name) ? 8 : 60);
     }
   }
 

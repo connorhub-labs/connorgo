@@ -2447,5 +2447,11 @@
 "You're already playing": "你已經在和",
 "You're already playing {0} on Fox — finish that game first": "你已經在和 {0} 在 Fox 上對局——請先下完那盤",
 "Your invitation to {0} is being sent": "正在向 {0} 發送邀請",
-"Your invitation to {0} is still open — wait for their answer (about {1} s)": "你給 {0} 的邀請仍然有效——請等待對方回覆（約 {1} 秒）"
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "你給 {0} 的邀請仍然有效——請等待對方回覆（約 {1} 秒）",
+"Back online — {0} reconnected": "已恢復上線——{0} 已重新連線",
+"Connection to {0} lost — reconnecting…": "與 {0} 的連線已中斷——正在重新連線…",
+"PlayGo didn't take the move — try again": "PlayGo 沒有接受這一手——請重試",
+"PlayGo is reconnecting — try again in a moment": "PlayGo 正在重新連線——請稍後再試",
+"PlayGo: reconnected to your game — try that again": "PlayGo：已重新連線到你的對局——請再試一次",
+"PlayGo: reconnecting to your game…": "PlayGo：正在重新連線到你的對局…"
 }

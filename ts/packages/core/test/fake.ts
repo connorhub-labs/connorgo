@@ -3,15 +3,19 @@ import type { HttpRequest, HttpResponse, Platform, WebSocketConn } from "../src/
 
 export class FakeWs implements WebSocketConn {
   sent: unknown[] = [];
+  /** what was sent while the socket was silently dead (nothing reaches the server) */
+  lost: unknown[] = [];
   closed = false;
+  /** a network that dropped without a close frame: sends go nowhere, nothing arrives, no close event */
+  silent = false;
   private msgFns: ((t: string) => void)[] = [];
   private closeFns: ((r: string) => void)[] = [];
   constructor(public url: string, public headers: Record<string, string>) {}
-  send(text: string) { this.sent.push(JSON.parse(text)); }
+  send(text: string) { (this.silent ? this.lost : this.sent).push(JSON.parse(text)); }
   close() { if (this.closed) return; this.closed = true; for (const f of this.closeFns) f("closed"); }
   onMessage(fn: (t: string) => void) { this.msgFns.push(fn); }
   onClose(fn: (r: string) => void) { this.closeFns.push(fn); }
-  push(msg: unknown) { for (const f of this.msgFns) f(JSON.stringify(msg)); }
+  push(msg: unknown) { if (this.silent) return; for (const f of this.msgFns) f(JSON.stringify(msg)); }
 }
 
 export type Route = (req: HttpRequest) => Partial<HttpResponse> | undefined;

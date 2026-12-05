@@ -2447,5 +2447,11 @@
 "You're already playing": "คุณกำลังเล่นกับ",
 "You're already playing {0} on Fox — finish that game first": "คุณกำลังเล่นกับ {0} บน Fox อยู่แล้ว — เล่นเกมนั้นให้จบก่อน",
 "Your invitation to {0} is being sent": "กำลังส่งคำเชิญถึง {0}",
-"Your invitation to {0} is still open — wait for their answer (about {1} s)": "คำเชิญถึง {0} ยังเปิดอยู่ — รอคำตอบ (ประมาณ {1} วินาที)"
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "คำเชิญถึง {0} ยังเปิดอยู่ — รอคำตอบ (ประมาณ {1} วินาที)",
+"Back online — {0} reconnected": "กลับมาออนไลน์แล้ว — {0} เชื่อมต่อใหม่แล้ว",
+"Connection to {0} lost — reconnecting…": "การเชื่อมต่อกับ {0} ขาดหาย — กำลังเชื่อมต่อใหม่…",
+"PlayGo didn't take the move — try again": "PlayGo ไม่รับตานี้ — ลองใหม่",
+"PlayGo is reconnecting — try again in a moment": "PlayGo กำลังเชื่อมต่อใหม่ — ลองอีกครั้งในอีกสักครู่",
+"PlayGo: reconnected to your game — try that again": "PlayGo: เชื่อมต่อกับเกมของคุณใหม่แล้ว — ลองอีกครั้ง",
+"PlayGo: reconnecting to your game…": "PlayGo: กำลังเชื่อมต่อกับเกมของคุณใหม่…"
 }

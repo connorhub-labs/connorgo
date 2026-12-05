@@ -288,6 +288,9 @@ export class IGS implements Adapter {
   /** Stepped aside: the account signed in on another device. IGS doesn't say so; it just drops the older session. */
   elsewhere = false;
   private signedInAt = 0;
+  /** the 10-s beat (watchdog, "ayt"), and how many beats apart "ayt" goes while a game of ours is in play */
+  beatMs = 10000;
+  aytLiveBeats = 2;
   /** the last connection dropped while a game of ours was going (IGS then holds it for us 5 minutes) */
   dropBefore = false;
   /** games we've already tried to 'load' ourselves after coming back */
@@ -402,6 +405,14 @@ export class IGS implements Adapter {
     }
   }
 
+  /** Every 10 s. "Are you there": every 4 minutes, and every 20 s while a game of ours is in play — a short network
+   *  drop can leave the connection "open" with no close (round 27); cmd() drops it when IGS doesn't answer within its
+   *  wait, and the connection loop reconnects. Then the watchdog (games that ended without a line we understood). */
+  beatTick(beat: number) {
+    if (beat % 24 === 0 || (this.liveGame() && beat % this.aytLiveBeats === 0)) this.cmd("ayt", 8000).catch(() => {});
+    void this.watchdog().catch(() => {});
+  }
+
   /** A game of ours still in play (not over, not adjourned): IGS forfeits it if we stay away 5 minutes. */
   liveGame(): boolean {
     return [...this.mine, ...this.recheck].some((gid) => { const g = this.games.get(gid); return !!g && g.phase !== "finished" && !g.adjourned; });
@@ -445,10 +456,7 @@ export class IGS implements Adapter {
         // our games: still going (picked up again), adjourned (Resume), or over while we were away
         if (!this.guest) void this.afterSignIn().catch((e) => this.hub.platform.log.warn(`IGS: checking games after signing in: ${errText(e)}`));
         let beat = 0;
-        keep = setInterval(() => {
-          if (++beat % 24 === 0) this.cmd("ayt").catch(() => {});
-          void this.watchdog().catch(() => {});
-        }, 10000);
+        keep = setInterval(() => this.beatTick(++beat), this.beatMs);
         await closed;
       } catch (e) {
         this.hub.platform.log.warn(`IGS connection: ${errText(e)}`);
