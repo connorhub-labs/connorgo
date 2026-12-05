@@ -48,7 +48,7 @@ const ERRORS: Record<string, string> = {
 };
 const errWords = (e: Json) => ERRORS[String(e)] ?? String(e).replace(/_/g, " ");
 
-export const colorName = (c: Json): string | null => (({ 1: "black", 2: "white", black: "black", white: "white" } as Json)[c] ?? null);
+export const colorName = (c: Json): string | null => (({ 1: "black", 2: "white", black: "black", white: "white", B: "black", W: "white", BLACK: "black", WHITE: "white" } as Json)[c] ?? null);
 
 /** PlayGo's own Elo -> rank conversion (from its web app): 100 Elo per stone, 3100+ is dan. */
 export function playgoRank(elo: number): string {
@@ -336,6 +336,11 @@ export class PlayGo implements Adapter {
     this.ws.send(JSON.stringify(msg));
   }
 
+  /** Our own game: its game log starts now (the frames and ops in it are what the Connection log shows). */
+  logMine(gid: Json, why: string) {
+    try { this.hub.gamelog.mark?.(this.name, String(gid), why); } catch (e) { this.hub.platform.log.error("PlayGo game log", e); }
+  }
+
   async connectGame(gid: string) {
     const g = this.games.get(gid) || {};
     await this.send({ action: "subscribeToGames", gameIds: [gid] });
@@ -346,6 +351,8 @@ export class PlayGo implements Adapter {
   // ---------- incoming ----------
   async onMessage(d: Json) {
     const ty = d.type, gid = d.gameId;
+    // one of ours: logged from its first frame (the Connection log), not only once the page has shown it
+    if (gid && ty === "joined" && this.myColor(d)) this.logMine(gid, "PlayGo sent our game");
     if (gid) this.hub.gamelog.raw(this.name, gid, "in", { msg: d });
     if (ty === "joined" && gid) {
       d._recv = now();
@@ -381,14 +388,14 @@ export class PlayGo implements Adapter {
       this.games.get(gid).turn = d.turn ?? null;
     } else if (ty === "turn" && !gid) {
       for (const g of this.games.values()) if (g._open) g.turn = d.turn ?? null;   // turn messages may come without an id
-    } else if (ty === "gameEnd" && this.games.has(gid)) {
-      const g = this.games.get(gid);
-      for (const k of ["winner", "winnerColor", "winReason", "score", "autoscored_removed", "blackTime", "whiteTime"])
-        if (k in d) g[k] = d[k];
-      if (!g.gameEnded) g._endedAt = now();
-      g.gameEnded = true;
-      await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
-      this.refreshOverviewSoon();
+    } else if ((ty === "gameEnd" || ty === "gameOver") && this.games.has(gid)) {
+      // (gameOver: what PlayGo's notifications use — reason, won, margin; the record then gives the exact result)
+      await this.endGame(gid, d);
+      if (ty === "gameOver" && !colorName(this.games.get(gid).winnerColor)) void this.fetchRecord(gid, true).catch(() => {});
+    } else if (gid && d.gameEnded === true && this.games.has(gid) && !this.games.get(gid).gameEnded && ty !== "move") {
+      // any other message saying the game is over (PlayGo's game page code isn't in the client we have to read)
+      await this.endGame(gid, d);
+      if (!colorName(this.games.get(gid).winnerColor)) void this.fetchRecord(gid, true).catch(() => {});
     } else if ((ty === "gamePaused" || ty === "gameResumed") && this.games.has(gid)) {
       const g = this.games.get(gid);
       g.isPaused = ty === "gamePaused";
@@ -433,6 +440,7 @@ export class PlayGo implements Adapter {
       this.sentCh.delete(gid);
       const who = d.fromDisplayName || (out || {}).to || "Your opponent";
       if (ty === "challengeAccepted") {
+        this.logMine(gid, "our challenge was accepted");
         this.watching.add(gid);
         await this.connectGame(gid);
         await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayGo: ${who} accepted — the game is on Home` });
@@ -443,6 +451,7 @@ export class PlayGo implements Adapter {
       this.seeking = null;
       this.seekAttempt++;
       await this.hub.broadcast(this.seeksMsg());
+      this.logMine(gid, "automatch found a game");
       this.watching.add(gid);
       await this.connectGame(gid);
       await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayGo found you a game — it's on Home" });
@@ -572,6 +581,55 @@ export class PlayGo implements Adapter {
     if (this.user) void this.refreshOverview(1000).catch(() => {});
   }
 
+  /** After our resign PlayGo may not send this connection the game's end (live test: the website showed W+Res at
+   *  once, ConnorGo kept "Your move"): read the game back from PlayGo, then ask for it again on the socket. */
+  resignChecks = [2000, 4000, 8000];
+  async afterResign(gid: string) {
+    for (const [i, ms] of this.resignChecks.entries()) {
+      await sleep(ms);
+      if ((this.games.get(gid) || {}).gameEnded) return;
+      if (await this.fetchRecord(gid).catch(() => false)) return;
+      if (i === 0) try { await this.connectGame(gid); } catch { /* not connected: the next check reads it */ }
+    }
+  }
+
+  /** PlayGo's own record of a game (GET /games/<id>: gameEnded, winner, winnerColor, winReason, score): if it's over
+   *  there, it's over here, with that result. True when the game is (now) over. */
+  async fetchRecord(gid: string, again = false): Promise<boolean> {
+    const g = this.games.get(gid);
+    if (!g) return false;
+    if (g.gameEnded && !again) return true;
+    const d = await this.rest("GET", `/games/${encodeURIComponent(gid)}`);
+    this.hub.gamelog.raw(this.name, gid, "in", { rest: `/games/${gid}`, msg: d });
+    const r = isObj(d.game) ? d.game : d;
+    if (!isObj(r) || !r.gameEnded) return false;
+    await this.endGame(gid, r);
+    return true;
+  }
+
+  /** The game is over (PlayGo's gameEnd, gameOver, or its record): its result into our state, and everyone told. */
+  async endGame(gid: string, d: Json) {
+    const g = this.games.get(gid);
+    if (!g) return;
+    for (const k of ["winner", "winnerColor", "winReason", "score", "autoscored_removed", "blackTime", "whiteTime"])
+      if (d[k] !== undefined && d[k] !== null) g[k] = d[k];
+    if (!g.winReason && typeof d.reason === "string") g.winReason = d.reason;
+    if (g.score === undefined && typeof d.margin === "number") g.score = d.margin;
+    // a winner given as a player's name or id, or "you won" (gameOver): which colour that is
+    if (!colorName(g.winnerColor)) {
+      const pl = g.players || {};
+      const col = ["black", "white"].find((c) => d.winner != null && d.winner !== "" &&
+        [pl[c]?.username, pl[c]?.userId, pl[c]?.id, pl[c]?.displayName].includes(d.winner));
+      const me = this.myColor(g);
+      if (col) g.winnerColor = col;
+      else if (typeof d.won === "boolean" && me) g.winnerColor = d.won ? me : (me === "black" ? "white" : "black");
+    }
+    if (!g.gameEnded) g._endedAt = now();
+    g.gameEnded = true;
+    await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
+    this.refreshOverviewSoon();
+  }
+
   /** One line in ConnorGo's log with what a PlayGo list answered (when it changed): what Home was built from. */
   private noteList(path: string, answer: Json) {
     const text = JSON.stringify(redact(answer)).slice(0, 1500);
@@ -616,7 +674,13 @@ export class PlayGo implements Adapter {
           : d);
         if (Array.isArray(d.games)) for (const l of this.listed.values()) l.active = false;
         for (const it of Array.isArray(d.games) ? d.games : []) {
-          if (!isObj(it) || !it.gameId || it.gameEnded) continue;
+          if (!isObj(it) || !it.gameId) continue;
+          if (it.gameEnded) {
+            // over on PlayGo but not here (an end we never got): read its result
+            const had = this.games.get(String(it.gameId));
+            if (had && !had.gameEnded) await this.fetchRecord(String(it.gameId)).catch(() => false);
+            continue;
+          }
           const color = this.isMe(it.playerBlackName) ? "black" : this.isMe(it.playerWhiteName) ? "white" : null;
           if (!color) continue;
           const gid = String(it.gameId);
@@ -639,6 +703,7 @@ export class PlayGo implements Adapter {
     // (after the accepted ones: one accepted is gone from the sent list too, and isn't "not open any more")
     if (doLists) try { await this.loadSent(); } catch (e) { this.hub.platform.log.info(`PlayGo challenges/sent: ${errText(e)}`); }
     for (const gid of ids) {
+      this.logMine(gid, "in PlayGo's list of our games");
       if (!this.games.has(gid)) {
         this.watching.add(gid);
         try { await this.connectGame(gid); } catch { /* reconnect will */ }
@@ -742,9 +807,12 @@ export class PlayGo implements Adapter {
                           clientElapsed: Math.trunc(Math.max(0, now() - (g._recv ?? now())) * 1000) });
         return null;
       }
-      case "resign":
-        await this.send({ action: "resign", gameId: String(m.game_id) });
+      case "resign": {
+        const gid = String(m.game_id);
+        await this.send({ action: "resign", gameId: gid });
+        void this.afterResign(gid).catch(() => {});
         return null;
+      }
       case "mark_dead": case "accept_score": case "reject_score":
         throw new Error("PlayGo scores games automatically");
       case "games":
@@ -762,6 +830,7 @@ export class PlayGo implements Adapter {
         const d = await this.rest("POST", "/games/create-bot", { size, botRank: rank, playerColor: color, komi: size >= 13 ? 6.5 : 5.5 });
         const gid = d.gameId ?? null;
         if (gid) {
+          this.logMine(gid, "game with PlayGo's AI");
           this.watching.add(gid);
           try { await this.connectGame(gid); } catch (e) {
             this.hub.platform.log.info(`PlayGo: created ${gid} but couldn't subscribe yet: ${errText(e)}`);
@@ -852,6 +921,7 @@ export class PlayGo implements Adapter {
         try { d = await this.rest("POST", "/challenges/accept", { gameId: gid }); }
         catch (e) { throw new Error(errWords(errText(e).replace(/^PlayGo: /, ""))); }
         const game = d.gameId || gid;
+        this.logMine(game, "we accepted a challenge");
         this.watching.add(game);
         await this.connectGame(game);
         this.refreshOverviewSoon();

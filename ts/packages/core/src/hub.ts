@@ -54,6 +54,8 @@ export interface GameLog {
   raw(server: string, gameId: Json, dir: "in" | "out", data: Json): void;
   /** Is this one of the person's own games (so incoming traffic for it is worth logging)? */
   isMine(server: string, gameId: Json): boolean;
+  /** Start logging one of the person's games now (an adapter that knows before the page does). */
+  mark?(server: string, gameId: Json, why?: string): void;
   /** The person's own game ids on a server (IGS commands name games by number). */
   mineOf(server: string): Json[];
   client(server: Json, gameId: Json, text: string, extra: Json): void;

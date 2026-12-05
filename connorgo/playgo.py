@@ -53,7 +53,11 @@ def err_words(e):
 
 
 def color_name(c):
-    return {1: "black", 2: "white", "black": "black", "white": "white"}.get(c)
+    try:
+        return {1: "black", 2: "white", "black": "black", "white": "white", "B": "black", "W": "white",
+                "BLACK": "black", "WHITE": "white"}.get(c)
+    except TypeError:           # (an unhashable value)
+        return None
 
 
 class PlayGo:
@@ -375,6 +379,8 @@ class PlayGo:
     async def on_message(self, d):
         ty = d.get("type")
         gid = d.get("gameId")
+        if gid and ty == "joined" and self.my_color(d):
+            self.log_mine(gid, "PlayGo sent our game")     # logged from its first frame (the Connection log)
         if gid:
             self.hub.gamelog.raw(self.name, gid, "in", msg=d)
         if ty == "joined" and gid:
@@ -422,15 +428,15 @@ class PlayGo:
             for g in self.games.values():      # turn messages may come without a game id for the single open game
                 if g.get("_open"):
                     g["turn"] = d.get("turn")
-        elif ty == "gameEnd" and gid in self.games:
-            g = self.games[gid]
-            g.update({k: d.get(k) for k in ("winner", "winnerColor", "winReason", "score", "autoscored_removed",
-                                              "blackTime", "whiteTime") if k in d})
-            if not g.get("gameEnded"):
-                g["_endedAt"] = time.time()
-            g["gameEnded"] = True
-            await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
-            self.refresh_overview_soon()
+        elif ty in ("gameEnd", "gameOver") and gid in self.games:
+            await self.end_game(gid, d)
+            if ty == "gameOver" and not color_name(self.games[gid].get("winnerColor")):
+                asyncio.create_task(self._fetch_quietly(gid, again=True))
+        elif gid and d.get("gameEnded") is True and gid in self.games and not self.games[gid].get("gameEnded") and ty != "move":
+            # any other message saying the game is over
+            await self.end_game(gid, d)
+            if not color_name(self.games[gid].get("winnerColor")):
+                asyncio.create_task(self._fetch_quietly(gid, again=True))
         elif ty in ("gamePaused", "gameResumed") and gid in self.games:
             g = self.games[gid]
             g["isPaused"] = ty == "gamePaused"
@@ -475,6 +481,7 @@ class PlayGo:
             out = self.sent_ch.pop(gid, None)
             who = d.get("fromDisplayName") or (out or {}).get("to") or "Your opponent"
             if ty == "challengeAccepted":
+                self.log_mine(gid, "our challenge was accepted")
                 self.watching.add(gid)
                 await self.connect_game(gid)
                 await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"PlayGo: {who} accepted — the game is on Home"})
@@ -486,6 +493,7 @@ class PlayGo:
             self.seeking = None
             self.seek_attempt = None
             await self.hub.broadcast(self.seeks_msg())
+            self.log_mine(gid, "automatch found a game")
             self.watching.add(gid)
             await self.connect_game(gid)
             await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo found you a game — it's on Home"})
@@ -495,6 +503,83 @@ class PlayGo:
             await self.hub.broadcast({"ev": "notice", "server": self.name, "text": "PlayGo: " + text})
             if gid:
                 await self.hub.broadcast({"ev": "gameerror", "server": self.name, "game_id": gid, "error": text})
+
+    def log_mine(self, gid, why):
+        """Our own game: its game log starts now (as playgo.ts logMine)."""
+        try:
+            mark = getattr(self.hub.gamelog, "mark", None)
+            if mark:
+                mark(self.name, str(gid), why)
+        except Exception:
+            log.exception("PlayGo game log")
+
+    resign_checks = (2, 4, 8)
+
+    async def after_resign(self, gid):
+        """After our resign PlayGo may not send this connection the end: read the game back (as playgo.ts afterResign)."""
+        for i, s in enumerate(self.resign_checks):
+            await asyncio.sleep(s)
+            if (self.games.get(gid) or {}).get("gameEnded"):
+                return
+            try:
+                if await self.fetch_record(gid):
+                    return
+            except Exception as e:
+                log.info("PlayGo /games/%s: %r", gid, e)
+            if i == 0:
+                try:
+                    await self.connect_game(gid)
+                except Exception:
+                    pass
+
+    async def _fetch_quietly(self, gid, again=False):
+        try:
+            await self.fetch_record(gid, again)
+        except Exception as e:
+            log.info("PlayGo /games/%s: %r", gid, e)
+
+    async def fetch_record(self, gid, again=False):
+        """PlayGo's own record of a game (GET /games/<id>): over there means over here, with that result."""
+        g = self.games.get(gid)
+        if g is None:
+            return False
+        if g.get("gameEnded") and not again:
+            return True
+        d = await self.rest("GET", f"/games/{quote(gid)}")
+        self.hub.gamelog.raw(self.name, gid, "in", rest=f"/games/{gid}", msg=d)
+        r = d.get("game") if isinstance(d.get("game"), dict) else d
+        if not isinstance(r, dict) or not r.get("gameEnded"):
+            return False
+        await self.end_game(gid, r)
+        return True
+
+    async def end_game(self, gid, d):
+        """The game is over (gameEnd, gameOver or its record): its result into our state, and everyone told."""
+        g = self.games.get(gid)
+        if g is None:
+            return
+        for k in ("winner", "winnerColor", "winReason", "score", "autoscored_removed", "blackTime", "whiteTime"):
+            if d.get(k) is not None:
+                g[k] = d[k]
+        if not g.get("winReason") and isinstance(d.get("reason"), str):
+            g["winReason"] = d["reason"]
+        if g.get("score") is None and isinstance(d.get("margin"), (int, float)):
+            g["score"] = d["margin"]
+        if not color_name(g.get("winnerColor")):
+            pl = g.get("players") or {}
+            w = d.get("winner")
+            col = next((c for c in ("black", "white") if w not in (None, "") and w in
+                        [(pl.get(c) or {}).get(k) for k in ("username", "userId", "id", "displayName")]), None)
+            me = self.my_color(g)
+            if col:
+                g["winnerColor"] = col
+            elif isinstance(d.get("won"), bool) and me:
+                g["winnerColor"] = me if d["won"] else ("white" if me == "black" else "black")
+        if not g.get("gameEnded"):
+            g["_endedAt"] = time.time()
+        g["gameEnded"] = True
+        await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
+        self.refresh_overview_soon()
 
     async def reload(self, gid):
         await asyncio.sleep(1)
@@ -658,7 +743,13 @@ class PlayGo:
                         for v in self.listed.values():
                             v["active"] = False
                     for it in gl if isinstance(gl, list) else []:
-                        if not isinstance(it, dict) or not it.get("gameId") or it.get("gameEnded"):
+                        if not isinstance(it, dict) or not it.get("gameId"):
+                            continue
+                        if it.get("gameEnded"):
+                            # over on PlayGo but not here (an end we never got): read its result
+                            had = self.games.get(str(it["gameId"]))
+                            if had and not had.get("gameEnded"):
+                                await self._fetch_quietly(str(it["gameId"]))
                             continue
                         color = "black" if self.is_me(it.get("playerBlackName")) else "white" if self.is_me(it.get("playerWhiteName")) else None
                         if not color:
@@ -689,6 +780,7 @@ class PlayGo:
             except Exception as e:
                 log.info("PlayGo challenges/sent: %r", e)
         for gid in ids:
+            self.log_mine(gid, "in PlayGo's list of our games")
             if gid not in self.games:
                 self.watching.add(gid)
                 try:
@@ -821,6 +913,7 @@ class PlayGo:
             return None
         if op == "resign":
             await self.send({"action": "resign", "gameId": str(gid)})
+            asyncio.create_task(self.after_resign(str(gid)))
             return None
         if op in ("mark_dead", "accept_score", "reject_score"):
             raise RuntimeError("PlayGo scores games automatically")
@@ -841,6 +934,7 @@ class PlayGo:
             d = await self.rest("POST", "/games/create-bot", body)
             gid = d.get("gameId")
             if gid:
+                self.log_mine(gid, "game with PlayGo's AI")
                 self.watching.add(gid)
                 try:
                     await self.connect_game(gid)
@@ -940,6 +1034,7 @@ class PlayGo:
             except RuntimeError as e:
                 raise RuntimeError(err_words(str(e).replace("PlayGo: ", "")))
             game = d.get("gameId") or cid
+            self.log_mine(game, "we accepted a challenge")
             self.watching.add(game)
             await self.connect_game(game)
             self.refresh_overview_soon()
