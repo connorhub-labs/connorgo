@@ -50,7 +50,7 @@ function lg(opts: { login?: (n: number) => { status?: number; text: string }; ga
   return { f, hub, tokens, issue, logins: () => logins, make: () => { const a = new LittleGolem(hub, "https://api.test"); a.pause = async () => {}; hub.adapters.set("littlegolem", a); return a; } };
 }
 
-test("Little Golem: no 'Clock paused' — the move deadline is the clock text; vacation is said in its own words", async () => {
+test("Little Golem: no 'Clock paused' — the move deadline is the clock text; the login's vacation is days left, not a pause", async () => {
   const t = lg();
   await t.hub.store.saveCred("littlegolem", "me@example.com", "pw");
   const a = t.make();
@@ -59,14 +59,35 @@ test("Little Golem: no 'Clock paused' — the move deadline is the clock text; v
   assert.equal(g.clock.paused, false);
   assert.equal(g.clock.pause_text, undefined);
   assert.equal(g.clock.black.text, "move by 2026-12-15 02:08 UTC", "the turn deadline, which the page shows (and doesn't count down)");
-  // on vacation (Little Golem stops the clocks): paused, with Little Golem's own reason
+  // round 22, live: the test account's login reply has vacation: 5 with a normal 10-day deadline and nothing on the
+  // website — the vacation days left. Not paused; our own card says how many days are left.
   const v = lg({ vacation: 5 });
   await v.hub.store.saveCred("littlegolem", "me@example.com", "pw");
   const b = v.make();
   await b.refresh();
   const gv = await b.act("open", { game_id: "2574600" });
-  assert.equal(gv.clock.paused, true);
-  assert.equal(gv.clock.pause_text, "On vacation: Little Golem's clocks are paused");
+  assert.equal(gv.clock.paused, false);
+  assert.equal(gv.clock.pause_text, undefined);
+  const card = await b.act("player_info", { name: "aoeui1" });
+  assert.equal(card.vacation_days_left, 5);
+  assert.equal(card.about, undefined);
+  // kept with the token: still known after a restart that reuses it
+  const c = v.make();
+  await c.refresh();
+  assert.equal((await c.act("player_info", { name: "aoeui1" })).vacation_days_left, 5);
+});
+
+test("Little Golem: Resign is greyed out on the opponent's turn, with Little Golem's reason; the page draws it that way", async () => {
+  const t = lg({ game: () => GAME(["ee"]) });                      // their move (we're Black)
+  await t.hub.store.saveCred("littlegolem", "me@example.com", "pw");
+  const a = t.make();
+  await a.refresh();
+  const g = await a.act("open", { game_id: "2574600" });
+  assert.equal(g.caps.resign_my_turn, "Little Golem only lets you resign on your turn");
+  const file = [4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!;
+  const page = readFileSync(file, "utf8");
+  assert.ok(page.includes('caps.resign_my_turn && !myTurn(g) ? `<button class="b quiet" id="a-res" style="grid-column:1/-1" disabled title="${esc(tr(String(caps.resign_my_turn)))}">'));
+  assert.ok(page.includes('if(d.vacation_days_left!=null) facts.push('));
 });
 
 test("the page: a clock paused with its own reason shows that reason, not 'Either player can resume it'", async () => {

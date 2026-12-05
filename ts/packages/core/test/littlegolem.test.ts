@@ -118,7 +118,7 @@ test("Little Golem: sign in, my games, moves (with a stale count retried), invit
   game = GAME(["cc", "gg", "ee", "dd", "pass", "pass"], { status: 2, results: [0, 2] });
   chatHtml += '<article data-message-id="2" data-incoming="true"><div class="lg-chat-meta"><a href="/web/players/2"></a><span>2026-12-01 22:22 UTC</span></div><div class="markdown"><p>white won by 3.5 points</p></div></article>';
   await a.refresh();
-  assert.deepEqual([a.norm(2574512).winner, a.norm(2574512).outcome], ["white", "3.5 points"]);
+  assert.deepEqual([a.norm(2574512).winner, a.norm(2574512).outcome], ["white", "W+3.5"]);
   // a finished game is never fetched again
   const fetched = f.requests.filter((r: any) => r.url.includes("/gamedetail/")).length;
   await a.refresh();
@@ -221,7 +221,9 @@ test("Little Golem: the minute poll fetches a game's detail only when mygames sa
   assert.deepEqual(card.recent, [{ opponent: "aoeui1", opponent_rank: "1500", color: "W", result: "won", game_id: "2574512", size: 9 }]);
   assert.deepEqual(card.playing, []);
   const own = await a.act("player_info", { name: "aoeui1" });
-  assert.deepEqual([own.id, own.country, own.about], ["178302", "CZ", "On vacation: Little Golem's clocks are paused"]);
+  // the login reply's vacation: 3 is the vacation days left, not "on vacation"
+  assert.deepEqual([own.id, own.country, own.about, own.vacation_days_left], ["178302", "CZ", undefined, 3]);
+  assert.equal(a.norm(2574512).clock.paused, false);
   const other = await a.act("player_info", { name: "someone" });
   assert.deepEqual([other.id, other.recent.length], ["5", 0]);
   await assert.rejects(a.act("player_info", { name: "nobody" }), /No Little Golem player called nobody/);

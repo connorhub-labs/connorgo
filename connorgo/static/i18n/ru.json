@@ -2418,5 +2418,6 @@
 "Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golem сейчас не отвечает на вход — новая попытка через минуту",
 "On vacation: OGS has paused the clocks": "Отпуск: OGS остановил часы",
 "Paused by an OGS moderator": "Приостановлено модератором OGS",
-"Weekend: OGS stops this game's clocks until Monday": "Выходные: OGS останавливает часы этой партии до понедельника"
+"Weekend: OGS stops this game's clocks until Monday": "Выходные: OGS останавливает часы этой партии до понедельника",
+"{0} vacation days left": "Осталось дней отпуска: {0}"
 }

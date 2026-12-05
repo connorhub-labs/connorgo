@@ -494,7 +494,7 @@ test("KGS: an adjourned game from the archive is on Home with Resume, and resumi
   };
   const hist = await k.history();
   assert.equal(hist.length, 1, "the finished one is history");
-  assert.equal(hist[0].outcome, "Resignation");
+  assert.equal(hist[0].outcome, "W+Resign");
   const card = k.overview.find((g) => g.adjourned);
   assert.ok(card, "the adjourned game is on Home");
   assert.equal(card.opponent, "ann"); assert.equal(card.timestamp, ts); assert.equal(card.phase, "adjourned");

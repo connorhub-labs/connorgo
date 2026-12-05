@@ -2418,5 +2418,6 @@
 "Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golemが現在ログインに応答していません。1分後に再試行します",
 "On vacation: OGS has paused the clocks": "休暇中：OGSが時計を止めています",
 "Paused by an OGS moderator": "OGSのモデレーターが一時停止しました",
-"Weekend: OGS stops this game's clocks until Monday": "週末：OGSはこの対局の時計を月曜日まで止めます"
+"Weekend: OGS stops this game's clocks until Monday": "週末：OGSはこの対局の時計を月曜日まで止めます",
+"{0} vacation days left": "残りの休暇日数：{0}日"
 }

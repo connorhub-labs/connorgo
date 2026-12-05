@@ -33,6 +33,7 @@
  */
 import type { Adapter, Hub } from "./hub";
 import { HttpSession, parseJson } from "./session";
+import { resultCode } from "./sgf";
 import { errText, isObj, pyInt, sleep, stripTags, unescapeHtml, type Json } from "./util";
 
 export const LG_API = "https://api.littlegolem.net";
@@ -42,8 +43,12 @@ const LIMIT_BACKOFF_MIN = [5, 10, 20];   // minutes to wait after each "too many
 /** Little Golem's Go variants ConnorGo plays: square boards with ordinary rules. */
 export const LG_VARIANTS: Record<string, number> = { GO9: 9, GO13: 13, DEFAULT: 19 };
 const SIZE_VARIANT: Record<number, string> = { 9: "GO9", 13: "GO13", 19: "DEFAULT" };
-// i18n: a line on our own player card while the account is on vacation
-const LG_VACATION = "On vacation: Little Golem's clocks are paused";
+
+/** The login reply's `vacation` (days of vacation left) as a whole number, or null when it isn't one. */
+function vacationDays(v: Json): number | null {
+  const n = Number(v);
+  return v !== null && v !== undefined && v !== "" && Number.isInteger(n) && n >= 0 ? n : null;
+}
 
 /** "cc" on a 9×9 board -> [2, 6] (ConnorGo counts rows from the top); "pass" -> [-1, -1]; anything else null. */
 export function lgPoint(jmove: string, size: number): number[] | null {
@@ -134,8 +139,10 @@ export class LittleGolem implements Adapter {
   private limitStep = 0;
   /** what /games/mygames last said about each of our games: a game's detail is fetched again only when this changes */
   private seen = new Map<number, string>();
-  /** from the login reply: the account's country and whether it's on vacation (clocks paused) */
-  private account: { country: string; vacation: boolean } = { country: "", vacation: false };
+  /** from the login reply: the account's country and its vacation days left. The reply's top-level `vacation` is that
+   *  number (5 on an account that isn't on vacation, with a normal deadline), not "on vacation now": nothing in it says
+   *  the clocks are stopped, so ConnorGo never shows a game as paused. */
+  private account: { country: string; vacationDays: number | null } = { country: "", vacationDays: null };
 
   constructor(private hub: Hub, private api = LG_API) {
     this.http = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 ConnorGo", Origin: LG_WEB });
@@ -180,7 +187,7 @@ export class LittleGolem implements Adapter {
     this.token = s.token;
     this.webOk = false;
     this.user = { id: Number(s.plid), username: String(s.name || cred[0]), rank: "" };
-    this.account = { country: typeof s.country === "string" ? s.country : "", vacation: Boolean(s.vacation) };
+    this.account = { country: typeof s.country === "string" ? s.country : "", vacationDays: vacationDays(s.vacation_days) };
     this.connected = true; this.error = null;
     await this.hub.broadcast(this.hub.status());
     return true;
@@ -217,10 +224,10 @@ export class LittleGolem implements Adapter {
         this.limitStep = 0;
         const p = d.player || {};
         this.user = { id: p.plid, username: p.real_name || cred[0], rank: "" };
-        this.account = { country: typeof p.country === "string" ? p.country : "", vacation: Number(d.vacation) > 0 };
+        this.account = { country: typeof p.country === "string" ? p.country : "", vacationDays: vacationDays(d.vacation) };
         this.connected = true; this.error = null;
         await this.hub.store.writeSession(this.name, { email: cred[0], token: d.token, plid: p.plid ?? null, name: this.user.username,
-                                                       country: this.account.country, vacation: this.account.vacation })
+                                                       country: this.account.country, vacation_days: this.account.vacationDays })
           .catch((e) => this.hub.platform.log.warn(`Little Golem: couldn't keep the sign-in: ${errText(e)}`));
         await this.hub.broadcast(this.hub.status());
         return true;
@@ -464,8 +471,9 @@ export class LittleGolem implements Adapter {
       // still have results [0, 0])
       if (last === "resign" && !winner) winner = lastBy === black.id ? "white" : lastBy === white.id ? "black" : null;
       const count = (this.chats.get(gid) || []).filter((l) => l.user === "Little Golem").map((l) => lgCount(l.text)).find(Boolean);
-      outcome = last === "resign" ? (winner ? `${winner === "black" ? "B" : "W"}+Resign` : "resignation")
+      outcome = last === "resign" ? "resignation"
         : last === "pass" ? (count ? count.margin : "counting") : winner ? "time" : "draw";
+      outcome = resultCode(winner, outcome);              // "W+Resign", "W+3.5", "B+Time", as on every server
     }
     const toMove = over ? null : g.onmove === black.id ? "black" : g.onmove === white.id ? "white" : null;
     const deadline = g.expire_time ? new Date(g.expire_time) : null;
@@ -477,13 +485,13 @@ export class LittleGolem implements Adapter {
       black, white, initial: { black: [], white: [] }, initial_player: "black",
       handicap: 0, free_handicap: false, komi: Number.isFinite(komi) ? komi : 6.5, rules: "area",
       moves, phase: over ? "finished" : "play", removed: [], outcome, winner,
-      // no pause on Little Golem (each move has a deadline, shown as the clock text, which the page doesn't count down):
-      // paused only while our account is on vacation, which stops Little Golem's clocks, said in its own words
-      clock: { to_move: toMove, black: side("black"), white: side("white"), elapsed: 0, last_move: null,
-               paused: over ? false : Boolean(me && this.account.vacation), ...(me && this.account.vacation && !over ? { pause_text: LG_VACATION } : {}) },
+      // no pause on Little Golem (each move has a deadline, shown as the clock text, which the page doesn't count down),
+      // and nothing in its API says a game's clock is stopped: never "paused"
+      clock: { to_move: toMove, black: side("black"), white: side("white"), elapsed: 0, last_move: null, paused: false },
       speed: "correspondence", time: "days per move", ranked: false, me,
       url: `https://www.littlegolem.net/web/game?id=${gid}`, can_mark: false,
-      caps: me ? { chat: true } : {},
+      // Little Golem takes a resignation only on your turn: the page greys the button out with this reason meanwhile
+      caps: me ? { chat: true, resign_my_turn: "Little Golem only lets you resign on your turn" } : {},
       chat: (this.chats.get(gid) || []).map(({ user, text, mine, t }) => ({ user, text, mine, t })),
     };
   }
@@ -538,7 +546,8 @@ export class LittleGolem implements Adapter {
     else if (me && this.user?.rank) out.rank = this.user.rank;
     const country = me ? this.account.country : found?.player?.country;
     if (typeof country === "string" && /^[A-Za-z]{2}$/.test(country)) out.country = country.toUpperCase();
-    if (me && this.account.vacation) out.about = LG_VACATION;
+    // our own card: the vacation days Little Golem still allows (its login reply's `vacation`)
+    if (me && this.account.vacationDays !== null) out.vacation_days_left = this.account.vacationDays;
     if (!me && this.user) {
       const together = ours.filter((g) => (g.players || []).some((e: Json) => e?.player?.plid === plid));
       out.playing = together.filter((g) => g.status === 0).map((g) => ({ game_id: String(g.gid), opponent: this.user!.username,

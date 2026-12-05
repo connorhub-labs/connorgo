@@ -5,7 +5,7 @@
  */
 import type { Adapter, Hub } from "./hub";
 import { HttpSession, parseJson } from "./session";
-import { toSnapshot } from "./sgf";
+import { resultCode, toSnapshot } from "./sgf";
 import { Deferred, errText, isObj, pyInt, pyStr, pyTitle, same, Signal, sleep, withTimeout, type Json } from "./util";
 
 export const KGS_URL = "https://www.gokgs.com/json/access";
@@ -414,7 +414,7 @@ export class KGS implements Adapter {
       this.archive.set(hid, g);
       out.push({ server: this.name, id: hid, ended: String(ts).slice(0, 19).replace("T", " "), t: null, color: me,
                  opponent: opp.name ?? null, opponent_rank: opp.rank ?? "",
-                 result: winner === me ? "won" : winner ? "lost" : "", outcome,
+                 result: winner === me ? "won" : winner ? "lost" : "", outcome: resultCode(winner, outcome),   // "W+Resign", "B+12.5"
                  size: `${g.size ?? 19}x${g.size ?? 19}`, moves: null,
                  ranked: g.gameType === "ranked", speed: "", name: g.gameType ?? null, utc: true });
     }
@@ -1165,7 +1165,7 @@ export class KGS implements Adapter {
       initial: init, initial_player: first, handicap: hc, free_handicap: freeHc,
       komi: rules.komi ?? null, rules: rules.rules ?? null,
       moves: mv.map((x) => [x[0], x[1]]), phase: this.phase(g), removed: this.dead(cid),
-      outcome, winner, clock: this.clock(cid),
+      outcome: outcome === null ? null : resultCode(winner, outcome), winner, clock: this.clock(cid),
       speed: g.summary.gameType ?? null, time: kgsTime(rules),
       me: this.meRole(players), url: "", can_mark: true,
       done_id: g.state.doneId ?? 0,       // which dead-stone marks this board shows

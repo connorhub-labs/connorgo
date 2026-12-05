@@ -2418,5 +2418,6 @@
 "Little Golem isn't answering sign-ins right now — trying again in a minute": "ตอนนี้ Little Golem ไม่ตอบการเข้าสู่ระบบ — จะลองใหม่ในอีกหนึ่งนาที",
 "On vacation: OGS has paused the clocks": "ลาพักร้อน: OGS หยุดนาฬิกาไว้",
 "Paused by an OGS moderator": "หยุดชั่วคราวโดยผู้ดูแล OGS",
-"Weekend: OGS stops this game's clocks until Monday": "สุดสัปดาห์: OGS หยุดนาฬิกาของเกมนี้จนถึงวันจันทร์"
+"Weekend: OGS stops this game's clocks until Monday": "สุดสัปดาห์: OGS หยุดนาฬิกาของเกมนี้จนถึงวันจันทร์",
+"{0} vacation days left": "เหลือวันลาพัก {0} วัน"
 }

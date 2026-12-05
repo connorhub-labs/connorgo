@@ -41,6 +41,7 @@
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { HttpSession } from "./session";
+import { resultCode } from "./sgf";
 import { errText, isObj, Signal, sleep, type Json } from "./util";
 
 const PAGE = "https://www.playok.com/en/go/";
@@ -93,14 +94,15 @@ export function parse90(b: number[], size: number): Pok90 | null {
   return out;
 }
 
-/** RE[B+Resign] -> {winner: "black", outcome: "resignation"} */
+/** RE[B+Resign] -> {winner: "black", outcome: "B+Resign"} (the form every server gives: "W+Time", "B+12.5") */
 export function pokResult(re: string): { winner: "black" | "white" | null; outcome: string } {
   const m = /^([BW])\+(.*)$/.exec(re.trim());
   if (!m) return { winner: null, outcome: /^(0|Draw|Jigo)$/i.test(re.trim()) ? "draw" : re.trim() };
   const how = m[2];
-  const outcome = /^R/i.test(how) ? "resignation" : /^T/i.test(how) ? "time" : /^F/i.test(how) ? "forfeit"
+  const words = /^R/i.test(how) ? "resignation" : /^T/i.test(how) ? "time" : /^F/i.test(how) ? "forfeit"
     : /^[\d.]+$/.test(how) ? `${how} points` : how;
-  return { winner: m[1] === "B" ? "black" : "white", outcome };
+  const winner = m[1] === "B" ? "black" : "white";
+  return { winner, outcome: resultCode(winner, words) };
 }
 
 /** The table we're sitting at (or have opened), when signed in. */

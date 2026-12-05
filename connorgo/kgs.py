@@ -172,7 +172,8 @@ class KGS:
             self.archive[hid] = g
             out.append({"server": self.name, "id": hid, "ended": ts[:19].replace("T", " "), "t": None, "color": me,
                         "opponent": opp.get("name"), "opponent_rank": opp.get("rank", ""),
-                        "result": "won" if winner == me else "lost" if winner else "", "outcome": outcome,
+                        "result": "won" if winner == me else "lost" if winner else "",
+                        "outcome": __import__("sgf").result_code(winner, outcome),          # "W+Resign", "B+12.5" (as kgs.ts)
                         "size": f"{g.get('size', 19)}x{g.get('size', 19)}", "moves": None,
                         "ranked": g.get("gameType") == "ranked", "speed": "", "name": g.get("gameType"), "utc": True})
         out.sort(key=lambda x: x["ended"], reverse=True)
@@ -619,7 +620,8 @@ class KGS:
             "initial": init, "initial_player": first, "handicap": hc, "free_handicap": free_hc,
             "komi": rules.get("komi"), "rules": rules.get("rules"),
             "moves": [[m[0], m[1]] for m in mv], "phase": self.phase(g), "removed": self.dead(cid),
-            "outcome": outcome, "winner": winner, "clock": self.clock(cid),
+            "outcome": None if outcome is None else __import__("sgf").result_code(winner, outcome),   # "W+Resign" (as kgs.ts)
+            "winner": winner, "clock": self.clock(cid),
             "speed": g["summary"].get("gameType"), "time": kgs_time(rules),
             "me": self.me_role(players), "url": "", "can_mark": True,
             "done_id": g.get("state", {}).get("doneId", 0),       # which dead-stone marks this board shows

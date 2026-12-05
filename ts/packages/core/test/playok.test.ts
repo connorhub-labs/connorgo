@@ -14,10 +14,11 @@ test("PlayOK [90]: whose move, the counting phase, dead stones, colours and seat
   assert.equal(parse90([90, 164, 15, 0, 8, 3, 3, 1, 1500, -1, 7, -1, -1, 6, 0, 5, 0, 0, 2, 1, 2, 0, 300, 0, 300], 9)!.swapped, true);
   assert.deepEqual(parse90([90, 164, 15, 0, 8, 3, 0, 1, 300, -1, 7, 25, -1, 6, 0, 5, 0, 0, 2, 1, 2, 0, 60, 0, 59], 9)!.stones, [25, -1]);
   assert.equal(parse90([90, 1, 40], 9), null);
-  assert.deepEqual(pokResult("B+Resign"), { winner: "black", outcome: "resignation" });
-  assert.deepEqual(pokResult("W+75.5"), { winner: "white", outcome: "75.5 points" });
-  assert.deepEqual(pokResult("B+Time"), { winner: "black", outcome: "time" });
-  assert.deepEqual(pokResult("W+Time"), { winner: "white", outcome: "time" });
+  assert.deepEqual(pokResult("B+Resign"), { winner: "black", outcome: "B+Resign" });
+  assert.deepEqual(pokResult("W+75.5"), { winner: "white", outcome: "W+75.5" });
+  assert.deepEqual(pokResult("B+Time"), { winner: "black", outcome: "B+Time" });
+  assert.deepEqual(pokResult("W+Time"), { winner: "white", outcome: "W+Time" });
+  assert.deepEqual(pokResult("Draw"), { winner: null, outcome: "draw" });
 });
 
 test("PlayOK play: sign in, open a table and invite, start, moves, undo, counting, result", async () => {
@@ -102,7 +103,7 @@ test("PlayOK play: sign in, open a table and invite, start, moves, undo, countin
   ws.push({ i: [88, 164, 71, 10, 0] });
   await until(() => a.normMine().phase === "finished");
   g = a.normMine();
-  assert.deepEqual([g.winner, g.outcome, g.komi, g.caps.rematch, g.clock.to_move], ["black", "75.5 points", 5.5, true, null]);
+  assert.deepEqual([g.winner, g.outcome, g.komi, g.caps.rematch, g.clock.to_move], ["black", "B+75.5", 5.5, true, null]);
   assert.ok(g.chat.some((c: any) => /black wins by 75\.5/.test(c.text)));
   assert.deepEqual(a.overview, []);
   // leaving a finished game's table

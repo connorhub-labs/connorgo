@@ -1007,7 +1007,7 @@
        6
       ]
      ],
-     "outcome": "Resignation",
+     "outcome": "B+Resign",
      "winner": "black",
      "clock": {
       "to_move": "white",
@@ -1311,7 +1311,7 @@
    "opponent": "foe2",
    "opponent_rank": "",
    "result": "lost",
-   "outcome": "Time",
+   "outcome": "W+Time",
    "size": "9x9",
    "moves": null,
    "ranked": false,
@@ -1328,7 +1328,7 @@
    "opponent": "foe",
    "opponent_rank": "4k",
    "result": "lost",
-   "outcome": "6.5 points",
+   "outcome": "B+6.5",
    "size": "19x19",
    "moves": null,
    "ranked": true,

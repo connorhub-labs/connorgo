@@ -2418,5 +2418,6 @@
 "Little Golem isn't answering sign-ins right now — trying again in a minute": "Little Golem 目前没有响应登录——一分钟后重试",
 "On vacation: OGS has paused the clocks": "休假中：OGS 已暂停计时",
 "Paused by an OGS moderator": "已被 OGS 管理员暂停",
-"Weekend: OGS stops this game's clocks until Monday": "周末：OGS 将此对局的计时暂停到周一"
+"Weekend: OGS stops this game's clocks until Monday": "周末：OGS 将此对局的计时暂停到周一",
+"{0} vacation days left": "剩余休假 {0} 天"
 }

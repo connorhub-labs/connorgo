@@ -415,7 +415,11 @@ class OGS:
                 tc = {}
             out.append({"server": self.name, "id": g.get("id"), "ended": (g.get("ended") or "")[:19].replace("T", " "),
                         "t": None, "color": me, "opponent": opp.get("username"), "opponent_rank": rank_str(opp.get("ranking")),
-                        "result": res, "outcome": g.get("outcome") or "", "size": f"{g.get('width')}x{g.get('height')}",
+                        "result": res, "size": f"{g.get('width')}x{g.get('height')}",
+                        # "W+Resign", "B+12.5" (a cancelled game has no winner and keeps OGS's word) (as ogs.ts)
+                        "outcome": __import__("sgf").result_code(
+                            None if "cancel" in str(g.get("outcome") or "").lower() else me if res == "won"
+                            else ("white" if me == "black" else "black") if res == "lost" else None, g.get("outcome") or ""),
                         "moves": None, "ranked": g.get("ranked"), "speed": tc.get("speed", ""), "name": g.get("name"),
                         "utc": True})
         return out
@@ -583,6 +587,10 @@ class OGS:
             return {"id": p.get("id"), "name": p.get("username"), "rank": rank_str(p.get("ranking") or p.get("rank"))}
         init = g.get("initial_state") or {}
         tcp = g.get("time_control") or {}
+        # (OGS names a "winner" of a cancelled game too: a cancelled game has none)
+        winner = None if "cancel" in str(g.get("outcome") or "").lower() else (
+            "black" if g.get("winner") is not None and g.get("winner") == players.get("black", {}).get("id")
+            else "white" if g.get("winner") is not None and g.get("winner") == players.get("white", {}).get("id") else None)
         return {
             "server": self.name, "id": gid, "name": g.get("game_name"),
             "width": g.get("width", 19), "height": g.get("height", 19),
@@ -593,9 +601,9 @@ class OGS:
             "komi": g.get("komi"), "rules": g.get("rules"),
             "moves": [[m[0], m[1]] for m in g.get("moves", []) if isinstance(m, list) and len(m) >= 2],
             "phase": g.get("phase"), "removed": dec_list(g.get("removed") or ""),
-            # (OGS names a "winner" of a cancelled game too: a cancelled game has none)
-            "outcome": g.get("outcome"), "winner": None if "cancel" in str(g.get("outcome") or "").lower() else ("black" if g.get("winner") == players.get("black", {}).get("id")
-                                                   else "white" if g.get("winner") == players.get("white", {}).get("id") else None),
+            # "W+Resign", "B+12.5" (as ogs.ts)
+            "outcome": __import__("sgf").result_code(winner, g.get("outcome") or "") if winner else g.get("outcome"),
+            "winner": winner,
             "clock": self.norm_clock(g.get("clock")),
             "speed": tcp.get("speed"), "time": tc_str(tcp),
             "me": ("black" if self.user and players.get("black", {}).get("id") == self.user["id"]

@@ -2,7 +2,7 @@
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { HttpSession, parseJson } from "./session";
-import { toSnapshot } from "./sgf";
+import { resultCode, toSnapshot } from "./sgf";
 import { challengeBody, decList, enc, errText, isObj, pyInt, rankStr, sleep, tcStr, withTimeout, type Json } from "./util";
 
 export const OGS_OAUTH = "https://online-go.com/oauth2/";
@@ -435,7 +435,10 @@ export class OGS implements Adapter {
       const tc = isObj(tcp) ? tcp : {};
       out.push({ server: this.name, id: g.id, ended: String(g.ended || "").slice(0, 19).replace("T", " "),
                  t: null, color: me, opponent: opp.username, opponent_rank: rankStr(opp.ranking),
-                 result: res, outcome: g.outcome || "", size: `${g.width}x${g.height}`,
+                 result: res, size: `${g.width}x${g.height}`,
+                 // "W+Resign", "B+12.5" (a cancelled game has no winner and keeps OGS's word)
+                 outcome: resultCode(/cancel/i.test(String(g.outcome ?? "")) ? null : res === "won" ? me : res === "lost" ? (me === "black" ? "white" : "black") : null,
+                                     g.outcome || ""),
                  moves: null, ranked: g.ranked, speed: tc.speed || "", name: g.name, utc: true });
     }
     return out;
@@ -734,6 +737,9 @@ export class OGS implements Adapter {
     const init = g.initial_state || {};
     const tcp = g.time_control || {};
     const bid = (players.black || {}).id, wid = (players.white || {}).id;
+    // OGS names a "winner" of a cancelled game too ("White wins by Cancellation"): a cancelled game has none
+    const winner = /cancel/i.test(String(g.outcome ?? "")) ? null
+      : g.winner !== undefined && g.winner === bid ? "black" : g.winner !== undefined && g.winner === wid ? "white" : null;
     return {
       server: this.name, id: gid, name: g.game_name ?? null,
       width: g.width ?? 19, height: g.height ?? 19,
@@ -744,10 +750,8 @@ export class OGS implements Adapter {
       komi: g.komi ?? null, rules: g.rules ?? null,
       moves: (g.moves || []).filter((m: Json) => Array.isArray(m) && m.length >= 2).map((m: Json) => [m[0], m[1]]),
       phase: g.phase ?? null, removed: decList(g.removed || ""),
-      outcome: g.outcome ?? null,
-      // OGS names a "winner" of a cancelled game too ("White wins by Cancellation"): a cancelled game has none
-      winner: /cancel/i.test(String(g.outcome ?? "")) ? null
-        : g.winner !== undefined && g.winner === bid ? "black" : g.winner !== undefined && g.winner === wid ? "white" : null,
+      outcome: winner ? resultCode(winner, g.outcome ?? "") : (g.outcome ?? null),      // "W+Resign", "B+12.5"
+      winner,
       clock: this.normClock(g.clock),
       speed: tcp.speed ?? null, time: tcStr(tcp),
       me: this.user && bid === this.user.id ? "black" : this.user && wid === this.user.id ? "white" : null,
