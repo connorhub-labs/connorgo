@@ -2419,5 +2419,13 @@
 "On vacation: OGS has paused the clocks": "De vacaciones: OGS ha pausado los relojes",
 "Paused by an OGS moderator": "Pausada por un moderador de OGS",
 "Weekend: OGS stops this game's clocks until Monday": "Fin de semana: OGS detiene los relojes de esta partida hasta el lunes",
-"{0} vacation days left": "Quedan {0} días de vacaciones"
+"{0} vacation days left": "Quedan {0} días de vacaciones",
+"may be full (PlayOK's own page can open one in another room)": "puede estar llena (la página de PlayOK puede abrir una en otra sala)",
+"needs a Yike login": "requiere una cuenta de Yike",
+"PlayOK didn't let ConnorGo sit at that table and didn't say why": "PlayOK no dejó a ConnorGo sentarse en esa mesa y no dijo por qué",
+"PlayOK didn't open a table and didn't say why — its room for tables": "PlayOK no abrió una mesa y no dijo por qué — su sala de las mesas",
+"PlayOK didn't open a table and didn't say why — its room for tables {0} may be full (PlayOK's own page can open one in another room)": "PlayOK no abrió una mesa y no dijo por qué — su sala de las mesas {0} puede estar llena (la página de PlayOK puede abrir una en otra sala)",
+"PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)": "PlayOK no abrió una mesa y no dijo por qué — su sala puede estar llena (la página de PlayOK puede abrir una en otra sala)",
+"PlayOK didn't open the table:": "PlayOK no abrió la mesa:",
+"PlayOK didn't open the table: {0}": "PlayOK no abrió la mesa: {0}"
 }

@@ -170,6 +170,8 @@ export class PlayOK implements Adapter {
    *  nop = ignore private messages, prb = private messages from buddies only, snd = sounds (go.js, Settings). */
   prefs: string | null = null;
   private opened: ((t: number) => void)[] = [];
+  /** how long to wait for PlayOK to put us at a table (tests shorten it) */
+  openWaitMs = 10000;
   private kicked = false;
   /** watching as a guest and another device at home took the shared guest name: waiting until this device watches again */
   parked = false;
@@ -270,6 +272,7 @@ export class PlayOK implements Adapter {
     this.ws = ws;
     ws.onMessage((t) => { for (const line of t.split("\n")) this.onLine(line); });
     this.tables.clear();
+    this.otherSeen.clear();
     ws.send(pokFrame([1721], [session, "en", "b", "", UA, `/${Date.now()}/1`, "w", "1200x900 1", `ref:${PAGE}`, "ver:263"]));
     this.ping = setInterval(() => { try { this.ws?.send(pokFrame([])); } catch { /* the close handler reconnects */ } }, 30000);
     this.connected = true;
@@ -340,6 +343,7 @@ export class PlayOK implements Adapter {
         if (w && k >= 0 && Number.isInteger(i[2 + k])) w.size = i[2 + k];
         break;
       }
+      default: this.onOther(i, s); break;
       case 91: case 92: {
         const t = i[1];
         if (this.my && t === this.my.t) { void this.onMoves(i[0] === 91, i.slice(2)); break; }
@@ -362,6 +366,31 @@ export class PlayOK implements Adapter {
         break;
       }
     }
+  }
+
+  /** Frame types ConnorGo doesn't handle, logged once a connection (the room list and PlayOK's refusals are among
+   *  them: what they look like isn't known yet), and every one while a table is being opened. */
+  private otherSeen = new Set<number>();
+  /** while opening a table: the text of frames we don't know, PlayOK's likely reason when no table comes */
+  private openNotes: string[] | null = null;
+  private onOther(i: number[], s: string[]) {
+    const t = i[0];
+    const text = s.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim().slice(0, 200));
+    if (this.openNotes) {
+      this.openNotes.push(...text);
+      this.hub.platform.log.info(`PlayOK while opening a table: ${JSON.stringify({ i: i.slice(0, 40), s: text.slice(0, 10) })}`);
+    } else if (!this.otherSeen.has(t)) {
+      this.otherSeen.add(t);
+      this.hub.platform.log.info(`PlayOK frame ConnorGo doesn't use: ${JSON.stringify({ i: i.slice(0, 40), s: text.slice(0, 10) })}`);
+    }
+  }
+
+  /** The room ConnorGo is in, as PlayOK numbers its tables (#100–199 is one room): "#100–199", or "" if unknown. */
+  roomRange(): string {
+    const ts = [...this.tables.keys()].filter((t) => t >= 100);
+    if (!ts.length) return "";
+    const lo = Math.floor(Math.min(...ts) / 100) * 100;
+    return `#${lo}–${lo + 99}`;
   }
 
   /** Signed in (rather than a guest): the hello carried our session. */
@@ -591,11 +620,25 @@ export class PlayOK implements Adapter {
     this.wantTable = true;
     const got = new Promise<number>((res) => this.opened.push(res));
     for (const o of [...this.watching.keys()]) { this.watching.delete(o); try { this.send([73, o]); } catch { /* gone */ } }
-    this.send(frame);
-    const t = await Promise.race([got, sleep(10000).then(() => -1)]);
-    this.wantTable = false;
-    if (t < 0 || !this.my) throw new Error("PlayOK didn't open the table");
-    return this.my;
+    this.openNotes = [];
+    let notes: string[] = [];
+    try {
+      this.send(frame);
+      const t = await Promise.race([got, sleep(this.openWaitMs).then(() => -1)]);
+      notes = this.openNotes ?? [];
+      if (t >= 0 && this.my) return this.my;
+    } finally {
+      this.wantTable = false;
+      this.openNotes = null;
+      this.opened.length = 0;
+    }
+    // what PlayOK said instead, if it said anything we can show; else the likely reason (live test: our room full)
+    if (notes.length) throw new Error(`PlayOK didn't open the table: ${notes.join(" · ").slice(0, 300)}`);
+    const room = this.roomRange();
+    if (frame[0] === 71)
+      throw new Error(room ? `PlayOK didn't open a table and didn't say why — its room for tables ${room} may be full (PlayOK's own page can open one in another room)`
+                           : "PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)");
+    throw new Error("PlayOK didn't let ConnorGo sit at that table and didn't say why");
   }
 
   private needTable(m: Json): MyTable {

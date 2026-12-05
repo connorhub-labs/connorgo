@@ -2419,5 +2419,13 @@
 "On vacation: OGS has paused the clocks": "휴가 중: OGS가 시계를 멈췄어요",
 "Paused by an OGS moderator": "OGS 운영자가 일시 정지했어요",
 "Weekend: OGS stops this game's clocks until Monday": "주말: OGS가 이 대국의 시계를 월요일까지 멈춰요",
-"{0} vacation days left": "남은 휴가 {0}일"
+"{0} vacation days left": "남은 휴가 {0}일",
+"may be full (PlayOK's own page can open one in another room)": "가득 찼을 수 있어요 (PlayOK 자체 페이지에서는 다른 방에 열 수 있어요)",
+"needs a Yike login": "Yike 로그인이 필요해요",
+"PlayOK didn't let ConnorGo sit at that table and didn't say why": "PlayOK가 ConnorGo를 그 테이블에 앉히지 않았고 이유도 말하지 않았어요",
+"PlayOK didn't open a table and didn't say why — its room for tables": "PlayOK가 테이블을 열지 않았고 이유도 말하지 않았어요 — 테이블",
+"PlayOK didn't open a table and didn't say why — its room for tables {0} may be full (PlayOK's own page can open one in another room)": "PlayOK가 테이블을 열지 않았고 이유도 말하지 않았어요 — 테이블 {0}의 방이 가득 찼을 수 있어요 (PlayOK 자체 페이지에서는 다른 방에 열 수 있어요)",
+"PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)": "PlayOK가 테이블을 열지 않았고 이유도 말하지 않았어요 — 방이 가득 찼을 수 있어요 (PlayOK 자체 페이지에서는 다른 방에 열 수 있어요)",
+"PlayOK didn't open the table:": "PlayOK가 테이블을 열지 않았어요:",
+"PlayOK didn't open the table: {0}": "PlayOK가 테이블을 열지 않았어요: {0}"
 }

@@ -36,6 +36,8 @@ export async function yikeHeaders(now = Date.now(), nonce = Math.floor(Math.rand
 
 /** Yike's status: 3 is finished; 1 is scheduled, 2 is being played. */
 const FINISHED = 3;
+// i18n: next to the game view's "open on Yike" link
+const YIKE_URL_NOTE = "needs a Yike login";
 
 export class Yike implements Adapter {
   readonly name = "yike";
@@ -103,7 +105,7 @@ export class Yike implements Adapter {
         id: String(g.Id), size: "19x19", moves: n, finished: st === FINISHED,
         black: { name: g.BlackName || null, rank: g.BlackCounty || "" },
         white: { name: g.WhiteName || null, rank: g.WhiteCounty || "" },
-        bot: false, ranked: true, handicap: 0,
+        bot: false, ranked: false, handicap: 0,           // broadcasts of pro games, not ranked games on Yike
         stage: [g.GameName, st === FINISHED ? g.GameResult : "live"].filter(Boolean).join(" · "),
       });
     }
@@ -123,6 +125,8 @@ export class Yike implements Adapter {
     if (nm(live.BlackPlayer) && (!snap.black?.name || snap.black.name === "Black")) snap.black = { ...(snap.black || {}), id: nm(live.BlackPlayer), name: nm(live.BlackPlayer) };
     if (nm(live.WhitePlayer) && (!snap.white?.name || snap.white.name === "White")) snap.white = { ...(snap.white || {}), id: nm(live.WhitePlayer), name: nm(live.WhitePlayer) };
     snap.speed = "live";
+    // Yike's live page sends a visitor who isn't signed in to its login page (live test 2026-12)
+    snap.url_note = YIKE_URL_NOTE;
     snap.me = null;
     snap.can_mark = false;
     if (status !== FINISHED) { snap.phase = "play"; snap.outcome = ""; snap.winner = null; }

@@ -2419,5 +2419,13 @@
 "On vacation: OGS has paused the clocks": "Dovolená: OGS pozastavil hodiny",
 "Paused by an OGS moderator": "Pozastaveno moderátorem OGS",
 "Weekend: OGS stops this game's clocks until Monday": "Víkend: OGS zastavuje hodiny této partie do pondělí",
-"{0} vacation days left": "Zbývá {0} dní dovolené"
+"{0} vacation days left": "Zbývá {0} dní dovolené",
+"may be full (PlayOK's own page can open one in another room)": "může být plná (vlastní stránka PlayOK umí otevřít stůl v jiné místnosti)",
+"needs a Yike login": "vyžaduje přihlášení na Yike",
+"PlayOK didn't let ConnorGo sit at that table and didn't say why": "PlayOK nepustil ConnorGo k tomu stolu a neřekl proč",
+"PlayOK didn't open a table and didn't say why — its room for tables": "PlayOK neotevřel stůl a neřekl proč — jeho místnost pro stoly",
+"PlayOK didn't open a table and didn't say why — its room for tables {0} may be full (PlayOK's own page can open one in another room)": "PlayOK neotevřel stůl a neřekl proč — jeho místnost pro stoly {0} může být plná (vlastní stránka PlayOK umí otevřít stůl v jiné místnosti)",
+"PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)": "PlayOK neotevřel stůl a neřekl proč — jeho místnost může být plná (vlastní stránka PlayOK umí otevřít stůl v jiné místnosti)",
+"PlayOK didn't open the table:": "PlayOK stůl neotevřel:",
+"PlayOK didn't open the table: {0}": "PlayOK stůl neotevřel: {0}"
 }

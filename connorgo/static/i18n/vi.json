@@ -2419,5 +2419,13 @@
 "On vacation: OGS has paused the clocks": "Đang nghỉ phép: OGS đã tạm dừng đồng hồ",
 "Paused by an OGS moderator": "Bị một điều hành viên OGS tạm dừng",
 "Weekend: OGS stops this game's clocks until Monday": "Cuối tuần: OGS dừng đồng hồ của ván này đến thứ Hai",
-"{0} vacation days left": "Còn {0} ngày nghỉ phép"
+"{0} vacation days left": "Còn {0} ngày nghỉ phép",
+"may be full (PlayOK's own page can open one in another room)": "có thể đã đầy (trang của PlayOK có thể mở bàn ở phòng khác)",
+"needs a Yike login": "cần đăng nhập Yike",
+"PlayOK didn't let ConnorGo sit at that table and didn't say why": "PlayOK không cho ConnorGo ngồi vào bàn đó và không nói lý do",
+"PlayOK didn't open a table and didn't say why — its room for tables": "PlayOK không mở bàn và không nói lý do — phòng của các bàn",
+"PlayOK didn't open a table and didn't say why — its room for tables {0} may be full (PlayOK's own page can open one in another room)": "PlayOK không mở bàn và không nói lý do — phòng của các bàn {0} có thể đã đầy (trang của PlayOK có thể mở bàn ở phòng khác)",
+"PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)": "PlayOK không mở bàn và không nói lý do — phòng có thể đã đầy (trang của PlayOK có thể mở bàn ở phòng khác)",
+"PlayOK didn't open the table:": "PlayOK không mở bàn:",
+"PlayOK didn't open the table: {0}": "PlayOK không mở bàn: {0}"
 }

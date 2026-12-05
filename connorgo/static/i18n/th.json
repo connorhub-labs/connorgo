@@ -2419,5 +2419,13 @@
 "On vacation: OGS has paused the clocks": "ลาพักร้อน: OGS หยุดนาฬิกาไว้",
 "Paused by an OGS moderator": "หยุดชั่วคราวโดยผู้ดูแล OGS",
 "Weekend: OGS stops this game's clocks until Monday": "สุดสัปดาห์: OGS หยุดนาฬิกาของเกมนี้จนถึงวันจันทร์",
-"{0} vacation days left": "เหลือวันลาพัก {0} วัน"
+"{0} vacation days left": "เหลือวันลาพัก {0} วัน",
+"may be full (PlayOK's own page can open one in another room)": "อาจเต็ม (หน้าเว็บของ PlayOK เองเปิดโต๊ะในห้องอื่นได้)",
+"needs a Yike login": "ต้องเข้าสู่ระบบ Yike",
+"PlayOK didn't let ConnorGo sit at that table and didn't say why": "PlayOK ไม่ให้ ConnorGo นั่งที่โต๊ะนั้นและไม่ได้บอกเหตุผล",
+"PlayOK didn't open a table and didn't say why — its room for tables": "PlayOK ไม่ได้เปิดโต๊ะและไม่ได้บอกเหตุผล — ห้องของโต๊ะ",
+"PlayOK didn't open a table and didn't say why — its room for tables {0} may be full (PlayOK's own page can open one in another room)": "PlayOK ไม่ได้เปิดโต๊ะและไม่ได้บอกเหตุผล — ห้องของโต๊ะ {0} อาจเต็ม (หน้าเว็บของ PlayOK เองเปิดโต๊ะในห้องอื่นได้)",
+"PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)": "PlayOK ไม่ได้เปิดโต๊ะและไม่ได้บอกเหตุผล — ห้องอาจเต็ม (หน้าเว็บของ PlayOK เองเปิดโต๊ะในห้องอื่นได้)",
+"PlayOK didn't open the table:": "PlayOK ไม่ได้เปิดโต๊ะ:",
+"PlayOK didn't open the table: {0}": "PlayOK ไม่ได้เปิดโต๊ะ: {0}"
 }

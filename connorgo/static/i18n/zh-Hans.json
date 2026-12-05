@@ -2419,5 +2419,13 @@
 "On vacation: OGS has paused the clocks": "休假中：OGS 已暂停计时",
 "Paused by an OGS moderator": "已被 OGS 管理员暂停",
 "Weekend: OGS stops this game's clocks until Monday": "周末：OGS 将此对局的计时暂停到周一",
-"{0} vacation days left": "剩余休假 {0} 天"
+"{0} vacation days left": "剩余休假 {0} 天",
+"may be full (PlayOK's own page can open one in another room)": "可能已满（PlayOK 自己的网页可以在别的房间开桌）",
+"needs a Yike login": "需要 Yike 账号登录",
+"PlayOK didn't let ConnorGo sit at that table and didn't say why": "PlayOK 没让 ConnorGo 入座那张桌子，也没说原因",
+"PlayOK didn't open a table and didn't say why — its room for tables": "PlayOK 没有开桌，也没说原因——桌号",
+"PlayOK didn't open a table and didn't say why — its room for tables {0} may be full (PlayOK's own page can open one in another room)": "PlayOK 没有开桌，也没说原因——桌号 {0} 所在的房间可能已满（PlayOK 自己的网页可以在别的房间开桌）",
+"PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)": "PlayOK 没有开桌，也没说原因——房间可能已满（PlayOK 自己的网页可以在别的房间开桌）",
+"PlayOK didn't open the table:": "PlayOK 没有开桌：",
+"PlayOK didn't open the table: {0}": "PlayOK 没有开桌：{0}"
 }

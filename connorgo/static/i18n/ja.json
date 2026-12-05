@@ -2419,5 +2419,13 @@
 "On vacation: OGS has paused the clocks": "休暇中：OGSが時計を止めています",
 "Paused by an OGS moderator": "OGSのモデレーターが一時停止しました",
 "Weekend: OGS stops this game's clocks until Monday": "週末：OGSはこの対局の時計を月曜日まで止めます",
-"{0} vacation days left": "残りの休暇日数：{0}日"
+"{0} vacation days left": "残りの休暇日数：{0}日",
+"may be full (PlayOK's own page can open one in another room)": "満員かもしれません（PlayOK自身のページなら別の部屋で開けます）",
+"needs a Yike login": "Yikeへのログインが必要です",
+"PlayOK didn't let ConnorGo sit at that table and didn't say why": "PlayOKはConnorGoをその卓に着かせず、理由も示しませんでした",
+"PlayOK didn't open a table and didn't say why — its room for tables": "PlayOKは卓を開かず、理由も示しませんでした — 卓",
+"PlayOK didn't open a table and didn't say why — its room for tables {0} may be full (PlayOK's own page can open one in another room)": "PlayOKは卓を開かず、理由も示しませんでした — 卓{0}の部屋が満員かもしれません（PlayOK自身のページなら別の部屋で開けます）",
+"PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)": "PlayOKは卓を開かず、理由も示しませんでした — 部屋が満員かもしれません（PlayOK自身のページなら別の部屋で開けます）",
+"PlayOK didn't open the table:": "PlayOKは卓を開きませんでした：",
+"PlayOK didn't open the table: {0}": "PlayOKは卓を開きませんでした：{0}"
 }
