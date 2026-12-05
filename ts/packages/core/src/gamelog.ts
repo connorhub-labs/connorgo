@@ -272,7 +272,8 @@ export class StorageGameLog implements GameLog {
         this.hcache.set(n, c);
       }
       const s = c[1];
-      if (s && s.phase === "finished" && s.color) out.push({ ...s });
+      // (a game IGS restarted under a new number isn't a completed game: it goes on under that one)
+      if (s && s.phase === "finished" && s.color && s.outcome !== "continued") out.push({ ...s });
       if (out.length >= limit) break;
     }
     return out;

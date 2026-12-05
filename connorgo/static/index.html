@@ -662,6 +662,10 @@ function onEvent(m){
     case "seeks": S.seeks.set(m.server,m.seeks); if(S.tab==="play"&&!S.game&&S.srv===m.server) renderSeeks(); break;
     case "bots": S.bots.set(m.server,m.bots); if(S.tab==="bots"&&!S.game&&S.srv===m.server) renderBots(); break;
     case "notice": toast(m.text,"wait",6000); break;
+    case "game_continued": // the server restarted a game under a new number (IGS 'load'): the open view follows it
+      (S.seenGames=S.seenGames||new Set()).add(m.server+":"+m.game_id);
+      if(S.game && S.game.server===m.server && S.game.id==m.old_id) openGame(m.server,m.game_id);
+      break;
     case "idle_warning": idleWarning(m); break;
     case "emote": if(isCur(m,m.game_id)) showEmote(m); break;
     case "seek_answers": (S.answers=S.answers||new Map()).set(m.server,m); renderAnswers();

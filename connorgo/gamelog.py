@@ -235,7 +235,7 @@ class GameLog:
                     continue
                 self._hcache[p.name] = c
             s = c[1]
-            if s and s["phase"] == "finished" and s.get("color"):
+            if s and s["phase"] == "finished" and s.get("color") and s.get("outcome") != "continued":
                 out.append(s)
             if len(out) >= limit:
                 break

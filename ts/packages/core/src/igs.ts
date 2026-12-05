@@ -153,6 +153,12 @@ export function igsText(s: string): string {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(latin1.encode(s)); } catch { return s; }
 }
 
+/** The same two players (either colour: a game picked up again keeps its colours, but don't rely on it). */
+export function samePlayers(a: Json, b: Json): boolean {
+  return Boolean(a?.white && a?.black && b?.white && b?.black)
+    && ((a.white === b.white && a.black === b.black) || (a.white === b.black && a.black === b.white));
+}
+
 /** One games-list line, without storing it. */
 export function gameline(line: string): Json {
   const m = GAMELINE.exec(line);
@@ -958,7 +964,10 @@ export class IGS implements Adapter {
       text: `Your IGS game with ${opp ?? "your opponent"} was adjourned — Resume it (Home or the game) once you're both online` });
   }
 
-  /** A game with us in it started: if it's an adjourned one picked up again ('load'), it takes the old entry's place. */
+  /** A game with us in it started: if we have an unfinished game with the same two players, it's that one going on
+   *  under a new number ('load' after an adjournment, or after a drop IGS held the game for), and it takes the old
+   *  entry's place — whether or not IGS told us the old one was adjourned (after a drop it often doesn't). IGS plays
+   *  one game at a time per player, so the same two players can't have two games going. */
   private loadedAgain(gid: number) {
     const g = this.games.get(gid)!;
     const opp = g.black === this.user?.username ? g.white : g.black;
@@ -966,12 +975,32 @@ export class IGS implements Adapter {
     this.stored.delete(opp);
     for (const old of [...this.mine]) {
       const o = this.games.get(old);
-      if (old !== gid && o?.adjourned && (o.black === opp || o.white === opp)) {
-        o.adjourned = false; o.phase = "finished"; o.result = o.result || "continued";
-        this.mine.delete(old);
-        void this.pushGame(old).catch(() => {});
-      }
+      if (old !== gid && o && o.phase !== "finished" && samePlayers(o, g)) this.continueAs(old, gid);
     }
+  }
+
+  /** Game `old` goes on as `nid`: the chat comes along, an open view moves over (ev game_continued), and the old
+   *  number is closed as "continued" — not over, and not in Completed. */
+  private continueAs(old: number, nid: number) {
+    const o = this.games.get(old), n = this.games.get(nid);
+    if (!o || !n || old === nid) return;
+    if (o.chat?.length) {
+      const have = new Set((n.chat || []).map((l: Json) => `${l.user}\u0000${l.text}`));
+      n.chat = [...o.chat.filter((l: Json) => !have.has(`${l.user}\u0000${l.text}`)), ...(n.chat || [])];
+    }
+    this.mine.add(nid); this.watching.add(nid);
+    o.adjourned = false; o.phase = "finished"; o.result = "continued";
+    this.mine.delete(old);
+    this.watching.delete(old);
+    if (this.current === old) this.current = nid;
+    const opp = o.black === this.user?.username ? o.white : o.black;
+    void (async () => {
+      // first the move of the open view, then the old game's end (or the page would play the game-over sound)
+      await this.hub.broadcast({ ev: "game_continued", server: this.name, old_id: old, game_id: nid });
+      await this.pushGame(old).catch(() => {});
+      this.refreshOverview();
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: `Your IGS game with ${opp} goes on (IGS restarted it as game ${nid}) — it's on Home` });
+    })().catch(() => {});
   }
 
   /** After signing in (a restart, or back from a dropped connection): find our games again. Still going: picked up
@@ -1063,7 +1092,9 @@ export class IGS implements Adapter {
       }
       // Not found and not adjourned. After our own drop IGS holds a game 5 minutes for us, and the opponent's 'load'
       // may still bring it back under a new number: not over yet, keep looking (Resume stays)
-      if (this.signedInAt && Date.now() - this.signedInAt < RECONNECT_HOLD_MS && this.dropBefore) {
+      // (afterDrop: checked right after signing in — ConnorGo itself may have restarted, so it can't know about the
+      // drop, but we were away all the same)
+      if (this.signedInAt && Date.now() - this.signedInAt < RECONNECT_HOLD_MS && (this.dropBefore || afterDrop)) {
         if (!g.adjourned) await this.adjourn(gid);
         return;
       }
@@ -1100,16 +1131,9 @@ export class IGS implements Adapter {
     if (!this.games.has(nid) || this.games.get(nid)!.white !== e.white || this.games.get(nid)!.black !== e.black) this.games.set(nid, newGame());
     const n = this.games.get(nid)!;
     n.white = e.white; n.black = e.black; n.seen = Date.now();
-    if (g.chat?.length) n.chat = [...g.chat, ...(n.chat || [])];
     this.info.set(nid, e);
-    this.mine.add(nid); this.watching.add(nid);
-    g.adjourned = false; g.phase = "finished"; g.result = g.result || "continued";
-    this.mine.delete(gid);
-    await this.pushGame(gid).catch(() => {});
+    this.continueAs(gid, nid);
     await this.fetchInfo(nid).catch(() => {});
-    this.refreshOverview();
-    const opp = g.black === this.user?.username ? g.white : g.black;
-    await this.hub.broadcast({ ev: "notice", server: this.name, text: `Your IGS game with ${opp} goes on (IGS restarted it as game ${nid}) — it's on Home` });
     return nid;
   }
 
