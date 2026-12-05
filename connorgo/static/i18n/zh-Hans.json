@@ -2463,5 +2463,17 @@
 "Re-sending the invitation": "正在重新发送邀请",
 "That game is over — it's in Completed; the table has a new game": "那盘棋已结束——在“已完成”里；这张桌子开始了新的一盘",
 "The game has started": "对局已开始",
-"This table has no invitation to send again": "这张桌子没有可重新发送的邀请"
+"This table has no invitation to send again": "这张桌子没有可重新发送的邀请",
+"Both seats at this table are taken now": "这张桌子的两个座位现在都有人了",
+"PlayOK freed your seat after the game (start wasn't pressed in time). Rematch sits you down again.": "对局后 PlayOK 空出了你的座位（没有及时按开始）。按“再来一局”会让你重新坐下。",
+"PlayOK starts it when your opponent presses start too, within its countdown": "对手也在倒计时内按下开始后，PlayOK 就会开始",
+"Rematch didn't start: PlayOK didn't give your seat back. Press Rematch to try again, or open a new table.": "再来一局没有开始：PlayOK 没有把座位还给你。请再按一次“再来一局”，或开一张新桌子。",
+"Rematch didn't start: your opponent didn't press start in time (or left). Press Rematch to try again.": "再来一局没有开始：对手没有及时按开始（或已离开）。请再按一次“再来一局”。",
+"Rematch started ✓": "再来一局已开始 ✓",
+"Rematch: start pressed. Waiting for your opponent to sit down again.": "再来一局：已按开始。正在等对手重新坐下。",
+"Rematch: start pressed. Your opponent must press start too, within PlayOK's countdown (a few seconds).": "再来一局：已按开始。对手也必须在 PlayOK 的倒计时（几秒）内按开始。",
+"Rematch: taking your seat again…": "再来一局：正在重新坐回你的座位…",
+"The game is still going": "对局仍在进行",
+"There's no finished game at this table to rematch": "这张桌子没有可以再来一局的已结束对局",
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "对手的座位空了：对手离开了桌子，或 PlayOK 空出了座位。"
 }

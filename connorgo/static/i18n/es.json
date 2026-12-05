@@ -2463,5 +2463,17 @@
 "Re-sending the invitation": "Reenviando la invitación",
 "That game is over — it's in Completed; the table has a new game": "Esa partida terminó — está en Terminadas; la mesa tiene una partida nueva",
 "The game has started": "La partida ha empezado",
-"This table has no invitation to send again": "Esta mesa no tiene invitación para reenviar"
+"This table has no invitation to send again": "Esta mesa no tiene invitación para reenviar",
+"Both seats at this table are taken now": "Los dos asientos de esta mesa están ocupados ahora",
+"PlayOK freed your seat after the game (start wasn't pressed in time). Rematch sits you down again.": "PlayOK liberó tu asiento tras la partida (no se pulsó start a tiempo). Revancha te vuelve a sentar.",
+"PlayOK starts it when your opponent presses start too, within its countdown": "PlayOK la empieza cuando tu rival también pulsa start, dentro de su cuenta atrás",
+"Rematch didn't start: PlayOK didn't give your seat back. Press Rematch to try again, or open a new table.": "La revancha no empezó: PlayOK no te devolvió el asiento. Pulsa Revancha para intentarlo de nuevo o abre una mesa nueva.",
+"Rematch didn't start: your opponent didn't press start in time (or left). Press Rematch to try again.": "La revancha no empezó: tu rival no pulsó start a tiempo (o se fue). Pulsa Revancha para intentarlo de nuevo.",
+"Rematch started ✓": "Revancha empezada ✓",
+"Rematch: start pressed. Waiting for your opponent to sit down again.": "Revancha: start pulsado. Esperando a que tu rival vuelva a sentarse.",
+"Rematch: start pressed. Your opponent must press start too, within PlayOK's countdown (a few seconds).": "Revancha: start pulsado. Tu rival también debe pulsar start, dentro de la cuenta atrás de PlayOK (unos segundos).",
+"Rematch: taking your seat again…": "Revancha: volviendo a tu asiento…",
+"The game is still going": "La partida sigue en curso",
+"There's no finished game at this table to rematch": "No hay ninguna partida terminada en esta mesa para una revancha",
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "El asiento de tu rival está vacío: dejó la mesa o PlayOK lo liberó."
 }

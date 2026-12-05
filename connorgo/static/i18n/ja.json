@@ -2463,5 +2463,17 @@
 "Re-sending the invitation": "招待を再送しています",
 "That game is over — it's in Completed; the table has a new game": "その対局は終わりました — 終局一覧にあります。卓では新しい対局が始まっています",
 "The game has started": "対局が始まりました",
-"This table has no invitation to send again": "この卓には再送する招待がありません"
+"This table has no invitation to send again": "この卓には再送する招待がありません",
+"Both seats at this table are taken now": "この卓の席は両方とも埋まっています",
+"PlayOK freed your seat after the game (start wasn't pressed in time). Rematch sits you down again.": "対局後、PlayOK があなたの席を空けました（時間内にスタートが押されませんでした）。再戦を押すと席に戻ります。",
+"PlayOK starts it when your opponent presses start too, within its countdown": "相手もカウントダウン中にスタートを押すと PlayOK が開始します",
+"Rematch didn't start: PlayOK didn't give your seat back. Press Rematch to try again, or open a new table.": "再戦は始まりませんでした：PlayOK が席を戻しませんでした。もう一度再戦を押すか、新しい卓を開いてください。",
+"Rematch didn't start: your opponent didn't press start in time (or left). Press Rematch to try again.": "再戦は始まりませんでした：相手が時間内にスタートを押しませんでした（または退席しました）。もう一度再戦を押してください。",
+"Rematch started ✓": "再戦が始まりました ✓",
+"Rematch: start pressed. Waiting for your opponent to sit down again.": "再戦：スタートを押しました。相手が席に戻るのを待っています。",
+"Rematch: start pressed. Your opponent must press start too, within PlayOK's countdown (a few seconds).": "再戦：スタートを押しました。相手も PlayOK のカウントダウン（数秒）のうちにスタートを押す必要があります。",
+"Rematch: taking your seat again…": "再戦：席に戻っています…",
+"The game is still going": "対局はまだ続いています",
+"There's no finished game at this table to rematch": "この卓には再戦できる終局した対局がありません",
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "相手の席が空いています：相手が卓を離れたか、PlayOK が席を空けました。"
 }

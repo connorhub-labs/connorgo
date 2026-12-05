@@ -695,6 +695,9 @@ function onEvent(m){
           moveSound(m.game); }
         const keepView=S.view; S.game=m.game; S.clockT=0; S.sel=null; S.view=keepView; renderGame();
         if(S.pending && S.game.moves.length){ const l=S.game.moves[S.game.moves.length-1]; if(l[0]===S.pending.x&&l[1]===S.pending.y){ toast(l[0]<0?"Pass played ✓":"Move played ✓","ok"); clearTimeout(S.pending.t); S.pending=null; } }
+      } else if(m.game && m.game.me && m.game.phase!=="finished" && m.game.rematch_of!=null && S.game && !S.game.archived && S.game.server===m.server && S.game.id==m.game.rematch_of){
+        // the rematch of the game on screen started (its own id): go to it, or its board takes no moves
+        play("start"); toast("Rematch started ✓","ok"); S.game=m.game; S.clockT=0; S.sel=null; S.view=null; renderGame(); openGame(m.server,m.game.id);
       } else if(m.game && m.game.me && m.game.phase==="play" && !(m.game.moves||[]).length && !S.game){
         // a game I'm in just started (a challenge was accepted): open it
         S.autoOpened=S.autoOpened||{}; const key=m.server+":"+m.game.id;
@@ -1943,7 +1946,8 @@ function renderActions(){
     const w=g.winner? (g.winner==="black"?g.black.name:g.white.name):null;
     // with no winner the result reads as its own sentence ("Game over. Cancelled"): translate first, then capitalise
     const ow=g.outcome?(w?outcomeWord(g.outcome):capFirst(tr(outcomeWord(g.outcome)))):"";
-    stt.innerHTML=`<b>Game over.</b> ${w?`<span>${esc(w)} wins</span>`:""} ${ow?`<span>${esc(ow)}</span>`:""}`;
+    stt.innerHTML=`<b>Game over.</b> ${w?`<span>${esc(w)} wins</span>`:""} ${ow?`<span>${esc(ow)}</span>`:""}`
+      +(g.finish_note&&!g.archived?`<div class="sub">${esc(tr(g.finish_note))}</div>`:"");   // (PlayOK: a Rematch's progress, an empty seat)
     if(g.me && (g.caps||{}).rematch && !g.archived) h+=`<button class="b" id="a-rematch">Rematch</button>`;
   }
   a.innerHTML=h; a.classList.toggle("g2", g.phase==="play" && !!g.me);

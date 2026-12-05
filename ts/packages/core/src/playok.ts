@@ -56,6 +56,24 @@ export const POK_GAME_MIN = [1, 2, 3, 5, 7, 10, 15, 20, 30, 60];
 export const POK_BYO_MIN = [1, 2, 3, 5, 7, 10, 20];
 // i18n: the result line of a PlayOK table that closed before any move was played
 const POK_NO_GAME = "The table closed before the game started";
+// i18n: under a finished PlayOK game: PlayOK freed our seat after it (start wasn't pressed in its countdown)
+const POK_SEAT_FREED = "PlayOK freed your seat after the game (start wasn't pressed in time). Rematch sits you down again.";
+// i18n: under a finished PlayOK game: the opponent's seat is empty
+const POK_OPP_LEFT = "Your opponent's seat is empty: they left the table, or PlayOK freed it.";
+// i18n: Rematch at PlayOK: sitting down again
+const POK_RM_SEATING = "Rematch: taking your seat again…";
+// i18n: Rematch at PlayOK: we're seated and pressed start, the opponent isn't seated
+const POK_RM_NO_OPP = "Rematch: start pressed. Waiting for your opponent to sit down again.";
+// i18n: Rematch at PlayOK: start pressed, the opponent must press it too
+const POK_RM_WAITING = "Rematch: start pressed. Your opponent must press start too, within PlayOK's countdown (a few seconds).";
+// i18n: Rematch at PlayOK failed: our seat
+const POK_RM_SEAT_LOST = "Rematch didn't start: PlayOK didn't give your seat back. Press Rematch to try again, or open a new table.";
+// i18n: Rematch at PlayOK failed: nobody pressed start in time
+const POK_RM_TIMEOUT = "Rematch didn't start: your opponent didn't press start in time (or left). Press Rematch to try again.";
+// i18n: Rematch at PlayOK: both seats are taken by others
+const POK_RM_TAKEN = "Both seats at this table are taken now";
+// i18n: the answer to Rematch at PlayOK
+const POK_RM_NOTE = "PlayOK starts it when your opponent presses start too, within its countdown";
 
 /** One of PlayOK's rooms, from its room list ([32]): "#200 chengdu (32)", "#100 bogart (full)". `token` is the first
  *  word, which the page's own room menu sends back as "/join <token>". */
@@ -128,6 +146,16 @@ export function pokResult(re: string): { winner: "black" | "white" | null; outco
   return { winner, outcome: resultCode(winner, words) };
 }
 
+/** How a game ended, from PlayOK's own table lines ("player #1 resigns", "player #2 wins"): the winner's seat (0 = #1)
+ *  and how. Null if the lines don't say who won. A bare "wins" (the other player left the started game) is a forfeit. */
+export function pokEndLine(lines: string): { winnerSeat: number; how: string } | null {
+  const res = /player #([12]) resigns/i.exec(lines), win = /player #([12]) wins/i.exec(lines);
+  const how = res ? "resignation" : /\btime\b/i.test(lines) ? "time" : "forfeit";
+  if (res) return { winnerSeat: 2 - Number(res[1]), how };             // #1 resigns -> seat 1 wins
+  if (win) return { winnerSeat: Number(win[1]) - 1, how };
+  return null;
+}
+
 /** The table we're sitting at (or have opened), when signed in. */
 interface MyTable {
   t: number; desc: string; names: [string, string]; opts: Record<string, number>; operator: string;
@@ -144,6 +172,14 @@ interface MyTable {
   gameId?: string; playedAs?: "black" | "white";
   /** when the invitation last went out, and whether it was sent again by itself (once) when the player came online */
   invitedAt?: number; autoResent?: boolean;
+  /** the current game has begun (PlayOK's game-on flag, or a new game's clock running) and not ended yet */
+  gameOn?: boolean;
+  /** the id of the game before this one at the table (this one is its rematch) */
+  prevId?: string;
+  /** PlayOK's own end-of-game line ("player #1 resigns"), and a game record that came before the final state */
+  endLine?: string; pendingRe?: string;
+  /** a Rematch we asked for: taking our seat again, waiting for the opponent to press start, or failed (with why) */
+  rematch?: { state: "seating" | "waiting" | "failed"; at: number; why?: string; retried?: boolean };
 }
 
 /** A game's id at one of our tables when we don't know when it started: the table number, "-2", "-3" for rematches. */
@@ -249,7 +285,10 @@ export class PlayOK implements Adapter {
   }
 
   async start() { this.stopped = false; void this.run(); }
-  async stop() { this.stopped = true; this.ws?.close(); if (this.ping) clearInterval(this.ping); this.kick.set(); }
+  async stop() {
+    this.stopped = true; this.ws?.close(); if (this.ping) clearInterval(this.ping); this.kick.set();
+    if (this.rematchTimer) { clearTimeout(this.rematchTimer); this.rematchTimer = null; }
+  }
   /** A login was saved or removed: connect again with it. */
   async relogin() { this.user = null; this.ws?.close(); this.kick.set(); }
 
@@ -563,26 +602,66 @@ export class PlayOK implements Adapter {
       m.startAt = now();
       try { this.send([85, m.t]); } catch { /* the reconnect puts us back at the table */ }
     }
-    // a new game at the same table (a rematch): its own game id (Completed keeps both games — round 28 saw the first
-    // one overwritten), and it starts fresh: no chat, moves or state carried over from the game before
-    // (hadGame, not started: Rematch clears started before the new game begins)
-    if (!wasOn && (z & 1) && m.hadGame) {
-      m.gameNo = (m.gameNo ?? 1) + 1;
-      m.chat = []; m.vals = []; m.state = null; m.stateAt = now(); m.re = null;
-    }
-    if (!wasOn && (z & 1)) {
-      let id = `${m.t}-${Math.floor(Date.now() / 1000).toString(36)}`;
-      if (id === m.gameId) id += `-${m.gameNo ?? 2}`;                  // (two starts in one second)
-      m.gameId = id; m.playedAs = undefined;
-    }
-    if (z & 1) { m.started = true; m.hadGame = true; m.startWanted = false; }   // the game is on: no more automatic starts
+    if (z & 1) this.beginGame(m);                                    // (once per game: also begun by its running clock)
+    if (wasOn && !(z & 1)) m.gameOn = false;                          // the game is over
     if ((z & 1) && m.seat >= 0) m.playedAs = this.colorOf(m.seat);
-    if (!wasOn && (z & 1)) { m.re = null; m.request = null; }
     // PlayOK took our seat while the table was waiting for its game: sit again once; a second time, close the table
     if (wasSeated && m.seat < 0 && m.startWanted && !m.started && !(z & 1)) await this.onUnseated(m);
+    // …or while a Rematch waits: sit again once, then say it didn't work (the finished game stays on screen)
+    else if (wasSeated && m.seat < 0 && m.rematch && m.rematch.state !== "failed" && !(z & 1)) {
+      if (!m.rematch.retried) { m.rematch.retried = true; m.rematch.state = "seating"; this.sitAgain(m); }
+      else this.rematchFailed(m, POK_RM_SEAT_LOST);
+    }
+    if (m.rematch?.state === "seating" && m.seat >= 0) m.rematch.state = "waiting";
     await this.pushGame();
     await this.hub.broadcast(this.seeksMsg());
     this.refreshOverview();
+  }
+
+  /** A game begins at our table — when PlayOK says so (its game-on flag), or when a new game's clock runs after the last
+   *  game ended (a rematch: its state can come before the flag, and wiping it then left the board with no turn, so
+   *  taps did nothing — round 30). Once per game. A game counts from here, not from its first move. A rematch is its
+   *  own game: its own id (Completed keeps both), and no chat, moves or record from the game before. */
+  private beginGame(m: MyTable, keepState = false) {
+    if (m.gameOn) return;
+    m.gameOn = true;
+    if (m.hadGame) {
+      m.gameNo = (m.gameNo ?? 1) + 1;
+      m.chat = []; m.vals = [];
+      if (!keepState && m.state && m.state.turn === -1) { m.state = null; m.stateAt = now(); }   // (the last game's end)
+    }
+    let id = `${m.t}-${Math.floor(Date.now() / 1000).toString(36)}`;
+    if (id === m.gameId) id += `-${m.gameNo ?? 2}`;                    // (two starts in one second)
+    m.prevId = m.hadGame ? pokId(m) : undefined;                       // (the page follows from that game to this one)
+    m.gameId = id; m.playedAs = m.seat >= 0 ? this.colorOf(m.seat) : undefined;
+    m.started = true; m.hadGame = true; m.startWanted = false;        // the game is on: no more automatic starts
+    m.re = null; m.request = null; m.endLine = undefined; m.pendingRe = undefined;
+    if (m.rematch) { this.logFrame(m.t, "note", { event: "rematch started" }); m.rematch = undefined; }
+    if (this.rematchTimer) { clearTimeout(this.rematchTimer); this.rematchTimer = null; }
+  }
+
+  private rematchTimer: ReturnType<typeof setTimeout> | null = null;
+  /** how long a Rematch waits for the new game before it says it didn't start */
+  rematchWaitMs = 60000;
+
+  private rematchFailed(m: MyTable, why: string) {
+    m.rematch = { state: "failed", at: now(), why };
+    m.startWanted = false;
+    if (this.rematchTimer) { clearTimeout(this.rematchTimer); this.rematchTimer = null; }
+    this.logFrame(m.t, "note", { event: "rematch failed", why });
+    void this.pushGame();
+    void this.hub.broadcast({ ev: "notice", server: this.name, text: why });
+  }
+
+  /** Sit down again at our table: the seat we had if it's free, else the free one. False if both are taken. */
+  private sitAgain(m: MyTable): boolean {
+    const tb = this.tables.get(m.t);
+    const taken = (s: number) => { const n = s === 0 ? tb?.black : tb?.white; return Boolean(n) && !/^#\d$/.test(String(n)) && n !== this.user?.username; };
+    const pref = m.wantSeat ?? (m.playedAs ? (this.colorOf(0) === m.playedAs ? 0 : 1) : 0);
+    const free = [pref, 1 - pref].find((s) => !taken(s));
+    if (free === undefined) return false;
+    this.send([83, m.t, free]);
+    return true;
   }
 
   /** Our seat at a table still waiting for its game is empty again (live test: seat #1 empty at our own table while
@@ -608,7 +687,12 @@ export class PlayOK implements Adapter {
     const m = this.my!;
     const st = parse90(i, this.size());
     if (!st) return;
+    // after a game here ended, a running clock is the next game (a rematch), even before PlayOK's game-on flag comes
+    const newGame = !m.gameOn && m.hadGame && st.turn !== -1 && (!m.state || m.state.turn === -1) && m.seat >= 0;
     m.state = st; m.stateAt = now();
+    if (newGame) this.beginGame(m, true);
+    // the game's record came before its final state (a resignation before any move): it's this game's result
+    if (st.turn === -1 && m.started && m.pendingRe && !m.re) { m.re = m.pendingRe; m.pendingRe = undefined; }
     if (st.turn !== -1 && m.re && (m.z & 1)) m.re = null;            // a new game: the last one's record is old
     await this.pushGame();
     this.refreshOverview();
@@ -646,6 +730,10 @@ export class PlayOK implements Adapter {
       await this.pushGame();                             // (the page's undo card goes)
       if (ours) await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayOK: your opponent declined the undo" });
     }
+    // PlayOK's own word on how the game ended ("player #1 resigns", "player #2 wins"): with no move played and no record,
+    // that's still a game (round 30: a resignation at move 0 read as "the table closed before the game started")
+    const endWord = sys && m.started && /\b(resigns|wins|time|forfeit)\b/i.test(text);
+    if (endWord) m.endLine = m.endLine ? `${m.endLine}\n${text}` : text;
     if (sys && /cannot use chat yet/.test(text))
       await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayOK: new accounts can't chat yet" });
     const cm = /^([^:\s]+): (.*)$/s.exec(text);
@@ -655,6 +743,7 @@ export class PlayOK implements Adapter {
     if (m.chat.length > 200) m.chat.splice(0, m.chat.length - 200);
     if (!sys || !/joins|leaves|table settings|table operator/.test(text))
       await this.hub.broadcast({ ev: "chat", server: this.name, game_id: pokId(m), line: entry });
+    if (endWord && m.state?.turn === -1) await this.pushGame();      // (the line came after the final state: the result)
   }
 
   private async onRecord(sgf: string) {
@@ -663,6 +752,7 @@ export class PlayOK implements Adapter {
     const km = /KM\[([-\d.]+)\]/.exec(sgf)?.[1];
     if (km) m.komi = Number(km);
     if (m.state && m.state.turn === -1 && m.started) m.re = re;     // the game that just ended (not an old one on joining)
+    else if (m.gameOn && re) m.pendingRe = re;                        // (the final state is still to come)
     await this.pushGame();
     this.refreshOverview();
   }
@@ -705,7 +795,21 @@ export class PlayOK implements Adapter {
     }
     // over without a single move and without PlayOK's game record: the table closed (or a player left) before the game
     // began — no result to show (live test: a stranger sat down, the table was closed at once, "Game over. <you> wins")
-    if (over && !moves.length && !m.re) { winner = null; outcome = POK_NO_GAME; }
+    // A game PlayOK started and someone resigned (or lost on time) before any move is still a game with a result
+    // (round 30); only with no word from PlayOK on how it ended did the table just close.
+    const ended = over && !moves.length && !m.re ? pokEndLine(m.endLine ?? "") : null;
+    if (ended) { winner = this.colorOf(ended.winnerSeat); outcome = resultCode(winner, ended.how); }
+    else if (over && !moves.length && !m.re) { winner = null; outcome = POK_NO_GAME; }
+    // under a finished game: a Rematch on its way, or whose seat is empty now
+    let finishNote: string | null = null;
+    if (over && me) {
+      const tb = this.tables.get(m.t);
+      const mySeat = seatOf(me), oppName = tb ? (mySeat === 0 ? tb.white : tb.black) : "x";
+      const oppGone = !oppName || /^#\d$/.test(oppName);
+      const rm = m.rematch;
+      finishNote = rm ? (rm.state === "failed" ? rm.why ?? POK_RM_TIMEOUT : rm.state === "seating" ? POK_RM_SEATING : oppGone ? POK_RM_NO_OPP : POK_RM_WAITING)
+        : m.seat < 0 ? POK_SEAT_FREED : oppGone ? POK_OPP_LEFT : null;
+    }
     const time = (c: "black" | "white") => {
       const v = st?.seats[seatOf(c)], types: number[] = (st as Json)?.types || [];
       const k = types.indexOf(2);
@@ -727,10 +831,11 @@ export class PlayOK implements Adapter {
                elapsed: now() - m.stateAt },
       me, url: PAGE, can_mark: phase === "stone removal" && myTurn && st!.phase === 1,
       pok_count: phase === "stone removal" ? (myTurn ? (st!.phase === 1 ? "mark" : "agree") : "wait") : null,
-      caps: me ? { undo: !ud && !(st?.undoOff), chat: true, rematch: over } : {},
+      caps: me ? { undo: !ud && !(st?.undoOff), chat: true, rematch: over && (!m.rematch || m.rematch.state === "failed") } : {},
       undo: req && me ? { role: req.mine ? me : (me === "black" ? "white" : "black"), by: req.mine ? this.user?.username : null, state: "asked" } : null,
       chat: m.chat.filter((c) => c.user !== "PlayOK" || !/joins|leaves|table settings|table operator/.test(c.text)),
       waiting: !m.started && !(m.z & 1),
+      finish_note: finishNote, rematch: m.rematch ? m.rematch.state : null, rematch_of: m.prevId ?? null,
     };
   }
 
@@ -983,7 +1088,31 @@ export class PlayOK implements Adapter {
         return null;
       }
       case "chat": { const t = this.needTable(m); const text = String(m.text ?? "").slice(0, 500); if (text) this.send([81, t.t], [text]); return null; }
-      case "rematch": { const t = this.needTable(m); t.started = false; t.startWanted = false; this.send([85, t.t]); return null; }
+      case "rematch": {
+        // After a game PlayOK keeps a player seated only if they press start within a few seconds; otherwise it frees
+        // the seat. So: take our seat again if it's gone, then press start (and again whenever PlayOK waits for it),
+        // and say on the finished game where it stands (round 30: Rematch did nothing once the seat was gone)
+        const t = this.needTable(m);
+        if (t.z & 1) throw new Error("The game is still going");
+        if (!t.hadGame) throw new Error("There's no finished game at this table to rematch");
+        t.startWanted = true; t.lostAt = undefined;
+        if (t.seat < 0) {
+          if (!this.sitAgain(t)) { t.startWanted = false; throw new Error(POK_RM_TAKEN); }
+          t.rematch = { state: "seating", at: now() };
+        } else {
+          t.rematch = { state: "waiting", at: now() };
+          t.startAt = now();
+          this.send([85, t.t]);
+        }
+        this.logFrame(t.t, "note", { event: t.rematch.state === "seating" ? "rematch: sitting down again" : "rematch: start pressed" });
+        if (this.rematchTimer) clearTimeout(this.rematchTimer);
+        this.rematchTimer = setTimeout(() => {
+          this.rematchTimer = null;
+          if (this.my === t && t.rematch && t.rematch.state !== "failed" && !(t.z & 1)) this.rematchFailed(t, t.seat < 0 ? POK_RM_SEAT_LOST : POK_RM_TIMEOUT);
+        }, this.rematchWaitMs);
+        await this.pushGame();
+        return { ok: true, note: POK_RM_NOTE };
+      }
     }
     return undefined;
   }

@@ -2463,5 +2463,17 @@
 "Re-sending the invitation": "กำลังส่งคำเชิญอีกครั้ง",
 "That game is over — it's in Completed; the table has a new game": "เกมนั้นจบแล้ว — อยู่ในรายการที่เล่นจบแล้ว; โต๊ะนี้มีเกมใหม่",
 "The game has started": "เกมเริ่มแล้ว",
-"This table has no invitation to send again": "โต๊ะนี้ไม่มีคำเชิญให้ส่งอีกครั้ง"
+"This table has no invitation to send again": "โต๊ะนี้ไม่มีคำเชิญให้ส่งอีกครั้ง",
+"Both seats at this table are taken now": "ที่นั่งทั้งสองที่โต๊ะนี้มีคนนั่งแล้ว",
+"PlayOK freed your seat after the game (start wasn't pressed in time). Rematch sits you down again.": "PlayOK ปล่อยที่นั่งของคุณหลังเกม (ไม่ได้กดเริ่มทันเวลา) กดแข่งใหม่เพื่อนั่งลงอีกครั้ง",
+"PlayOK starts it when your opponent presses start too, within its countdown": "PlayOK จะเริ่มเมื่อคู่แข่งกดเริ่มด้วยภายในเวลานับถอยหลัง",
+"Rematch didn't start: PlayOK didn't give your seat back. Press Rematch to try again, or open a new table.": "แข่งใหม่ไม่ได้เริ่ม: PlayOK ไม่คืนที่นั่งให้คุณ กดแข่งใหม่อีกครั้ง หรือเปิดโต๊ะใหม่",
+"Rematch didn't start: your opponent didn't press start in time (or left). Press Rematch to try again.": "แข่งใหม่ไม่ได้เริ่ม: คู่แข่งไม่ได้กดเริ่มทันเวลา (หรือออกไปแล้ว) กดแข่งใหม่อีกครั้ง",
+"Rematch started ✓": "เริ่มแข่งใหม่แล้ว ✓",
+"Rematch: start pressed. Waiting for your opponent to sit down again.": "แข่งใหม่: กดเริ่มแล้ว กำลังรอคู่แข่งนั่งลงอีกครั้ง",
+"Rematch: start pressed. Your opponent must press start too, within PlayOK's countdown (a few seconds).": "แข่งใหม่: กดเริ่มแล้ว คู่แข่งต้องกดเริ่มด้วยภายในเวลานับถอยหลังของ PlayOK (ไม่กี่วินาที)",
+"Rematch: taking your seat again…": "แข่งใหม่: กำลังกลับไปนั่งที่เดิม…",
+"The game is still going": "เกมยังดำเนินอยู่",
+"There's no finished game at this table to rematch": "โต๊ะนี้ไม่มีเกมที่จบแล้วให้แข่งใหม่",
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "ที่นั่งของคู่แข่งว่าง: คู่แข่งออกจากโต๊ะ หรือ PlayOK ปล่อยที่นั่งนั้น"
 }

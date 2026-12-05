@@ -2463,5 +2463,17 @@
 "Re-sending the invitation": "Đang gửi lại lời mời",
 "That game is over — it's in Completed; the table has a new game": "Ván đó đã kết thúc — nó ở mục Đã xong; bàn có ván mới",
 "The game has started": "Ván đã bắt đầu",
-"This table has no invitation to send again": "Bàn này không có lời mời để gửi lại"
+"This table has no invitation to send again": "Bàn này không có lời mời để gửi lại",
+"Both seats at this table are taken now": "Cả hai ghế ở bàn này đã có người",
+"PlayOK freed your seat after the game (start wasn't pressed in time). Rematch sits you down again.": "PlayOK đã bỏ trống ghế của bạn sau ván (không bấm bắt đầu kịp). Bấm Đấu lại để ngồi xuống lại.",
+"PlayOK starts it when your opponent presses start too, within its countdown": "PlayOK bắt đầu khi đối thủ cũng bấm bắt đầu trong lúc đếm ngược",
+"Rematch didn't start: PlayOK didn't give your seat back. Press Rematch to try again, or open a new table.": "Ván đấu lại chưa bắt đầu: PlayOK không trả lại ghế cho bạn. Bấm Đấu lại lần nữa, hoặc mở bàn mới.",
+"Rematch didn't start: your opponent didn't press start in time (or left). Press Rematch to try again.": "Ván đấu lại chưa bắt đầu: đối thủ không bấm bắt đầu kịp (hoặc đã rời đi). Bấm Đấu lại lần nữa.",
+"Rematch started ✓": "Ván đấu lại đã bắt đầu ✓",
+"Rematch: start pressed. Waiting for your opponent to sit down again.": "Đấu lại: đã bấm bắt đầu. Đang chờ đối thủ ngồi xuống lại.",
+"Rematch: start pressed. Your opponent must press start too, within PlayOK's countdown (a few seconds).": "Đấu lại: đã bấm bắt đầu. Đối thủ cũng phải bấm bắt đầu trong lúc PlayOK đếm ngược (vài giây).",
+"Rematch: taking your seat again…": "Đấu lại: đang ngồi lại ghế của bạn…",
+"The game is still going": "Ván vẫn đang diễn ra",
+"There's no finished game at this table to rematch": "Bàn này không có ván đã kết thúc để đấu lại",
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Ghế của đối thủ trống: họ đã rời bàn, hoặc PlayOK đã bỏ trống ghế."
 }

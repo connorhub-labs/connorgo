@@ -2463,5 +2463,17 @@
 "Re-sending the invitation": "Повторне надсилання запрошення",
 "That game is over — it's in Completed; the table has a new game": "Ця партія закінчена — вона в «Завершених»; за столом нова партія",
 "The game has started": "Партія почалася",
-"This table has no invitation to send again": "У цього стола немає запрошення для повторного надсилання"
+"This table has no invitation to send again": "У цього стола немає запрошення для повторного надсилання",
+"Both seats at this table are taken now": "Обидва місця за цим столом зараз зайняті",
+"PlayOK freed your seat after the game (start wasn't pressed in time). Rematch sits you down again.": "PlayOK звільнив ваше місце після партії (старт не натиснули вчасно). «Реванш» знову посадить вас.",
+"PlayOK starts it when your opponent presses start too, within its countdown": "PlayOK почне її, коли суперник теж натисне старт під час відліку",
+"Rematch didn't start: PlayOK didn't give your seat back. Press Rematch to try again, or open a new table.": "Реванш не почався: PlayOK не повернув ваше місце. Натисніть «Реванш» ще раз або відкрийте новий стіл.",
+"Rematch didn't start: your opponent didn't press start in time (or left). Press Rematch to try again.": "Реванш не почався: суперник не натиснув старт вчасно (або пішов). Натисніть «Реванш» ще раз.",
+"Rematch started ✓": "Реванш почався ✓",
+"Rematch: start pressed. Waiting for your opponent to sit down again.": "Реванш: старт натиснуто. Чекаємо, поки суперник знову сяде.",
+"Rematch: start pressed. Your opponent must press start too, within PlayOK's countdown (a few seconds).": "Реванш: старт натиснуто. Супернику теж треба натиснути старт під час відліку PlayOK (кілька секунд).",
+"Rematch: taking your seat again…": "Реванш: займаємо ваше місце знову…",
+"The game is still going": "Партія ще триває",
+"There's no finished game at this table to rematch": "За цим столом немає завершеної партії для реваншу",
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Місце суперника порожнє: він пішов з-за столу, або PlayOK його звільнив."
 }

@@ -2463,5 +2463,17 @@
 "Re-sending the invitation": "Reenviando o convite",
 "That game is over — it's in Completed; the table has a new game": "Essa partida acabou — está em Concluídas; a mesa tem uma partida nova",
 "The game has started": "A partida começou",
-"This table has no invitation to send again": "Esta mesa não tem convite para reenviar"
+"This table has no invitation to send again": "Esta mesa não tem convite para reenviar",
+"Both seats at this table are taken now": "Os dois lugares desta mesa estão ocupados agora",
+"PlayOK freed your seat after the game (start wasn't pressed in time). Rematch sits you down again.": "O PlayOK liberou seu lugar depois da partida (start não foi apertado a tempo). Revanche faz você sentar de novo.",
+"PlayOK starts it when your opponent presses start too, within its countdown": "O PlayOK a inicia quando seu adversário também aperta start, dentro da contagem regressiva",
+"Rematch didn't start: PlayOK didn't give your seat back. Press Rematch to try again, or open a new table.": "A revanche não começou: o PlayOK não devolveu seu lugar. Aperte Revanche para tentar de novo, ou abra uma mesa nova.",
+"Rematch didn't start: your opponent didn't press start in time (or left). Press Rematch to try again.": "A revanche não começou: seu adversário não apertou start a tempo (ou saiu). Aperte Revanche para tentar de novo.",
+"Rematch started ✓": "Revanche iniciada ✓",
+"Rematch: start pressed. Waiting for your opponent to sit down again.": "Revanche: start apertado. Esperando seu adversário sentar de novo.",
+"Rematch: start pressed. Your opponent must press start too, within PlayOK's countdown (a few seconds).": "Revanche: start apertado. Seu adversário também precisa apertar start, dentro da contagem regressiva do PlayOK (alguns segundos).",
+"Rematch: taking your seat again…": "Revanche: voltando ao seu lugar…",
+"The game is still going": "A partida ainda está em andamento",
+"There's no finished game at this table to rematch": "Não há partida terminada nesta mesa para uma revanche",
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "O lugar do seu adversário está vazio: ele saiu da mesa, ou o PlayOK o liberou."
 }

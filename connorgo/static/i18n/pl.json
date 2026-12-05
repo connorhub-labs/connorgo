@@ -2463,5 +2463,17 @@
 "Re-sending the invitation": "Ponowne wysyłanie zaproszenia",
 "That game is over — it's in Completed; the table has a new game": "Ta partia się skończyła — jest w Zakończonych; przy stole trwa nowa partia",
 "The game has started": "Partia się zaczęła",
-"This table has no invitation to send again": "Ten stół nie ma zaproszenia do ponownego wysłania"
+"This table has no invitation to send again": "Ten stół nie ma zaproszenia do ponownego wysłania",
+"Both seats at this table are taken now": "Oba miejsca przy tym stole są teraz zajęte",
+"PlayOK freed your seat after the game (start wasn't pressed in time). Rematch sits you down again.": "PlayOK zwolnił twoje miejsce po partii (start nie został wciśnięty na czas). Rewanż sadza cię z powrotem.",
+"PlayOK starts it when your opponent presses start too, within its countdown": "PlayOK ją rozpocznie, gdy przeciwnik też wciśnie start w trakcie odliczania",
+"Rematch didn't start: PlayOK didn't give your seat back. Press Rematch to try again, or open a new table.": "Rewanż się nie zaczął: PlayOK nie oddał ci miejsca. Wciśnij Rewanż ponownie albo otwórz nowy stół.",
+"Rematch didn't start: your opponent didn't press start in time (or left). Press Rematch to try again.": "Rewanż się nie zaczął: przeciwnik nie wcisnął start na czas (albo wyszedł). Wciśnij Rewanż ponownie.",
+"Rematch started ✓": "Rewanż rozpoczęty ✓",
+"Rematch: start pressed. Waiting for your opponent to sit down again.": "Rewanż: start wciśnięty. Czekam, aż przeciwnik znów usiądzie.",
+"Rematch: start pressed. Your opponent must press start too, within PlayOK's countdown (a few seconds).": "Rewanż: start wciśnięty. Przeciwnik też musi wcisnąć start w trakcie odliczania PlayOK (kilka sekund).",
+"Rematch: taking your seat again…": "Rewanż: zajmujesz z powrotem swoje miejsce…",
+"The game is still going": "Partia wciąż trwa",
+"There's no finished game at this table to rematch": "Przy tym stole nie ma zakończonej partii do rewanżu",
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Miejsce przeciwnika jest puste: odszedł od stołu albo PlayOK je zwolnił."
 }

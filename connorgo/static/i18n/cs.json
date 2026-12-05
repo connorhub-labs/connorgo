@@ -2463,5 +2463,17 @@
 "Re-sending the invitation": "Posílám pozvánku znovu",
 "That game is over — it's in Completed; the table has a new game": "Ta partie skončila — je v Dohraných; u stolu je nová partie",
 "The game has started": "Partie začala",
-"This table has no invitation to send again": "U tohoto stolu není pozvánka k opětovnému odeslání"
+"This table has no invitation to send again": "U tohoto stolu není pozvánka k opětovnému odeslání",
+"Both seats at this table are taken now": "Obě místa u tohoto stolu jsou teď obsazená",
+"PlayOK freed your seat after the game (start wasn't pressed in time). Rematch sits you down again.": "PlayOK po partii uvolnil tvé místo (start nebyl stisknut včas). Odveta tě znovu posadí.",
+"PlayOK starts it when your opponent presses start too, within its countdown": "PlayOK ji spustí, až soupeř také stiskne start během odpočtu",
+"Rematch didn't start: PlayOK didn't give your seat back. Press Rematch to try again, or open a new table.": "Odveta nezačala: PlayOK ti místo nevrátil. Stiskni Odveta znovu, nebo otevři nový stůl.",
+"Rematch didn't start: your opponent didn't press start in time (or left). Press Rematch to try again.": "Odveta nezačala: soupeř nestiskl start včas (nebo odešel). Stiskni Odveta znovu.",
+"Rematch started ✓": "Odveta začala ✓",
+"Rematch: start pressed. Waiting for your opponent to sit down again.": "Odveta: start stisknut. Čeká se, až si soupeř znovu sedne.",
+"Rematch: start pressed. Your opponent must press start too, within PlayOK's countdown (a few seconds).": "Odveta: start stisknut. Soupeř musí také stisknout start během odpočtu PlayOK (pár sekund).",
+"Rematch: taking your seat again…": "Odveta: znovu zasedáš na své místo…",
+"The game is still going": "Partie ještě běží",
+"There's no finished game at this table to rematch": "U tohoto stolu není žádná dohraná partie pro odvetu",
+"Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Místo soupeře je prázdné: odešel od stolu, nebo ho PlayOK uvolnil."
 }
