@@ -461,6 +461,7 @@ export class Fox implements Adapter {
     if (msgId === 100143 && svr === SVR_GAME_MGR) { await this.onInvite(payload); return; }
     if (msgId === 100138 && svr === SVR_GAME_MGR) {   // how our invitation ended (a yes arrives as the room notice 100140)
       const code = pn(pd(payload), 1), who = this.invitee || "Your opponent";
+      for (const [u, s] of this.sentInvites) if (s.name === this.invitee) this.sentInvites.delete(u);   // that one is over
       this.invitee = null;
       // Fox ends an unanswered invitation with the same code as a "no" (seen after about 37 s, the Fox app's box still
       // open): one that late ran out
@@ -755,6 +756,9 @@ export class Fox implements Adapter {
       if (col) {
         g.players[col] = { id: opt(u, 1), name: foxName(u, [3, 19]), rank: foxRank(opt(u, 4)) };
         g.uids.set(opt(u, 1), col);
+        // a game with this player has begun: our invitation to them is over (and no new one goes out while it lasts)
+        const was = this.sentInvites.get(Number(opt(u, 1)));
+        if (was) { this.sentInvites.delete(Number(opt(u, 1))); if (this.invitee === was.name) this.invitee = null; }
       }
     }
     if (o.ai !== undefined && o.color) {
@@ -1112,11 +1116,40 @@ export class Fox implements Adapter {
     return g;
   }
 
+  /** Our invitations Fox may still hold open (uid -> when sent, the name): one per player at a time, none while a game
+   *  with them is going on. Fox keeps an invitation alive on its side after ConnorGo stops waiting (round 24: stale
+   *  invitations piled up in the Fox app; round 26: a second, different invitation reached the opponent minutes into a
+   *  game), and there's no known message to withdraw one — so ConnorGo makes sure it never creates an extra one. */
+  sentInvites = new Map<number, { at: number; name: string }>();
+  private inviting = new Set<string>();
+  static INVITE_OPEN_S = 60;
+
+  /** The game with this player that's going on, if any. */
+  private playingWith(uid: number): string | null {
+    for (const gid of this.mine.keys()) {
+      const g = this.games.get(gid);
+      if (g && g.phase !== "finished" && [...(g.uids?.keys?.() ?? [])].some((k: Json) => Number(k) === uid)) return gid;
+    }
+    return null;
+  }
+
   async invite(m: Json): Promise<Json> {
     const name = String(m.opponent).trim();
+    const key = name.toLowerCase();
+    // the same invitation twice at once (a double tap, a page that sent it again): only one goes to Fox
+    if (this.inviting.has(key)) throw new Error(`Your invitation to ${name} is being sent`);
+    this.inviting.add(key);
+    try { return await this.inviteOnce(m, name); } finally { this.inviting.delete(key); }
+  }
+
+  private async inviteOnce(m: Json, name: string): Promise<Json> {
     const u = await this.userByName(name);
     const uid = pyInt(u.uid);
     if (uid === this.uid) throw new Error("That's you");
+    if (this.playingWith(uid)) throw new Error(`You're already playing ${name} on Fox — finish that game first`);
+    const open = this.sentInvites.get(uid);
+    if (open && now() - open.at < Fox.INVITE_OPEN_S)
+      throw new Error(`Your invitation to ${name} is still open — wait for their answer (about ${Math.ceil(Fox.INVITE_OPEN_S - (now() - open.at))} s)`);
     const size = [9, 13, 19].includes(pyInt(m.size, 19)) ? pyInt(m.size, 19) : 19;
     const main = Math.max(0, Math.min(7200, pyInt(m.main_time, 300)));
     const byo = Math.max(10, Math.min(120, pyInt(m.byo_time, 30)));
@@ -1137,6 +1170,7 @@ export class Fox implements Adapter {
     if (pn(d, 1) !== 0) throw new Error(`Fox wouldn't send the invitation (code ${pn(d, 1)}) — ${name} may be offline or in a game`);
     this.invitee = String(u.username || name);
     this.inviteAt = now();
+    this.sentInvites.set(uid, { at: now(), name: this.invitee });
     return { session_id: String(d.get(2) ?? "") };
   }
 

@@ -2439,5 +2439,13 @@
 "PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK ti vzal místo u stolu #{0}, a tak ho ConnorGo zavřel — otevři nový v Hrát",
 "so ConnorGo closed it — open a new one from Play": "a tak ho ConnorGo zavřel — otevři nový v Hrát",
 "Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "Stůl otevřen ✓ — kdo si sedne, začne s tebou partii (Zrušit v Hrát stůl zavře)",
-"The table closed before the game started": "Stůl se zavřel dřív, než partie začala"
+"The table closed before the game started": "Stůl se zavřel dřív, než partie začala",
+"Both passed — Little Golem is scoring the game": "Oba pasovali — Little Golem partii počítá",
+"is being sent": "se odesílá",
+"is still open — wait for their answer (about": "je stále otevřená — počkej na odpověď (asi",
+"on Fox — finish that game first": "na Fox — nejdřív tu partii dohraj",
+"You're already playing": "Už hraješ",
+"You're already playing {0} on Fox — finish that game first": "Už hraješ s {0} na Fox — nejdřív tu partii dohraj",
+"Your invitation to {0} is being sent": "Tvoje pozvánka pro {0} se odesílá",
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "Tvoje pozvánka pro {0} je stále otevřená — počkej na odpověď (asi {1} s)"
 }

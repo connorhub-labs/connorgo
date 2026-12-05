@@ -2439,5 +2439,13 @@
 "PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK가 테이블 #{0}에서 내 자리를 빼서 ConnorGo가 테이블을 닫았어요 — 대국에서 새로 여세요",
 "so ConnorGo closed it — open a new one from Play": "ConnorGo가 테이블을 닫았어요 — 대국에서 새로 여세요",
 "Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "테이블을 열었어요 ✓ — 누구든 앉으면 바로 대국이 시작돼요 (대국의 취소로 테이블을 닫아요)",
-"The table closed before the game started": "대국이 시작되기 전에 테이블이 닫혔어요"
+"The table closed before the game started": "대국이 시작되기 전에 테이블이 닫혔어요",
+"Both passed — Little Golem is scoring the game": "양쪽 모두 패스했어요 — Little Golem이 계가하고 있어요",
+"is being sent": "보내는 중이에요",
+"is still open — wait for their answer (about": "아직 열려 있어요 — 답을 기다리세요 (약",
+"on Fox — finish that game first": "와 Fox에서 대국 중이에요 — 그 대국을 먼저 끝내세요",
+"You're already playing": "이미",
+"You're already playing {0} on Fox — finish that game first": "이미 {0}님과 Fox에서 대국 중이에요 — 그 대국을 먼저 끝내세요",
+"Your invitation to {0} is being sent": "{0}님에게 초대를 보내는 중이에요",
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "{0}님에게 보낸 초대가 아직 열려 있어요 — 답을 기다리세요 (약 {1}초)"
 }

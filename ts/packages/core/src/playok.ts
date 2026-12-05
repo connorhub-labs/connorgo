@@ -442,9 +442,12 @@ export class PlayOK implements Adapter {
   }
   /** The Connection log of one of our tables (the hub asks this before the game log on disk). */
   framesFor(gid: Json): Json[] | null {
-    const t = Number(gid);
+    // no game named (call('connection_log', {server: 'playok'})): our table now, else the one we were at last
+    const t = gid === undefined || gid === null || gid === "" ? (this.my?.t ?? [...this.frameLogs.keys()].pop() ?? NaN) : Number(gid);
     return Number.isInteger(t) && this.frameLogs.has(t) ? [...this.frameLogs.get(t)!] : null;
   }
+  /** The table a Connection log without a game id is about (see framesFor). */
+  lastTable(): number | null { return this.my?.t ?? [...this.frameLogs.keys()].pop() ?? null; }
   /** Is this incoming frame about our table (or, while one is being opened, about anything but the room's lists)? */
   private ourFrame(i: number[]): number | null | undefined {
     if (this.my && i.length >= 2 && i[0] >= 70 && i[0] !== 71 && i[1] === this.my.t) return this.my.t;

@@ -2439,5 +2439,13 @@
 "PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOKが卓#{0}のあなたの席を外したため、ConnorGoは卓を閉じました。「対局」から新しく開いてください",
 "so ConnorGo closed it — open a new one from Play": "ConnorGoは卓を閉じました。「対局」から新しく開いてください",
 "Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "卓を開きました ✓ — 誰かが座るとすぐに対局が始まります（「対局」のキャンセルで卓を閉じます）",
-"The table closed before the game started": "対局が始まる前に卓が閉じました"
+"The table closed before the game started": "対局が始まる前に卓が閉じました",
+"Both passed — Little Golem is scoring the game": "両者パスしました — Little Golemが整地しています",
+"is being sent": "を送信中です",
+"is still open — wait for their answer (about": "はまだ有効です。返事を待ってください（約",
+"on Fox — finish that game first": "とFoxで対局中です。先にその対局を終えてください",
+"You're already playing": "すでに",
+"You're already playing {0} on Fox — finish that game first": "すでに{0}とFoxで対局中です。先にその対局を終えてください",
+"Your invitation to {0} is being sent": "{0}への招待を送信中です",
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "{0}への招待はまだ有効です。返事を待ってください（約{1}秒）"
 }

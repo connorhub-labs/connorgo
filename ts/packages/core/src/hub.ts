@@ -329,8 +329,11 @@ export class Hub {
         // what ConnorGo itself sent and got for one game (from its game log), secrets taken out; an adapter that keeps
         // its own in-memory log of a game's frames (PlayOK's tables) answers first
         const limit = Math.max(1, Math.min(1000, Number(req.limit) || 200));
-        const mem = (this.adapters.get(req.server) as Json)?.framesFor?.(req.game_id) as Json[] | null | undefined;
+        const ad = this.adapters.get(req.server) as Json;
+        const mem = ad?.framesFor?.(req.game_id) as Json[] | null | undefined;
         res = { frames: mem ? mem.slice(-limit) : (await this.gamelog.frames?.(req.server, req.game_id, limit)) ?? [] };
+        // (asked without a game: say which one the frames are from, when the adapter picked it)
+        if ((req.game_id === undefined || req.game_id === null) && mem && ad?.lastTable) res.game_id = String(ad.lastTable());
       } else if (op === "history_game") {
         const a = this.adapters.get(req.server);
         if (a?.historyGame) {

@@ -2439,5 +2439,13 @@
 "PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK t'a retiré ta place à la table #{0}, donc ConnorGo l'a fermée — ouvres-en une nouvelle depuis Jouer",
 "so ConnorGo closed it — open a new one from Play": "donc ConnorGo l'a fermée — ouvres-en une nouvelle depuis Jouer",
 "Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "Table ouverte ✓ — quiconque s'assoit commence une partie avec toi (Annuler dans Jouer ferme la table)",
-"The table closed before the game started": "La table a été fermée avant le début de la partie"
+"The table closed before the game started": "La table a été fermée avant le début de la partie",
+"Both passed — Little Golem is scoring the game": "Les deux ont passé — Little Golem compte la partie",
+"is being sent": "est en cours d'envoi",
+"is still open — wait for their answer (about": "est encore ouverte — attends sa réponse (environ",
+"on Fox — finish that game first": "sur Fox — termine d'abord cette partie",
+"You're already playing": "Tu joues déjà",
+"You're already playing {0} on Fox — finish that game first": "Tu joues déjà contre {0} sur Fox — termine d'abord cette partie",
+"Your invitation to {0} is being sent": "Ton invitation à {0} est en cours d'envoi",
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "Ton invitation à {0} est encore ouverte — attends sa réponse (environ {1} s)"
 }

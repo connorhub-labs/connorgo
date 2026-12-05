@@ -2439,5 +2439,13 @@
 "PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK забрав твоє місце за столом #{0}, тож ConnorGo закрив його — відкрий новий у розділі «Грати»",
 "so ConnorGo closed it — open a new one from Play": "тож ConnorGo закрив його — відкрий новий у розділі «Грати»",
 "Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "Стіл відкрито ✓ — будь-хто, хто сяде, почне з тобою партію («Скасувати» в розділі «Грати» закриває стіл)",
-"The table closed before the game started": "Стіл закрився до початку партії"
+"The table closed before the game started": "Стіл закрився до початку партії",
+"Both passed — Little Golem is scoring the game": "Обидва спасували — Little Golem підраховує партію",
+"is being sent": "надсилається",
+"is still open — wait for their answer (about": "ще відкрите — дочекайся відповіді (близько",
+"on Fox — finish that game first": "на Fox — спочатку заверши цю партію",
+"You're already playing": "Ти вже граєш",
+"You're already playing {0} on Fox — finish that game first": "Ти вже граєш з {0} на Fox — спочатку заверши цю партію",
+"Your invitation to {0} is being sent": "Твоє запрошення для {0} надсилається",
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "Твоє запрошення для {0} ще відкрите — дочекайся відповіді (близько {1} с)"
 }

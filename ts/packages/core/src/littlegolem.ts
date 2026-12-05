@@ -44,6 +44,9 @@ const LIMIT_BACKOFF_MIN = [5, 10, 20];   // minutes to wait after each "too many
 export const LG_VARIANTS: Record<string, number> = { GO9: 9, GO13: 13, DEFAULT: 19 };
 const SIZE_VARIANT: Record<number, string> = { 9: "GO9", 13: "GO13", 19: "DEFAULT" };
 
+// i18n: the game view's status line while Little Golem counts a game both players passed in
+const LG_SCORING = "Both passed — Little Golem is scoring the game";
+
 /** The login reply's `vacation` (days of vacation left) as a whole number, or null when it isn't one. */
 function vacationDays(v: Json): number | null {
   const n = Number(v);
@@ -475,7 +478,11 @@ export class LittleGolem implements Adapter {
         : last === "pass" ? (count ? count.margin : "counting") : winner ? "time" : "draw";
       outcome = resultCode(winner, outcome);              // "W+Resign", "W+3.5", "B+Time", as on every server
     }
-    const toMove = over ? null : g.onmove === black.id ? "black" : g.onmove === white.id ? "white" : null;
+    // both players passed: Little Golem's GoArbiter counts the game (about a minute; its page says "Waiting for GoArbiter
+    // to score"). Nobody is to move meanwhile, and the game view says so instead of "Waiting for opponent…"
+    const jm = entries.slice(1).map((m) => String(m.jmove || ""));
+    const scoring = !over && jm.length >= 2 && jm[jm.length - 1] === "pass" && jm[jm.length - 2] === "pass";
+    const toMove = over || scoring ? null : g.onmove === black.id ? "black" : g.onmove === white.id ? "white" : null;
     const deadline = g.expire_time ? new Date(g.expire_time) : null;
     // i18n: the clock line on the page
     const due = deadline ? `move by ${deadline.toISOString().slice(0, 16).replace("T", " ")} UTC` : "";
@@ -493,6 +500,7 @@ export class LittleGolem implements Adapter {
       // Little Golem takes a resignation only on your turn: the page greys the button out with this reason meanwhile
       caps: me ? { chat: true, resign_my_turn: "Little Golem only lets you resign on your turn" } : {},
       chat: (this.chats.get(gid) || []).map(({ user, text, mine, t }) => ({ user, text, mine, t })),
+      ...(scoring ? { status_note: LG_SCORING } : {}),
     };
   }
 

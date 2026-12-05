@@ -2439,5 +2439,13 @@
 "PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK đã lấy chỗ ngồi của bạn ở bàn #{0}, nên ConnorGo đã đóng bàn — hãy mở bàn mới ở mục Chơi",
 "so ConnorGo closed it — open a new one from Play": "nên ConnorGo đã đóng bàn — hãy mở bàn mới ở mục Chơi",
 "Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "Đã mở bàn ✓ — ai ngồi vào sẽ bắt đầu ván với bạn (Hủy ở mục Chơi sẽ đóng bàn)",
-"The table closed before the game started": "Bàn đã đóng trước khi ván bắt đầu"
+"The table closed before the game started": "Bàn đã đóng trước khi ván bắt đầu",
+"Both passed — Little Golem is scoring the game": "Cả hai đã bỏ lượt — Little Golem đang đếm điểm ván",
+"is being sent": "đang được gửi",
+"is still open — wait for their answer (about": "vẫn còn mở — hãy chờ trả lời (khoảng",
+"on Fox — finish that game first": "trên Fox — hãy chơi xong ván đó trước",
+"You're already playing": "Bạn đang chơi với",
+"You're already playing {0} on Fox — finish that game first": "Bạn đang chơi với {0} trên Fox — hãy chơi xong ván đó trước",
+"Your invitation to {0} is being sent": "Lời mời của bạn tới {0} đang được gửi",
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "Lời mời của bạn tới {0} vẫn còn mở — hãy chờ trả lời (khoảng {1} giây)"
 }

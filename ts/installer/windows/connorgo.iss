@@ -79,17 +79,44 @@ begin
   Result := Pos(';' + Uppercase(Dir) + ';', ';' + Uppercase(Path) + ';') = 0;
 end;
 
+{ The Python version (0.9.x) as its installer (installer\windows\install.ps1) left it: `uv tool install` put the
+  program in %APPDATA%\uv\tools\connorgo and one command, connorgo.exe, in %USERPROFILE%\.local\bin. Only those go;
+  never ~\.connorgo (the logins, settings and game logs, which this version uses too). }
+procedure RemovePythonCopy();
+var
+  ResultCode: Integer;
+  Uv, ToolDir, Shim: String;
+begin
+  ToolDir := ExpandConstant('{userappdata}\uv\tools\connorgo');
+  Shim := ExpandConstant('{%USERPROFILE}\.local\bin\connorgo.exe');
+  if not DirExists(ToolDir) and not FileExists(Shim) then exit;
+  { uv's own way first: from where the Python installer put it, else whichever uv is on the PATH }
+  Uv := ExpandConstant('{%USERPROFILE}\.local\bin\uv.exe');
+  if FileExists(Uv) then
+    Exec(Uv, 'tool uninstall connorgo', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+  else
+    Exec(ExpandConstant('{cmd}'), '/C uv tool uninstall connorgo', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  { what uv left (live test: 1.0.0 over 0.9.8 left the whole tool folder): just that folder and that one command }
+  if DirExists(ToolDir) then
+  begin
+    if DelTree(ToolDir, True, True, True) then Log('Removed the old Python copy: ' + ToolDir)
+    else Log('Could not remove the old Python copy: ' + ToolDir);
+  end;
+  if FileExists(Shim) then
+  begin
+    if DeleteFile(Shim) then Log('Removed the old command: ' + Shim)
+    else Log('Could not remove the old command: ' + Shim);
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
-  Uv: String;
 begin
   if CurStep = ssPostInstall then
   begin
     { replacing the Python version (a uv tool): remove it, so `connorgo` in a terminal is this one. Data stays. }
-    Uv := ExpandConstant('{%USERPROFILE}\.local\bin\uv.exe');
-    if FileExists(Uv) then
-      Exec(Uv, 'tool uninstall connorgo', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    RemovePythonCopy();
   end;
   if CurStep = ssInstall then
   begin

@@ -2439,5 +2439,13 @@
 "PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK 取消了你在桌子 #{0} 的座位，所以 ConnorGo 關閉了它——請在「對局」裡重新開一桌",
 "so ConnorGo closed it — open a new one from Play": "所以 ConnorGo 關閉了它——請在「對局」裡重新開一桌",
 "Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "桌子已開 ✓ —— 誰坐下就會和你開始對局（在「對局」裡取消即可關桌）",
-"The table closed before the game started": "對局開始前桌子就關閉了"
+"The table closed before the game started": "對局開始前桌子就關閉了",
+"Both passed — Little Golem is scoring the game": "雙方都已停一手——Little Golem 正在數子",
+"is being sent": "正在發送",
+"is still open — wait for their answer (about": "仍然有效——請等待對方回覆（約",
+"on Fox — finish that game first": "在 Fox 上對局——請先下完那盤",
+"You're already playing": "你已經在和",
+"You're already playing {0} on Fox — finish that game first": "你已經在和 {0} 在 Fox 上對局——請先下完那盤",
+"Your invitation to {0} is being sent": "正在向 {0} 發送邀請",
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "你給 {0} 的邀請仍然有效——請等待對方回覆（約 {1} 秒）"
 }

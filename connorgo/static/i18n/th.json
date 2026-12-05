@@ -2439,5 +2439,13 @@
 "PlayOK took your seat at table #{0}, so ConnorGo closed it — open a new one from Play": "PlayOK เอาที่นั่งของคุณที่โต๊ะ #{0} ไป ConnorGo จึงปิดโต๊ะ — เปิดโต๊ะใหม่ได้ที่หน้าเล่น",
 "so ConnorGo closed it — open a new one from Play": "ConnorGo จึงปิดโต๊ะ — เปิดโต๊ะใหม่ได้ที่หน้าเล่น",
 "Table open ✓ — anyone who sits down starts a game with you (Cancel on Play closes the table)": "เปิดโต๊ะแล้ว ✓ — ใครก็ตามที่นั่งลงจะเริ่มเกมกับคุณ (ยกเลิกในหน้าเล่นเพื่อปิดโต๊ะ)",
-"The table closed before the game started": "โต๊ะปิดก่อนที่เกมจะเริ่ม"
+"The table closed before the game started": "โต๊ะปิดก่อนที่เกมจะเริ่ม",
+"Both passed — Little Golem is scoring the game": "ทั้งสองฝ่ายผ่านแล้ว — Little Golem กำลังนับแต้ม",
+"is being sent": "กำลังส่ง",
+"is still open — wait for their answer (about": "ยังเปิดอยู่ — รอคำตอบ (ประมาณ",
+"on Fox — finish that game first": "บน Fox — เล่นเกมนั้นให้จบก่อน",
+"You're already playing": "คุณกำลังเล่นกับ",
+"You're already playing {0} on Fox — finish that game first": "คุณกำลังเล่นกับ {0} บน Fox อยู่แล้ว — เล่นเกมนั้นให้จบก่อน",
+"Your invitation to {0} is being sent": "กำลังส่งคำเชิญถึง {0}",
+"Your invitation to {0} is still open — wait for their answer (about {1} s)": "คำเชิญถึง {0} ยังเปิดอยู่ — รอคำตอบ (ประมาณ {1} วินาที)"
 }
