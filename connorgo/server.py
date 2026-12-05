@@ -1004,7 +1004,8 @@ async def merged_history(hub):
         rows = server_rows.get(srv) or []
         ids = {str(r.get("id")) for r in rows}
         oldest = min((r.get("ended") or "" for r in rows), default="")
-        if str(g.get("id")) in ids:
+        # the server lists this game itself, unless the id is all they share (a reused game number): then both stay
+        if str(g.get("id")) in ids and any(str(r.get("id")) == str(g.get("id")) and same_game(r, g) for r in rows):
             continue
         if not rows or (g.get("ended") or "") < oldest[:19].replace("T", " ") or not any(same_game(r, g) for r in rows):
             g["source"] = "log"
@@ -1112,7 +1113,12 @@ async def handle_req(hub, ws, req):
         elif req.get("op") == "history_game":
             a = hub.adapters.get(req.get("server"))
             res = None
-            if a and hasattr(a, "history_game"):
+            if isinstance(req.get("log"), str) and req.get("log"):   # the file the Completed row came from (as hub.ts)
+                try:
+                    res = hub.gamelog.snapshot(req.get("server"), req.get("game_id"), req.get("log"))
+                except Exception:
+                    res = None
+            if res is None and a and hasattr(a, "history_game"):
                 try:
                     res = await a.history_game(req.get("game_id"))
                 except Exception as e:

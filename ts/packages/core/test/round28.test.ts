@@ -74,7 +74,9 @@ test("PlayOK: a rematch at the same table is its own game — its own id, an emp
   ws.push({ i: [70, 113, 0, 1, 1], s: ["15+5m, 9, x", "aoeui1", "guest_x"] });
   ws.push({ i: [88, 113, 12, 9, 0] });                              // game 1 is on
   await until(() => a.my?.started === true);
-  assert.equal(a.normMine().id, "113");
+  const id1 = a.normMine().id;
+  assert.match(id1, /^113-[0-9a-z]+$/, "table + start time: a table number alone comes back in a later session");
+  assert.equal(pokTable(id1), 113);
   ws.push({ i: [92, 113, (2 * 19 + 2) << 2] });
   ws.push({ i: [81, 113], s: ["+ #1 passes"] });
   ws.push({ i: [81, 113], s: ["+ player #2 wins"] });
@@ -84,9 +86,11 @@ test("PlayOK: a rematch at the same table is its own game — its own id, an emp
   await until(() => a.normMine().phase === "finished" && a.normMine().outcome === "W+5.5");
   assert.ok(a.normMine().chat.some((c: any) => /player #2 wins/.test(c.text)));
   // Rematch: both press start, a new game at table 113
-  await a.act("rematch", { game_id: "113" });
+  await a.act("rematch", { game_id: id1 });
   ws.push({ i: [88, 113, 12, 9, 0] });
-  await until(() => a.normMine().id === "113-2");
+  await until(() => a.normMine().id !== id1 && a.normMine().phase === "play");
+  const id2 = a.normMine().id;
+  assert.equal(pokTable(id2), 113);
   const g2 = a.normMine();
   assert.deepEqual([g2.phase, g2.moves.length, g2.chat.length], ["play", 0, 0], "no moves or chat from the first game");
   assert.equal(g2.name, "Table #113", "the table number stays for PlayOK");
@@ -96,13 +100,13 @@ test("PlayOK: a rematch at the same table is its own game — its own id, an emp
   ws.push({ i: [88, 113, 4, 4, 0] });
   ws.push({ i: [95, 113], s: ["go", "(;GM[1]SZ[9]KM[5.5]RE[B+3.5];B[ee])"] });
   await until(() => a.normMine().phase === "finished" && a.normMine().outcome === "B+3.5");
-  assert.ok(pg.got.some((e: any) => e.ev === "game" && e.game.id === "113" && e.game.outcome === "W+5.5"));
+  assert.ok(pg.got.some((e: any) => e.ev === "game" && e.game.id === id1 && e.game.outcome === "W+5.5"));
   await (hub.gamelog as any).flush();
   const done = await hub.gamelog.history();
   assert.deepEqual(done.filter((g: any) => g.server === "playok").map((g: any) => [g.id, g.outcome]).sort(),
-    [["113", "W+5.5"], ["113-2", "B+3.5"]], "both games are in Completed");
+    [[id1, "W+5.5"], [id2, "B+3.5"]].sort(), "both games are in Completed");
   // the earlier game's id doesn't open the new one
-  await assert.rejects(a.act("open", { game_id: "113" }), /That game is over/);
+  await assert.rejects(a.act("open", { game_id: id1 }), /That game is over/);
 });
 
 test("PlayOK: a private table's invitation goes again (once) when the invited player comes online, and by hand", async () => {

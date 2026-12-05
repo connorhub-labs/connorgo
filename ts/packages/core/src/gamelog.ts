@@ -13,7 +13,7 @@
  */
 import type { GameLog } from "./hub";
 import type { Logger, Storage } from "./platform";
-import { errText, type Json } from "./util";
+import { errText, isObj, type Json } from "./util";
 
 const DIR = "gamelogs/";
 const GAME_EVENTS = new Set(["game", "move", "clock", "phase", "removed", "gameerror"]);
@@ -48,7 +48,11 @@ export function readLog(text: string, gid: Json = null): [string | null, string 
     if (ev === "game") {
       const g = r.game || {};
       if (want !== null && String(g.id) !== want) continue;           // a different game that landed in this file
+      // the side we played stays ours when a later snapshot of the same game lacks it (PlayOK after the game, once
+      // it has unseated us: the game then had no colour and dropped out of Completed — round 29)
+      const was = game && String(game.id) === String(g.id) ? game.me : null;
       game = { ...g };
+      if ((game.me === null || game.me === undefined) && was) game.me = was;
       lastIso = r.iso ?? null; lastT = r.t ?? null;
       continue;
     }
@@ -186,7 +190,52 @@ export class StorageGameLog implements GameLog {
 
   write(server: Json, gid: Json, kind: string, data: Json = {}) {
     const s = localStamp(this.clock());
-    this.appendLine(this.pathOf(server, gid), { t: s.t, iso: s.iso, kind, ...data });
+    const key = `${server}|${String(gid)}`;
+    // A game still going whose id already has a log of a FINISHED game: a server that reuses ids (PlayOK's table
+    // numbers, IGS's game numbers, KGS's channels) started a new game under it. It gets its own file, so the finished
+    // game's record — and its row in Completed — is never overwritten (round 29: a new PlayOK table #128 replaced the
+    // game played at the old #128). Viewing a finished game again only writes "finished", so it stays in its file.
+    if (kind === "event" && data.ev === "game") this.reuseCheck(server, gid, data.game);
+    this.appendTo(() => this.pathOf(server, gid), { t: s.t, iso: s.iso, kind, ...data });
+  }
+
+  /** (see write; also before the "started logging" note, so that goes into the new game's file too) */
+  private reuseCheck(server: Json, gid: Json, game: Json) {
+    const key = `${server}|${String(gid)}`;
+    if (isObj(game) && game.phase && game.phase !== "finished" && !this.checked.has(key)) {
+      this.checked.add(key);
+      this.queue = this.queue.then(async () => {
+        const was = this.pathOf(server, gid);        // (resolved in its turn: doesn't mark the game as ours by itself)
+        if (!this.names.has(was) || !(await this.storage.stat(DIR + was).catch(() => null))) return;
+        const sm = summarize((await this.storage.get(DIR + was)) ?? "");
+        if (sm && sm.phase === "finished") {
+          const fresh = this.freshName(server, gid);
+          this.mine.set(key, fresh);
+          this.names.add(fresh);
+          this.log.info(`game log: ${key} is a new game under a used id — its own file ${fresh}`);
+        }
+      }).catch((e) => this.log.warn(`game log: ${errText(e)}`));
+    } else if (isObj(game) && game.phase === "finished") {
+      this.checked.delete(key);            // (the id may come back for another game later in this run)
+    }
+  }
+
+  /** keys whose file was checked for a finished game this run (see write) */
+  private checked = new Set<string>();
+
+  /** A file name for this game that isn't taken: "<day>-<server>-<id>.jsonl", else "<day>.2-…", "<day>.3-…". */
+  private freshName(server: Json, gid: Json): string {
+    const day = localStamp(this.clock()).day, tail = `-${safeName(server)}-${safeName(gid)}.jsonl`;
+    if (!this.names.has(day + tail)) return day + tail;
+    for (let k = 2; ; k++) if (!this.names.has(`${day}.${k}${tail}`)) return `${day}.${k}${tail}`;
+  }
+
+  /** Append to the file the game has when the line's turn in the queue comes (a check before it may move the game). */
+  private appendTo(nameOf: () => string, rec: Json) {
+    let line: string;
+    try { line = JSON.stringify(rec) + "\n"; } catch (e) { this.log.warn(`game log write: ${errText(e)}`); return; }
+    this.queue = this.queue.then(() => { const name = nameOf(); this.names.add(name); return this.storage.append(DIR + name, line); })
+      .catch((e) => this.log.warn(`game log write: ${errText(e)}`));
   }
 
   writeActions(data: Json) {
@@ -207,7 +256,7 @@ export class StorageGameLog implements GameLog {
     if (!GAME_EVENTS.has(ev)) return;
     if (ev === "game") {
       const g = msg.game || {};
-      if (g.me) this.mark(server, g.id, "I'm playing " + String(g.me));
+      if (g.me && !this.isMine(server, g.id)) { this.reuseCheck(server, g.id, g); this.mark(server, g.id, "I'm playing " + String(g.me)); }
       if (this.isMine(server, g.id)) this.write(server, g.id, "event", { ev: "game", game: g });
       return;
     }
@@ -224,6 +273,7 @@ export class StorageGameLog implements GameLog {
     const args: Json = {};
     for (const [k, v] of Object.entries(req)) if (!["id", "op", "server", "password"].includes(k)) args[k] = v;
     const isDict = typeof result === "object" && result !== null && !Array.isArray(result);
+    if (op === "open" && ok && isDict && result.me && !this.isMine(server, result.id ?? gid)) this.reuseCheck(server, result.id ?? gid, result);
     if (op === "open" && ok && isDict && result.me) this.mark(server, result.id ?? gid, "opened, I'm playing " + String(result.me));
     if (START_OPS.has(op)) {
       this.writeActions({ server, op, args, ok, error, result, ms });
@@ -275,7 +325,7 @@ export class StorageGameLog implements GameLog {
       // (a game IGS restarted under a new number isn't a completed game: it goes on under that one)
       // (nor is a PlayOK table that closed before its first move)
       if (s && s.phase === "finished" && s.color && s.outcome !== "continued"
-          && !(s.moves === 0 && !s.winner && /closed before the game started/.test(String(s.outcome)))) out.push({ ...s });
+          && !(s.moves === 0 && !s.winner && /closed before the game started/.test(String(s.outcome)))) out.push({ ...s, log: n });   // (log: which file: two games can share an id)
       if (out.length >= limit) break;
     }
     return out;
@@ -301,10 +351,14 @@ export class StorageGameLog implements GameLog {
     return out.slice(-Math.max(1, Math.min(1000, limit)));
   }
 
-  async snapshot(server: Json, gid: Json): Promise<Json> {
+  /** A logged game's board. `log`: the file a Completed row came from (two games can share an id: a server's reused
+   *  table or game number), so that row opens that game. */
+  async snapshot(server: Json, gid: Json, log?: Json): Promise<Json> {
     await this.flush();
     let name: string | undefined;
-    if (this.isMine(server, gid)) name = this.pathOf(server, gid);
+    const tail0 = `-${safeName(server)}-${safeName(gid)}.jsonl`;
+    if (typeof log === "string" && this.names.has(log) && log.endsWith(tail0) && !log.includes("/")) name = log;
+    else if (this.isMine(server, gid)) name = this.pathOf(server, gid);
     else {
       const tail = `-${safeName(server)}-${safeName(gid)}.jsonl`;
       name = [...this.names].filter((n) => n.endsWith(tail) && !n.startsWith("actions-")).sort()[0];

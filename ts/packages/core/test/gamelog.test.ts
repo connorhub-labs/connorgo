@@ -25,7 +25,7 @@ test("game logs: the same lines, history and snapshots as Python", async () => {
     files[name] = v.trim().split("\n").map((l) => { const r = JSON.parse(l); delete r.t; delete r.iso; return r; });
   }
   assert.deepEqual(files, fx.files);
-  const hist = (await g.history()).map((h) => { delete h.started; delete h.ended; delete h.t; return h; })
+  const hist = (await g.history()).map((h) => { delete h.started; delete h.ended; delete h.t; delete h.log; return h; })
     .sort((a, b) => String(a.id) < String(b.id) ? -1 : 1);
   assert.deepEqual(hist, fx.history);
   assert.deepEqual(await g.snapshot("ogs", 11), fx.snap);

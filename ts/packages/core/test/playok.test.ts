@@ -64,7 +64,9 @@ test("PlayOK play: sign in, open a table and invite, start, moves, undo, countin
   let g = a.normMine();
   assert.deepEqual([g.me, g.black.name, g.white.name, g.phase, g.clock.to_move, g.clock.black.main, g.ranked, g.width],
                    ["black", "aoeui1", "xenograph", "play", "black", 300, false, 9]);
-  assert.deepEqual(a.overview.map((o: any) => [o.id, o.opponent, o.my_turn]), [["164", "xenograph", true]]);
+  const gid = g.id;                                                  // table + start time (round 29: table numbers come back)
+  assert.match(gid, /^164-[0-9a-z]+$/);
+  assert.deepEqual(a.overview.map((o: any) => [o.id, o.opponent, o.my_turn]), [[gid, "xenograph", true]]);
 
   ws.push({ i: [90, 164, 15, 0, 8, 3, 1, 1, 300, -1, 7, 25, -1, 6, 0, 5, 0, 0, 2, 1, 2, 0, 60, 0, 300] });   // black's main time is up
   await until(() => a.normMine().clock.black.moves_left === 25);
@@ -74,7 +76,7 @@ test("PlayOK play: sign in, open a table and invite, start, moves, undo, countin
   ws.push({ i: [92, 164, 160], s: ["c-7"] });
   ws.push({ i: [90, 164, 15, 1, 8, 3, 0, 1, 1500, -1, 7, -1, -1, 6, 0, 5, 0, 0, 2, 1, 2, 0, 294, 0, 300] });
   await until(() => page.got.some((e) => e.ev === "move"));
-  assert.deepEqual(page.got.find((e) => e.ev === "move"), { ev: "move", server: "playok", game_id: "164", x: 2, y: 2 });
+  assert.deepEqual(page.got.find((e) => e.ev === "move"), { ev: "move", server: "playok", game_id: gid, x: 2, y: 2 });
   // the opponent asks for an undo; we refuse
   ws.push({ i: [93, 164, 2], s: [""] });
   await until(() => a.normMine().undo !== null);

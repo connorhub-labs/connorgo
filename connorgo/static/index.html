@@ -1108,12 +1108,12 @@ function renderHistory(el){
   else if(!d.games.length) h+=`<div class="empty">No finished games yet.</div>`;
   else for(const g of d.games){
     const pill = g.result==="won"?`<span class="pill ok">Won</span>`:g.result==="lost"?`<span class="pill bad">Lost</span>`:`<span class="pill">Ended</span>`;
-    h+=`<div class="card row" data-hs="${g.server}" data-hg="${esc(g.id)}"><div class="grow"><div><span class="dot ${g.color==="white"?"w":"k"}"></span><b>${esc(g.opponent||"?")}</b> <span class="sub">${esc(rankShow(g.opponent_rank))}</span></div>
+    h+=`<div class="card row" data-hs="${g.server}" data-hg="${esc(g.id)}" data-hl="${esc(g.log||"")}"><div class="grow"><div><span class="dot ${g.color==="white"?"w":"k"}"></span><b>${esc(g.opponent||"?")}</b> <span class="sub">${esc(rankShow(g.opponent_rank))}</span></div>
       <div class="sub">${esc(LABEL[g.server]||g.server)} · ${esc(g.size||"")}${g.outcome?" · "+esc(outcomeWord(g.outcome)):""}${g.ranked?" · ranked":""} · ${esc(fmtWhen(g.ended))}</div></div>${pill}</div>`;
   }
   el.innerHTML=h; bindGamesTabs(el);
   $("#hrefresh").onclick=()=>loadHistory(true);
-  el.querySelectorAll("[data-hg]").forEach(c=>c.onclick=()=>openArchived(c.dataset.hs, c.dataset.hg));
+  el.querySelectorAll("[data-hg]").forEach(c=>c.onclick=()=>openArchived(c.dataset.hs, c.dataset.hg, c.dataset.hl));
   if(((!d && !S.histFailed) || S.histStale) && !S.histLoading){ S.histStale=false; loadHistory(false); }
 }
 /* a game of mine just ended: the Completed list is out of date. Servers can take a moment to file
@@ -1702,7 +1702,7 @@ async function openGame(srv,id){
     else if(S.game===req) setTimeout(()=>{ if(S.game===req) failed(trT("no answer from {0} — the game may have ended or no longer exist",LABEL[srv]||srv)); },15000); }
   catch(e){ failed(e.message); }
 }
-async function openArchived(srv,id){
+async function openArchived(srv,id,log){
   S.sel=null; S.view=null; $("#gnav").innerHTML="";
   document.querySelectorAll("main>section").forEach(s=>s.hidden=true);
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
@@ -1710,11 +1710,12 @@ async function openArchived(srv,id){
   $("#boardwrap").innerHTML=`<div class="empty">Loading game record…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#ginfo").textContent=LABEL[srv]||"";
   clearPlayers();
   const req=S.game={server:srv,id,loading:true,archived:true};
-  try{ const g=await call("history_game",{server:srv,game_id:id}); if(S.game===req){ g.archived=true; S.game=g; S.view=null; renderGame(); } }
+  // (log: the file the Completed row came from — two games can share an id when a server reuses its numbers)
+  try{ const g=await call("history_game",log?{server:srv,game_id:id,log}:{server:srv,game_id:id}); if(S.game===req){ g.archived=true; S.game=g; S.view=null; renderGame(); } }
   catch(e){ toast("Couldn't load that game: "+e.message,"bad",7000);
     if(S.game===req){ req.loading=false; req.failed=e.message||"failed"; }
     if(S.game===req) $("#boardwrap").innerHTML=`<div class="empty">Couldn't load this game record: ${esc(e.message)}<br><br><button class="b" id="gretry">Try again</button></div>`;
-    const b=$("#gretry"); if(b) b.onclick=()=>openArchived(srv,id); }
+    const b=$("#gretry"); if(b) b.onclick=()=>openArchived(srv,id,log); }
 }
 function closeGame(silent){
   if(!S.game) return; const {server,id,archived}=S.game; S.game=null; if(S.pending) clearTimeout(S.pending.t); S.pending=null;

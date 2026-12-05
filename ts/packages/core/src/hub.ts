@@ -63,7 +63,7 @@ export interface GameLog {
   writeActions(fields: Json): void;
   onAction(req: Json, ok: boolean, res: Json, err: string | null, ms: number): void;
   history(): Promise<Json[]>;
-  snapshot(server: Json, gameId: Json): Promise<Json>;
+  snapshot(server: Json, gameId: Json, log?: Json): Promise<Json>;
   /** the last frames sent / received for a game, secrets taken out (the page's Connection log) */
   frames?(server: Json, gameId: Json, limit?: number): Promise<Json[]>;
 }
@@ -336,7 +336,11 @@ export class Hub {
         if ((req.game_id === undefined || req.game_id === null) && mem && ad?.lastTable) res.game_id = String(ad.lastTable());
       } else if (op === "history_game") {
         const a = this.adapters.get(req.server);
-        if (a?.historyGame) {
+        // a row ConnorGo logged names its file: open exactly that game (another game may have had the same id)
+        if (typeof req.log === "string" && req.log) {
+          try { res = await this.gamelog.snapshot(req.server, req.game_id, req.log); } catch { /* the usual ways below */ }
+        }
+        if ((res === null || res === undefined) && a?.historyGame) {
           try { res = await a.historyGame(req.game_id); } catch (e) {
             this.platform.log.info(`history_game ${req.server} ${req.game_id}: ${errText(e)}`);
           }
@@ -447,7 +451,8 @@ export class Hub {
       const rows = serverRows[srv] || [];
       const ids = new Set(rows.map((r) => String(r.id)));
       const oldest = rows.map((r) => r.ended || "").sort()[0] ?? "";
-      if (ids.has(String(g.id))) continue;
+      // the server lists this game itself — unless the id is all they share (a reused game number): then both stay
+      if (ids.has(String(g.id)) && rows.some((r) => String(r.id) === String(g.id) && sameGame(r, g))) continue;
       // older than the whole server list, or newer but not in it (yet): a server can take a while to file a game it
       // has just finished (KGS), and KGS lists it under another id than the live game, so look for the same game
       if (!rows.length || (g.ended || "") < oldest.slice(0, 19).replace("T", " ") || !rows.some((r) => sameGame(r, g))) {

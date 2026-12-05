@@ -140,13 +140,18 @@ interface MyTable {
   wantSeat?: number; startAt?: number; lostAt?: number;
   /** which game at this table (1, then 2 after a rematch…): part of the game id; and whether one has been played here */
   gameNo?: number; hadGame?: boolean;
+  /** the game's own id (table + start time) and the side we played in it (kept after PlayOK unseats us at its end) */
+  gameId?: string; playedAs?: "black" | "white";
   /** when the invitation last went out, and whether it was sent again by itself (once) when the player came online */
   invitedAt?: number; autoResent?: boolean;
 }
 
-/** A game's id at one of our tables: the table number for its first game ("113"), then "113-2", "113-3" for rematches
- *  there (PlayOK reuses the table, and a shared id made the rematch overwrite the first game in Completed). */
+/** A game's id at one of our tables when we don't know when it started: the table number, "-2", "-3" for rematches. */
 export function pokGameId(t: number, gameNo = 1): string { return gameNo > 1 ? `${t}-${gameNo}` : String(t); }
+/** A game's id: its table and when it started ("128-ttlb8w"). Table numbers alone aren't unique — PlayOK gives the
+ *  same number to a later table (round 29: a new #128 replaced the earlier #128's game in Completed), and a rematch
+ *  reuses its table — so the start time makes every game its own. Titles and links keep the table number. */
+function pokId(m: MyTable): string { return m.gameId ?? pokGameId(m.t, m.gameNo); }
 /** The table of a game id ("113-2" -> 113). */
 export function pokTable(id: Json): number { return parseInt(String(id ?? ""), 10); }
 
@@ -565,7 +570,13 @@ export class PlayOK implements Adapter {
       m.gameNo = (m.gameNo ?? 1) + 1;
       m.chat = []; m.vals = []; m.state = null; m.stateAt = now(); m.re = null;
     }
+    if (!wasOn && (z & 1)) {
+      let id = `${m.t}-${Math.floor(Date.now() / 1000).toString(36)}`;
+      if (id === m.gameId) id += `-${m.gameNo ?? 2}`;                  // (two starts in one second)
+      m.gameId = id; m.playedAs = undefined;
+    }
     if (z & 1) { m.started = true; m.hadGame = true; m.startWanted = false; }   // the game is on: no more automatic starts
+    if ((z & 1) && m.seat >= 0) m.playedAs = this.colorOf(m.seat);
     if (!wasOn && (z & 1)) { m.re = null; m.request = null; }
     // PlayOK took our seat while the table was waiting for its game: sit again once; a second time, close the table
     if (wasSeated && m.seat < 0 && m.startWanted && !m.started && !(z & 1)) await this.onUnseated(m);
@@ -615,7 +626,7 @@ export class PlayOK implements Adapter {
     else {
       const { moves } = decodeMoves(m.vals, this.size());
       const prev = decodeMoves(m.vals.slice(0, before), this.size()).moves.length;
-      for (const [x, y] of moves.slice(prev)) await this.hub.broadcast({ ev: "move", server: this.name, game_id: pokGameId(m.t, m.gameNo), x, y });
+      for (const [x, y] of moves.slice(prev)) await this.hub.broadcast({ ev: "move", server: this.name, game_id: pokId(m), x, y });
     }
   }
 
@@ -643,7 +654,7 @@ export class PlayOK implements Adapter {
     m.chat.push(entry);
     if (m.chat.length > 200) m.chat.splice(0, m.chat.length - 200);
     if (!sys || !/joins|leaves|table settings|table operator/.test(text))
-      await this.hub.broadcast({ ev: "chat", server: this.name, game_id: pokGameId(m.t, m.gameNo), line: entry });
+      await this.hub.broadcast({ ev: "chat", server: this.name, game_id: pokId(m), line: entry });
   }
 
   private async onRecord(sgf: string) {
@@ -680,7 +691,8 @@ export class PlayOK implements Adapter {
     const { initial, first, moves } = decodeMoves(m.vals, size);
     const seatOf = (c: "black" | "white") => (this.colorOf(0) === c ? 0 : 1);
     const pl = (c: "black" | "white") => this.player(m.names[seatOf(c)] || "");
-    const me = m.seat >= 0 ? this.colorOf(m.seat) : null;
+    // (after the game PlayOK unseats us: we still played it — that colour stays, so the result is ours in Completed)
+    const me = m.seat >= 0 ? this.colorOf(m.seat) : (m.started || (m.z & 1)) ? m.playedAs ?? null : null;
     const over = Boolean(st && st.turn === -1 && m.started && !(m.z & 1));
     const phase = over ? "finished" : st && st.phase > 0 && (m.z & 1) ? "stone removal" : "play";
     let winner: Json = null, outcome = "";
@@ -706,7 +718,7 @@ export class PlayOK implements Adapter {
     const ud = m.opts.ud === 1;
     const req = m.request;
     return {
-      server: this.name, id: pokGameId(m.t, m.gameNo), name: `Table #${m.t}`, width: size, height: size,
+      server: this.name, id: pokId(m), name: `Table #${m.t}`, width: size, height: size,
       black: pl("black"), white: pl("white"), initial, initial_player: first,
       handicap: 0, free_handicap: false, komi: m.komi ?? 5.5, rules: "AGA",
       moves, phase, removed: phase === "stone removal" || over ? st?.dead ?? [] : [],
@@ -729,7 +741,7 @@ export class PlayOK implements Adapter {
     if (m && (m.z & 1) && m.seat >= 0) {
       const n = this.normMine();
       const opp = n[n.me === "black" ? "white" : "black"];
-      games = [{ server: this.name, id: pokGameId(m.t, m.gameNo), size: `${n.width}x${n.width}`, opponent: opp.name, opponent_rank: opp.rank,
+      games = [{ server: this.name, id: pokId(m), size: `${n.width}x${n.width}`, opponent: opp.name, opponent_rank: opp.rank,
                  color: n.me, my_turn: n.clock.to_move === n.me, phase: n.phase, speed: "live", moves: n.moves.length }];
     }
     if (JSON.stringify(games) !== JSON.stringify(this.overview)) {
@@ -1067,7 +1079,7 @@ export class PlayOK implements Adapter {
         if (!Number.isInteger(t)) throw new Error("no such table");
         if (this.my && t === this.my.t) {
           // an earlier game at our table (before a rematch): it's over, and its record is in Completed
-          if (String(m.game_id) !== pokGameId(this.my.t, this.my.gameNo)) throw new Error("That game is over — it's in Completed; the table has a new game");
+          if (String(m.game_id) !== pokId(this.my) && String(m.game_id) !== String(this.my.t)) throw new Error("That game is over — it's in Completed; the table has a new game");
           return this.normMine();
         }
         if (this.my && (this.my.z & 1) && this.my.seat >= 0)
@@ -1094,7 +1106,7 @@ export class PlayOK implements Adapter {
       case "close": {
         const t = pokTable(m.game_id);
         if (this.my && t === this.my.t) {                // leave a finished game's table; a game in play stays
-          if (String(m.game_id) !== pokGameId(this.my.t, this.my.gameNo)) return null;   // (an earlier game there: the table is the new one's)
+          if (String(m.game_id) !== pokId(this.my) && String(m.game_id) !== String(this.my.t)) return null;   // (an earlier game there: the table is the new one's)
           if (!((this.my.z & 1) && this.my.seat >= 0) && this.my.started) await this.leaveTable();
           return null;
         }

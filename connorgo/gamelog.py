@@ -99,20 +99,50 @@ class GameLog:
     def is_mine(self, server, gid):
         return (server, str(gid)) in self.mine
 
-    def mark(self, server, gid, why=""):
+    def mark(self, server, gid, why="", game=None):
         if gid is None or self.is_mine(server, gid):
             return
         self._path(server, gid)
+        self._reuse_check(server, gid, game)   # (so the note goes into a new game's own file too)
         self.write(server, gid, "note", text=f"started logging this game ({why})")
+
+    def _fresh_path(self, server, gid):
+        """A file name for this game that isn't taken: <day>-<server>-<id>.jsonl, else <day>.2-..., <day>.3-..."""
+        day, tail = time.strftime("%Y%m%d"), f"-{_safe(server)}-{_safe(gid)}.jsonl"
+        if not (DIR / (day + tail)).exists():
+            return DIR / (day + tail)
+        k = 2
+        while (DIR / f"{day}.{k}{tail}").exists():
+            k += 1
+        return DIR / f"{day}.{k}{tail}"
 
     def write(self, server, gid, kind, **data):
         try:
+            if kind == "event" and data.get("ev") == "game":
+                self._reuse_check(server, gid, data.get("game"))
             p = self._path(server, gid)
             rec = {"t": round(time.time(), 3), "iso": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": kind, **data}
             with open(p, "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
         except Exception as e:
             log.warning("game log write: %r", e)
+
+    def _reuse_check(self, server, gid, g):
+        # a game still going whose id already has the log of a FINISHED game: a server reusing ids (PlayOK's table
+        # numbers, IGS's game numbers) started a new game under it — its own file, so the finished game's record
+        # and Completed row are never overwritten (as gamelog.ts)
+        key = (server, str(gid))
+        if not hasattr(self, "_checked"):
+            self._checked = set()
+        if isinstance(g, dict) and g.get("phase") and g.get("phase") != "finished":
+            if key not in self._checked:
+                self._checked.add(key)
+                was = self._path(server, gid)
+                s = self._summary(was) if was.exists() else None
+                if s and s.get("phase") == "finished":
+                    self.mine[key] = self._fresh_path(server, gid)
+        elif isinstance(g, dict) and g.get("phase") == "finished":
+            self._checked.discard(key)   # (the id may come back for another game later in this run)
 
     def write_actions(self, **data):
         try:
@@ -136,7 +166,7 @@ class GameLog:
             g = msg.get("game") or {}
             gid = g.get("id")
             if g.get("me"):
-                self.mark(server, gid, "I'm playing " + str(g.get("me")))
+                self.mark(server, gid, "I'm playing " + str(g.get("me")), g)
             if self.is_mine(server, gid):
                 self.write(server, gid, "event", ev="game", game=g)
             return
@@ -148,7 +178,7 @@ class GameLog:
         server, op, gid = req.get("server"), req.get("op"), req.get("game_id")
         args = {k: v for k, v in req.items() if k not in ("id", "op", "server", "password")}
         if op == "open" and ok and isinstance(result, dict) and result.get("me"):
-            self.mark(server, result.get("id", gid), "opened, I'm playing " + str(result.get("me")))
+            self.mark(server, result.get("id", gid), "opened, I'm playing " + str(result.get("me")), result)
         if op in START_OPS:
             self.write_actions(server=server, op=op, args=args, ok=ok, error=error, result=result, ms=ms)
             new_id = (result or {}).get("game_id") if isinstance(result, dict) else None
@@ -185,7 +215,11 @@ class GameLog:
                     g = r.get("game") or {}
                     if want is not None and str(g.get("id")) != want:
                         continue                  # a different game that landed in this file
+                    # the side we played stays ours when a later snapshot of the game lacks it (as gamelog.ts)
+                    was = game.get("me") if game and str(game.get("id")) == str(g.get("id")) else None
                     game = dict(g)
+                    if game.get("me") is None and was:
+                        game["me"] = was
                     last_iso, last_t = r.get("iso"), r.get("t")
                     continue
                 if game is None or (r.get("game_id") is not None and str(r.get("game_id")) != str(game.get("id"))):
@@ -237,13 +271,17 @@ class GameLog:
             s = c[1]
             if s and s["phase"] == "finished" and s.get("color") and s.get("outcome") != "continued" and not (
                     s.get("moves") == 0 and not s.get("winner") and "closed before the game started" in str(s.get("outcome"))):
-                out.append(s)
+                out.append({**s, "log": p.name})      # which file: two games can share an id (as gamelog.ts)
             if len(out) >= limit:
                 break
         return out
 
-    def snapshot(self, server, gid):
-        p = self._path(server, gid) if self.is_mine(server, gid) else next(iter(sorted(DIR.glob(f"*-{_safe(server)}-{_safe(gid)}.jsonl"))), None)
+    def snapshot(self, server, gid, log_name=None):
+        tail = f"-{_safe(server)}-{_safe(gid)}.jsonl"
+        if isinstance(log_name, str) and log_name.endswith(tail) and "/" not in log_name and "\\" not in log_name and (DIR / log_name).exists():
+            p = DIR / log_name                    # the file a Completed row came from (as gamelog.ts)
+        else:
+            p = self._path(server, gid) if self.is_mine(server, gid) else next(iter(sorted(DIR.glob(f"*{tail}"))), None)
         if not p or not p.exists():
             raise RuntimeError("No record of that game")
         g = self._read(p, gid)[3]
