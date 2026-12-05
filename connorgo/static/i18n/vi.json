@@ -2487,5 +2487,16 @@
 "Rematch failed: {0}": "Đấu lại thất bại: {0}",
 "Rematch sent — waiting for {0}": "Đã gửi lời mời đấu lại — đang chờ {0}",
 "Sending the rematch invitation…": "Đang gửi lời mời đấu lại…",
-"You declined their answer": "Bạn đã từ chối câu trả lời"
+"You declined their answer": "Bạn đã từ chối câu trả lời",
+"'timestamp'": "'timestamp'",
+"Ended before the first move — no result on KGS": "Kết thúc trước nước đầu — không có kết quả trên KGS",
+"Game opened — waiting for {0} to come back": "Đã mở ván — đang chờ {0} quay lại",
+"Keep it": "Giữ lại",
+"KGS didn't confirm the resignation — the game may still be going there": "KGS không xác nhận việc chịu thua — ván có thể vẫn đang tiếp diễn ở đó",
+"KGS didn't end the game before its first move, so you left it instead: KGS keeps it adjourned, with no result": "KGS không kết thúc ván trước nước đầu, nên bạn đã rời ván: KGS giữ nó ở trạng thái tạm hoãn, không có kết quả",
+"KGS didn't load the game again (it gave no reason) — it may not be possible to resume it; you can remove it from Home": "KGS không tải lại ván (không nêu lý do) — có thể không tiếp tục được; bạn có thể gỡ nó khỏi trang chủ",
+"KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS không tiếp tục ván này. Gỡ khỏi trang chủ? Ván vẫn còn trong kho của KGS.",
+"KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS đã kết thúc ván trước nước đầu nhưng không lưu kết quả (có thể vẫn hiện là chưa xong ở đó)",
+"Removed from Home ✓": "Đã gỡ khỏi trang chủ ✓",
+"This game is already over": "Ván này đã kết thúc"
 }

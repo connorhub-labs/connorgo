@@ -2487,5 +2487,16 @@
 "Rematch failed: {0}": "Реванш не вдався: {0}",
 "Rematch sent — waiting for {0}": "Реванш надіслано — чекаємо на {0}",
 "Sending the rematch invitation…": "Надсилаємо запрошення на реванш…",
-"You declined their answer": "Ви відхилили відповідь"
+"You declined their answer": "Ви відхилили відповідь",
+"'timestamp'": "'timestamp'",
+"Ended before the first move — no result on KGS": "Завершена до першого ходу — без результату на KGS",
+"Game opened — waiting for {0} to come back": "Партію відкрито — чекаємо, поки {0} повернеться",
+"Keep it": "Залишити",
+"KGS didn't confirm the resignation — the game may still be going there": "KGS не підтвердив здачу — партія, можливо, там триває",
+"KGS didn't end the game before its first move, so you left it instead: KGS keeps it adjourned, with no result": "KGS не завершив партію до першого ходу, тож ви вийшли з неї: KGS тримає її відкладеною, без результату",
+"KGS didn't load the game again (it gave no reason) — it may not be possible to resume it; you can remove it from Home": "KGS не завантажив партію знову (без причини) — можливо, її не можна продовжити; можна прибрати її з головної",
+"KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS не відновив цю партію. Прибрати її з головної? Вона залишиться в архіві KGS.",
+"KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS завершив партію до першого ходу, але не зберігає результат (вона може лишитися незавершеною)",
+"Removed from Home ✓": "Прибрано з головної ✓",
+"This game is already over": "Ця партія вже завершена"
 }

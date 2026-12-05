@@ -1172,9 +1172,14 @@ function renderGames(){
     const bad=r.filter(x=>x.status==="rejected"); bad.length?toast("Some servers didn't answer: "+bad.map(b=>b.reason.message).join("; "),"bad",6000):toast("Games refreshed ✓","ok"); };
   el.querySelectorAll("[data-g]").forEach(c=>c.onclick=()=>openGame(c.dataset.s, c.dataset.g));
   el.querySelectorAll("[data-adj]").forEach(b=>b.onclick=async()=>{ if(b.disabled) return; b.disabled=true; b.textContent="Resuming…";
-    try{ const r=await submit("Resuming the game","resume",{server:b.dataset.s,timestamp:b.dataset.adj},"Game loaded again ✓");
+    // the outcome, said: opened (waiting for the opponent, if they're not back), or why not — and a game the server
+    // can't resume can be taken off Home
+    try{ const r=await submit("Resuming the game","resume",{server:b.dataset.s,timestamp:b.dataset.adj},
+        r=>r&&r.waiting_for?trT("Game opened — waiting for {0} to come back",r.waiting_for):"Game loaded again ✓");
       if(r&&r.game_id!=null) openGame(b.dataset.s,r.game_id); }
-    catch(e){ b.disabled=false; b.textContent="Resume"; } });
+    catch(e){ b.disabled=false; b.textContent="Resume";
+      if(b.dataset.s==="kgs" && await askConfirm("KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.","Remove","Keep it"))
+        submit("Removing","forget_adjourned",{server:b.dataset.s,timestamp:b.dataset.adj},"Removed from Home ✓").then(()=>call("games",{server:b.dataset.s}).catch(()=>{})).catch(()=>{}); } });
 }
 
 const SIZES=[19,13,9];
@@ -1992,7 +1997,8 @@ function renderActions(){
   on("a-conf",()=>S.sel&&playMove(S.sel[0],S.sel[1]));
   on("a-pass",async()=>{ if(await askConfirm("Pass?","Pass")) passMove(); });
   on("a-plan",()=>planMoves(S.game));
-  on("a-res",async()=>{ if(await askConfirm("Resign this game?","Resign")) gsubmit("Resigning","resign",{},"Resigned ✓").catch(()=>{}); });
+  // (what the server made of it, when that's more than "resigned": KGS before the first move keeps no result)
+  on("a-res",async()=>{ if(await askConfirm("Resign this game?","Resign")) gsubmit("Resigning","resign",{},r=>{ if(r&&r.note){ toast(tr(r.note),"wait",10000); return null; } return "Resigned ✓"; }).catch(()=>{}); });
   // the second player to accept ends the game: then the result, not "waiting"
   on("a-acc",()=>gsubmit("Accepting score","accept_score",g.done_id!=null?{done_id:g.done_id}:{},()=>{ const c=S.game;
     return ready(c)&&c.server===g.server&&c.id==g.id&&c.phase==="finished" ? resultText(c) : "Score accepted ✓ — waiting for opponent"; }).catch(()=>{}));

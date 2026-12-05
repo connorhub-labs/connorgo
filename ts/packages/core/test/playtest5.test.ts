@@ -68,7 +68,11 @@ test("KGS: Resume of an archive entry that KGS still has loaded joins that game 
   const ts = "2026-12-03T10:00:00.000Z";
   k.adjourned.set(ts, { timestamp: ts, inPlay: true, players: { black: { name: "chris" }, white: { name: "ann" } } });
   k.roomGames.set(900, { channelId: 900, gameType: "free", players: { black: { name: "chris" }, white: { name: "ann" } } });
-  assert.deepEqual(await k.act("resume", { timestamp: ts }), { game_id: 900 });
+  // (round 38: Resume waits for KGS to send the game it joins, so a failure is said instead of nothing happening)
+  const resuming = k.act("resume", { timestamp: ts });
+  for (let i = 0; i < 20 && !posted.some((m) => m.type === "JOIN_REQUEST" && m.channelId === 900); i++) await new Promise((r) => setImmediate(r));
+  await k.onMessage({ type: "GAME_JOIN", channelId: 900, gameSummary: { gameType: "free", players: { black: { name: "chris" }, white: { name: "ann" } } }, sgfEvents: [] });
+  assert.deepEqual(await resuming, { game_id: 900 });
   assert.ok(!posted.some((m) => m.type === "ROOM_LOAD_GAME" || m.type === "LOAD_GAME"));
 });
 

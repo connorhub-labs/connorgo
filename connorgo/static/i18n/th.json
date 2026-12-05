@@ -2487,5 +2487,16 @@
 "Rematch failed: {0}": "แข่งใหม่ไม่สำเร็จ: {0}",
 "Rematch sent — waiting for {0}": "ส่งคำขอแข่งใหม่แล้ว — กำลังรอ {0}",
 "Sending the rematch invitation…": "กำลังส่งคำเชิญแข่งใหม่…",
-"You declined their answer": "คุณปฏิเสธคำตอบของเขาแล้ว"
+"You declined their answer": "คุณปฏิเสธคำตอบของเขาแล้ว",
+"'timestamp'": "'timestamp'",
+"Ended before the first move — no result on KGS": "จบก่อนตาแรก — ไม่มีผลบน KGS",
+"Game opened — waiting for {0} to come back": "เปิดเกมแล้ว — กำลังรอ {0} กลับมา",
+"Keep it": "เก็บไว้",
+"KGS didn't confirm the resignation — the game may still be going there": "KGS ไม่ได้ยืนยันการยอมแพ้ — เกมอาจยังดำเนินอยู่ที่นั่น",
+"KGS didn't end the game before its first move, so you left it instead: KGS keeps it adjourned, with no result": "KGS ไม่ได้จบเกมก่อนตาแรก คุณจึงออกจากเกมแทน: KGS เก็บไว้เป็นเกมที่พักไว้ ไม่มีผล",
+"KGS didn't load the game again (it gave no reason) — it may not be possible to resume it; you can remove it from Home": "KGS ไม่ได้โหลดเกมอีกครั้ง (ไม่บอกเหตุผล) — อาจเล่นต่อไม่ได้ คุณลบออกจากหน้าแรกได้",
+"KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS ไม่ได้เล่นเกมนี้ต่อ ลบออกจากหน้าแรกไหม? เกมยังอยู่ในคลังของ KGS",
+"KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS จบเกมก่อนตาแรก แต่ไม่เก็บผลไว้ (อาจยังแสดงว่ายังไม่จบที่นั่น)",
+"Removed from Home ✓": "ลบออกจากหน้าแรกแล้ว ✓",
+"This game is already over": "เกมนี้จบไปแล้ว"
 }

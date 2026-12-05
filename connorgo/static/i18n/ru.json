@@ -2487,5 +2487,16 @@
 "Rematch failed: {0}": "Реванш не удался: {0}",
 "Rematch sent — waiting for {0}": "Реванш отправлен — ждём {0}",
 "Sending the rematch invitation…": "Отправляем приглашение на реванш…",
-"You declined their answer": "Вы отклонили ответ"
+"You declined their answer": "Вы отклонили ответ",
+"'timestamp'": "'timestamp'",
+"Ended before the first move — no result on KGS": "Закончена до первого хода — без результата на KGS",
+"Game opened — waiting for {0} to come back": "Партия открыта — ждём, когда {0} вернётся",
+"Keep it": "Оставить",
+"KGS didn't confirm the resignation — the game may still be going there": "KGS не подтвердил сдачу — партия, возможно, там продолжается",
+"KGS didn't end the game before its first move, so you left it instead: KGS keeps it adjourned, with no result": "KGS не завершил партию до первого хода, поэтому вы вышли из неё: KGS хранит её отложенной, без результата",
+"KGS didn't load the game again (it gave no reason) — it may not be possible to resume it; you can remove it from Home": "KGS не загрузил партию снова (без причины) — возможно, её нельзя продолжить; можно убрать её с главной",
+"KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS не возобновил эту партию. Убрать её с главной? Она останется в архиве KGS.",
+"KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS завершил партию до первого хода, но не сохраняет результат (она может остаться незаконченной)",
+"Removed from Home ✓": "Убрано с главной ✓",
+"This game is already over": "Эта партия уже закончена"
 }

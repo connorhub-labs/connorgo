@@ -2487,5 +2487,16 @@
 "Rematch failed: {0}": "Rewanż nie wyszedł: {0}",
 "Rematch sent — waiting for {0}": "Rewanż wysłany — czekam na {0}",
 "Sending the rematch invitation…": "Wysyłanie zaproszenia na rewanż…",
-"You declined their answer": "Odrzucono odpowiedź"
+"You declined their answer": "Odrzucono odpowiedź",
+"'timestamp'": "'timestamp'",
+"Ended before the first move — no result on KGS": "Zakończona przed pierwszym ruchem — brak wyniku na KGS",
+"Game opened — waiting for {0} to come back": "Partia otwarta — czekam, aż {0} wróci",
+"Keep it": "Zostaw",
+"KGS didn't confirm the resignation — the game may still be going there": "KGS nie potwierdził poddania — partia może tam nadal trwać",
+"KGS didn't end the game before its first move, so you left it instead: KGS keeps it adjourned, with no result": "KGS nie zakończył partii przed pierwszym ruchem, więc ją opuściłeś: KGS trzyma ją odroczoną, bez wyniku",
+"KGS didn't load the game again (it gave no reason) — it may not be possible to resume it; you can remove it from Home": "KGS nie wczytał partii ponownie (bez powodu) — może nie da się jej wznowić; możesz usunąć ją ze strony głównej",
+"KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS nie wznowił tej partii. Usunąć ją ze strony głównej? Zostaje w archiwum KGS.",
+"KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS zakończył partię przed pierwszym ruchem, ale nie zapisuje wyniku (może zostać jako niedokończona)",
+"Removed from Home ✓": "Usunięto ze strony głównej ✓",
+"This game is already over": "Ta partia już się skończyła"
 }
