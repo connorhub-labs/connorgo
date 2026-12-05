@@ -1589,7 +1589,7 @@ const PHASE_LABEL={all:"All games",opening:"Opening (under 20 moves)",early:"Ear
 function renderWatch(){
   const el=$("#v-watch"), k=S.srv;
   if(W.srv!==k || !el.querySelector("#wl")){
-    W.srv=k; W.data=null; W.from=0; W.st=k==="all"?null:srvState(k)[0];
+    W.srv=k; W.data=null; W.from=0; W.room=null; W.st=k==="all"?null:srvState(k)[0];
     const all=k==="all", phases=all||!NO_MOVES.has(k);
     if(!phases) W.phase="all";
     el.innerHTML=(all?"":srvNote(k,false))+`<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap">
@@ -1621,7 +1621,8 @@ async function loadWatch(fresh){
   try{
     const ph=W.phase;
     // a game opened meanwhile (a link, a tap on a card): the list's own "loaded" would read as if the game had opened
-    const d=await submit("Loading games","watchlist",{list:W.list,size:W.size,hide_bots:W.hide_bots,phase:W.phase,from:W.from,limit:50},
+    // (PlayOK: the room picked in the room menu — PlayOK shows a room's tables only to those in it)
+    const d=await submit("Loading games","watchlist",{list:W.list,size:W.size,hide_bots:W.hide_bots,phase:W.phase,from:W.from,limit:50,...(k==="playok"&&W.room?{room:W.room}:{})},
       ()=>{ if(!S.game) return "Games loaded ✓"; const t=$("#toast"); if(t.className==="wait"&&t.textContent===tr("Loading games")+"…") t.style.display="none"; return null; });
     if(W.srv!==k||W.phase!==ph||W.gen!==gen) return;
     if(d.counts) Object.entries(d.counts).forEach(([s,c])=>W.counts[s]=c);
@@ -1644,6 +1645,11 @@ function drawWatch(){
       let t=`<b>${esc(srvName(l))}</b> ${c.total.toLocaleString()}`;
       if(ph) t+= (W.phase!=="finished"&&!c.moves_known)?" "+trT("(no move counts)"):" · "+esc(c.fetched<c.total?trT("{0} of the first {1} match",c.match,c.fetched):trT("{0} match",c.match));
       return t;}).join(" &nbsp;·&nbsp; "):"";
+  // PlayOK's rooms: a menu with each room's players (or "full"); picking one moves ConnorGo there and lists its tables
+  if(!all&&Array.isArray(d.rooms)&&d.rooms.length){
+    $("#wsrvs").innerHTML=`${esc(tr("Room"))} <select id="wroom">${d.rooms.map(r=>`<option value="${esc(r.id)}"${r.current?" selected":""}>${esc(r.id)} ${esc(r.name||"")}${r.full?" ("+esc(tr("full"))+")":r.count!=null?` (${r.count})`:""}</option>`).join("")}</select>`;
+    $("#wroom").onchange=e=>{W.room=e.target.value; W.from=0; loadWatch(true)};
+  }
   if(!d.games.length){ $("#wl").innerHTML=`<div class="empty">No games match.</div>`; $("#wmore").innerHTML=""; return; }
   $("#wl").innerHTML=friendsFirst(d.games,k).map(g=>`<div class="card" data-w="${esc(g.id)}" data-ws="${esc(g.server||k)}">
       <div class="row"><div class="grow"><span class="dot k"></span>${fstar(g.server||k,g.black.name)}<b>${esc(g.black.name)}</b> <span class="sub">${esc(rankShow(g.black.rank))}</span></div><div class="sub">${all?`<span class="pill">${esc(LABEL[g.server]||g.server)}</span> `:""}${esc(g.size)}</div></div>
@@ -1865,10 +1871,12 @@ async function playMove(x,y){
   const g=S.game; const label = x<0?"Passing":`Playing ${coord(g,x,y)}`;
   if(S.pending) clearTimeout(S.pending.t);
   const mine={x,y}; S.pending=mine;
-  mine.t=setTimeout(()=>{ if(S.pending===mine){ toast(`No confirmation from ${LABEL[g.server]} yet — check the board`,"bad",6000); S.pending=null; } },g.server==="dgs"?25000:12000);
+  // (a move the server didn't take: the stone tapped twice comes off the board again — it's the selection that shows it)
+  const unplace=()=>{ if(S.game===g&&S.sel&&S.sel[0]===x&&S.sel[1]===y){ S.sel=null; renderGame(); } };
+  mine.t=setTimeout(()=>{ if(S.pending===mine){ toast(`No confirmation from ${LABEL[g.server]} yet — check the board`,"bad",6000); S.pending=null; unplace(); } },g.server==="dgs"?25000:12000);
   // the server's "Move played ✓" can arrive before our own reply: then don't cover it with "waiting"
   try{ await gsubmit(label,"move",{x,y}, ()=>S.pending!==mine?null:x<0?`Pass sent, waiting for ${LABEL[g.server]}…`:`Playing ${coord(g,x,y)} — sent, waiting for ${LABEL[g.server]}…`); }
-  catch(e){ if(S.pending===mine){clearTimeout(mine.t);S.pending=null;} }
+  catch(e){ if(S.pending===mine){clearTimeout(mine.t);S.pending=null;} unplace(); }
 }
 function renderActions(){
   const g=S.game, a=$("#gactions"), stt=$("#gstatus");

@@ -2427,5 +2427,12 @@
 "PlayOK didn't open a table and didn't say why — its room for tables {0} may be full (PlayOK's own page can open one in another room)": "PlayOK 沒有開桌，也沒說原因——桌號 {0} 所在的房間可能已滿（PlayOK 自己的網頁可以在別的房間開桌）",
 "PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)": "PlayOK 沒有開桌，也沒說原因——房間可能已滿（PlayOK 自己的網頁可以在別的房間開桌）",
 "PlayOK didn't open the table:": "PlayOK 沒有開桌：",
-"PlayOK didn't open the table: {0}": "PlayOK 沒有開桌：{0}"
+"PlayOK didn't open the table: {0}": "PlayOK 沒有開桌：{0}",
+"Every PlayOK room is full right now — try again in a while": "PlayOK 的所有房間現在都滿了——請稍後再試",
+"Fox didn't take the move — try again": "Fox 沒有接受這一手——請重試",
+"PlayOK didn't move ConnorGo to the room": "PlayOK 沒有把 ConnorGo 移到該房間",
+"PlayOK didn't move ConnorGo to the room {0} {1}": "PlayOK 沒有把 ConnorGo 移到房間 {0} {1}",
+"PlayOK doesn't list that room": "PlayOK 沒有那個房間",
+"Room": "房間",
+"You're at a PlayOK table: leave it to look at another room": "你正坐在 PlayOK 的桌旁：離開後才能看別的房間"
 }

@@ -54,6 +54,26 @@ const PASS = 400, NOT_A_POINT = 484, CONTINUE = 441;
 export const POK_GAME_MIN = [1, 2, 3, 5, 7, 10, 15, 20, 30, 60];
 export const POK_BYO_MIN = [1, 2, 3, 5, 7, 10, 20];
 
+/** One of PlayOK's rooms, from its room list ([32]): "#200 chengdu (32)", "#100 bogart (full)". `token` is the first
+ *  word, which the page's own room menu sends back as "/join <token>". */
+export interface PokRoom { token: string; num: number; name: string; count: number | null; full: boolean }
+
+/** The room list's lines -> rooms ("-", the page's own "no room" entry, and lines without a number are skipped). */
+export function parseRooms(text: string): PokRoom[] {
+  const out: PokRoom[] = [];
+  for (const raw of String(text ?? "").split("\n")) {
+    const l = raw.trim();
+    if (!l || l === "-") continue;
+    const token = l.split(" ")[0];
+    const num = Number(/\d+/.exec(token)?.[0] ?? NaN);
+    if (!Number.isFinite(num)) continue;
+    const paren = /\(([^)]*)\)\s*$/.exec(l)?.[1]?.trim() ?? "";
+    const name = l.slice(token.length).replace(/\([^)]*\)\s*$/, "").trim();
+    out.push({ token, num, name, count: /^\d+$/.test(paren) ? Number(paren) : null, full: /full/i.test(paren) });
+  }
+  return out;
+}
+
 /** PlayOK's [90] table state, as far as ConnorGo needs it. */
 export interface Pok90 { turn: number; result: number; swapped: boolean; undoOff: boolean; phase: number; dead: number[][];
                          seats: Record<number, number[]>; stones: [number, number] }
@@ -172,6 +192,11 @@ export class PlayOK implements Adapter {
   private opened: ((t: number) => void)[] = [];
   /** how long to wait for PlayOK to put us at a table (tests shorten it) */
   openWaitMs = 10000;
+  /** PlayOK's rooms (its room list, [32]) and the number of the one this connection is in (null until it says) */
+  rooms: PokRoom[] = [];
+  room: number | null = null;
+  private roomWaiters: (() => void)[] = [];
+  private tablesWaiters: (() => void)[] = [];
   private kicked = false;
   /** watching as a guest and another device at home took the shared guest name: waiting until this device watches again */
   parked = false;
@@ -308,8 +333,28 @@ export class PlayOK implements Adapter {
         const ni = i[1], ns = i[2];
         if (!(ni >= 4) || !(ns >= 3)) break;
         for (let k = 3, j = 0; k + ni <= i.length; k += ni, j += ns) this.setTable(i[k], i[k + 1], s[j] ?? "", s[j + 1] ?? "", s[j + 2] ?? "");
+        for (const f of this.tablesWaiters.splice(0)) f();
         break;
       }
+      case 32: {                                          // the room list (go.js: "rooms"): i[1] = the room we're in
+        const lines = String(s[0] ?? "").split("\n");
+        this.rooms = parseRooms(s[0] ?? "");
+        const cur = parseRooms(lines[i[1]] ?? "")[0];
+        const was = this.room;
+        if (cur) this.room = cur.num;
+        if (was !== null && this.room !== was) this.tables.clear();   // another room: its own tables follow
+        for (const f of this.roomWaiters.splice(0)) f();
+        break;
+      }
+      case 30:                                            // entering a room: the page clears its table list here
+        this.tables.clear();
+        break;
+      case 52:                                            // PlayOK's message box (go.js shows s[0] as a dialog)
+        if (s[0]) {
+          this.hub.platform.log.info(`PlayOK message: ${String(s[0]).slice(0, 300)}`);
+          if (this.openNotes) this.openNotes.push(String(s[0]).trim().slice(0, 300));
+        }
+        break;
       case 70:
         if (i.length >= 3) {
           this.setTable(i[1], i[2], s[0] ?? "", s[1] ?? "", s[2] ?? "");
@@ -387,10 +432,39 @@ export class PlayOK implements Adapter {
 
   /** The room ConnorGo is in, as PlayOK numbers its tables (#100–199 is one room): "#100–199", or "" if unknown. */
   roomRange(): string {
-    const ts = [...this.tables.keys()].filter((t) => t >= 100);
-    if (!ts.length) return "";
-    const lo = Math.floor(Math.min(...ts) / 100) * 100;
-    return `#${lo}–${lo + 99}`;
+    let lo = this.room !== null && this.room >= 100 ? Math.floor(this.room / 100) * 100 : null;
+    if (lo === null) {
+      const ts = [...this.tables.keys()].filter((t) => t >= 100);
+      if (!ts.length) return "";
+      lo = Math.floor(Math.min(...ts) / 100) * 100;
+    }
+    const r = this.rooms.find((x) => x.num === lo);
+    return `#${lo}–${lo + 99}${r?.name ? ` (${r.name})` : ""}`;
+  }
+
+  /** Move to another room the way the page's room menu does ([20] + ["/join #200"]) and wait for PlayOK to say we're in
+   *  it, and for its tables. */
+  async joinRoom(r: PokRoom) {
+    if (this.room === r.num) return;
+    if (this.my && (this.my.z & 1) && this.my.seat >= 0) throw new Error("Your game at this table is still going: finish it (or resign) first");
+    const inRoom = new Promise<void>((res) => {
+      const check = () => { if (this.room === r.num) res(); else this.roomWaiters.push(check); };
+      this.roomWaiters.push(check);
+    });
+    const tables = new Promise<void>((res) => this.tablesWaiters.push(res));
+    this.send([20], [`/join ${r.token}`]);
+    const ok = await Promise.race([inRoom.then(() => true), sleep(this.openWaitMs).then(() => false)]);
+    if (!ok) throw new Error(`PlayOK didn't move ConnorGo to the room ${r.token} ${r.name}`.trim());
+    await Promise.race([tables, sleep(Math.min(3000, this.openWaitMs))]);       // its tables (if any) come next
+    this.hub.platform.log.info(`PlayOK: in room ${r.token} ${r.name}`);
+  }
+
+  /** A room with space for a new table: ours unless PlayOK lists it as full (the page's own guests land in one with
+   *  space the same way). Null if the room list hasn't come or every room is full. */
+  roomWithSpace(exclude: number | null = null): PokRoom | null {
+    const cur = this.rooms.find((x) => x.num === this.room);
+    if (cur && !cur.full && cur.num !== exclude) return cur;
+    return this.rooms.find((x) => !x.full && x.num !== exclude && x.num !== this.room) ?? null;
   }
 
   /** Signed in (rather than a guest): the hello carried our session. */
@@ -667,7 +741,19 @@ export class PlayOK implements Adapter {
         const pick = (list: number[], v: number) => list.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
         const tg = pick(POK_GAME_MIN, Number(m.main_time ?? 900) / 60), tm = pick(POK_BYO_MIN, Number(m.byo_minutes ?? 5));
         const opp = typeof m.opponent === "string" ? m.opponent.trim() : "";
-        const t = await this.goToTable([71]);
+        // a full room takes no new table (live test: bogart, #100–199, full): open it in a room with space, as the page does
+        const space = this.roomWithSpace();
+        if (this.rooms.length && !space) throw new Error("Every PlayOK room is full right now — try again in a while");
+        if (space && space.num !== this.room) await this.joinRoom(space);
+        let t: MyTable;
+        try { t = await this.goToTable([71]); }
+        catch (e) {
+          // no table and no reason given: try once more in another room with space
+          const alt = /didn't say why/.test(errText(e)) ? this.roomWithSpace(this.room) : null;
+          if (!alt) throw e;
+          await this.joinRoom(alt);
+          t = await this.goToTable([71]);
+        }
         this.send([82, t.t, opp ? 2 : 0], ["ttype"]);
         this.send([82, t.t, m.rated === false ? 0 : 1], ["gtype"]);
         this.send([82, t.t, size], ["bs"]);
@@ -774,7 +860,28 @@ export class PlayOK implements Adapter {
     };
   }
 
-  watchlist(m: Json): Json {
+  /** The rooms for the watch list's room menu: "#200 chengdu (32)", the one we're in marked. */
+  roomsMsg(): Json[] {
+    return this.rooms.map((r) => ({ id: r.token, name: r.name, num: r.num, count: r.count, full: r.full, current: r.num === this.room }));
+  }
+
+  /** Games at the tables of the room ConnorGo is in (PlayOK sends a room's tables only to those in it). m.room: a room
+   *  to move to first (the room menu), when not playing at a table. */
+  async watchlist(m: Json): Promise<Json> {
+    const want = typeof m.room === "string" ? m.room : "";
+    if (want) {
+      const r = this.rooms.find((x) => x.token === want || String(x.num) === want);
+      if (!r) throw new Error("PlayOK doesn't list that room");
+      if (r.num !== this.room) {
+        if (this.my) throw new Error("You're at a PlayOK table: leave it to look at another room");
+        for (const o of [...this.watching.keys()]) { this.watching.delete(o); try { this.send([73, o]); } catch { /* gone */ } }
+        await this.joinRoom(r);
+      }
+    }
+    return { ...this.tableList(m), rooms: this.roomsMsg() };
+  }
+
+  tableList(m: Json): Json {
     if (Number(m.from ?? 0) > 0) return { total: 0, games: [] };
     const want = String(m.size ?? "all");
     const out: (Json & { _r: number })[] = [];
@@ -802,7 +909,7 @@ export class PlayOK implements Adapter {
     }
     if (op === "watchlist" || op === "open") await this.unpark();
     switch (op) {
-      case "watchlist": return this.watchlist(m);
+      case "watchlist": return await this.watchlist(m);
       case "games": this.refreshOverview(); return this.overview;
       case "seeks": return this.seeksMsg().seeks;
       case "bots": return [];

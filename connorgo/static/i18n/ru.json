@@ -2427,5 +2427,12 @@
 "PlayOK didn't open a table and didn't say why — its room for tables {0} may be full (PlayOK's own page can open one in another room)": "PlayOK не открыл стол и не сказал почему — его комната для столов {0} может быть заполнена (собственная страница PlayOK может открыть стол в другой комнате)",
 "PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)": "PlayOK не открыл стол и не сказал почему — его комната может быть заполнена (собственная страница PlayOK может открыть стол в другой комнате)",
 "PlayOK didn't open the table:": "PlayOK не открыл стол:",
-"PlayOK didn't open the table: {0}": "PlayOK не открыл стол: {0}"
+"PlayOK didn't open the table: {0}": "PlayOK не открыл стол: {0}",
+"Every PlayOK room is full right now — try again in a while": "Все комнаты PlayOK сейчас заполнены — попробуй позже",
+"Fox didn't take the move — try again": "Fox не принял ход — попробуй ещё раз",
+"PlayOK didn't move ConnorGo to the room": "PlayOK не перевёл ConnorGo в комнату",
+"PlayOK didn't move ConnorGo to the room {0} {1}": "PlayOK не перевёл ConnorGo в комнату {0} {1}",
+"PlayOK doesn't list that room": "У PlayOK нет такой комнаты",
+"Room": "Комната",
+"You're at a PlayOK table: leave it to look at another room": "Ты за столом PlayOK: выйди из-за него, чтобы посмотреть другую комнату"
 }

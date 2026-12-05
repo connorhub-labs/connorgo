@@ -2427,5 +2427,12 @@
 "PlayOK didn't open a table and didn't say why — its room for tables {0} may be full (PlayOK's own page can open one in another room)": "PlayOK가 테이블을 열지 않았고 이유도 말하지 않았어요 — 테이블 {0}의 방이 가득 찼을 수 있어요 (PlayOK 자체 페이지에서는 다른 방에 열 수 있어요)",
 "PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)": "PlayOK가 테이블을 열지 않았고 이유도 말하지 않았어요 — 방이 가득 찼을 수 있어요 (PlayOK 자체 페이지에서는 다른 방에 열 수 있어요)",
 "PlayOK didn't open the table:": "PlayOK가 테이블을 열지 않았어요:",
-"PlayOK didn't open the table: {0}": "PlayOK가 테이블을 열지 않았어요: {0}"
+"PlayOK didn't open the table: {0}": "PlayOK가 테이블을 열지 않았어요: {0}",
+"Every PlayOK room is full right now — try again in a while": "지금은 PlayOK의 모든 방이 가득 찼어요 — 잠시 후 다시 시도하세요",
+"Fox didn't take the move — try again": "Fox가 수를 받지 않았어요 — 다시 시도하세요",
+"PlayOK didn't move ConnorGo to the room": "PlayOK가 ConnorGo를 방으로 옮기지 않았어요",
+"PlayOK didn't move ConnorGo to the room {0} {1}": "PlayOK가 ConnorGo를 방 {0} {1}(으)로 옮기지 않았어요",
+"PlayOK doesn't list that room": "PlayOK에 그런 방이 없어요",
+"Room": "방",
+"You're at a PlayOK table: leave it to look at another room": "PlayOK 테이블에 앉아 있어요: 다른 방을 보려면 테이블에서 나오세요"
 }

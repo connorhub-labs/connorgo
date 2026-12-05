@@ -217,6 +217,7 @@ test("Fox: counting, rematch and how an invitation ended (TS-only)", async () =>
   // its moves, requests and chat go by the room key and reach the new game; what's sent uses the room key
   await f.onMessage(203, 31000, cat(fInt(1, 2), fInt(2, 2), fInt(3, 1)));
   assert.equal(f.norm(gid + "-2").moves.length, 1); assert.equal(f.norm(gid).moves.length, 0);
+  f.moveWaitMs = 0;                                  // (what's sent is checked here; the wait for Fox's echo has its own test)
   await f.act("pass", { game_id: gid + "-2" });
   assert.equal(sent.at(-1)[0], 204); assert.ok(String(sent.at(-1)[2]).endsWith(hex(fBytes(2, key))));
   // a second rematch after that one: "-3"

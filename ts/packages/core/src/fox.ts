@@ -779,6 +779,26 @@ export class Fox implements Adapter {
 
   private resynced = new Map<string, number>();
   /** Read a game's whole record again and show it if it differs from ours (at most once per minGapMs). */
+  /** How long a move of ours may go unconfirmed (0: don't wait; old tests) */
+  moveWaitMs = 10000;
+
+  /** Wait for Fox to show our move (or pass) back: the game gets the move, or ends. A move Fox never takes (live test:
+   *  a game started from a stale invitation — Fox still had Black to move) fails here instead of waiting forever, and
+   *  the game is read again from Fox so the board is Fox's. */
+  async confirmMove(gid: string, before: number) {
+    if (!this.moveWaitMs) return;
+    const until = Date.now() + this.moveWaitMs;
+    for (;;) {
+      const g = this.games.get(gid);
+      if (!g || g.moves.length > before || g.phase !== "play") return;
+      if (Date.now() >= until) break;
+      await sleep(Math.min(100, this.moveWaitMs));
+    }
+    this.hub.platform.log.warn(`Fox didn't confirm our move in ${gid} within ${this.moveWaitMs / 1000} s: reading the game again`);
+    void this.resync(gid, 0).catch((e) => this.hub.platform.log.info(`Fox resync ${gid}: ${errText(e)}`));
+    throw new Error("Fox didn't take the move — try again");
+  }
+
   async resync(gid: string, minGapMs: number) {
     const t = Date.now();
     if (t - (this.resynced.get(gid) ?? 0) < minGapMs) return;
@@ -1264,13 +1284,16 @@ export class Fox implements Adapter {
       const key = idKey(gid);
       this.hub.gamelog.raw(this.name, gid, "out", { op, x: m.x ?? null, y: m.y ?? null, syn: this.syn.get(gid) ?? 0,
         my_color: g.uids.get(this.uid) ?? null, moves: g.moves.length, svr: st, sid });
+      const before = g.moves.length;
       if (op === "move") {
         const n = pyInt(g.size || 19), x = pyInt(m.x), y = pyInt(m.y);
         if (!(x >= 0 && x < n && y >= 0 && y < n)) throw new Error("That point isn't on the board");
         const col = g.uids.get(this.uid) === "black" ? 1 : 2;
         await this.send(201, st, cat(fInt(1, x), fInt(2, y), fInt(3, col), fBytes(4, fInt(1, this.syn.get(gid) ?? 0)), fBytes(6, key)), sid);
+        await this.confirmMove(gid, before);
       } else if (op === "pass") {
         await this.send(204, st, cat(fBytes(1, fInt(1, this.syn.get(gid) ?? 0)), fBytes(2, key)), sid);
+        await this.confirmMove(gid, before);
       } else if (g.ai) {
         await this.send(323, st, cat(fBytes(1, key), fInt(2, g.moves.length)), sid);
       } else {

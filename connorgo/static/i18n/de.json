@@ -2427,5 +2427,12 @@
 "PlayOK didn't open a table and didn't say why — its room for tables {0} may be full (PlayOK's own page can open one in another room)": "PlayOK hat keinen Tisch geöffnet und keinen Grund genannt — sein Raum für die Tische {0} ist vielleicht voll (PlayOKs eigene Seite kann einen in einem anderen Raum öffnen)",
 "PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)": "PlayOK hat keinen Tisch geöffnet und keinen Grund genannt — sein Raum ist vielleicht voll (PlayOKs eigene Seite kann einen in einem anderen Raum öffnen)",
 "PlayOK didn't open the table:": "PlayOK hat den Tisch nicht geöffnet:",
-"PlayOK didn't open the table: {0}": "PlayOK hat den Tisch nicht geöffnet: {0}"
+"PlayOK didn't open the table: {0}": "PlayOK hat den Tisch nicht geöffnet: {0}",
+"Every PlayOK room is full right now — try again in a while": "Alle PlayOK-Räume sind gerade voll — versuch es später noch einmal",
+"Fox didn't take the move — try again": "Fox hat den Zug nicht angenommen — versuch es noch einmal",
+"PlayOK didn't move ConnorGo to the room": "PlayOK hat ConnorGo nicht in den Raum gebracht",
+"PlayOK didn't move ConnorGo to the room {0} {1}": "PlayOK hat ConnorGo nicht in den Raum {0} {1} gebracht",
+"PlayOK doesn't list that room": "PlayOK führt diesen Raum nicht",
+"Room": "Raum",
+"You're at a PlayOK table: leave it to look at another room": "Du sitzt an einem PlayOK-Tisch: verlass ihn, um einen anderen Raum anzusehen"
 }
