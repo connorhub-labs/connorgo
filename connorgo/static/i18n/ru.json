@@ -2512,5 +2512,8 @@
 "Adjourned — a player left.": "Отложена — игрок ушёл.",
 "Resume when both are back, or later from Home → Active.": "Продолжите, когда оба вернутся, или позже из Главная → Активные.",
 "Resume when they're back, or later from Home → Active.": "Продолжите, когда он вернётся, или позже из Главная → Активные.",
-"The game is stopped": "Партия остановлена"
+"The game is stopped": "Партия остановлена",
+"{0} wants to play you": "{0} хочет сыграть с вами",
+"Answer": "Ответить",
+"Requests for you": "Запросы вам"
 }

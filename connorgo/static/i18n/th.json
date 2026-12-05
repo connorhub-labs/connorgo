@@ -2512,5 +2512,8 @@
 "Adjourned — a player left.": "พักเกม — ผู้เล่นออกไป",
 "Resume when both are back, or later from Home → Active.": "เล่นต่อเมื่อทั้งสองกลับมา หรือภายหลังจาก หน้าแรก → กำลังเล่น",
 "Resume when they're back, or later from Home → Active.": "เล่นต่อเมื่อเขากลับมา หรือภายหลังจาก หน้าแรก → กำลังเล่น",
-"The game is stopped": "เกมหยุดอยู่"
+"The game is stopped": "เกมหยุดอยู่",
+"{0} wants to play you": "{0} อยากเล่นกับคุณ",
+"Answer": "ตอบ",
+"Requests for you": "คำขอถึงคุณ"
 }

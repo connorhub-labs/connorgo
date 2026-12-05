@@ -2512,5 +2512,8 @@
 "Adjourned — a player left.": "Tạm hoãn — một người chơi đã rời đi.",
 "Resume when both are back, or later from Home → Active.": "Tiếp tục khi cả hai quay lại, hoặc sau từ Trang chủ → Đang chơi.",
 "Resume when they're back, or later from Home → Active.": "Tiếp tục khi họ quay lại, hoặc sau từ Trang chủ → Đang chơi.",
-"The game is stopped": "Ván đang dừng"
+"The game is stopped": "Ván đang dừng",
+"{0} wants to play you": "{0} muốn chơi với bạn",
+"Answer": "Trả lời",
+"Requests for you": "Lời mời gửi bạn"
 }

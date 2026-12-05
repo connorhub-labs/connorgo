@@ -670,7 +670,9 @@ function onEvent(m){
           else { toast(`Game found on ${LABEL[m.server]} — opening it`,"ok"); openGame(m.server,g.id); }
         }
       } break;
-    case "seeks": S.seeks.set(m.server,m.seeks); if(S.tab==="play"&&!S.game&&S.srv===m.server) renderSeeks(); break;
+    case "seeks": { const hadReq=(S.seeks.get(m.server)||[]).some(s=>s.request);
+      S.seeks.set(m.server,m.seeks); if(S.tab==="play"&&!S.game&&S.srv===m.server) renderSeeks();
+      else if(S.tab==="games"&&!S.game&&S.gtab!=="done"&&(hadReq||(m.seeks||[]).some(s=>s.request))) renderGames(); } break;   // (a request on Home, or gone)
     case "bots": S.bots.set(m.server,m.bots); if(S.tab==="bots"&&!S.game&&S.srv===m.server) renderBots(); break;
     case "notice": toast(m.text,"wait",6000); break;
     case "game_continued": // the server restarted a game under a new number (IGS 'load'): the open view follows it
@@ -1152,9 +1154,12 @@ function renderGames(){
   const adj=gs.filter(g=>g.adjourned);
   const adjCard=g=>`<div class="card gc"><span class="dot ${g.color==="white"?"w":"k"}" style="width:16px;height:16px"></span>
       <div class="grow"><div><b>vs ${esc(g.opponent)}</b> <span class="sub">${esc(rankShow(g.opponent_rank))}</span></div>
-      <div class="sub">${esc(LABEL[g.server])}${g.size?" · "+esc(g.size):""} · <span>Adjourned</span></div></div>
+      <div class="sub">${esc(LABEL[g.server])}${g.size?" · "+esc(g.size):""} · <span>Adjourned</span>${g.moves!=null?` · ${esc(trT("move {0}",g.moves))}`:""}${g.started&&!isNaN(Date.parse(g.started))?` · ${esc(new Date(g.started).toLocaleString(I18N.lang==="en"?[]:I18N.lang,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))}`:""}</div></div>
       <button class="b pri" data-adj="${esc(g.timestamp)}" data-s="${g.server}">Resume</button></div>`;
   const mine=gs.filter(g=>g.my_turn), theirs=gs.filter(g=>!g.my_turn&&!g.adjourned);
+  // someone wants to play you (an IGS / Tygem request): on Home too, with a way straight to it
+  for(const [k,list] of S.seeks||[]) for(const s of list||[]) if(s.request&&!s.mine&&LABEL[k])
+    h+=`<div class="card row"><div class="grow"><b>${esc(trT("{0} wants to play you",s.user))}</b> <span class="pill">${esc(LABEL[k])}</span><div class="sub">${esc(s.size||"")}</div></div><button class="b pri" data-reqgo="${esc(k)}">Answer</button></div>`;
   for(const k of Object.keys(S.status?.servers||{})) if(S.status.servers[k].elsewhere && LABEL[k] && CAT.get(k)?.mode!=="hidden") h+=awayCard(k);
   for(const k of Object.keys(S.status?.servers||{})) if(LABEL[k]) h+=quotaCard(k);
   if(!gs.length) h+=`<div class="empty">No active games yet.</div>`;
@@ -1172,6 +1177,7 @@ function renderGames(){
     const r=await Promise.allSettled(LOGINS.filter(([k])=>srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games.get(k)?.length)).map(([k])=>call("games",{server:k})));
     const bad=r.filter(x=>x.status==="rejected"); bad.length?toast("Some servers didn't answer: "+bad.map(b=>b.reason.message).join("; "),"bad",6000):toast("Games refreshed ✓","ok"); };
   el.querySelectorAll("[data-g]").forEach(c=>c.onclick=()=>openGame(c.dataset.s, c.dataset.g));
+  el.querySelectorAll("[data-reqgo]").forEach(b=>b.onclick=()=>{ S.srv=b.dataset.reqgo; S.playMode="people"; showTab("play"); });
   el.querySelectorAll("[data-adj]").forEach(b=>b.onclick=async()=>{ if(b.disabled) return; b.disabled=true; b.textContent="Resuming…";
     // the outcome, said: opened (waiting for the opponent, if they're not back), or why not — and a game the server
     // can't resume can be taken off Home
@@ -1335,7 +1341,7 @@ function renderPlay(){
   else if(k==="tygem") top=`<div class="card"><b>Play people on Tygem</b><div class="sub" style="margin-bottom:8px">Pick the settings, then tap <b>Challenge</b> next to a player. Challenges from others show at the top of Play with a countdown: Tygem keeps them only 14 seconds, so Accept or Decline quickly. After you accept, their game settings (time, colour, rated or friendly) show at the top too: accept those to start. Your Tygem rank comes from games against people here. Korean rules, komi 6.5. While ConnorGo is online on Tygem, the Tygem app can't sign in with your account (Tygem allows one sign-in); ConnorGo signs out after 20 idle minutes.</div>${formHTML("s_")}</div>`;
   else top=`<div class="card"><b>Post an offer on DGS</b><div class="sub" style="margin-bottom:8px">Turn-based: days per move. Anyone on DGS can join your offer from the waiting room, or name a player to send them an invitation instead.</div>${dgsFormHTML("dg_",true)}
       <div class="actions"><button class="b pri" id="dgpost">Post offer</button></div></div>`;
-  el.innerHTML=`<div id="tinvites"></div>`+activeCard()+srvNote(k,true)+(k==="ogs"?eventsCard():"")+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
+  el.innerHTML=`<div id="tinvites"></div><div id="reqtop"></div>`+activeCard()+srvNote(k,true)+(k==="ogs"?eventsCard():"")+myRankCard(k)+top+`<h2>${k==="igs"||k==="tygem"?"Players & requests":k==="dgs"?"Game offers":(k==="playgo"||k==="fox")?"Your search":k==="playok"?"Tables waiting for an opponent":k==="littlegolem"?"Invitations you've sent":"Open games"} on ${l}</h2>
       ${k==="igs"||k==="tygem"?igsFilterHTML():""}<div class="row" style="gap:8px;margin-bottom:8px${k==="igs"||k==="tygem"?";display:none":""}"><select id="fs"><option value="all">All sizes</option>${SIZES.map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select>
       ${k==="ogs"||k==="kgs"?`<select id="fsp"><option value="all">All speeds</option><option value="live">Live</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="correspondence">Correspondence</option></select>`:""}
       ${PULL.has(k)&&k!=="igs"?`<button class="b" id="sref">Refresh</button>`:""}</div>
@@ -1523,9 +1529,15 @@ function renderSeeks(){
   let ss=(S.seeks.get(k)||[]).filter(s=>!carded.has(String(s.id))).filter(s=>pl?igsPass(s):(playFilter.size==="all"||!s.width||s.width==+playFilter.size)&&(playFilter.speed==="all"||!$("#fsp")||s.speed===playFilter.speed));
   const mr=k==="ogs"?myRank():null;
   ss.sort((a,b)=>(!!b.request-!!a.request)||(b.mine-a.mine));
+  // requests for you (someone wants to play you) go at the very top of Play, not under the settings and the long
+  // player list (round 42: the IGS card sat out of view on a phone after the "see Play" toast)
+  const top=$("#reqtop"), reqs=top?ss.filter(s=>s.request&&!s.mine):[];
+  if(top){ ss=ss.filter(s=>!reqs.includes(s)); top.innerHTML=reqs.length?`<div class="sect">${esc(tr("Requests for you"))}</div>`+reqs.map(row).join(""):""; }
   const igsCount = pl ? `<div class="sub" style="margin-bottom:6px">Showing ${ss.filter(s=>s.player).length} of ${(S.seeks.get(k)||[]).filter(s=>s.player).length} open players</div>` : "";
-  if(!ss.length){box.innerHTML=`<div class="empty">${pl?((S.seeks.get(k)||[]).length?"No players match these filters.":"No open players right now."):(k==="playgo"||k==="fox")?"Not searching.":"No open games match."}</div>`;return}
-  box.innerHTML=igsCount+ss.slice(0,pl?200:80).map(s=>{
+  if(!ss.length) box.innerHTML=`<div class="empty">${pl?((S.seeks.get(k)||[]).length?"No players match these filters.":"No open players right now."):(k==="playgo"||k==="fox")?"Not searching.":"No open games match."}</div>`;
+  else box.innerHTML=igsCount+ss.slice(0,pl?200:80).map(row).join("");
+  for(const b of [box,top]) if(b) bindSeekButtons(b,k,ss.concat(reqs));
+  function row(s){
     const can = s.can!==false && (s.mine || mr==null || s.min_rank==null || (mr>=s.min_rank-0.5 && mr<=s.max_rank+0.5));
     let btn;
     if(s.mine && s.can_cancel===false) btn=`<span class="sub">waiting</span>`;
@@ -1535,7 +1547,9 @@ function renderSeeks(){
     else btn=`<button class="b pri" data-acc="${esc(s.id)}" ${can?"":"disabled"}>${k==="dgs"?"Join":k==="playok"?"Sit down":"Accept"}</button>`;
     const sub = (s.player||s.id==="looking") ? `${esc(s.time)}` : s.request ? `${esc(s.size)}`+(k==="igs"?`<div class="sub">When your ranks differ, IGS gives handicap and komi and picks the colours (the weaker player gets Black).</div>`:"") :`${esc(s.size)} · ${esc(SPEED_WORD[s.speed]||s.speed)} · ${esc(s.time==="none"?"No time limit":tTime(s.time))}${s.rules?" · "+esc(RULES_WORD[String(s.rules).toLowerCase()]||s.rules):""}${s.handicap>0?" · H"+s.handicap:""}${s.name?" · "+esc(s.name):""}`;
     return `<div class="card row"><div class="grow"><div><b>${esc(s.user)}</b> <span class="sub">${esc(rankShow(s.rank))}</span>${s.ranked&&!s.player&&!s.request?' <span class="pill">Ranked</span>':""}${s.request?(s.offer?' <span class="pill ok">game settings — accept?</span>':' <span class="pill ok">wants to play you</span>'):""}</div>
-      <div class="sub">${sub}</div></div><div class="row" style="gap:6px">${btn}</div></div>`}).join("");
+      <div class="sub">${sub}</div></div><div class="row" style="gap:6px">${btn}</div></div>`; }
+}
+function bindSeekButtons(box,k,ss){
   box.querySelectorAll("[data-acc]").forEach(b=>b.onclick=async()=>{
     const id=b.dataset.acc, s=ss.find(x=>String(x.id)===id)||{}; const lbl=b.textContent;
     b.disabled=true; b.textContent="Sending…";

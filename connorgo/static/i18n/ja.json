@@ -2512,5 +2512,8 @@
 "Adjourned — a player left.": "打ち掛け — 対局者が離れました。",
 "Resume when both are back, or later from Home → Active.": "二人がそろったら再開、または後でホーム → 対局中から。",
 "Resume when they're back, or later from Home → Active.": "相手が戻ったら再開、または後でホーム → 対局中から。",
-"The game is stopped": "対局は止まっています"
+"The game is stopped": "対局は止まっています",
+"{0} wants to play you": "{0} が対局を申し込んでいます",
+"Answer": "応答する",
+"Requests for you": "あなたへの申し込み"
 }

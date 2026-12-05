@@ -448,9 +448,10 @@ export class IGS implements Adapter {
           await this.cmd("toggle seek on");
           this.seekConfigs = seekConfigs(await this.cmd("seek config_list"));
           // open = others can ask us for a match; off while the person only watches (not taking games on IGS)
-          const open = this.hub.available(this.name);
+          // (open too while a request of ours waits, after a reconnect as well: else accepting it fails)
+          const open = this.wantOpen();
           await this.cmd(`toggle open ${open ? "true" : "false"}`);
-          if (!open) this.looking = false;
+          if (!this.hub.available(this.name)) this.looking = false;
           if (this.looking) await this.cmd("toggle looking true");
         }
         // only now: a request sent before client mode is on would get output we can't read
@@ -542,8 +543,11 @@ export class IGS implements Adapter {
   /** players we challenged while not taking games on IGS: sending a match request makes IGS set us open for matches
    *  ("Setting you open for matches."), so we set it back once the request is settled */
   private openForChallenge = new Set<string>();
-  /** how long a challenge of ours keeps us open (IGS has no answer for a request nobody looks at) */
-  openForChallengeMs = 120000;
+  /** how long a challenge of ours keeps us open at most (IGS has no answer for a request nobody looks at). It used to
+   *  be 2 minutes: a request accepted later met "That player is currently not accepting matches" (round 42) */
+  openForChallengeMs = 15 * 60_000;
+  /** IGS's open flag as it should be: taking games, or a request of ours waiting to be accepted */
+  private wantOpen(): boolean { return this.hub.available(this.name) || this.openForChallenge.size > 0; }
 
   /** A match request of ours went out. Not taking games here: IGS has opened us; close again when it's settled. */
   private challengeSent(opp: string) {
@@ -1454,7 +1458,8 @@ export class IGS implements Adapter {
   /** Taking games on IGS switched on or off: IGS's own flag, so match requests stop at the server. */
   async setAvailable(on: boolean) {
     if (this.guest || !this.connected) return;
-    await this.cmd(`toggle open ${on ? "true" : "false"}`);
+    // (not taking games, but a request of ours still waits: stay open until it's settled, or it can't be accepted)
+    await this.cmd(`toggle open ${on || this.openForChallenge.size ? "true" : "false"}`);
     if (!on && this.looking) await this.setLooking(false).catch(() => {});
     if (!on && this.requests.size) { this.requests.clear(); await this.hub.broadcast(this.seeksMsg()); }
   }

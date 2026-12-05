@@ -2512,5 +2512,8 @@
 "Adjourned — a player left.": "已封盤 — 有對局者離開。",
 "Resume when both are back, or later from Home → Active.": "雙方都回來時續下，或稍後從 首頁 → 進行中。",
 "Resume when they're back, or later from Home → Active.": "對方回來時續下，或稍後從 首頁 → 進行中。",
-"The game is stopped": "對局已停止"
+"The game is stopped": "對局已停止",
+"{0} wants to play you": "{0} 想和你下棋",
+"Answer": "回應",
+"Requests for you": "給你的邀請"
 }

@@ -2512,5 +2512,8 @@
 "Adjourned — a player left.": "중단됨 — 대국자가 떠났습니다.",
 "Resume when both are back, or later from Home → Active.": "둘 다 돌아오면 재개하거나, 나중에 홈 → 진행 중에서.",
 "Resume when they're back, or later from Home → Active.": "상대가 돌아오면 재개하거나, 나중에 홈 → 진행 중에서.",
-"The game is stopped": "대국이 멈춰 있습니다"
+"The game is stopped": "대국이 멈춰 있습니다",
+"{0} wants to play you": "{0}이(가) 대국을 원합니다",
+"Answer": "응답",
+"Requests for you": "내게 온 신청"
 }

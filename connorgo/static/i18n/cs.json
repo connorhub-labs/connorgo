@@ -2512,5 +2512,8 @@
 "Adjourned — a player left.": "Odloženo — hráč odešel.",
 "Resume when both are back, or later from Home → Active.": "Pokračuj, až budou oba zpět, nebo později z Úvod → Aktivní.",
 "Resume when they're back, or later from Home → Active.": "Pokračuj, až bude zpět, nebo později z Úvod → Aktivní.",
-"The game is stopped": "Partie je zastavená"
+"The game is stopped": "Partie je zastavená",
+"{0} wants to play you": "{0} s tebou chce hrát",
+"Answer": "Odpovědět",
+"Requests for you": "Žádosti pro tebe"
 }

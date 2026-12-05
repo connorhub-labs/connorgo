@@ -2512,5 +2512,8 @@
 "Adjourned — a player left.": "Aplazada — un jugador se fue.",
 "Resume when both are back, or later from Home → Active.": "Reanuda cuando vuelvan los dos, o luego desde Inicio → Activas.",
 "Resume when they're back, or later from Home → Active.": "Reanuda cuando vuelva, o luego desde Inicio → Activas.",
-"The game is stopped": "La partida está detenida"
+"The game is stopped": "La partida está detenida",
+"{0} wants to play you": "{0} quiere jugar contigo",
+"Answer": "Responder",
+"Requests for you": "Solicitudes para ti"
 }
