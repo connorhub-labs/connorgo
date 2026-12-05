@@ -2407,5 +2407,11 @@
 "Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "По этой партии ничего не записано. ConnorGo записывает обмен только по твоим собственным партиям.",
 ") — it's on Home": ") — она на главной",
 "goes on (IGS restarted it as game": "продолжается (IGS перезапустил её как партию",
-"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Твоя партия на IGS с {0} продолжается (IGS перезапустил её как партию {1}) — она на главной"
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Твоя партия на IGS с {0} продолжается (IGS перезапустил её как партию {1}) — она на главной",
+"ago — still open on PlayGo": "назад — всё ещё открыт на PlayGo",
+"challenge sent — still open on PlayGo": "вызов отправлен — всё ещё открыт на PlayGo",
+"challenge sent {0} ago — still open on PlayGo": "вызов отправлен {0} назад — всё ещё открыт на PlayGo",
+"isn't open any more": "больше не открыт",
+"PlayGo: your challenge to": "PlayGo: твой вызов игроку",
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo: твой вызов игроку {0} больше не открыт"
 }

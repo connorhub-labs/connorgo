@@ -75,8 +75,23 @@ export function summarize(text: string): Json {
            moves: (g.moves || []).length, name: g.name ?? null };
 }
 
+const SECRET_WORDS = new Set(["password", "passwd", "pwd", "pw", "token", "secret", "auth", "authorization", "cookie",
+  "session", "sessionid", "sid", "jwt", "credential", "csrf", "xsrf", "apikey", "otp", "signature"]);
+const KEY_KINDS = new Set(["private", "api", "secret", "access", "signing", "session", "auth"]);
+
+/** Does this key name a secret? By its words (camelCase, snake_case and kebab-case split), not by any substring:
+ *  "user_jwt", "chatAuth", "IdToken", "csrf_token", "privateKey", "key" are; "private", "passes", "authorName" aren't. */
+export function secretKey(k: string): boolean {
+  const words = k.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase()
+    .split(/[^a-z0-9]+/).filter(Boolean);
+  if (words.some((w) => SECRET_WORDS.has(w) || SECRET_WORDS.has(w.replace(/s$/, "")) || /(token|secret|password|cookie|jwt)s?$/.test(w))) return true;
+  const i = words.lastIndexOf("key");
+  return i >= 0 && (words.length === 1 || KEY_KINDS.has(words[i - 1]));
+}
+
 /** Secrets out of a logged frame, for showing it: values under a key that names one (password, token, auth, cookie,
- *  secret, session, key…) and anything that looks like a JWT or a long hex/base64 blob. Long text is cut short. */
+ *  secret, session, jwt, csrf, private/API key… — a yes/no flag under such a key stays) and anything that looks like
+ *  a JWT. Long text is cut short. */
 export function redact(v: Json, depth = 0): Json {
   if (depth > 8) return "…";
   if (typeof v === "string") {
@@ -87,7 +102,7 @@ export function redact(v: Json, depth = 0): Json {
   if (v && typeof v === "object") {
     const o: Json = {};
     for (const [k, x] of Object.entries(v))
-      o[k] = /pass|token|secret|auth|cookie|session|jwt|credential|apikey|api_key|^key$|private/i.test(k) ? "[redacted]" : redact(x, depth + 1);
+      o[k] = secretKey(k) && typeof x !== "boolean" && x !== null ? "[redacted]" : redact(x, depth + 1);
     return o;
   }
   return v;

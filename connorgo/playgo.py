@@ -80,7 +80,10 @@ class PlayGo:
         self.seek_attempt = None    # the search request in flight (a "matched" event retires it)
         self.received = {}          # challenges to us: gameId -> invitation
         self.emote_wheel = list(PLAYGO_FREE_EMOTES)
-        self.sent_ch = {}           # our challenges waiting for an answer: gameId -> {to, text}
+        self.sent_ch = {}           # our challenges waiting for an answer: gameId -> {to, text, at, checked}
+        self.listed = {}            # our games as PlayGo's lists give them: gameId -> {size, color, opponent, active}
+        self.list_seen = {}         # what each list answered last (the log line is written when it changes)
+        self.lists_at = 0
         self.kick = asyncio.Event()
 
     def status(self):
@@ -169,6 +172,8 @@ class PlayGo:
             nm = u.get("username") or u.get("displayName")
             if nm:
                 self.user["username"] = nm
+            if u.get("displayName"):
+                self.user["display"] = u["displayName"]
             if u.get("rank"):
                 self.user["rank"] = u["rank"]
         except Exception as e:
@@ -187,10 +192,44 @@ class PlayGo:
         for c in r.get("challenges") or []:
             if c.get("gameId") and c["gameId"] not in self.received:
                 await self.on_challenge(dict(c, challengerColor=None))
-        sres = await self.rest("GET", "/challenges/sent")
-        self.sent_ch = {c["gameId"]: {"to": c.get("targetDisplayName") or "someone", "text": self.challenge_text(c, c.get("challengerColor"))}
-                        for c in sres.get("challenges") or [] if c.get("gameId")}
+        await self.load_sent()
+
+    async def load_sent(self):
+        """Our challenges as PlayGo has them now (as playgo.ts loadSent): one it no longer lists isn't open any more."""
+        s = await self.rest("GET", "/challenges/sent")
+        self.note_list("/challenges/sent", s)
+        if not isinstance(s.get("challenges"), list):
+            return
+        was = dict(self.sent_ch)
+        self.sent_ch = {}
+        for c in s["challenges"]:
+            if not isinstance(c, dict) or not c.get("gameId"):
+                continue
+            gid = str(c["gameId"])
+            old = was.get(gid) or {}
+            to = (c.get("targetDisplayName") or c.get("toDisplayName") or c.get("targetUsername") or c.get("opponentDisplayName")
+                  or c.get("displayName") or old.get("to") or "someone")
+            at = c.get("createdAt")
+            at = (at / 1000 if at > 1e12 else at) if isinstance(at, (int, float)) and not isinstance(at, bool) else old.get("at")
+            self.sent_ch[gid] = {"to": to, "at": at, "text": self.challenge_text(c, c.get("challengerColor")), "checked": time.time()}
+        for gid, c in was.items():
+            if gid not in self.sent_ch and gid not in self.games:
+                await self.hub.broadcast({"ev": "notice", "server": self.name, "text": f"PlayGo: your challenge to {c['to']} isn't open any more"})
         await self.hub.broadcast(self.seeks_msg())
+
+    def note_list(self, path, answer):
+        """One line in ConnorGo's log with what a PlayGo list answered (when it changed)."""
+        import gamelog
+        text = json.dumps(gamelog.redact(answer), ensure_ascii=False, separators=(",", ":"))[:1500]
+        if self.list_seen.get(path) == text:
+            return
+        self.list_seen[path] = text
+        log.info("PlayGo %s → %s", path, text)
+
+    def is_me(self, name):
+        if not self.user or not isinstance(name, str) or not name:
+            return False
+        return any(isinstance(x, str) and x.lower() == name.lower() for x in (self.user.get("username"), self.user.get("display")))
 
     def challenge_text(self, c, my_colour):
         ini = c.get("initialTime") or 0
@@ -285,7 +324,7 @@ class PlayGo:
                     for gid in list(self.watching):
                         await self.connect_game(gid)
                     if self.user:
-                        asyncio.create_task(self.refresh_overview())
+                        asyncio.create_task(self.refresh_overview(full=True))
                     pinger = asyncio.create_task(self.ping_loop())
                     try:
                         async for m in ws:
@@ -330,7 +369,7 @@ class PlayGo:
         g = self.games.get(gid) or {}
         await self.send({"action": "subscribeToGames", "gameIds": [gid]})
         await self.send({"action": "connectToGame", "method": "game.connectToGame", "gameId": gid,
-                         "size": g.get("size", 19), "userId": (self.user or {}).get("id") or self.guest})
+                         "size": g.get("size") or (self.listed.get(gid) or {}).get("size") or 19, "userId": (self.user or {}).get("id") or self.guest})
 
     # ---------- incoming ----------
     async def on_message(self, d):
@@ -472,8 +511,11 @@ class PlayGo:
         if self.user:
             pl = g.get("players") or {}
             for col in ("black", "white"):
-                if (pl.get(col) or {}).get("username") == self.user.get("username"):
+                if self.is_me((pl.get(col) or {}).get("username")):
                     return col
+            lst = self.listed.get(str(g.get("gameId"))) if g.get("gameId") is not None else None
+            if lst and lst.get("color"):
+                return lst["color"]
         return None
 
     def clock(self, gid):
@@ -569,44 +611,83 @@ class PlayGo:
         if self.user:
             asyncio.create_task(self.refresh_overview(delay=1))
 
-    async def refresh_overview(self, delay=0):
+    async def refresh_overview(self, delay=0, full=False):
+        """full: also the player's game list and our sent challenges (Refresh, a new connection, else once a minute)."""
         if delay:
             await asyncio.sleep(delay)
         if not self.user:
             return
         ids = set()
         try:
-            d = await self.rest("GET", f"/users/{self.user['id']}/active-games")
-            items = d if isinstance(d, list) else (d.get("games") or d.get("activeGames") or [])
-            for it in items:
-                gid = it.get("gameId") or it.get("id") if isinstance(it, dict) else it
-                if gid:
-                    ids.add(gid)
-        except Exception as e:
-            log.info("PlayGo active-games: %r", e)
-        try:
             d = await self.rest("GET", "/me/active-game")
+            self.note_list("/me/active-game", d)
             gid = d.get("gameId") or (d.get("game") or {}).get("gameId")
             if gid:
                 ids.add(gid)
         except Exception as e:
             log.info("PlayGo me/active-game: %r", e)
-        # what PlayGo's own web client loads: games waiting for our move (games from a challenge included), and our
-        # challenges accepted while we were away (not marked seen: that's the PlayGo app's own notice)
+        # what PlayGo's own web client loads: games where the opponent has moved (games from a challenge included) ...
+        our_move = set()
         try:
             d = await self.rest("GET", "/me/correspondence-games")
+            self.note_list("/me/correspondence-games", d)
             for it in d.get("games") or []:
                 if isinstance(it, dict) and it.get("gameId"):
-                    ids.add(str(it["gameId"]))
+                    gid = str(it["gameId"])
+                    ids.add(gid)
+                    our_move.add(gid)
+                    if isinstance(it.get("size"), int):
+                        old = self.listed.get(gid) or {}
+                        self.listed[gid] = dict(old, size=it["size"], opponent=it.get("fromDisplayName") or old.get("opponent"))
         except Exception as e:
             log.info("PlayGo me/correspondence-games: %r", e)
+        # ... and the player's own game list, unfinished games (the app's "Currently Playing", whoever is to move)
+        do_lists = full or time.time() - self.lists_at > 60
+        if do_lists:
+            self.lists_at = time.time()
+            name = self.user.get("display") or self.user.get("username")
+            if name:
+                try:
+                    d = await self.rest("GET", f"/users/{quote(name)}/games?limit=50")
+                    gl = d.get("games")
+                    self.note_list("/users/<you>/games", [
+                        {"gameId": g.get("gameId"), "size": g.get("size"), "black": g.get("playerBlackName"), "white": g.get("playerWhiteName"),
+                         "gameEnded": g.get("gameEnded"), "moves": len(g["moves"]) if isinstance(g.get("moves"), list) else g.get("moveCount")}
+                        if isinstance(g, dict) else g for g in gl] if isinstance(gl, list) else d)
+                    if isinstance(gl, list):
+                        for v in self.listed.values():
+                            v["active"] = False
+                    for it in gl if isinstance(gl, list) else []:
+                        if not isinstance(it, dict) or not it.get("gameId") or it.get("gameEnded"):
+                            continue
+                        color = "black" if self.is_me(it.get("playerBlackName")) else "white" if self.is_me(it.get("playerWhiteName")) else None
+                        if not color:
+                            continue
+                        gid = str(it["gameId"])
+                        ids.add(gid)
+                        old = self.listed.get(gid) or {}
+                        self.listed[gid] = dict(old, active=True, color=color,
+                                                size=it["size"] if isinstance(it.get("size"), int) else old.get("size"),
+                                                opponent=it.get("playerWhiteName") if color == "black" else it.get("playerBlackName"))
+                except Exception as e:
+                    log.info("PlayGo users/games: %r", e)
+        # ... and our challenges accepted while we were away (not marked seen: that's the PlayGo app's own notice)
         try:
             d = await self.rest("GET", "/challenges/accepted")
+            was = False
             for it in d.get("challenges") or []:
                 if isinstance(it, dict) and it.get("gameId"):
                     ids.add(str(it["gameId"]))
+                    was = self.sent_ch.pop(str(it["gameId"]), None) is not None or was
+            if was:
+                await self.hub.broadcast(self.seeks_msg())
         except Exception as e:
             log.info("PlayGo challenges/accepted: %r", e)
+        if do_lists:      # (after the accepted ones: one accepted is gone from the sent list too)
+            try:
+                await self.load_sent()
+            except Exception as e:
+                log.info("PlayGo challenges/sent: %r", e)
         for gid in ids:
             if gid not in self.games:
                 self.watching.add(gid)
@@ -615,8 +696,16 @@ class PlayGo:
                 except Exception:
                     pass
         games = []
-        for gid in ids | {k for k, g in self.games.items() if self.my_color(g) and not g.get("gameEnded")}:
+        listed_active = {k for k, v in self.listed.items() if v.get("active")}
+        for gid in ids | listed_active | {k for k, g in self.games.items() if self.my_color(g) and not g.get("gameEnded")}:
             g = self.games.get(gid)
+            lst = self.listed.get(gid)
+            if not g and lst and (lst.get("active") or gid in our_move):
+                # PlayGo hasn't sent the game itself yet: a line from its lists, so the game is on Home anyway
+                games.append({"server": self.name, "id": gid, "size": f"{lst['size']}x{lst['size']}" if lst.get("size") else "",
+                              "opponent": lst.get("opponent"), "opponent_rank": "", "color": lst.get("color"),
+                              "my_turn": gid in our_move, "phase": "play", "speed": "live", "moves": None})
+                continue
             if not g or g.get("gameEnded"):
                 continue
             n = self.norm(gid)
@@ -634,8 +723,11 @@ class PlayGo:
     def seeks_msg(self):
         out = []
         for gid, c in self.sent_ch.items():
+            age = max(0, time.time() - c["at"]) if c.get("at") else None
+            ago = "" if age is None else f"{max(1, round(age / 60))} min" if age < 3600 else f"{round(age / 3600)} h" if age < 172800 else f"{round(age / 86400)} days"
+            when = (f"challenge sent {ago} ago — still open on PlayGo" if ago else "challenge sent — still open on PlayGo") if c.get("checked") else "challenge sent"
             out.append({"id": f"ch:{gid}", "user": f"Waiting for {c['to']} to answer…", "rank": "", "size": c["text"], "width": None,
-                        "ranked": False, "handicap": 0, "rules": "", "speed": "live", "time": "challenge sent", "mine": True, "name": ""})
+                        "ranked": False, "handicap": 0, "rules": "", "speed": "live", "time": when, "mine": True, "name": ""})
         if self.seeking:
             out.append({"id": "seek", "user": "Searching for an opponent…", "rank": "", "size": self.seeking, "width": None,
                         "ranked": True, "handicap": 0, "rules": "", "speed": "live", "time": "automatch", "mine": True, "name": ""})
@@ -733,7 +825,7 @@ class PlayGo:
         if op in ("mark_dead", "accept_score", "reject_score"):
             raise RuntimeError("PlayGo scores games automatically")
         if op == "games":
-            await self.refresh_overview()
+            await self.refresh_overview(full=True)
             return self.overview
         if op == "seeks":
             return self.seeks_msg()["seeks"]

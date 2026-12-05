@@ -2407,5 +2407,11 @@
 "Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "Für diese Partie ist nichts protokolliert. ConnorGo protokolliert nur den Verkehr deiner eigenen Partien.",
 ") — it's on Home": ") — sie ist auf der Startseite",
 "goes on (IGS restarted it as game": "geht weiter (IGS hat sie neu gestartet als Partie",
-"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Deine IGS-Partie gegen {0} geht weiter (IGS hat sie als Partie {1} neu gestartet) — sie ist auf der Startseite"
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Deine IGS-Partie gegen {0} geht weiter (IGS hat sie als Partie {1} neu gestartet) — sie ist auf der Startseite",
+"ago — still open on PlayGo": "her — auf PlayGo noch offen",
+"challenge sent — still open on PlayGo": "Herausforderung gesendet — auf PlayGo noch offen",
+"challenge sent {0} ago — still open on PlayGo": "Herausforderung vor {0} gesendet — auf PlayGo noch offen",
+"isn't open any more": "ist nicht mehr offen",
+"PlayGo: your challenge to": "PlayGo: Deine Herausforderung an",
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo: Deine Herausforderung an {0} ist nicht mehr offen"
 }

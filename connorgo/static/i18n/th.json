@@ -2407,5 +2407,11 @@
 "Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "ไม่มีบันทึกสำหรับเกมนี้ ConnorGo บันทึกเฉพาะการรับส่งของเกมที่คุณเล่นเอง",
 ") — it's on Home": ") — อยู่ที่หน้าแรก",
 "goes on (IGS restarted it as game": "เล่นต่อ (IGS เริ่มเกมใหม่เป็นเกม",
-"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "เกม IGS ของคุณกับ {0} เล่นต่อ (IGS เริ่มใหม่เป็นเกม {1}) — อยู่ที่หน้าแรก"
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "เกม IGS ของคุณกับ {0} เล่นต่อ (IGS เริ่มใหม่เป็นเกม {1}) — อยู่ที่หน้าแรก",
+"ago — still open on PlayGo": "ที่แล้ว — ยังเปิดอยู่บน PlayGo",
+"challenge sent — still open on PlayGo": "ส่งคำท้าแล้ว — ยังเปิดอยู่บน PlayGo",
+"challenge sent {0} ago — still open on PlayGo": "ส่งคำท้าเมื่อ {0} ที่แล้ว — ยังเปิดอยู่บน PlayGo",
+"isn't open any more": "ไม่เปิดอยู่แล้ว",
+"PlayGo: your challenge to": "PlayGo: คำท้าของคุณถึง",
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo: คำท้าของคุณถึง {0} ไม่เปิดอยู่แล้ว"
 }

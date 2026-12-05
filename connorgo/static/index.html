@@ -1118,7 +1118,7 @@ function renderGames(){
   let h=gamesTabs()+`<div class="row" style="margin-bottom:2px"><div class="grow sub">${gs.length} active game${gs.length===1?"":"s"}</div><button class="b" id="refresh">Refresh</button></div>`;
   const card=g=>`<div class="card gc${g.my_turn?" mine":""}" data-g="${esc(g.id)}" data-s="${g.server}"><span class="dot ${g.color==="white"?"w":"k"}" style="width:16px;height:16px"></span>
       <div class="grow"><div><b>vs ${esc(g.opponent)}</b> <span class="sub">${esc(rankShow(g.opponent_rank))}</span></div>
-      <div class="sub">${esc(LABEL[g.server])} · ${esc(g.size)}${g.speed?" · "+esc(SPEED_WORD[g.speed]||g.speed):""} · ${`move ${g.moves}`}</div></div>
+      <div class="sub">${esc(LABEL[g.server])} · ${esc(g.size)}${g.speed?" · "+esc(SPEED_WORD[g.speed]||g.speed):""}${g.moves!=null?` · move ${g.moves}`:""}</div></div>
       ${g.my_turn?`<button class="b pri">Play</button>`:`<span class="sub">${esc(g.phase==="stone removal"?"Scoring":"Waiting")}</span>`}</div>`;
   // adjourned (KGS put the game away when a player left): Resume loads it again
   const adj=gs.filter(g=>g.adjourned);

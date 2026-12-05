@@ -2407,5 +2407,11 @@
 "Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "K této partii není nic zaznamenáno. ConnorGo zaznamenává jen provoz tvých vlastních partií.",
 ") — it's on Home": ") — je na Domů",
 "goes on (IGS restarted it as game": "pokračuje (IGS ji znovu spustil jako partii",
-"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Tvoje partie na IGS s {0} pokračuje (IGS ji znovu spustil jako partii {1}) — je na Domů"
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Tvoje partie na IGS s {0} pokračuje (IGS ji znovu spustil jako partii {1}) — je na Domů",
+"ago — still open on PlayGo": "— na PlayGo stále otevřená",
+"challenge sent — still open on PlayGo": "výzva odeslána — na PlayGo stále otevřená",
+"challenge sent {0} ago — still open on PlayGo": "výzva odeslána před {0} — na PlayGo stále otevřená",
+"isn't open any more": "už není otevřená",
+"PlayGo: your challenge to": "PlayGo: tvoje výzva pro",
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo: tvoje výzva pro {0} už není otevřená"
 }

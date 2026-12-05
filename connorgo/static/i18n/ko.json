@@ -2407,5 +2407,11 @@
 "Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "이 대국에 기록된 것이 없어요. ConnorGo는 자신의 대국 통신만 기록해요.",
 ") — it's on Home": ") — 홈에 있어요",
 "goes on (IGS restarted it as game": "계속돼요 (IGS가 다시 시작한 대국 번호",
-"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "{0}님과의 IGS 대국이 계속돼요 (IGS가 {1}번 대국으로 다시 시작했어요) — 홈에 있어요"
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "{0}님과의 IGS 대국이 계속돼요 (IGS가 {1}번 대국으로 다시 시작했어요) — 홈에 있어요",
+"ago — still open on PlayGo": "전 — PlayGo에서 아직 열려 있어요",
+"challenge sent — still open on PlayGo": "대국 요청을 보냈어요 — PlayGo에서 아직 열려 있어요",
+"challenge sent {0} ago — still open on PlayGo": "{0} 전에 대국 요청을 보냈어요 — PlayGo에서 아직 열려 있어요",
+"isn't open any more": "더 이상 열려 있지 않아요",
+"PlayGo: your challenge to": "PlayGo: 보낸 대국 요청 대상",
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo: {0}님에게 보낸 대국 요청이 더 이상 열려 있지 않아요"
 }

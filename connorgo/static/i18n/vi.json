@@ -2407,5 +2407,11 @@
 "Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "Không có gì được ghi cho ván này. ConnorGo chỉ ghi lưu lượng của các ván của chính bạn.",
 ") — it's on Home": ") — ván ở Trang chủ",
 "goes on (IGS restarted it as game": "tiếp tục (IGS khởi động lại thành ván",
-"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Ván IGS của bạn với {0} tiếp tục (IGS khởi động lại thành ván {1}) — ván ở Trang chủ"
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "Ván IGS của bạn với {0} tiếp tục (IGS khởi động lại thành ván {1}) — ván ở Trang chủ",
+"ago — still open on PlayGo": "trước — vẫn mở trên PlayGo",
+"challenge sent — still open on PlayGo": "đã gửi lời thách đấu — vẫn mở trên PlayGo",
+"challenge sent {0} ago — still open on PlayGo": "đã gửi lời thách đấu {0} trước — vẫn mở trên PlayGo",
+"isn't open any more": "không còn mở nữa",
+"PlayGo: your challenge to": "PlayGo: lời thách đấu của bạn tới",
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo: lời thách đấu của bạn tới {0} không còn mở nữa"
 }

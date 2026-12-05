@@ -5,6 +5,7 @@
  * Login: Amazon Cognito USER_SRP_AUTH (cognito.ts); tokens refreshed before they expire. PlayGo scores games itself.
  */
 import { authenticate, refresh, type CognitoTokens } from "./cognito";
+import { redact } from "./gamelog";
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { HttpSession, parseJson } from "./session";
@@ -91,6 +92,12 @@ export class PlayGo implements Adapter {
   received = new Map<string, Json>();
   emoteWheel: string[] = [...PLAYGO_FREE_EMOTES];
   sentCh = new Map<string, Json>();
+  /** Our games as PlayGo's lists give them (gameId -> {size, color, opponent, myTurn}), for a game whose "joined"
+   *  hasn't come yet: its board size for connectToGame (PlayGo's client always sends the real one) and a Home line. */
+  listed = new Map<string, Json>();
+  /** What each list answered last (for the debug line: only written when it changes). */
+  private listSeen = new Map<string, string>();
+  private listsAt = 0;
   private seekAttempt = 0;
   private ownerId: Json = null;
   private openSeq = 0;
@@ -163,6 +170,7 @@ export class PlayGo implements Adapter {
       this.emoteWheel = playgoWheel(u.emoteWheel);
       const nm = u.username || u.displayName;
       if (nm) this.user.username = nm;
+      if (u.displayName) this.user.display = u.displayName;
       if (u.rank) this.user.rank = u.rank;
     } catch (e) {
       this.hub.platform.log.info(`PlayGo /me: ${errText(e)}`);
@@ -174,9 +182,26 @@ export class PlayGo implements Adapter {
   async loadChallenges() {
     const r = await this.rest("GET", "/challenges/received");
     for (const c of r.challenges || []) if (c.gameId && !this.received.has(c.gameId)) await this.onChallenge({ ...c, challengerColor: null });
+    await this.loadSent();
+  }
+
+  /** Our challenges as PlayGo has them now (/challenges/sent, what its web client loads): one PlayGo no longer lists
+   *  isn't open any more, whatever we last heard, and Play says so instead of waiting for it. */
+  async loadSent() {
     const s = await this.rest("GET", "/challenges/sent");
+    this.noteList("/challenges/sent", s);
+    if (!Array.isArray(s.challenges)) return;
+    const was = new Map(this.sentCh);
     this.sentCh.clear();
-    for (const c of s.challenges || []) if (c.gameId) this.sentCh.set(c.gameId, { to: c.targetDisplayName || "someone", text: this.challengeText(c, c.challengerColor) });
+    for (const c of s.challenges) {
+      if (!isObj(c) || !c.gameId) continue;
+      const gid = String(c.gameId), old = was.get(gid);
+      const to = c.targetDisplayName || c.toDisplayName || c.targetUsername || c.opponentDisplayName || c.displayName || old?.to || "someone";
+      const at = typeof c.createdAt === "number" ? (c.createdAt > 1e12 ? c.createdAt / 1000 : c.createdAt) : old?.at ?? null;
+      this.sentCh.set(gid, { to, at, text: this.challengeText(c, c.challengerColor), checked: now() });
+    }
+    for (const [gid, c] of was) if (!this.sentCh.has(gid) && !this.games.has(gid))
+      await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayGo: your challenge to ${c.to} isn't open any more` });
     await this.hub.broadcast(this.seeksMsg());
   }
 
@@ -280,7 +305,7 @@ export class PlayGo implements Adapter {
         backoff = 3;
         await this.hub.broadcast(this.hub.status());
         for (const gid of [...this.watching]) await this.connectGame(gid);
-        if (this.user) void this.refreshOverview().catch(() => {});
+        if (this.user) void this.refreshOverview(0, true).catch(() => {});
         const pinger = setInterval(() => {
           this.send({ action: "ping" }).catch(() => {});
           if (this.user && now() > this.tokenExp - 300) void this.refreshToken();
@@ -314,7 +339,7 @@ export class PlayGo implements Adapter {
   async connectGame(gid: string) {
     const g = this.games.get(gid) || {};
     await this.send({ action: "subscribeToGames", gameIds: [gid] });
-    await this.send({ action: "connectToGame", method: "game.connectToGame", gameId: gid, size: g.size ?? 19,
+    await this.send({ action: "connectToGame", method: "game.connectToGame", gameId: gid, size: g.size ?? this.listed.get(gid)?.size ?? 19,
                       userId: (this.user || {}).id || this.guest });
   }
 
@@ -439,9 +464,18 @@ export class PlayGo implements Adapter {
     if (g.color === 1 || g.color === 2) return colorName(g.color);
     if (this.user) {
       const pl = g.players || {};
-      for (const col of ["black", "white"]) if ((pl[col] || {}).username === this.user.username) return col;
+      for (const col of ["black", "white"]) if (this.isMe((pl[col] || {}).username)) return col;
+      const l = g.gameId != null ? this.listed.get(String(g.gameId)) : null;
+      if (l?.color) return l.color;
     }
     return null;
+  }
+
+  /** Is this PlayGo name ours (the username or the display name, which PlayGo's game lists use)? */
+  isMe(name: Json): boolean {
+    if (!this.user || typeof name !== "string" || !name) return false;
+    const n = name.toLowerCase();
+    return [this.user.username, this.user.display].some((x) => typeof x === "string" && x.toLowerCase() === n);
   }
 
   clock(gid: string): Json {
@@ -538,26 +572,60 @@ export class PlayGo implements Adapter {
     if (this.user) void this.refreshOverview(1000).catch(() => {});
   }
 
-  async refreshOverview(delayMs = 0) {
+  /** One line in ConnorGo's log with what a PlayGo list answered (when it changed): what Home was built from. */
+  private noteList(path: string, answer: Json) {
+    const text = JSON.stringify(redact(answer)).slice(0, 1500);
+    if (this.listSeen.get(path) === text) return;
+    this.listSeen.set(path, text);
+    this.hub.platform.log.info(`PlayGo ${path} → ${text}`);
+  }
+
+  /** "full": also the player's game list and our sent challenges (Refresh on Home, a new connection, at most once a
+   *  minute otherwise: refreshOverviewSoon runs after every move). */
+  async refreshOverview(delayMs = 0, full = false) {
     if (delayMs) await sleep(delayMs);
     if (!this.user) return;
     const ids = new Set<string>();
     try {
-      const d = await this.rest("GET", `/users/${this.user.id}/active-games`);
-      const items = Array.isArray(d) ? d : (d.games || d.activeGames || []);
-      for (const it of items) { const gid = isObj(it) ? (it.gameId || it.id) : it; if (gid) ids.add(gid); }
-    } catch (e) { this.hub.platform.log.info(`PlayGo active-games: ${errText(e)}`); }
-    try {
       const d = await this.rest("GET", "/me/active-game");
+      this.noteList("/me/active-game", d);
       const gid = d.gameId || (d.game || {}).gameId;
       if (gid) ids.add(gid);
     } catch (e) { this.hub.platform.log.info(`PlayGo me/active-game: ${errText(e)}`); }
-    // what PlayGo's own web client loads (2026-12 build): games waiting for our move, including games from a
-    // challenge (they last until played; the app lists them under "Currently Playing") ...
+    // what PlayGo's own web client loads (2026-12 build): games where the opponent has moved, so ours to play,
+    // including games from a challenge (they last until played) ...
+    const ourMove = new Set<string>();
     try {
       const d = await this.rest("GET", "/me/correspondence-games");
-      for (const it of Array.isArray(d.games) ? d.games : []) if (isObj(it) && it.gameId) ids.add(String(it.gameId));
+      this.noteList("/me/correspondence-games", d);
+      for (const it of Array.isArray(d.games) ? d.games : []) if (isObj(it) && it.gameId) {
+        const gid = String(it.gameId);
+        ids.add(gid); ourMove.add(gid);
+        if (typeof it.size === "number") this.listed.set(gid, { ...this.listed.get(gid), size: it.size, opponent: it.fromDisplayName ?? this.listed.get(gid)?.opponent });
+      }
     } catch (e) { this.hub.platform.log.info(`PlayGo me/correspondence-games: ${errText(e)}`); }
+    // ... and the player's own game list, unfinished games first (the app's "Currently Playing", whoever is to move)
+    const doLists = full || now() - this.listsAt > 60;
+    if (doLists) {
+      this.listsAt = now();
+      const name = this.user.display || this.user.username;
+      if (name) try {
+        const d = await this.rest("GET", `/users/${encodeURIComponent(name)}/games?limit=50`);
+        this.noteList("/users/<you>/games", Array.isArray(d.games)
+          ? d.games.map((g: Json) => isObj(g) ? { gameId: g.gameId, size: g.size, black: g.playerBlackName, white: g.playerWhiteName, gameEnded: g.gameEnded, moves: Array.isArray(g.moves) ? g.moves.length : g.moveCount } : g)
+          : d);
+        if (Array.isArray(d.games)) for (const l of this.listed.values()) l.active = false;
+        for (const it of Array.isArray(d.games) ? d.games : []) {
+          if (!isObj(it) || !it.gameId || it.gameEnded) continue;
+          const color = this.isMe(it.playerBlackName) ? "black" : this.isMe(it.playerWhiteName) ? "white" : null;
+          if (!color) continue;
+          const gid = String(it.gameId);
+          ids.add(gid);
+          this.listed.set(gid, { ...this.listed.get(gid), active: true, color, size: typeof it.size === "number" ? it.size : this.listed.get(gid)?.size,
+                                 opponent: color === "black" ? it.playerWhiteName : it.playerBlackName });
+        }
+      } catch (e) { this.hub.platform.log.info(`PlayGo users/games: ${errText(e)}`); }
+    }
     // ... and our challenges accepted while we were away (not marked seen: that's the PlayGo app's own notice)
     try {
       const d = await this.rest("GET", "/challenges/accepted");
@@ -568,6 +636,8 @@ export class PlayGo implements Adapter {
       }
       if (was) await this.hub.broadcast(this.seeksMsg());
     } catch (e) { this.hub.platform.log.info(`PlayGo challenges/accepted: ${errText(e)}`); }
+    // (after the accepted ones: one accepted is gone from the sent list too, and isn't "not open any more")
+    if (doLists) try { await this.loadSent(); } catch (e) { this.hub.platform.log.info(`PlayGo challenges/sent: ${errText(e)}`); }
     for (const gid of ids) {
       if (!this.games.has(gid)) {
         this.watching.add(gid);
@@ -575,10 +645,18 @@ export class PlayGo implements Adapter {
       }
     }
     const all = new Set(ids);
+    for (const [k, l] of this.listed) if (l.active) all.add(k);
     for (const [k, g] of this.games) if (this.myColor(g) && !g.gameEnded) all.add(k);
     const games: Json[] = [];
     for (const gid of all) {
       const g = this.games.get(gid);
+      const l = this.listed.get(gid);
+      if (!g && l && (l.active || ourMove.has(gid))) {
+        // PlayGo hasn't sent the game itself yet: a line from its lists, so the game is on Home anyway
+        games.push({ server: this.name, id: gid, size: l.size ? `${l.size}x${l.size}` : "", opponent: l.opponent ?? null, opponent_rank: "",
+                     color: l.color ?? null, my_turn: ourMove.has(gid), phase: "play", speed: "live", moves: null });
+        continue;
+      }
       if (!g || g.gameEnded) continue;
       const n = this.norm(gid);
       const me = n.me;
@@ -595,9 +673,14 @@ export class PlayGo implements Adapter {
 
   seeksMsg(): Json {
     const out: Json[] = [];
-    for (const [gid, c] of this.sentCh)
+    for (const [gid, c] of this.sentCh) {
+      // how long it has waited, from PlayGo's own list (it keeps a challenge open until it's answered or withdrawn)
+      const age = c.at ? Math.max(0, now() - c.at) : null;
+      const ago = age === null ? "" : age < 3600 ? `${Math.max(1, Math.round(age / 60))} min` : age < 172800 ? `${Math.round(age / 3600)} h` : `${Math.round(age / 86400)} days`;
       out.push({ id: `ch:${gid}`, user: `Waiting for ${c.to} to answer…`, rank: "", size: c.text, width: null, ranked: false,
-                 handicap: 0, rules: "", speed: "live", time: "challenge sent", mine: true, name: "" });
+                 handicap: 0, rules: "", speed: "live", time: c.checked ? (ago ? `challenge sent ${ago} ago — still open on PlayGo` : "challenge sent — still open on PlayGo") : "challenge sent",
+                 mine: true, name: "" });
+    }
     if (this.seeking)
       out.push({ id: "seek", user: "Searching for an opponent…", rank: "", size: this.seeking, width: null, ranked: true,
                  handicap: 0, rules: "", speed: "live", time: "automatch", mine: true, name: "" });
@@ -665,7 +748,7 @@ export class PlayGo implements Adapter {
       case "mark_dead": case "accept_score": case "reject_score":
         throw new Error("PlayGo scores games automatically");
       case "games":
-        await this.refreshOverview();
+        await this.refreshOverview(0, true);
         return this.overview;
       case "seeks":
         return this.seeksMsg().seeks;

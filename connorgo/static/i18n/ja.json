@@ -2407,5 +2407,11 @@
 "Nothing logged for this game. ConnorGo logs the traffic of your own games only.": "この対局の記録はありません。ConnorGoは自分の対局の通信だけを記録します。",
 ") — it's on Home": ") — ホームにあります",
 "goes on (IGS restarted it as game": "は続いています（パンダネットが再開した対局番号",
-"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "{0}とのパンダネットの対局は続いています（対局番号{1}として再開されました）— ホームにあります"
+"Your IGS game with {0} goes on (IGS restarted it as game {1}) — it's on Home": "{0}とのパンダネットの対局は続いています（対局番号{1}として再開されました）— ホームにあります",
+"ago — still open on PlayGo": "前 — PlayGoでまだ有効です",
+"challenge sent — still open on PlayGo": "対局申し込みを送信済み — PlayGoでまだ有効です",
+"challenge sent {0} ago — still open on PlayGo": "{0}前に対局申し込みを送信 — PlayGoでまだ有効です",
+"isn't open any more": "はもう有効ではありません",
+"PlayGo: your challenge to": "PlayGo：対局申し込み（相手：",
+"PlayGo: your challenge to {0} isn't open any more": "PlayGo：{0}への対局申し込みはもう有効ではありません"
 }

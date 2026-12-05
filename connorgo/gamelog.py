@@ -21,8 +21,23 @@ START_OPS = {"challenge_bot", "create_seek", "accept_seek", "cancel_seek"}
 
 import re as _re
 
-_SECRET_KEY = _re.compile(r"pass|token|secret|auth|cookie|session|jwt|credential|apikey|api_key|^key$|private", _re.I)
+_SECRET_WORDS = {"password", "passwd", "pwd", "pw", "token", "secret", "auth", "authorization", "cookie",
+                 "session", "sessionid", "sid", "jwt", "credential", "csrf", "xsrf", "apikey", "otp", "signature"}
+_KEY_KINDS = {"private", "api", "secret", "access", "signing", "session", "auth"}
 _JWT = _re.compile(r"\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}")
+
+
+def secret_key(k):
+    """Does this key name a secret? By its words, not any substring (as gamelog.ts secretKey)."""
+    s = _re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", _re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(k)))
+    words = [w for w in _re.split(r"[^a-z0-9]+", s.lower()) if w]
+    if any(w in _SECRET_WORDS or (w.endswith("s") and w[:-1] in _SECRET_WORDS)
+           or _re.search(r"(token|secret|password|cookie|jwt)s?$", w) for w in words):
+        return True
+    if "key" not in words:
+        return False
+    i = len(words) - 1 - words[::-1].index("key")
+    return len(words) == 1 or (i > 0 and words[i - 1] in _KEY_KINDS)
 
 
 def redact(v, depth=0):
@@ -36,7 +51,8 @@ def redact(v, depth=0):
     if isinstance(v, list):
         return [redact(x, depth + 1) for x in v[:200]]
     if isinstance(v, dict):
-        return {k: "[redacted]" if _SECRET_KEY.search(str(k)) else redact(x, depth + 1) for k, x in v.items()}
+        return {k: "[redacted]" if secret_key(k) and x is not None and not isinstance(x, bool) else redact(x, depth + 1)
+                for k, x in v.items()}
     return v
 
 
