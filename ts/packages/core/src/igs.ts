@@ -1508,6 +1508,9 @@ export class IGS implements Adapter {
         const gid = pyInt(m.game_id), g = this.games.get(gid);
         if (!g?.undo) return null;
         fail(await this.cmd("noundo", 12000, gid));
+        // answered: the request is over here (else the Allow / Decline card stays, and Ask for undo never comes back)
+        g.undo = null;
+        await this.hub.broadcast({ ev: "undo", server: this.name, game_id: gid, undo: null });
         return null;
       }
       case "chat": {

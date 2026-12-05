@@ -43,6 +43,7 @@ test("OGS: a socket that goes silent (no close) is found dead by its pulse and r
   const ogs = new OGS(hub);
   ogs.quietMs = 60; ogs.deadMs = 200;
   hub.adapters.set("ogs", ogs);
+  hub.liveGameOn = () => true;                                      // (the pulse watches while a live game of ours is on)
   const pg = fakeClient();
   hub.clients.add(pg);
   await ogs.start();

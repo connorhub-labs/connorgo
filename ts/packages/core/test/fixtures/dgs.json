@@ -832,10 +832,10 @@
   ],
   11,
   [
-   {"server": "dgs", "id": 90, "ended": "2026-11-30 10:00:00", "t": null, "color": "black", "opponent": "bob", "opponent_rank": "4k", "result": "won", "outcome": "B+12.5", "size": "19x19", "moves": 201, "ranked": true, "speed": "correspondence", "name": null},
-   {"server": "dgs", "id": 91, "ended": "2026-11-29 09:00:00", "t": null, "color": "white", "opponent": "ann", "opponent_rank": "", "result": "lost", "outcome": "B+Resign", "size": "9x9", "moves": 40, "ranked": false, "speed": "correspondence", "name": null},
-   {"server": "dgs", "id": 92, "ended": "2026-11-28 08:00:00", "t": null, "color": "black", "opponent": "dan", "opponent_rank": "1d", "result": "draw", "outcome": "0", "size": "13x13", "moves": null, "ranked": false, "speed": "correspondence", "name": null},
-   {"server": "dgs", "id": 93, "ended": "2026-11-27 07:00:00", "t": null, "color": "white", "opponent": "bob", "opponent_rank": "", "result": "", "outcome": "VOID", "size": "19x19", "moves": null, "ranked": false, "speed": "correspondence", "name": null}
+   {"server": "dgs", "id": 90, "ended": "2026-11-30 10:00:00", "t": null, "color": "black", "opponent": "bob", "opponent_rank": "4k", "result": "won", "outcome": "B+12.5", "size": "19x19", "moves": 201, "ranked": true, "speed": "correspondence", "name": null, "utc": true},
+   {"server": "dgs", "id": 91, "ended": "2026-11-29 09:00:00", "t": null, "color": "white", "opponent": "ann", "opponent_rank": "", "result": "lost", "outcome": "B+Resign", "size": "9x9", "moves": 40, "ranked": false, "speed": "correspondence", "name": null, "utc": true},
+   {"server": "dgs", "id": 92, "ended": "2026-11-28 08:00:00", "t": null, "color": "black", "opponent": "dan", "opponent_rank": "1d", "result": "draw", "outcome": "0", "size": "13x13", "moves": null, "ranked": false, "speed": "correspondence", "name": null, "utc": true},
+   {"server": "dgs", "id": 93, "ended": "2026-11-27 07:00:00", "t": null, "color": "white", "opponent": "bob", "opponent_rank": "", "result": "", "outcome": "VOID", "size": "19x19", "moves": null, "ranked": false, "speed": "correspondence", "name": null, "utc": true}
   ]
  ],
  "player_card": [

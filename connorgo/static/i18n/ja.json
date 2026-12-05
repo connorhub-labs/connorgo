@@ -2453,5 +2453,15 @@
 "PlayGo didn't take the move — try again": "PlayGoがこの手を受け付けませんでした。もう一度お試しください",
 "PlayGo is reconnecting — try again in a moment": "PlayGoに再接続中です。少ししてからもう一度お試しください",
 "PlayGo: reconnected to your game — try that again": "PlayGo：対局に再接続しました。もう一度お試しください",
-"PlayGo: reconnecting to your game…": "PlayGo：対局に再接続中…"
+"PlayGo: reconnecting to your game…": "PlayGo：対局に再接続中…",
+"Invitation sent again ✓": "招待をもう一度送りました ✓",
+"Invitation sent again to {0} ✓": "{0}に招待をもう一度送りました ✓",
+"is online now — invitation sent again": "がオンラインになりました — 招待をもう一度送りました",
+"It was just sent — wait a few seconds": "今送ったところです。数秒待ってください",
+"PlayOK: {0} is online now — invitation sent again": "PlayOK：{0}がオンラインになりました — 招待をもう一度送りました",
+"Re-send invite": "招待を再送",
+"Re-sending the invitation": "招待を再送しています",
+"That game is over — it's in Completed; the table has a new game": "その対局は終わりました — 終局一覧にあります。卓では新しい対局が始まっています",
+"The game has started": "対局が始まりました",
+"This table has no invitation to send again": "この卓には再送する招待がありません"
 }

@@ -110,7 +110,8 @@ def finished_rows(rows, uid, server="dgs"):
                     "color": color, "opponent": opp.get("handle"), "opponent_rank": rk(opp.get("rating")),
                     "result": result_for(g.get("score"), color),
                     "outcome": _result_code(None, sc), "size": f"{g.get('size')}x{g.get('size')}",
-                    "moves": g.get("move_count"), "ranked": bool(g.get("rated")), "speed": "correspondence", "name": None})
+                    "moves": g.get("move_count"), "ranked": bool(g.get("rated")), "speed": "correspondence", "name": None,
+                    "utc": True})   # DGS's times are UTC (as dgs.ts): the merged history shows them in local time
     return out
 
 

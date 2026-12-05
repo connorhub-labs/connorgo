@@ -2453,5 +2453,15 @@
 "PlayGo didn't take the move — try again": "PlayGo가 수를 받지 않았어요 — 다시 시도하세요",
 "PlayGo is reconnecting — try again in a moment": "PlayGo가 다시 연결하는 중이에요 — 잠시 후 다시 시도하세요",
 "PlayGo: reconnected to your game — try that again": "PlayGo: 대국에 다시 연결됐어요 — 다시 시도하세요",
-"PlayGo: reconnecting to your game…": "PlayGo: 대국에 다시 연결하는 중…"
+"PlayGo: reconnecting to your game…": "PlayGo: 대국에 다시 연결하는 중…",
+"Invitation sent again ✓": "초대를 다시 보냈어요 ✓",
+"Invitation sent again to {0} ✓": "{0}님에게 초대를 다시 보냈어요 ✓",
+"is online now — invitation sent again": "님이 이제 온라인이에요 — 초대를 다시 보냈어요",
+"It was just sent — wait a few seconds": "방금 보냈어요 — 몇 초 기다리세요",
+"PlayOK: {0} is online now — invitation sent again": "PlayOK: {0}님이 이제 온라인이에요 — 초대를 다시 보냈어요",
+"Re-send invite": "초대 다시 보내기",
+"Re-sending the invitation": "초대를 다시 보내는 중",
+"That game is over — it's in Completed; the table has a new game": "그 대국은 끝났어요 — 완료 목록에 있어요. 테이블에서 새 대국이 시작됐어요",
+"The game has started": "대국이 시작됐어요",
+"This table has no invitation to send again": "이 테이블에는 다시 보낼 초대가 없어요"
 }

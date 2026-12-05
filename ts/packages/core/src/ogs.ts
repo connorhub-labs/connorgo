@@ -300,7 +300,10 @@ export class OGS implements Adapter {
         const closed = new Promise<string>((resolve) => ws.onClose(resolve));
         // OGS answers net/ping with net/pong: a socket with nothing arriving for 25 s is dead (a short network drop can
         // leave it "open" with no close event), so close it and reconnect
+        // (watched only while a live game of ours is in play — OGS sends plenty then; once it's over the pulse stops, so
+        // a quiet socket after a game is never taken for a dead one: round 28 saw "OGS: reconnecting…" after a game)
         const pulse = new Liveness({ quietMs: this.quietMs, deadMs: this.deadMs, tickMs: Math.max(5, Math.min(1000, this.quietMs / 4)),
+          when: () => Boolean(this.hub.liveGameOn?.(this.name)),
           probe: () => { this.send("net/ping", { client: Date.now(), drift: 0, latency: 0 }).catch(() => {}); },
           dead: () => { this.hub.platform.log.warn(`OGS: nothing from the server for ${this.deadMs / 1000} s — reconnecting`); this.deadAt = Date.now(); ws.close(); } });
         ws.onMessage((text) => {

@@ -953,8 +953,12 @@ export class PlayGo implements Adapter {
       }
       case "undo_accept": case "undo_decline": {
         const gid = String(m.game_id);
-        if (!(this.games.get(gid) || {}).pendingUndo) throw new Error("No undo request to answer");
+        const ug = this.games.get(gid) || {};
+        if (!ug.pendingUndo) throw new Error("No undo request to answer");
         await this.send({ action: "respondUndo", gameId: gid, accept: op === "undo_accept" });
+        // answered: over here at once (PlayGo's gameResumed / gameReverted follow and agree)
+        ug.pendingUndo = null;
+        if (this.games.has(gid)) await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(gid) });
         return null;
       }
       case "pause": case "resume":

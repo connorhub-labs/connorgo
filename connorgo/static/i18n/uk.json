@@ -2453,5 +2453,15 @@
 "PlayGo didn't take the move — try again": "PlayGo не прийняв хід — спробуй ще раз",
 "PlayGo is reconnecting — try again in a moment": "PlayGo перепідключається — спробуй за мить",
 "PlayGo: reconnected to your game — try that again": "PlayGo: знову підключено до твоєї партії — спробуй ще раз",
-"PlayGo: reconnecting to your game…": "PlayGo: перепідключення до твоєї партії…"
+"PlayGo: reconnecting to your game…": "PlayGo: перепідключення до твоєї партії…",
+"Invitation sent again ✓": "Запрошення надіслано знову ✓",
+"Invitation sent again to {0} ✓": "Запрошення знову надіслано гравцю {0} ✓",
+"is online now — invitation sent again": "тепер у мережі — запрошення надіслано знову",
+"It was just sent — wait a few seconds": "Його щойно надіслали — зачекай кілька секунд",
+"PlayOK: {0} is online now — invitation sent again": "PlayOK: {0} тепер у мережі — запрошення надіслано знову",
+"Re-send invite": "Надіслати запрошення знову",
+"Re-sending the invitation": "Повторне надсилання запрошення",
+"That game is over — it's in Completed; the table has a new game": "Ця партія закінчена — вона в «Завершених»; за столом нова партія",
+"The game has started": "Партія почалася",
+"This table has no invitation to send again": "У цього стола немає запрошення для повторного надсилання"
 }

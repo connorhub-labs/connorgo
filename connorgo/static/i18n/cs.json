@@ -2453,5 +2453,15 @@
 "PlayGo didn't take the move — try again": "PlayGo tah nepřijal — zkus to znovu",
 "PlayGo is reconnecting — try again in a moment": "PlayGo se znovu připojuje — zkus to za chvíli",
 "PlayGo: reconnected to your game — try that again": "PlayGo: znovu připojeno k tvé partii — zkus to znovu",
-"PlayGo: reconnecting to your game…": "PlayGo: připojuji se znovu k tvé partii…"
+"PlayGo: reconnecting to your game…": "PlayGo: připojuji se znovu k tvé partii…",
+"Invitation sent again ✓": "Pozvánka odeslána znovu ✓",
+"Invitation sent again to {0} ✓": "Pozvánka odeslána znovu hráči {0} ✓",
+"is online now — invitation sent again": "je teď online — pozvánka odeslána znovu",
+"It was just sent — wait a few seconds": "Právě byla odeslána — počkej pár sekund",
+"PlayOK: {0} is online now — invitation sent again": "PlayOK: {0} je teď online — pozvánka odeslána znovu",
+"Re-send invite": "Poslat pozvánku znovu",
+"Re-sending the invitation": "Posílám pozvánku znovu",
+"That game is over — it's in Completed; the table has a new game": "Ta partie skončila — je v Dohraných; u stolu je nová partie",
+"The game has started": "Partie začala",
+"This table has no invitation to send again": "U tohoto stolu není pozvánka k opětovnému odeslání"
 }

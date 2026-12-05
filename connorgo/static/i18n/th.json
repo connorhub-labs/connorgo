@@ -2453,5 +2453,15 @@
 "PlayGo didn't take the move — try again": "PlayGo ไม่รับตานี้ — ลองใหม่",
 "PlayGo is reconnecting — try again in a moment": "PlayGo กำลังเชื่อมต่อใหม่ — ลองอีกครั้งในอีกสักครู่",
 "PlayGo: reconnected to your game — try that again": "PlayGo: เชื่อมต่อกับเกมของคุณใหม่แล้ว — ลองอีกครั้ง",
-"PlayGo: reconnecting to your game…": "PlayGo: กำลังเชื่อมต่อกับเกมของคุณใหม่…"
+"PlayGo: reconnecting to your game…": "PlayGo: กำลังเชื่อมต่อกับเกมของคุณใหม่…",
+"Invitation sent again ✓": "ส่งคำเชิญอีกครั้งแล้ว ✓",
+"Invitation sent again to {0} ✓": "ส่งคำเชิญถึง {0} อีกครั้งแล้ว ✓",
+"is online now — invitation sent again": "ออนไลน์แล้ว — ส่งคำเชิญอีกครั้งแล้ว",
+"It was just sent — wait a few seconds": "เพิ่งส่งไป — รอสักครู่",
+"PlayOK: {0} is online now — invitation sent again": "PlayOK: {0} ออนไลน์แล้ว — ส่งคำเชิญอีกครั้งแล้ว",
+"Re-send invite": "ส่งคำเชิญอีกครั้ง",
+"Re-sending the invitation": "กำลังส่งคำเชิญอีกครั้ง",
+"That game is over — it's in Completed; the table has a new game": "เกมนั้นจบแล้ว — อยู่ในรายการที่เล่นจบแล้ว; โต๊ะนี้มีเกมใหม่",
+"The game has started": "เกมเริ่มแล้ว",
+"This table has no invitation to send again": "โต๊ะนี้ไม่มีคำเชิญให้ส่งอีกครั้ง"
 }

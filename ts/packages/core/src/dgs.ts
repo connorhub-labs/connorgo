@@ -210,7 +210,9 @@ export function finishedRows(rows: Json[], uid: Json, server = "dgs"): Json[] {
     out.push({ server, id: g.id, ended: String(g.time_lastmove ?? ""), t: null, color, opponent: opp.handle ?? null,
                opponent_rank: rk(opp.rating), result: resultFor(g.score, color),
                outcome: resultCode(null, sc), size: `${g.size}x${g.size}`,
-               moves: g.move_count ?? null, ranked: Boolean(g.rated), speed: "correspondence", name: null });
+               moves: g.move_count ?? null, ranked: Boolean(g.rated), speed: "correspondence", name: null,
+               // DGS's times are UTC: the hub shows them in this device's time (they read 8 hours ahead in California)
+               utc: true });
   }
   return out;
 }

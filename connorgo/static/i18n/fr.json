@@ -2453,5 +2453,15 @@
 "PlayGo didn't take the move — try again": "PlayGo n'a pas pris le coup — réessaie",
 "PlayGo is reconnecting — try again in a moment": "PlayGo se reconnecte — réessaie dans un instant",
 "PlayGo: reconnected to your game — try that again": "PlayGo : reconnecté à ta partie — réessaie",
-"PlayGo: reconnecting to your game…": "PlayGo : reconnexion à ta partie…"
+"PlayGo: reconnecting to your game…": "PlayGo : reconnexion à ta partie…",
+"Invitation sent again ✓": "Invitation renvoyée ✓",
+"Invitation sent again to {0} ✓": "Invitation renvoyée à {0} ✓",
+"is online now — invitation sent again": "est en ligne — invitation renvoyée",
+"It was just sent — wait a few seconds": "Elle vient d'être envoyée — attends quelques secondes",
+"PlayOK: {0} is online now — invitation sent again": "PlayOK : {0} est en ligne — invitation renvoyée",
+"Re-send invite": "Renvoyer l'invitation",
+"Re-sending the invitation": "Renvoi de l'invitation",
+"That game is over — it's in Completed; the table has a new game": "Cette partie est terminée — elle est dans Terminées ; la table a une nouvelle partie",
+"The game has started": "La partie a commencé",
+"This table has no invitation to send again": "Cette table n'a pas d'invitation à renvoyer"
 }

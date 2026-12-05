@@ -138,7 +138,17 @@ interface MyTable {
   startWanted: boolean; invited: string | null; started: boolean;
   /** the seat we sat in, when we last pressed start, and when PlayOK last took our seat */
   wantSeat?: number; startAt?: number; lostAt?: number;
+  /** which game at this table (1, then 2 after a rematch…): part of the game id; and whether one has been played here */
+  gameNo?: number; hadGame?: boolean;
+  /** when the invitation last went out, and whether it was sent again by itself (once) when the player came online */
+  invitedAt?: number; autoResent?: boolean;
 }
+
+/** A game's id at one of our tables: the table number for its first game ("113"), then "113-2", "113-3" for rematches
+ *  there (PlayOK reuses the table, and a shared id made the rematch overwrite the first game in Completed). */
+export function pokGameId(t: number, gameNo = 1): string { return gameNo > 1 ? `${t}-${gameNo}` : String(t); }
+/** The table of a game id ("113-2" -> 113). */
+export function pokTable(id: Json): number { return parseInt(String(id ?? ""), 10); }
 
 export interface PlayokTable { desc: string; black: string; white: string; flag: number }
 
@@ -376,10 +386,10 @@ export class PlayOK implements Adapter {
       case 27: {
         const n = i[1];
         if (!(n >= 3)) break;
-        for (let k = 3, j = 0; k + n <= i.length; k += n, j++) if (s[j]) this.ratings.set(s[j], i[k + 2]);
+        for (let k = 3, j = 0; k + n <= i.length; k += n, j++) if (s[j]) { this.ratings.set(s[j], i[k + 2]); this.onPlayerSeen(s[j]); }
         break;
       }
-      case 25: if (s[0] && i.length >= 4) this.ratings.set(s[0], i[3]); break;
+      case 25: if (s[0] && i.length >= 4) { this.ratings.set(s[0], i[3]); this.onPlayerSeen(s[0]); } break;
       case 73: if (i.length >= 2) this.onJoined(i[1], s); break;
       case 88: if (this.my && i[1] === this.my.t && i.length >= 5) void this.onTableFlags(i[2], i[3], i[4]); break;
       case 90: if (this.my && i[1] === this.my.t) void this.onState(i); break;
@@ -442,7 +452,7 @@ export class PlayOK implements Adapter {
   /** The Connection log of one of our tables (the hub asks this before the game log on disk). */
   framesFor(gid: Json): Json[] | null {
     // no game named (call('connection_log', {server: 'playok'})): our table now, else the one we were at last
-    const t = gid === undefined || gid === null || gid === "" ? (this.my?.t ?? [...this.frameLogs.keys()].pop() ?? NaN) : Number(gid);
+    const t = gid === undefined || gid === null || gid === "" ? (this.my?.t ?? [...this.frameLogs.keys()].pop() ?? NaN) : pokTable(gid);
     return Number.isInteger(t) && this.frameLogs.has(t) ? [...this.frameLogs.get(t)!] : null;
   }
   /** The table a Connection log without a game id is about (see framesFor). */
@@ -548,7 +558,14 @@ export class PlayOK implements Adapter {
       m.startAt = now();
       try { this.send([85, m.t]); } catch { /* the reconnect puts us back at the table */ }
     }
-    if (z & 1) { m.started = true; m.startWanted = false; }              // the game is on: no more automatic starts
+    // a new game at the same table (a rematch): its own game id (Completed keeps both games — round 28 saw the first
+    // one overwritten), and it starts fresh: no chat, moves or state carried over from the game before
+    // (hadGame, not started: Rematch clears started before the new game begins)
+    if (!wasOn && (z & 1) && m.hadGame) {
+      m.gameNo = (m.gameNo ?? 1) + 1;
+      m.chat = []; m.vals = []; m.state = null; m.stateAt = now(); m.re = null;
+    }
+    if (z & 1) { m.started = true; m.hadGame = true; m.startWanted = false; }   // the game is on: no more automatic starts
     if (!wasOn && (z & 1)) { m.re = null; m.request = null; }
     // PlayOK took our seat while the table was waiting for its game: sit again once; a second time, close the table
     if (wasSeated && m.seat < 0 && m.startWanted && !m.started && !(z & 1)) await this.onUnseated(m);
@@ -590,11 +607,15 @@ export class PlayOK implements Adapter {
     const m = this.my!;
     const before = m.vals.length;
     m.vals = whole ? vals : m.vals.concat(vals);
-    if (whole || m.vals.length !== before + vals.length) await this.pushGame();
+    // a move played, or the game sent again after a take-back: any undo request is over (ours or theirs) — the whole
+    // game goes to the page then, so its undo prompt goes too
+    const hadRequest = Boolean(m.request);
+    if (hadRequest) m.request = null;
+    if (whole || hadRequest || m.vals.length !== before + vals.length) await this.pushGame();
     else {
       const { moves } = decodeMoves(m.vals, this.size());
       const prev = decodeMoves(m.vals.slice(0, before), this.size()).moves.length;
-      for (const [x, y] of moves.slice(prev)) await this.hub.broadcast({ ev: "move", server: this.name, game_id: String(m.t), x, y });
+      for (const [x, y] of moves.slice(prev)) await this.hub.broadcast({ ev: "move", server: this.name, game_id: pokGameId(m.t, m.gameNo), x, y });
     }
   }
 
@@ -608,9 +629,11 @@ export class PlayOK implements Adapter {
     const m = this.my!;
     const sys = line.startsWith("+ ") || line.startsWith("+");
     const text = sys ? line.replace(/^\+\s?/, "") : line;
-    if (sys && /undo the turn declined/.test(text) && m.request?.mine) {
+    if (sys && /undo the turn declined/.test(text) && m.request) {
+      const ours = m.request.mine;
       m.request = null;
-      await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayOK: your opponent declined the undo" });
+      await this.pushGame();                             // (the page's undo card goes)
+      if (ours) await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayOK: your opponent declined the undo" });
     }
     if (sys && /cannot use chat yet/.test(text))
       await this.hub.broadcast({ ev: "notice", server: this.name, text: "PlayOK: new accounts can't chat yet" });
@@ -620,7 +643,7 @@ export class PlayOK implements Adapter {
     m.chat.push(entry);
     if (m.chat.length > 200) m.chat.splice(0, m.chat.length - 200);
     if (!sys || !/joins|leaves|table settings|table operator/.test(text))
-      await this.hub.broadcast({ ev: "chat", server: this.name, game_id: String(m.t), line: entry });
+      await this.hub.broadcast({ ev: "chat", server: this.name, game_id: pokGameId(m.t, m.gameNo), line: entry });
   }
 
   private async onRecord(sgf: string) {
@@ -683,7 +706,7 @@ export class PlayOK implements Adapter {
     const ud = m.opts.ud === 1;
     const req = m.request;
     return {
-      server: this.name, id: String(m.t), name: `Table #${m.t}`, width: size, height: size,
+      server: this.name, id: pokGameId(m.t, m.gameNo), name: `Table #${m.t}`, width: size, height: size,
       black: pl("black"), white: pl("white"), initial, initial_player: first,
       handicap: 0, free_handicap: false, komi: m.komi ?? 5.5, rules: "AGA",
       moves, phase, removed: phase === "stone removal" || over ? st?.dead ?? [] : [],
@@ -706,7 +729,7 @@ export class PlayOK implements Adapter {
     if (m && (m.z & 1) && m.seat >= 0) {
       const n = this.normMine();
       const opp = n[n.me === "black" ? "white" : "black"];
-      games = [{ server: this.name, id: String(m.t), size: `${n.width}x${n.width}`, opponent: opp.name, opponent_rank: opp.rank,
+      games = [{ server: this.name, id: pokGameId(m.t, m.gameNo), size: `${n.width}x${n.width}`, opponent: opp.name, opponent_rank: opp.rank,
                  color: n.me, my_turn: n.clock.to_move === n.me, phase: n.phase, speed: "live", moves: n.moves.length }];
     }
     if (JSON.stringify(games) !== JSON.stringify(this.overview)) {
@@ -721,7 +744,7 @@ export class PlayOK implements Adapter {
     const m = this.my;
     if (m && !(m.z & 1) && !m.started) {
       const { time, size } = parseDesc(m.desc);
-      seeks.push({ id: String(m.t), user: m.invited ? `waiting for ${m.invited}` : "Your table", rank: "", mine: true,
+      seeks.push({ id: String(m.t), user: m.invited ? `waiting for ${m.invited}` : "Your table", rank: "", mine: true, invited: m.invited ?? undefined,
                    width: size || this.size(), size: `${size || this.size()}x${size || this.size()}`, speed: "live", time,
                    ranked: m.opts.gtype === 1 });
     }
@@ -795,8 +818,33 @@ export class PlayOK implements Adapter {
     throw new Error("PlayOK didn't let ConnorGo sit at that table and didn't say why");
   }
 
+  /** The invitation to our private table, again ([95, t, 0] + [name]). A private table isn't in the lobby, so an
+   *  invited player who wasn't online the first time can't find it (round 28). At most every 30 s by itself, 3 s by
+   *  hand. True if it went out. */
+  resendInvite(m: MyTable, auto: boolean): boolean {
+    if (!m.invited || m.started || (m.z & 1)) return false;
+    if (now() - (m.invitedAt ?? 0) < (auto ? this.reinviteGapS : 3)) return false;
+    this.send([95, m.t, 0], [m.invited]);
+    m.invitedAt = now();
+    return true;
+  }
+  reinviteGapS = 30;
+
+  /** A player is in the room (PlayOK's player list [27], or one player [25]): the one our table waits for coming
+   *  online gets the invitation again, once, by itself. */
+  private onPlayerSeen(name: string) {
+    const m = this.my;
+    if (!m || !m.invited || m.autoResent || m.started || name.toLowerCase() !== m.invited.toLowerCase()) return;
+    try {
+      if (!this.resendInvite(m, true)) return;
+    } catch { return; }
+    m.autoResent = true;
+    this.logFrame(m.t, "note", { event: `${name} came online: invitation sent again` });
+    void this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayOK: ${name} is online now — invitation sent again` });
+  }
+
   private needTable(m: Json): MyTable {
-    const t = Number(m.game_id ?? m.challenge_id);
+    const t = pokTable(m.game_id ?? m.challenge_id);                 // ("113-2", a rematch at table 113)
     if (!this.my || (Number.isInteger(t) && t !== this.my.t)) throw new Error("That isn't your PlayOK table");
     return this.my;
   }
@@ -845,9 +893,16 @@ export class PlayOK implements Adapter {
         t.desc = `${tg}+${tm}m, ${size}`;
         t.startWanted = true;
         this.send([83, t.t, 0]);
-        if (opp) { this.send([95, t.t, 0], [opp]); t.invited = opp; }
+        if (opp) { this.send([95, t.t, 0], [opp]); t.invited = opp; t.invitedAt = now(); }
         await this.hub.broadcast(this.seeksMsg());
         return { challenge_id: String(t.t) };
+      }
+      case "resend_invite": {
+        const t = this.needTable(m);
+        if (!t.invited) throw new Error("This table has no invitation to send again");
+        if (t.started || (t.z & 1)) throw new Error("The game has started");
+        if (!this.resendInvite(t, false)) throw new Error("It was just sent — wait a few seconds");
+        return { ok: true, to: t.invited };
       }
       case "cancel_seek": {
         const t = this.needTable(m);
@@ -895,6 +950,10 @@ export class PlayOK implements Adapter {
         const t = this.needTable(m);
         if (!t.request || t.request.mine) throw new Error("No undo request to answer");
         this.send([93, t.t, op === "undo_accept" ? 2 : 3, 2, this.used()]);
+        // answered: the request is over here at once (round 28: Allow / Decline stayed on screen, and with an undo
+        // still "asked" the page never offered Ask for undo again — PlayOK doesn't always send [93, t, 0] after it)
+        t.request = null;
+        await this.pushGame();
         return null;
       }
       case "mark_dead": {
@@ -990,7 +1049,7 @@ export class PlayOK implements Adapter {
   }
 
   async act(op: string, m: Json): Promise<Json> {
-    if (["create_seek", "cancel_seek", "accept_seek", "decline_invite", "move", "pass", "resign", "undo_request", "undo_accept",
+    if (["create_seek", "cancel_seek", "resend_invite", "accept_seek", "decline_invite", "move", "pass", "resign", "undo_request", "undo_accept",
          "undo_decline", "mark_dead", "accept_score", "reject_score", "chat", "rematch"].includes(op)) {
       if (this.elsewhere) throw new Error("PlayOK is in use on another device: tap Use it here");
       return await this.playActs(op, m);
@@ -1004,9 +1063,13 @@ export class PlayOK implements Adapter {
       case "open": {
         if (this.elsewhere) throw new Error("PlayOK is being watched on another device: tap Use it here");
         if (!this.connected || !this.ws) throw new Error(this.error || "PlayOK is not connected");
-        const t = Number(m.game_id);
+        const t = pokTable(m.game_id);
         if (!Number.isInteger(t)) throw new Error("no such table");
-        if (this.my && t === this.my.t) return this.normMine();
+        if (this.my && t === this.my.t) {
+          // an earlier game at our table (before a rematch): it's over, and its record is in Completed
+          if (String(m.game_id) !== pokGameId(this.my.t, this.my.gameNo)) throw new Error("That game is over — it's in Completed; the table has a new game");
+          return this.normMine();
+        }
         if (this.my && (this.my.z & 1) && this.my.seat >= 0)
           throw new Error("PlayOK follows one table at a time: finish your game before watching another");
         if (this.my) await this.leaveTable();
@@ -1029,8 +1092,9 @@ export class PlayOK implements Adapter {
         return this.norm(t);
       }
       case "close": {
-        const t = Number(m.game_id);
+        const t = pokTable(m.game_id);
         if (this.my && t === this.my.t) {                // leave a finished game's table; a game in play stays
+          if (String(m.game_id) !== pokGameId(this.my.t, this.my.gameNo)) return null;   // (an earlier game there: the table is the new one's)
           if (!((this.my.z & 1) && this.my.seat >= 0) && this.my.started) await this.leaveTable();
           return null;
         }

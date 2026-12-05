@@ -647,7 +647,7 @@ function onEvent(m){
       if(S.tab==="watch"&&!S.game&&W.srv&&W.srv!=="all"&&W.srv===S.srv&&srvState(W.srv)[0]!==W.st){ W.srv=null; renderWatch(); }
       renderStatus(); updDot(); renderOffline();
       // the open game's server dropped (or came back): say so in the game view at once, not "Waiting for opponent…"
-      if(S.game&&!S.game.archived&&S.game.server&&ready(S.game)){ const off=srvState(S.game.server)[0]==="off";
+      if(S.game&&!S.game.archived&&S.game.server&&ready(S.game)&&S.game.phase!=="finished"){ const off=srvState(S.game.server)[0]==="off";
         if(off!==!!S.gameOff){ const was=!!S.gameOff; S.gameOff=off;
           if(off) toast(trT("Connection to {0} lost — reconnecting…",LABEL[S.game.server]),"bad",6000);
           else if(was) toast(trT("Back online — {0} reconnected",LABEL[S.game.server]),"ok");
@@ -1487,7 +1487,7 @@ function renderSeeks(){
     const can = s.can!==false && (s.mine || mr==null || s.min_rank==null || (mr>=s.min_rank-0.5 && mr<=s.max_rank+0.5));
     let btn;
     if(s.mine && s.can_cancel===false) btn=`<span class="sub">waiting</span>`;
-    else if(s.mine) btn=`<button class="b danger" data-cancel="${esc(s.id)}">${k==="playok"?"Leave table":"Cancel"}</button>`;
+    else if(s.mine) btn=(s.invited?`<button class="b" data-reinv="${esc(s.id)}">Re-send invite</button>`:"")+`<button class="b danger" data-cancel="${esc(s.id)}">${k==="playok"?"Leave table":"Cancel"}</button>`;
     else if(s.request) btn=`<button class="b pri" data-acc="${esc(s.id)}">Accept</button><button class="b" data-cancel="${esc(s.id)}">Decline</button>`;
     else if(s.player) btn=`<button class="b pri" data-acc="${esc(s.id)}">Challenge</button>`;
     else btn=`<button class="b pri" data-acc="${esc(s.id)}" ${can?"":"disabled"}>${k==="dgs"?"Join":k==="playok"?"Sit down":"Accept"}</button>`;
@@ -1503,6 +1503,9 @@ function renderSeeks(){
          if(d&&d.game_id) openGame(k,d.game_id); else b.textContent=s.player?"Sent ✓":"Done ✓"; }
     catch(e){ b.disabled=false; b.textContent=lbl; }
   });
+  // (PlayOK: a private table's invitation, again — the invited player may not have been online the first time)
+  box.querySelectorAll("[data-reinv]").forEach(b=>b.onclick=()=>{ const id=b.dataset.reinv; b.disabled=true;
+    submit("Re-sending the invitation","resend_invite",{challenge_id:id},r=>r&&r.to?trT("Invitation sent again to {0} ✓",r.to):"Invitation sent again ✓").catch(()=>{}).finally(()=>{ b.disabled=false; }); });
   box.querySelectorAll("[data-cancel]").forEach(b=>b.onclick=()=>{const id=b.dataset.cancel; submit("Cancelling","cancel_seek",{challenge_id:isNaN(+id)?id:+id},"Cancelled ✓").then(()=>PULL.has(k)&&pullSeeks(false)).catch(()=>{});});
 }
 function renderBots(){
@@ -1773,7 +1776,8 @@ function stars(n){ if(n===19)return[3,9,15]; if(n===13)return[3,6,9]; if(n===9)r
 /* the game's server isn't connected (offline, or reconnecting): say so in the game's header */
 function renderOffline(){
   const el=$("#goff"); if(!el) return; const g=S.game;
-  const off=!!g && !g.archived && srvState(g.server)[0]==="off";
+  // (a finished game has nothing to reconnect for: no banner on it, whatever the server's state)
+  const off=!!g && !g.archived && g.phase!=="finished" && srvState(g.server)[0]==="off";
   el.hidden=!off; if(off) el.textContent=S.status?.servers?.[g.server]?.offline&&/^offline/.test(S.status.servers[g.server].error||"")?tr("Offline — reconnecting…"):trT("{0}: reconnecting…",LABEL[g.server]||g.server);
 }
 /* DGS keeps private notes per player on each game: shown here, written on DGS's own game page */

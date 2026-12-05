@@ -2453,5 +2453,15 @@
 "PlayGo didn't take the move — try again": "PlayGo 沒有接受這一手——請重試",
 "PlayGo is reconnecting — try again in a moment": "PlayGo 正在重新連線——請稍後再試",
 "PlayGo: reconnected to your game — try that again": "PlayGo：已重新連線到你的對局——請再試一次",
-"PlayGo: reconnecting to your game…": "PlayGo：正在重新連線到你的對局…"
+"PlayGo: reconnecting to your game…": "PlayGo：正在重新連線到你的對局…",
+"Invitation sent again ✓": "已重新發送邀請 ✓",
+"Invitation sent again to {0} ✓": "已重新向 {0} 發送邀請 ✓",
+"is online now — invitation sent again": "現在在線——已重新發送邀請",
+"It was just sent — wait a few seconds": "剛剛發過——請等幾秒",
+"PlayOK: {0} is online now — invitation sent again": "PlayOK：{0} 現在在線——已重新發送邀請",
+"Re-send invite": "重新發送邀請",
+"Re-sending the invitation": "正在重新發送邀請",
+"That game is over — it's in Completed; the table has a new game": "那盤棋已結束——在「已完成」裡；這張桌子開始了新的一盤",
+"The game has started": "對局已開始",
+"This table has no invitation to send again": "這張桌子沒有可重新發送的邀請"
 }

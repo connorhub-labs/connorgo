@@ -2453,5 +2453,15 @@
 "PlayGo didn't take the move — try again": "PlayGo không nhận nước đi — hãy thử lại",
 "PlayGo is reconnecting — try again in a moment": "PlayGo đang kết nối lại — hãy thử lại sau giây lát",
 "PlayGo: reconnected to your game — try that again": "PlayGo: đã kết nối lại với ván của bạn — hãy thử lại",
-"PlayGo: reconnecting to your game…": "PlayGo: đang kết nối lại với ván của bạn…"
+"PlayGo: reconnecting to your game…": "PlayGo: đang kết nối lại với ván của bạn…",
+"Invitation sent again ✓": "Đã gửi lại lời mời ✓",
+"Invitation sent again to {0} ✓": "Đã gửi lại lời mời tới {0} ✓",
+"is online now — invitation sent again": "đã trực tuyến — đã gửi lại lời mời",
+"It was just sent — wait a few seconds": "Vừa mới gửi — hãy chờ vài giây",
+"PlayOK: {0} is online now — invitation sent again": "PlayOK: {0} đã trực tuyến — đã gửi lại lời mời",
+"Re-send invite": "Gửi lại lời mời",
+"Re-sending the invitation": "Đang gửi lại lời mời",
+"That game is over — it's in Completed; the table has a new game": "Ván đó đã kết thúc — nó ở mục Đã xong; bàn có ván mới",
+"The game has started": "Ván đã bắt đầu",
+"This table has no invitation to send again": "Bàn này không có lời mời để gửi lại"
 }
