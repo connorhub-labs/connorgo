@@ -2476,5 +2476,7 @@
 "The game is still going": "대국이 아직 진행 중입니다",
 "There's no finished game at this table to rematch": "이 테이블에는 재대국할 끝난 대국이 없습니다",
 "Your opponent's seat is empty: they left the table, or PlayOK freed it.": "상대 자리가 비었습니다: 상대가 테이블을 떠났거나 PlayOK가 자리를 비웠습니다.",
-"Your move on {0} vs {1}": "{0}에서 {1} 상대로 내 차례입니다"
+"Your move on {0} vs {1}": "{0}에서 {1} 상대로 내 차례입니다",
+"That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "이 타이젬 방은 승부 예측 방이라 대국이 아닙니다. 바둑판은 자리 표시용이며 바뀌지 않습니다",
+"Tygem sent nothing for that game (it may have ended, or not started yet)": "타이젬이 이 대국에 대해 아무것도 보내지 않았습니다(끝났거나 아직 시작하지 않았을 수 있습니다)"
 }

@@ -32,7 +32,20 @@ ORIGIN = {"Origin": "http://localhost"}
 VER = 19
 PK = {"PING": 77, "PONG": 78, "LOGIN_REQ": 165, "LOGIN_RSP": 152, "SINFO": 88, "GAMES_REQ": 17, "GAMES_RSP": 18,
       "JOIN_REQ": 56, "JOIN_RSP": 57, "UNJOIN_REQ": 61, "MOVE": 104, "MOVE_EX": 124, "DONE": 114, "LOSE": 112,
-      "MATCH": 113, "TIME": 125, "USERINFO_REQ": 145, "USERINFO_RSP": 146}
+      "MATCH": 113, "TIME": 125, "USERINFO_REQ": 145, "USERINFO_RSP": 146, "STORE_INFO": 131}
+CLOCK_EVERY_S = 5          # a watched game's clocks to the page at most this often (Tygem sends them every second)
+TYGEM_FINISHED = 4         # a room's status in the list: 1 not started, 2/3 being played, 4 finished, 6 halted
+PREDICTION_ROOM = "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change"
+NOTHING_SENT = "Tygem sent nothing for that game (it may have ended, or not started yet)"
+
+
+def tygem_prediction(g):
+    """One of Tygem's "[사전승부예측]" result-prediction rooms (type 4: not started, or named by its day or a [PBT]
+    football match): a placeholder board, no game to watch (as tygem.ts)."""
+    if not g or g.get("type") != 4:
+        return False
+    c = str(g.get("comment") or "").strip()
+    return g.get("status") == 1 or bool(re.fullmatch(r"\d{1,2}/\d{1,2}( \(\d+\))?", c)) or "[PBT]" in c
 GLOBAL_URL = "ws://101.33.79.65:12420"     # Global room server: account sessions (profile)
 # GAME_DONE_IND result codes (Nnn.WINCODE_*): winner and how
 RESULTS = {0: ("black", ""), 1: ("white", ""), 2: (None, "draw"), 3: ("black", "resignation"), 4: ("white", "resignation"),
@@ -422,6 +435,19 @@ class Tygem:
             g = self.games.get(room)
             if g is not None:
                 g["time_ind"] = d[4:].hex()
+            # a watched game's clocks: both clock words (little-endian); the first word's Black bit says whose it is
+            if g is not None and len(d) >= 16:
+                w1, w2 = struct.unpack_from("<II", d, 8)
+                first_black = tygem_play.dec_time(w1)[3]
+                g["clk"] = {"black": tygem_play.dec_time(w1 if first_black else w2),
+                            "white": tygem_play.dec_time(w2 if first_black else w1), "at": time.time()}
+                if g["loaded"] and room in self.watching and time.time() - g.get("clk_sent", 0) >= CLOCK_EVERY_S:
+                    g["clk_sent"] = time.time()
+                    await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": self.gid(room), "clock": self.clock(room)})
+        elif cmd == PK["STORE_INFO"]:
+            g = self.games.get(struct.unpack_from(">H", d, 4)[0])
+            if g is not None and len(d) > 8 and "승부예측" in d[6:].decode("euc-kr", "replace"):
+                g["prediction"] = True
         elif cmd == PK["DONE"]:
             room = struct.unpack_from(">H", d, 4)[0]
             g = self.games.get(room)
@@ -479,9 +505,21 @@ class Tygem:
         if g["phase"] == "play":
             last = g["moves"][max(g["moves"])][0] if g["moves"] else 2
             to_move = "white" if last == 1 else "black"
-        side = {"main": 0, "periods": 0, "period_time": 0, "text": "—"}
-        return {"to_move": to_move, "elapsed": 0, "last_move": None, "paused": False,
-                "black": dict(side), "white": dict(side)}
+        if not g.get("clk"):
+            side = {"main": 0, "periods": 0, "period_time": 0, "text": "—"}
+            return {"to_move": to_move, "elapsed": 0, "last_move": None, "paused": False,
+                    "black": dict(side), "white": dict(side)}
+        mt = g.get("match") or {}
+        pt = mt.get("sec") or 0
+        def side_of(c):
+            secs, periods, byo, _b = g["clk"][c]
+            if byo:
+                return {"main": secs, "periods": max(periods - 1, 0), "period_time": pt, "byo": True}
+            return {"main": secs, "periods": (mt.get("seccnt") or 0) if pt else 0, "period_time": pt}
+        over = g["phase"] != "play"
+        return {"to_move": None if over else to_move, "elapsed": time.time() - g["clk"]["at"],
+                "last_move": 1 if not over and to_move else None, "paused": False,
+                "black": side_of("black"), "white": side_of("white")}
 
     def norm(self, room):
         g = self.games[room]
@@ -832,14 +870,21 @@ class Tygem:
             sz = f"{g['board']}x{g['board']}"
             if size != "all" and (sz != size if size != "other" else g["board"] in (9, 13, 19)):
                 continue
-            rows.append({"id": src.gid(g["room"]), "name": g["comment"] or None, "size": sz,
-                         "black": {"name": g["black_nick"], "rank": rank(g["black_rank"])},
-                         "white": {"name": g["white_nick"], "rank": rank(g["white_rank"])},
-                         "moves": None, "bot": False, "ranked": True, "handicap": 0,
-                         "stage": " · ".join(x for x in (src.room_label + " server",
-                                                         f"{g['watchers']} watching" if g["watchers"] else "") if x),
-                         "_r": max(g["black_rank"], g["white_rank"])})
-        rows.sort(key=lambda x: -x.pop("_r"))
+            if tygem_prediction(g):
+                continue                        # no game: a placeholder board
+            row = {"id": src.gid(g["room"]), "name": g["comment"] or None, "size": sz,
+                   "black": {"name": g["black_nick"], "rank": rank(g["black_rank"])},
+                   "white": {"name": g["white_nick"], "rank": rank(g["white_rank"])},
+                   "moves": None, "bot": False, "ranked": True, "handicap": 0,
+                   "stage": " · ".join(x for x in (src.room_label + " server",
+                                                   f"{g['watchers']} watching" if g["watchers"] else "") if x),
+                   "_r": max(g["black_rank"], g["white_rank"])}
+            if g.get("status") == TYGEM_FINISHED:
+                row["finished"] = True          # finished games are in the list too: marked, after the live ones
+            rows.append(row)
+        rows.sort(key=lambda x: (bool(x.get("finished")), -x["_r"]))
+        for r in rows:
+            r.pop("_r")
         start = int(m.get("from", 0))
         return {"total": len(rows), "games": rows[start:start + int(m.get("limit", 50))]}
 
@@ -852,6 +897,8 @@ class Tygem:
             entry, fut = self.games.get(room), pending          # another open is joining this room: wait with it
         else:
             info = next((g for g in self.list if g["room"] == room), {})
+            if tygem_prediction(info):
+                raise RuntimeError(PREDICTION_ROOM)
             entry = self.games[room] = {"info": info, "size": info.get("board") or 19, "moves": {}, "loaded": False,
                                         "phase": "play"}
             fut = asyncio.get_running_loop().create_future()
@@ -872,6 +919,18 @@ class Tygem:
         g = self.games.get(room)
         if g is None:
             raise RuntimeError("the game closed")
+        # a result-prediction room, or a room that sent no game: say so, don't show a board that never moves (as tygem.ts)
+        why = PREDICTION_ROOM if g.get("prediction") else NOTHING_SENT if not g["moves"] and not g.get("match") and g["phase"] == "play" else None
+        if why:
+            drop_mine()
+            self.watching.discard(room)
+            try:
+                await self.send(PK["UNJOIN_REQ"], struct.pack(">HBB", room, 0, 0))
+            except Exception:
+                pass
+            raise RuntimeError(why)
+        if g["phase"] == "play" and (g.get("info") or {}).get("status") == TYGEM_FINISHED:
+            g["phase"], g["outcome"] = "finished", g.get("outcome") or ""   # the list says it's over: not "being played" for ever
         g["loaded"] = True
         self.watching.add(room)
         return self.norm(room)

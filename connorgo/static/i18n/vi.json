@@ -2476,5 +2476,7 @@
 "The game is still going": "Ván vẫn đang diễn ra",
 "There's no finished game at this table to rematch": "Bàn này không có ván đã kết thúc để đấu lại",
 "Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Ghế của đối thủ trống: họ đã rời bàn, hoặc PlayOK đã bỏ trống ghế.",
-"Your move on {0} vs {1}": "Đến lượt bạn trên {0} với {1}"
+"Your move on {0} vs {1}": "Đến lượt bạn trên {0} với {1}",
+"That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "Phòng Tygem này là phòng dự đoán kết quả, không phải ván cờ: bàn cờ chỉ để minh họa và không thay đổi",
+"Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem không gửi gì về ván đó (có thể đã kết thúc, hoặc chưa bắt đầu)"
 }

@@ -2476,5 +2476,7 @@
 "The game is still going": "對局仍在進行",
 "There's no finished game at this table to rematch": "這張桌子沒有可以再來一局的已結束對局",
 "Your opponent's seat is empty: they left the table, or PlayOK freed it.": "對手的座位空了：對手離開了桌子，或 PlayOK 空出了座位。",
-"Your move on {0} vs {1}": "{0} 上對 {1}：輪到你了"
+"Your move on {0} vs {1}": "{0} 上對 {1}：輪到你了",
+"That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "這個 Tygem 房間是勝負競猜房間，不是對局：棋盤只是佔位，不會變化",
+"Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem 沒有傳送這盤棋的任何內容（可能已經結束，或還沒開始）"
 }

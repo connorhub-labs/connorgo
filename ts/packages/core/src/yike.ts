@@ -19,6 +19,8 @@ import { errText, isObj, sleep, type Json } from "./util";
 export const YIKE_API = "https://api.yikeweiqi.com";
 const APP_KEY = "3396jtzhK57XhJom", APP_SECRET = "hfdSXRKm0DQyLmNXmNCNkZpjy2o5q1Hk";
 const POLL_MS = 10000;
+/** how many of the games Yike's list calls live are checked against the game itself on each list */
+const LIVE_CHECKS = 12;
 
 async function sha1(text: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(text));
@@ -109,9 +111,33 @@ export class Yike implements Adapter {
         stage: [g.GameName, st === FINISHED ? g.GameResult : "live"].filter(Boolean).join(" · "),
       });
     }
+    // Yike's list can lag well behind its games (round 32: "move 86, live" for a game that had ended at move 219):
+    // the ones it calls live are checked against the game itself (a few at once, the answer kept 30 s)
+    const live = games.filter((g) => !g.finished).slice(0, LIVE_CHECKS);
+    await Promise.all(live.map(async (g) => {
+      try {
+        const d = await this.checked(g.id);
+        g.moves = d.moves;
+        if (d.status === FINISHED) {
+          g.finished = true;
+          g.stage = [d.snap.name || g.stage.split(" · ")[0], d.snap.outcome || ""].filter(Boolean).join(" · ");
+        }
+      } catch { /* the list's word, then */ }
+    }));
     games.sort((a, b) => Number(a.finished) - Number(b.finished));    // live ones first
     return { total: games.length, games };
   };
+
+  private checks = new Map<string, [number, { snap: Json; moves: number; status: number }]>();
+  /** A game's detail, kept 30 s (the watch list asks again on each refresh). */
+  private async checked(id: string) {
+    const c = this.checks.get(id);
+    if (c && Date.now() - c[0] < 30000) return c[1];
+    const d = await this.detail(id);
+    this.checks.set(id, [Date.now(), d]);
+    if (this.checks.size > 200) this.checks.delete(this.checks.keys().next().value!);
+    return d;
+  }
 
   async detail(id: string): Promise<{ snap: Json; moves: number; status: number }> {
     const r = await this.get("/v2/golive/dtl/", { id });

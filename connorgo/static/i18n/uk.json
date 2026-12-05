@@ -2476,5 +2476,7 @@
 "The game is still going": "Партія ще триває",
 "There's no finished game at this table to rematch": "За цим столом немає завершеної партії для реваншу",
 "Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Місце суперника порожнє: він пішов з-за столу, або PlayOK його звільнив.",
-"Your move on {0} vs {1}": "Ваш хід на {0} проти {1}"
+"Your move on {0} vs {1}": "Ваш хід на {0} проти {1}",
+"That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "Ця кімната Tygem — для прогнозів результату, а не партія: дошка в ній — заглушка й не змінюється",
+"Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem нічого не надіслав для цієї партії (можливо, вона закінчилася або ще не почалася)"
 }

@@ -4,7 +4,7 @@
  * Guests log in with id "+". Joining a room streams the game so far as move packets, then live moves.
  * Playing people (tygem_play) and games against Tygem's AI (tygem_ai) plug in through `play` and `ai`.
  */
-import { fmtG, fmtResult, HumanGame, PlaySession, TYGEM_CAPS, tygemHandicapPoints, type PlayOwner } from "./tygem_play";
+import { decTime, fmtG, fmtResult, HumanGame, PlaySession, TYGEM_CAPS, tygemHandicapPoints, type PlayOwner } from "./tygem_play";
 import type { Adapter, Hub } from "./hub";
 import type { WebSocketConn } from "./platform";
 import { cat, hex, utf8 } from "./bytes";
@@ -19,7 +19,9 @@ export const ORIGIN = { Origin: "http://localhost" };
 const VER = 19;
 export const PK = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, GAMES_REQ: 17, GAMES_RSP: 18,
   JOIN_REQ: 56, JOIN_RSP: 57, UNJOIN_REQ: 61, MOVE: 104, MOVE_EX: 124, DONE: 114, LOSE: 112, MATCH: 113, TIME: 125,
-  USERINFO_REQ: 145, USERINFO_RSP: 146 };
+  USERINFO_REQ: 145, USERINFO_RSP: 146, STORE_INFO: 131 };
+/** how often a watched game's clocks go to the page (Tygem sends them every second; the page counts down between) */
+const CLOCK_EVERY_S = 5;
 export const RESULTS: Record<number, [string | null, string]> = { 0: ["black", ""], 1: ["white", ""], 2: [null, "draw"],
   3: ["black", "resignation"], 4: ["white", "resignation"], 5: ["black", "disconnection"], 6: ["white", "disconnection"],
   7: ["black", "time"], 8: ["white", "time"], 9: [null, "cancelled"], 10: ["white", "judgement"], 11: ["black", "judgement"] };
@@ -164,6 +166,23 @@ export function parseGames(d: Uint8Array): [number, Json[]] {
   return [total, games];
 }
 
+/** Tygem's room list holds every room, not only games going on (live capture 2026-12-05, Championship server). A room's
+ *  status: 1 not started, 2 and 3 being played, 4 finished, 6 halted. Type 4 rooms are an operator's: relays of pro
+ *  games (their record comes as STO lines, with AI analysis) — and "[사전승부예측]" result-prediction rooms, for pro
+ *  games still to come or football matches ("英超 … [PBT]"), whose board is the same placeholder 48 (or 53) moves in every
+ *  room and never changes. Those are no game to watch: a prediction room is type 4 and not started, or named only by
+ *  its day ("12/6", "12/6 (2)") or a [PBT] match. */
+export const TYGEM_FINISHED = 4;
+export function tygemPrediction(g: Json): boolean {
+  if (!g || g.type !== 4) return false;
+  const c = String(g.comment ?? "").trim();
+  return g.status === 1 || /^\d{1,2}\/\d{1,2}( \(\d+\))?$/.test(c) || /\[PBT\]/.test(c);
+}
+// i18n: opening one of Tygem's result-prediction rooms
+const PREDICTION_ROOM = "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change";
+// i18n: Tygem joined the room but sent no game
+const NOTHING_SENT = "Tygem sent nothing for that game (it may have ended, or not started yet)";
+
 /** PK_GAME_MATCH_IND (113): the game's settings. dolsel 0 = receiver plays White. */
 export function parseMatch(d: Uint8Array): Json {
   let p = 4;
@@ -257,6 +276,8 @@ export class Tygem implements Adapter {
   protected cred: [string, string] | null = null;
   private listTask: Promise<[Tygem, Json][]> | null = null;
   private wlCache: [number, Json[]] | null = null;
+  /** how long a newly joined room may take to send the game so far */
+  loadWaitMs = 2500;
   private kick = new Signal();
   private stopped = false;
 
@@ -420,8 +441,25 @@ export class Tygem implements Adapter {
         if (g.loaded && this.watching.has(room)) await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(room) });
       }
     } else if (cmd === PK.TIME) {
-      const g = this.games.get(u16(d, 4));
+      const room = u16(d, 4), g = this.games.get(room);
       if (g) g.time_ind = hex(d.slice(4));
+      // a watched game's clocks: room, owner, 1, then both clock words (little-endian), once a second from the player
+      // thinking; the first word's Black bit says which word is whose (as in a game of ours)
+      if (g && d.length >= 16) {
+        const w1 = u32le(d, 8), w2 = u32le(d, 12), firstBlack = decTime(w1)[3];
+        g.clk = { black: decTime(firstBlack ? w1 : w2), white: decTime(firstBlack ? w2 : w1), at: now() };
+        if (g.loaded && this.watching.has(room) && now() - (g.clkSent ?? 0) >= CLOCK_EVERY_S) {
+          g.clkSent = now();
+          await this.hub.broadcast({ ev: "clock", server: this.name, game_id: this.gid(room), clock: this.clock(room) });
+        }
+      }
+    } else if (cmd === PK.STORE_INFO) {
+      // the room's notices: a result-prediction room says so ("[사전승부예측]…")
+      const g = this.games.get(u16(d, 4));
+      if (g && d.length > 8) {
+        const text = decode(d.slice(6), "euc-kr") ?? "";
+        if (text.includes("승부예측")) g.prediction = true;
+      }
     } else if (cmd === PK.DONE) {
       const room = u16(d, 4);
       const g = this.games.get(room);
@@ -479,8 +517,20 @@ export class Tygem implements Adapter {
       const last = g.moves.size ? g.moves.get(Math.max(...g.moves.keys()))[0] : 2;
       toMove = last === 1 ? "white" : "black";
     }
-    const side = () => ({ main: 0, periods: 0, period_time: 0, text: "—" });
-    return { to_move: toMove, elapsed: 0, last_move: null, paused: false, black: side(), white: side() };
+    if (!g.clk) {                          // (no clock from the room yet)
+      const side = () => ({ main: 0, periods: 0, period_time: 0, text: "—" });
+      return { to_move: toMove, elapsed: 0, last_move: null, paused: false, black: side(), white: side() };
+    }
+    // from the room's TIME packets: seconds left in the main time or the current period, and the periods left
+    const mt = g.match || {}, pt = mt.sec ?? 0;
+    const side = (c: "black" | "white") => {
+      const [secs, periods, byo] = g.clk[c] as [number, number, boolean, boolean];
+      return byo ? { main: secs, periods: Math.max(periods - 1, 0), period_time: pt, byo: true }
+        : { main: secs, periods: pt ? mt.seccnt ?? 0 : 0, period_time: pt };
+    };
+    const over = g.phase !== "play";
+    return { to_move: over ? null : toMove, elapsed: now() - g.clk.at, last_move: !over && toMove ? 1 : null, paused: false,
+             black: side("black"), white: side("white") };
   }
 
   norm(room: number): Json {
@@ -824,14 +874,17 @@ export class Tygem implements Adapter {
       for (const [src, g] of r) {
         const sz = `${g.board}x${g.board}`;
         if (size !== "all" && (size !== "other" ? sz !== size : [9, 13, 19].includes(g.board))) continue;
-        rows.push({ id: src.gid(g.room), name: g.comment || null, size: sz,
+        if (tygemPrediction(g)) continue;                // (no game: a placeholder board)
+        const row: Json = { id: src.gid(g.room), name: g.comment || null, size: sz,
                     black: { name: g.black_nick, rank: tygemRank(g.black_rank) }, white: { name: g.white_nick, rank: tygemRank(g.white_rank) },
                     moves: null, bot: false, ranked: true, handicap: 0,
                     stage: [src.roomLabel + " server", g.watchers ? `${g.watchers} watching` : ""].filter(Boolean).join(" · "),
-                    _r: Math.max(g.black_rank, g.white_rank) });
+                    _r: Math.max(g.black_rank, g.white_rank) };
+        if (g.status === TYGEM_FINISHED) row.finished = true;   // (the list holds finished games too: marked, after the live)
+        rows.push(row);
       }
     }
-    rows.sort((a, b) => b._r - a._r);
+    rows.sort((a, b) => Number(Boolean(a.finished)) - Number(Boolean(b.finished)) || b._r - a._r);
     for (const r of rows) delete r._r;
     const start = pyInt(m.from, 0);
     return { total: rows.length, games: rows.slice(start, start + pyInt(m.limit, 50)) };
@@ -845,6 +898,7 @@ export class Tygem implements Adapter {
     if (pending && !pending.done) { entry = this.games.get(room); fut = pending; }   // another open is joining: wait with it
     else {
       const info = this.list.find((g) => g.room === room) || {};
+      if (tygemPrediction(info)) throw new Error(PREDICTION_ROOM);
       entry = { info, size: info.board || 19, moves: new Map(), loaded: false, phase: "play" };
       this.games.set(room, entry);
       fut = new Deferred<number>();
@@ -860,9 +914,20 @@ export class Tygem implements Adapter {
       throw e;
     }
     if (bok !== 1) { dropMine(); throw new Error("Tygem: " + (JOIN_ERRORS[bok] ?? `couldn't open that game (code ${bok})`)); }
-    await sleep(2500);                       // the game so far streams in as move packets
+    await sleep(this.loadWaitMs);            // the game so far streams in as move packets
     const g = this.games.get(room);
     if (!g) throw new Error("the game closed");
+    // a result-prediction room (its notice says so), or a room that sent no game at all: say so, don't show a board
+    // that never moves (round 32: a placeholder stayed at move 48 for 20 minutes; another opened with no moves)
+    const leave = async (why: string) => {
+      dropMine(); this.watching.delete(room);
+      try { await this.send(PK.UNJOIN_REQ, be([room, 2], [0, 1], [0, 1])); } catch { /* gone */ }
+      throw new Error(why);
+    };
+    if (g.prediction) await leave(PREDICTION_ROOM);
+    if (!g.moves.size && !g.match && g.phase === "play") await leave(NOTHING_SENT);
+    // the list says it's over but no result came: finished all the same (not "being played" for ever)
+    if (g.phase === "play" && g.info?.status === TYGEM_FINISHED) { g.phase = "finished"; g.outcome = g.outcome || ""; }
     g.loaded = true;
     this.watching.add(room);
     return this.norm(room);
