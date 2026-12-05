@@ -2506,5 +2506,11 @@
 "Game adjourned — {0} left": "打ち掛け — {0} が離れました",
 "is back in your KGS game": "が KGS の対局に戻りました",
 "KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS は時計を止めました。再開すると、二人がそろったところで続きます。後でホーム → 対局中からも探せます。",
-"left your KGS game": "が KGS の対局を離れました"
+"left your KGS game": "が KGS の対局を離れました",
+"{0} left — KGS stopped the clocks. Wait, or find the game later under Home → Active": "{0} が離れました — KGS は時計を止めました。待つか、後でホーム → 対局中から探してください",
+"{0} left — waiting for them (KGS adjourns the game if they don't come back)": "{0} が離れました — 戻るのを待っています（戻らなければ KGS が打ち掛けにします）",
+"Adjourned — a player left.": "打ち掛け — 対局者が離れました。",
+"Resume when both are back, or later from Home → Active.": "二人がそろったら再開、または後でホーム → 対局中から。",
+"Resume when they're back, or later from Home → Active.": "相手が戻ったら再開、または後でホーム → 対局中から。",
+"The game is stopped": "対局は止まっています"
 }

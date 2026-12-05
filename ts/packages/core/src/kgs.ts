@@ -26,9 +26,9 @@ const KGS_NOT_LOADED = "KGS didn't load the game — try again in a moment";
 // i18n: the page shows this
 const KGS_LOAD_FAILED = "KGS couldn't load that game from its archive — try again later, or open it on the KGS website";
 // i18n: the game screen while the opponent is out of a KGS game and KGS has the clocks stopped ({0}: their name)
-const KGS_OPP_LEFT_STOPPED = "{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)";
+const KGS_OPP_LEFT_STOPPED = "{0} left — KGS stopped the clocks. Wait, or find the game later under Home → Active";
 // i18n: the game screen while the opponent is out of a KGS game and a clock still runs ({0}: their name)
-const KGS_OPP_LEFT_RUNNING = "{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)";
+const KGS_OPP_LEFT_RUNNING = "{0} left — waiting for them (KGS adjourns the game if they don't come back)";
 // i18n: Resign that KGS didn't confirm
 const KGS_RESIGN_UNCONFIRMED = "KGS didn't confirm the resignation — the game may still be going there";
 // i18n: Resume of an adjourned KGS game that KGS didn't load (no answer)
@@ -228,6 +228,9 @@ interface KgsGame {
   seenComments?: Map<Json, string>;
   /** players not in the game's channel now (KGS's USER_REMOVED / USER_ADDED, and the users list on joining) */
   away?: Set<string>;
+  /** players whose leaving was announced (so their coming back is news), and when we joined the game (ms) */
+  toldAway?: Set<string>;
+  joinedAt?: number;
 }
 
 /** What a KGS game lets a player do in ConnorGo (the page shows only these controls). */
@@ -938,10 +941,16 @@ export class KGS implements Adapter {
       // the game's archive key (KGS's timestamp) and private flag: what Resume needs to load it again once adjourned
       if (gs.timestamp !== undefined && gs.timestamp !== null) g.summary.timestamp = String(gs.timestamp);
       if (gs.private) g.summary.private = true;
+      g.joinedAt = Date.now();
       // who is in the game's channel: a player not among its users has left (disconnected, or closed the game)
       if (Array.isArray(m.users)) {
         const here = new Set(m.users.map((u: Json) => String(isObj(u) ? u.name ?? "" : u ?? "")));
         g.away = new Set(["black", "white"].map((r) => String(((gs.players || {})[r] || {}).name ?? "")).filter((n) => n && !here.has(n)));
+        // a player still missing once the join has settled really isn't there: the game screen says so then
+        if (g.away.size && this.presenceQuietMs > 0) {
+          const t = setTimeout(() => { if (this.games.get(cid) === g && g.away?.size) void this.gameChanged(cid).catch(() => {}); }, this.presenceQuietMs + 50);
+          (t as { unref?: () => void }).unref?.();
+        }
       }
       if (this.actives.has(cid)) Object.assign(g.summary, this.actives.get(cid));
       this.updateState(g, m);
@@ -1026,14 +1035,20 @@ export class KGS implements Adapter {
       const g = this.games.get(cid)!, name = String((m.user || {}).name ?? "");
       const pl = g.summary.players || {}, isPlayer = ["black", "white"].some((r) => (pl[r] || {}).name === name);
       if (name && isPlayer && name !== this.user?.username) {
-        const away = (g.away ||= new Set());
+        const away = (g.away ||= new Set()), told = (g.toldAway ||= new Set());
         const was = away.has(name);
         if (ty === "USER_REMOVED") away.add(name); else away.delete(name);
         if (was !== away.has(name) && this.phase(g) !== "finished") {
           this.hub.platform.log.info(`KGS game ${cid}: ${name} ${ty === "USER_REMOVED" ? "left" : "came back"}`);
           await this.gameChanged(cid);
-          await this.hub.broadcast({ ev: "notice", server: this.name,
-            text: ty === "USER_REMOVED" ? `${name} left your KGS game` : `${name} is back in your KGS game` });
+          // said only for real changes once the game has settled: the player list KGS sends while we join a game
+          // (its players arriving one by one) is no news (round 41: "<A> is back" at the start of every game).
+          // "is back" only after "left" was said.
+          const settled = Date.now() - (g.joinedAt ?? 0) >= this.presenceQuietMs;
+          if (ty === "USER_REMOVED" && settled) told.add(name);
+          if (ty === "USER_REMOVED" ? settled : told.delete(name))
+            await this.hub.broadcast({ ev: "notice", server: this.name,
+              text: ty === "USER_REMOVED" ? `${name} left your KGS game` : `${name} is back in your KGS game` });
         }
       }
     } else if (ty === "GAME_TIME_EXPIRED") {
@@ -1313,6 +1328,8 @@ export class KGS implements Adapter {
     const me = this.meRole(g.summary.players);
     if (!me || this.phase(g) === "finished") return null;
     const opp = String(((g.summary.players || {})[me === "black" ? "white" : "black"] || {}).name ?? "");
+    // (not while we're still joining: KGS's player list then fills in a moment later)
+    if (Date.now() - (g.joinedAt ?? 0) < this.presenceQuietMs) return null;
     return opp && g.away?.has(opp) ? opp : null;
   }
 
@@ -1491,6 +1508,8 @@ export class KGS implements Adapter {
     throw new Error("Getting the game back from KGS after the reconnect — try again in a moment");
   }
 
+  /** after joining a game, how long players coming and going isn't announced (KGS sends who's there as we join) */
+  presenceQuietMs = 5000;
   /** how long a resignation waits for KGS's word that the game is over */
   resignWaitMs = 10000;
   /** how long Resume waits for KGS to send the game */

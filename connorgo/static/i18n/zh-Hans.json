@@ -2506,5 +2506,11 @@
 "Game adjourned — {0} left": "对局已封盘 — {0} 离开了",
 "is back in your KGS game": "回到了你的 KGS 对局",
 "KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS 已停止计时。续下后，双方都回来时对局继续；也可以稍后在 主页 → 进行中 找到它。",
-"left your KGS game": "离开了你的 KGS 对局"
+"left your KGS game": "离开了你的 KGS 对局",
+"{0} left — KGS stopped the clocks. Wait, or find the game later under Home → Active": "{0} 离开了 — KGS 已停止计时。等待，或稍后在 主页 → 进行中 找到对局",
+"{0} left — waiting for them (KGS adjourns the game if they don't come back)": "{0} 离开了 — 正在等待（不回来的话 KGS 会封盘）",
+"Adjourned — a player left.": "已封盘 — 有对局者离开。",
+"Resume when both are back, or later from Home → Active.": "双方都回来时续下，或稍后从 主页 → 进行中。",
+"Resume when they're back, or later from Home → Active.": "对方回来时续下，或稍后从 主页 → 进行中。",
+"The game is stopped": "对局已停止"
 }

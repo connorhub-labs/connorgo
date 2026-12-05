@@ -17,6 +17,7 @@ async function kgsGame(users = ["chris", "bob"]) {
   const k = new KGS(hub);
   k.user = { id: "chris", username: "chris", rank: "5k" } as any;
   k.connected = true;
+  k.presenceQuietMs = 0;                                             // (the game has settled: round 41's join window aside)
   (k as any).post = async () => {};
   const pg = fakeClient();
   hub.clients.add(pg);
@@ -34,7 +35,7 @@ test("KGS: the opponent leaving the game is said on the game screen, the clocks 
   await k.onMessage({ type: "GAME_STATE", channelId: 9, clocks: { black: { time: 40 }, white: { time: 0, periodsLeft: 1 } } });   // KGS stops the clocks
   let n = k.norm(9);
   assert.equal(n.opp_away, "bob");
-  assert.match(n.status_note, /^\{0\} left the game — KGS has stopped the clocks\. Wait for them to come back, or leave: the game stays under Home → Active \(Resume\)$/);
+  assert.match(n.status_note, /^\{0\} left — KGS stopped the clocks\. Wait, or find the game later under Home → Active$/);   // (round 41: shorter)
   assert.deepEqual(n.status_vars, ["bob"]);
   assert.deepEqual([n.clock.paused, n.clock.last_move], [true, null], "stopped, not ticking");
   assert.ok(pg.got.some((e: any) => e.ev === "notice" && e.text === "bob left your KGS game"));
@@ -54,7 +55,7 @@ test("KGS: someone watching coming and going isn't the opponent leaving; a clock
   assert.equal(k.norm(9).status_note, undefined);
   assert.ok(!pg.got.some((e: any) => e.ev === "notice"));
   await k.onMessage({ type: "USER_REMOVED", channelId: 9, user: { name: "bob" } });                      // white's clock still runs
-  assert.match(k.norm(9).status_note, /waiting for them to come back \(KGS adjourns the game if they don't\)/);
+  assert.match(k.norm(9).status_note, /waiting for them \(KGS adjourns the game if they don't come back\)/);
   assert.equal(k.norm(9).clock.last_move, 1);
 });
 
@@ -70,5 +71,5 @@ test("the page: a status note with the opponent's name, and 'Game adjourned — 
   const p = page();
   assert.ok(p.includes("g.status_note ? `<b>${esc(Array.isArray(g.status_vars)?trT(g.status_note,...g.status_vars):tr(g.status_note))}</b>`"));
   assert.ok(p.includes('trT("Game adjourned — {0} left",g.opp_away)'));
-  assert.ok(p.includes("or find it later under Home → Active."));
+  assert.ok(p.includes("Resume when they're back, or later from Home → Active."));
 });

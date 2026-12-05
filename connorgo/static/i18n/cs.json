@@ -2506,5 +2506,11 @@
 "Game adjourned — {0} left": "Partie odložena — {0} odešel",
 "is back in your KGS game": "je zpět ve tvé partii na KGS",
 "KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS zastavil hodiny. Pokračuj a partie půjde dál, až budou oba zpět; nebo ji najdi později v Úvod → Aktivní.",
-"left your KGS game": "opustil tvou partii na KGS"
+"left your KGS game": "opustil tvou partii na KGS",
+"{0} left — KGS stopped the clocks. Wait, or find the game later under Home → Active": "{0} odešel — KGS zastavil hodiny. Počkej, nebo najdi partii později v Úvod → Aktivní",
+"{0} left — waiting for them (KGS adjourns the game if they don't come back)": "{0} odešel — čeká se na něj (KGS partii odloží, když se nevrátí)",
+"Adjourned — a player left.": "Odloženo — hráč odešel.",
+"Resume when both are back, or later from Home → Active.": "Pokračuj, až budou oba zpět, nebo později z Úvod → Aktivní.",
+"Resume when they're back, or later from Home → Active.": "Pokračuj, až bude zpět, nebo později z Úvod → Aktivní.",
+"The game is stopped": "Partie je zastavená"
 }

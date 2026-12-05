@@ -412,6 +412,7 @@ class KGS:
             g["summary"].update({"players": gs.get("players") or {}, "gameType": gs.get("gameType")})
             if cid in self.actives:
                 g["summary"].update(self.actives[cid])
+            g["joined_at"] = time.time()
             if isinstance(m.get("users"), list):     # a player not among the channel's users has left (as kgs.ts)
                 here = {str(u.get("name") if isinstance(u, dict) else u) for u in m["users"]}
                 pl = gs.get("players") or {}
@@ -424,13 +425,21 @@ class KGS:
             g, name = self.games[cid], str((m.get("user") or {}).get("name") or "")
             pl = g["summary"].get("players") or {}
             if name and name != (self.user or {}).get("username") and any((pl.get(r) or {}).get("name") == name for r in ("black", "white")):
-                away = g.setdefault("away", set())
+                away, told = g.setdefault("away", set()), g.setdefault("told_away", set())
                 was = name in away
                 (away.add if ty == "USER_REMOVED" else away.discard)(name)
                 if was != (name in away) and self.phase(g) != "finished":
                     await self.game_changed(cid, full=True)
-                    await self.hub.broadcast({"ev": "notice", "server": self.name,
-                                              "text": f"{name} left your KGS game" if ty == "USER_REMOVED" else f"{name} is back in your KGS game"})
+                    # only real changes once the game has settled; "is back" only after "left" was said (as kgs.ts)
+                    settled = time.time() - g.get("joined_at", 0) >= 5
+                    if ty == "USER_REMOVED" and settled:
+                        told.add(name)
+                    say = settled if ty == "USER_REMOVED" else (name in told)
+                    if ty == "USER_ADDED":
+                        told.discard(name)
+                    if say:
+                        await self.hub.broadcast({"ev": "notice", "server": self.name,
+                                                  "text": f"{name} left your KGS game" if ty == "USER_REMOVED" else f"{name} is back in your KGS game"})
         elif ty == "GAME_UPDATE" and cid in self.games:
             before = self.moves(cid)
             self.games[cid]["tree"].apply(m.get("sgfEvents"))
@@ -668,8 +677,8 @@ class KGS:
         out = {"opp_away": opp}
         if not g["state"].get("adjourned"):
             running = any(c.get("running") for c in (g["state"].get("clocks") or {}).values())
-            out["status_note"] = ("{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)" if running
-                                  else "{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)")
+            out["status_note"] = ("{0} left — waiting for them (KGS adjourns the game if they don't come back)" if running
+                                  else "{0} left — KGS stopped the clocks. Wait, or find the game later under Home → Active")
             out["status_vars"] = [opp]
         return out
 

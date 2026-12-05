@@ -2506,5 +2506,11 @@
 "Game adjourned — {0} left": "Партію відкладено — {0} пішов",
 "is back in your KGS game": "повернувся у вашу партію на KGS",
 "KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS зупинив годинник. Продовжте, і партія піде далі, коли обидва повернуться; або знайдіть її пізніше в Головна → Активні.",
-"left your KGS game": "вийшов з вашої партії на KGS"
+"left your KGS game": "вийшов з вашої партії на KGS",
+"{0} left — KGS stopped the clocks. Wait, or find the game later under Home → Active": "{0} пішов — KGS зупинив годинники. Зачекайте або знайдіть партію пізніше в Головна → Активні",
+"{0} left — waiting for them (KGS adjourns the game if they don't come back)": "{0} пішов — чекаємо на нього (KGS відкладе партію, якщо він не повернеться)",
+"Adjourned — a player left.": "Відкладено — гравець пішов.",
+"Resume when both are back, or later from Home → Active.": "Продовжте, коли обидва повернуться, або пізніше з Головна → Активні.",
+"Resume when they're back, or later from Home → Active.": "Продовжте, коли він повернеться, або пізніше з Головна → Активні.",
+"The game is stopped": "Партію зупинено"
 }

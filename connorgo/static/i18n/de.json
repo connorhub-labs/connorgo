@@ -2506,5 +2506,11 @@
 "Game adjourned — {0} left": "Partie unterbrochen — {0} ist gegangen",
 "is back in your KGS game": "ist zurück in deiner KGS-Partie",
 "KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS hat die Uhr angehalten. Setze fort, und die Partie geht weiter, sobald beide zurück sind; oder finde sie später unter Start → Aktiv.",
-"left your KGS game": "hat deine KGS-Partie verlassen"
+"left your KGS game": "hat deine KGS-Partie verlassen",
+"{0} left — KGS stopped the clocks. Wait, or find the game later under Home → Active": "{0} ist gegangen — KGS hat die Uhren angehalten. Warte, oder finde die Partie später unter Start → Aktiv",
+"{0} left — waiting for them (KGS adjourns the game if they don't come back)": "{0} ist gegangen — warte auf ihn (KGS unterbricht die Partie, wenn er nicht zurückkommt)",
+"Adjourned — a player left.": "Unterbrochen — ein Spieler ist gegangen.",
+"Resume when both are back, or later from Home → Active.": "Fortsetzen, wenn beide zurück sind, oder später über Start → Aktiv.",
+"Resume when they're back, or later from Home → Active.": "Fortsetzen, wenn er zurück ist, oder später über Start → Aktiv.",
+"The game is stopped": "Die Partie ist angehalten"
 }

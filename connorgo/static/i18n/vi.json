@@ -2506,5 +2506,11 @@
 "Game adjourned — {0} left": "Ván tạm hoãn — {0} đã rời đi",
 "is back in your KGS game": "đã quay lại ván KGS của bạn",
 "KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS đã dừng đồng hồ. Bấm Tiếp tục, ván sẽ chơi tiếp khi cả hai quay lại; hoặc tìm lại sau ở Trang chủ → Đang chơi.",
-"left your KGS game": "đã rời ván KGS của bạn"
+"left your KGS game": "đã rời ván KGS của bạn",
+"{0} left — KGS stopped the clocks. Wait, or find the game later under Home → Active": "{0} đã rời đi — KGS đã dừng đồng hồ. Chờ, hoặc tìm lại ván sau ở Trang chủ → Đang chơi",
+"{0} left — waiting for them (KGS adjourns the game if they don't come back)": "{0} đã rời đi — đang chờ (KGS sẽ tạm hoãn ván nếu họ không quay lại)",
+"Adjourned — a player left.": "Tạm hoãn — một người chơi đã rời đi.",
+"Resume when both are back, or later from Home → Active.": "Tiếp tục khi cả hai quay lại, hoặc sau từ Trang chủ → Đang chơi.",
+"Resume when they're back, or later from Home → Active.": "Tiếp tục khi họ quay lại, hoặc sau từ Trang chủ → Đang chơi.",
+"The game is stopped": "Ván đang dừng"
 }

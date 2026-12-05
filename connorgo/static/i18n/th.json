@@ -2506,5 +2506,11 @@
 "Game adjourned — {0} left": "เกมถูกพักไว้ — {0} ออกไป",
 "is back in your KGS game": "กลับมาในเกม KGS ของคุณแล้ว",
 "KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS หยุดนาฬิกาแล้ว กดเล่นต่อ แล้วเกมจะเดินต่อเมื่อทั้งสองกลับมา หรือหาเกมนี้ภายหลังที่ หน้าแรก → กำลังเล่น",
-"left your KGS game": "ออกจากเกม KGS ของคุณ"
+"left your KGS game": "ออกจากเกม KGS ของคุณ",
+"{0} left — KGS stopped the clocks. Wait, or find the game later under Home → Active": "{0} ออกไปแล้ว — KGS หยุดนาฬิกา รอ หรือหาเกมภายหลังที่ หน้าแรก → กำลังเล่น",
+"{0} left — waiting for them (KGS adjourns the game if they don't come back)": "{0} ออกไปแล้ว — กำลังรอ (ถ้าไม่กลับ KGS จะพักเกมไว้)",
+"Adjourned — a player left.": "พักเกม — ผู้เล่นออกไป",
+"Resume when both are back, or later from Home → Active.": "เล่นต่อเมื่อทั้งสองกลับมา หรือภายหลังจาก หน้าแรก → กำลังเล่น",
+"Resume when they're back, or later from Home → Active.": "เล่นต่อเมื่อเขากลับมา หรือภายหลังจาก หน้าแรก → กำลังเล่น",
+"The game is stopped": "เกมหยุดอยู่"
 }
