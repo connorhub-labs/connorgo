@@ -599,6 +599,7 @@ class OGS:
                 await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": gid, "clock": self.norm_clock(data)})
             elif kind == "phase":
                 g["phase"] = data
+                g.pop("accepted_marks", None)        # (a new scoring round needs a new accept)
                 if data == "play":
                     self.challenge_game_started(gid, "game started (phase play)")
                 await self.hub.broadcast({"ev": "phase", "server": self.name, "game_id": gid, "phase": data})
@@ -672,6 +673,8 @@ class OGS:
             "me": ("black" if self.user and players.get("black", {}).get("id") == self.user["id"]
                    else "white" if self.user and players.get("white", {}).get("id") == self.user["id"] else None),
             "url": f"{self.base}/game/{gid}", "can_mark": True,
+            **({"accepted": True} if g.get("phase") == "stone removal" and g.get("accepted_marks") is not None
+               and g.get("accepted_marks") == (g.get("removed") or "") else {}),
         }
 
     def seeks_msg(self):
@@ -812,6 +815,10 @@ class OGS:
             # strict_seki_mode as OGS has it for this game, or our accept may not match the opponent's
             await self.send("game/removed_stones/accept", {"game_id": int(gid), "stones": g.get("removed") or "",
                                                            "strict_seki_mode": bool(g.get("strict_seki_mode"))})
+            # accepted these marks: the scoring panel says so until they change (as ogs.ts)
+            if int(gid) in self.games:
+                self.games[int(gid)]["accepted_marks"] = g.get("removed") or ""
+                await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(int(gid))})
             return None
         if op == "reject_score":
             await self.send("game/removed_stones/reject", {"game_id": int(gid)})

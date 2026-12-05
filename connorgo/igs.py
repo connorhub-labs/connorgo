@@ -13,6 +13,7 @@ LET = "ABCDEFGHJKLMNOPQRST"
 
 GAMELINE = re.compile(r"^7 \[\s*(\d+)\]\s+(\S+) \[\s*([^\]]*?)\s*\] vs\.\s+(\S+) \[\s*([^\]]*?)\s*\] "
                       r"\(\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?[\d.]+)\s+(-?\d+)\s+(\w+)\)\s*\(\s*(\d+)\)")
+IGS_BYO_STONES = 25        # IGS's overtime is Canadian: this many stones in each period
 GAMEHDR = re.compile(r"^15 Game (\d+) I: (\S+) \((-?\d+) (-?\d+) (-?\d+)\) vs (\S+) \((-?\d+) (-?\d+) (-?\d+)\)")
 MOVELINE = re.compile(r"^15\s+(\d+)\((B|W)\): (.+)$")
 MATCHREQ = re.compile(r"Use <(n?match [^>]+)> or <decline (\S+)> to respond")   # nmatch: handicap / nigiri offers
@@ -317,6 +318,7 @@ class IGS:
                 xy = coord_to_xy(m.group(3), self.size(gid))
                 if xy:
                     self.games[gid]["removed"] ^= {xy}
+                self.games[gid]["accepted"] = False     # a stone changed: IGS wants 'done' again
                 await self.hub.broadcast({"ev": "removed", "server": self.name, "game_id": gid,
                                           "removed": [list(p) for p in self.games[gid]["removed"]]})
             return
@@ -352,6 +354,7 @@ class IGS:
             if g:
                 g["phase"] = "finished"
                 g["result"] = m.group(4)
+                self.freeze_clock(gid)
                 await self.push_game(gid)
                 self.refresh_overview()
             return
@@ -411,8 +414,36 @@ class IGS:
         g = self.games[gid]
         g["phase"] = "finished"
         g["result"] = f"{'W' if who == g.get('black') else 'B'}+{how}"
+        self.freeze_clock(gid)
         await self.push_game(gid)
         self.refresh_overview()
+
+    def byo_secs(self, gid):
+        """IGS's overtime (Canadian) in seconds, from the game list's "By" minutes; 0 if unknown."""
+        e = self.info.get(gid) or {}
+        return e["byo"] * 60 if (e.get("byo") or 0) > 0 else 0
+
+    def freeze_clock(self, gid):
+        """The game is over: its clocks as they stand now, kept from here on; the loser on time at 0:00 (as igs.ts)."""
+        g = self.games.get(gid)
+        if not g or g.get("final"):
+            return
+        bs = self.byo_secs(gid)
+        elapsed = max(0, int(time.time() - g.get("clock_ts", time.time())))
+        mover = self.to_move(gid) if (g["moves"] or g.get("btime")) else None
+        mm = re.match(r"^([BW])\+T", g.get("result") or "", re.I)
+        loser = ("white" if mm.group(1).upper() == "B" else "black") if mm else None
+        def side(c):
+            if c == loser:
+                return {"main": 0, "periods": 0, "period_time": bs, "moves_left": None, "out": True}
+            secs, stones = g.get("btime" if c == "black" else "wtime") or (0, -1)
+            if c == mover:
+                secs -= elapsed
+                if stones <= 0 and secs < 0 and bs:
+                    secs, stones = secs + bs, IGS_BYO_STONES
+            return {"main": max(0, secs), "periods": 0, "period_time": bs if stones > 0 else 0,
+                    "moves_left": stones if stones > 0 else None}
+        g["final"] = {"black": side("black"), "white": side("white")}
 
     async def settle_result(self, cands, who, how):
         for gid in cands:
@@ -470,9 +501,18 @@ class IGS:
 
     def clock(self, gid):
         g = self.games[gid]
+        if g["phase"] == "finished" and g.get("final"):
+            return {"to_move": None, "black": g["final"]["black"], "white": g["final"]["white"], "elapsed": 0,
+                    "last_move": None, "paused": False}
+        bs = self.byo_secs(gid)
         def side(t):
+            # with the overtime's length known, a clock in the main time carries it, so the page rolls into it (as igs.ts)
             secs, stones = t if t else (0, -1)
-            return {"main": secs, "periods": 0, "period_time": 0, "moves_left": stones if stones > 0 else None}
+            if stones > 0:
+                return {"main": secs, "periods": 0, "period_time": bs, "moves_left": stones}
+            if bs:
+                return {"main": secs, "periods": 1, "period_time": bs, "moves_left": None, "stones": IGS_BYO_STONES}
+            return {"main": secs, "periods": 0, "period_time": 0, "moves_left": None}
         return {"to_move": self.to_move(gid) if g["phase"] == "play" else None,
                 "black": side(g.get("btime")), "white": side(g.get("wtime")),
                 "elapsed": max(0, time.time() - g.get("clock_ts", time.time())), "last_move": 1, "paused": False}
@@ -501,7 +541,8 @@ class IGS:
                 "handicap": e.get("handicap", 0), "free_handicap": False, "komi": e.get("komi"), "rules": "japanese",
                 "moves": moves, "phase": g["phase"], "removed": [list(p) for p in g["removed"]],
                 "outcome": res, "winner": winner, "clock": self.clock(gid), "speed": "live",
-                "time": f"{e.get('byo', '')} min byo-yomi" if e else "", "me": me, "url": "", "can_mark": True}
+                "time": f"{e.get('byo', '')} min byo-yomi" if e else "", "me": me, "url": "", "can_mark": True,
+                **({"accepted": True} if g["phase"] == "stone removal" and g.get("accepted") else {})}
 
     async def push_game(self, gid):
         await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(gid)})
@@ -644,6 +685,10 @@ class IGS:
             err = [l[2:] for l in out if l.startswith("5 ")]
             if err:
                 raise RuntimeError(err[0].strip())
+            g = self.games.get(int(gid))
+            if op == "accept_score" and g and g["phase"] == "stone removal":
+                g["accepted"] = True          # the scoring panel says so until the result or a changed stone (as igs.ts)
+                await self.push_game(int(gid))
             return None
         if op == "reject_score":
             raise RuntimeError("On IGS, tap stones to toggle them dead or alive, then Accept")

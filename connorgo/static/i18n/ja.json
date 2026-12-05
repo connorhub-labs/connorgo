@@ -2479,5 +2479,8 @@
 "Your move on {0} vs {1}": "{0} で {1} との対局、あなたの番です",
 "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "この Tygem の部屋は勝敗予想の部屋で、対局ではありません。盤面は仮のもので変わりません",
 "Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem はこの対局について何も送ってきませんでした（終わったか、まだ始まっていないのかもしれません）",
-"Ended while ConnorGo was closed": "ConnorGo を閉じている間に終局"
+"Ended while ConnorGo was closed": "ConnorGo を閉じている間に終局",
+"Changing a stone now means accepting again.": "今石を変えると、もう一度承認が必要です。",
+"IGS set {0} ({1} vs {2})": "IGS が設定：{0}（{1} 対 {2}）",
+"You accepted — waiting for {0}": "承認しました — {0} を待っています"
 }

@@ -720,7 +720,11 @@ function onEvent(m){
         renderGame(); } break;
     case "clock": if(isCur(m,m.game_id)){ S.game.clock=m.clock; S.clockT=Date.now(); renderPlayers(); renderActions(); } break;
     case "phase": rvOnPhase(m); if(m.phase==="finished"){ markHistStale(); turnClear(m.server,m.game_id); } if(isCur(m,m.game_id)){ if(m.phase==="finished"&&S.game.phase!=="finished") play("end"); S.game.phase=m.phase; renderGame(); gcall("open").catch(()=>{}); } break;
-    case "removed": if(isCur(m,m.game_id)){ S.game.removed=m.removed; if(typeof m.score_note==="string") S.game.score_note=m.score_note; renderGame(); } break;
+    case "removed": if(isCur(m,m.game_id)){
+        // a changed set of dead stones undoes an accept (IGS, OGS and KGS want it again)
+        if(typeof m.accepted==="boolean") S.game.accepted=m.accepted;
+        else if(S.game.accepted && JSON.stringify(m.removed)!==JSON.stringify(S.game.removed)) S.game.accepted=false;
+        S.game.removed=m.removed; if(typeof m.score_note==="string") S.game.score_note=m.score_note; renderGame(); } break;
     // the dead-stone marks moved on (KGS doneId): Accept approves these
     case "marks": if(isCur(m,m.game_id)){ S.game.done_id=m.done_id; if(Array.isArray(m.removed)) S.game.removed=m.removed; renderGame(); } break;
     case "chat": if(isCur(m,m.game_id)){ const c=S.game.chat||(S.game.chat=[]);
@@ -1944,9 +1948,9 @@ function renderActions(){
   } else if(g.phase==="stone removal"){
     stt.innerHTML=`<b>Scoring.</b> Dead stones are marked ✕.`+(g.me?(g.server==="dgs"?` Tap a stone to change it: each change goes to your opponent, who accepts or changes it back. Accept when you agree.`:` Tap a stone to mark it dead or alive, then Accept.`):"")
       +(g.me&&g.score_note?`<div class="sub">${esc(g.score_note)}</div>`:"")
-      +(g.me&&g.accepted?`<div class="sub"><b>You accepted.</b> Waiting for your opponent to agree.</div>`
+      +(g.me&&g.accepted?`<div class="sub"><b>${esc(trT("You accepted — waiting for {0}",(g.me==="black"?g.white:g.black)?.name||tr("your opponent")))}</b>${g.server==="igs"||g.server==="ogs"?" "+esc(tr("Changing a stone now means accepting again.")):""}</div>`
         :g.me&&g.agree_by?`<div class="sub" id="agreeleft" data-by="${+g.agree_by}"></div>`:"");
-    if(g.me){ h+=`<button class="b pri" id="a-acc" ${g.accepted?"disabled":""}>Accept score</button>`+(g.server==="ogs"||g.server==="tygem"?`<button class="b" id="a-rej">${g.server==="tygem"?"Don't accept — keep playing":"Resume play"}</button>`:""); }
+    if(g.me){ h+=`<button class="b pri" id="a-acc" ${g.accepted?"disabled":""}>${g.accepted?"Accepted ✓":"Accept score"}</button>`+(g.server==="ogs"||g.server==="tygem"?`<button class="b" id="a-rej">${g.server==="tygem"?"Don't accept — keep playing":"Resume play"}</button>`:""); }
   } else if(g.phase==="finished"){
     const w=g.winner? (g.winner==="black"?g.black.name:g.white.name):null;
     // with no winner the result reads as its own sentence ("Game over. Cancelled"): translate first, then capitalise
@@ -3899,18 +3903,22 @@ function clockText(cl,color){
   let main=t.main, periods=t.periods, pt=t.period_time;
   // byo-yomi: main is what's left of the current period and periods the ones after it ("0:17 ×3" = 3 periods left,
   // this one included). A clock at 0 with periods left (OGS) is at the start of a period.
+  // Canadian overtime (IGS: t.stones per period): when the main time runs out the clock goes on with the period's
+  // time and its stones ("9:42 (25 stones)"), not 0:00 until the next move brings the server's figures
+  let ml=t.moves_left;
   let inByo=!!t.byo && !t.bank && !t.moves_left;
-  if(!inByo && !t.bank && !t.moves_left && pt && periods>0 && main<=0){ main=pt; periods--; inByo=true; }
+  const roll=()=>{ main+=pt; periods--; if(t.stones) ml=t.stones; else inByo=!t.bank&&!t.moves_left; };
+  if(!inByo && !t.bank && !t.moves_left && pt && periods>0 && main<=0) roll();
   if(cl.to_move===color && !cl.paused && cl.last_move){
     if(!cl._recv) cl._recv=Date.now();
     const el=(cl.elapsed||0) + (Date.now()-cl._recv)/1000;
     main-=el;
-    while(main<0 && periods>0 && pt){ main+=pt; periods--; inByo=!t.bank&&!t.moves_left; if(main<0 && periods===0){main=0;break} }
+    while(main<0 && periods>0 && pt){ roll(); if(main<0 && periods===0){main=0;break} }
     if(main<0) main=0;
   }
   const txt = t.bank ? (periods ? trT("{0} + {1} bank",fmt(main),fmt(pt)) : trT("{0} left",fmt(main)))
     : inByo ? `${fmt(main)} ×${periods+1}`
-    : fmt(main) + (t.periods?` +${periods}×${fmt(pt)}`:"") + (t.moves_left?" "+trT("({0} stones)",t.moves_left):"");
+    : fmt(main) + (t.periods&&!t.stones?` +${periods}×${fmt(pt)}`:"") + (ml?" "+trT("({0} stones)",ml):"");
   return [txt, main<30 && (!t.periods || periods<=1)];
 }
 /** Empty player bars and clocks (a game opening, or one that couldn't be opened). */

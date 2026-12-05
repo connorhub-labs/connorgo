@@ -2479,5 +2479,8 @@
 "Your move on {0} vs {1}": "{0} 上对 {1}：轮到你了",
 "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "这个 Tygem 房间是胜负竞猜房间，不是对局：棋盘只是占位，不会变化",
 "Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem 没有发送这盘棋的任何内容（可能已经结束，或还没开始）",
-"Ended while ConnorGo was closed": "在 ConnorGo 关闭期间结束"
+"Ended while ConnorGo was closed": "在 ConnorGo 关闭期间结束",
+"Changing a stone now means accepting again.": "现在改动棋子就需要重新确认。",
+"IGS set {0} ({1} vs {2})": "IGS 设定：{0}（{1} 对 {2}）",
+"You accepted — waiting for {0}": "你已确认 — 等待 {0}"
 }

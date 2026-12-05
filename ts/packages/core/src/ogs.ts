@@ -163,7 +163,7 @@ export class OGS implements Adapter {
   bots: Json = {};
   overview: Json[] = [];
   /** per game: chat lines and the open undo request (kept outside gamedata, which OGS replaces wholesale) */
-  extra = new Map<number, { chat: Json[]; undo: Json | null }>();
+  extra = new Map<number, { chat: Json[]; undo: Json | null; acceptedMarks?: string }>();
   /** direct challenges sent to us, waiting for an answer */
   invites = new Map<number, Json>();
   /** players we asked about (user/monitor) -> online now; and username -> player id */
@@ -684,6 +684,7 @@ export class OGS implements Adapter {
         await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.normClock(data) });
       } else if (kind === "phase") {
         g.phase = data;
+        delete this.ex(gid).acceptedMarks;            // (a new scoring round needs a new accept)
         if (data === "play") this.challengeGameStarted(gid, "game started (phase play)");
         await this.hub.broadcast({ ev: "phase", server: this.name, game_id: gid, phase: data });
       } else if (kind === "removed_stones") {
@@ -776,6 +777,7 @@ export class OGS implements Adapter {
       url: `${this.base}/game/${gid}`, can_mark: true,
       caps: OGS_CAPS, chat: this.ex(gid).chat.slice(-100), undo: this.ex(gid).undo,
       can_cancel: this.canCancel(g),
+      ...(g.phase === "stone removal" && this.ex(gid).acceptedMarks !== undefined && this.ex(gid).acceptedMarks === (g.removed || "") ? { accepted: true } : {}),
     };
   }
 
@@ -1282,6 +1284,9 @@ export class OGS implements Adapter {
         const g = this.games.get(pyInt(gidRaw)) || {};
         // strict_seki_mode as OGS has it for this game, or our accept may not match the opponent's
         await this.send("game/removed_stones/accept", { game_id: pyInt(gidRaw), stones: g.removed || "", strict_seki_mode: Boolean(g.strict_seki_mode) });
+        // accepted these marks: the scoring panel says so until they change (OGS then wants another accept)
+        this.ex(pyInt(gidRaw)).acceptedMarks = g.removed || "";
+        if (this.games.has(pyInt(gidRaw))) await this.hub.broadcast({ ev: "game", server: this.name, game: this.norm(pyInt(gidRaw)) });
         return null;
       }
       case "reject_score":

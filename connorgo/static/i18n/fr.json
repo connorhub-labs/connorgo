@@ -2479,5 +2479,8 @@
 "Your move on {0} vs {1}": "À toi de jouer sur {0} contre {1}",
 "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "Cette salle Tygem est une salle de pronostics, pas une partie : son goban est un exemple qui ne change pas",
 "Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem n'a rien envoyé pour cette partie (elle est peut-être finie, ou pas encore commencée)",
-"Ended while ConnorGo was closed": "Terminée pendant que ConnorGo était fermé"
+"Ended while ConnorGo was closed": "Terminée pendant que ConnorGo était fermé",
+"Changing a stone now means accepting again.": "Changer une pierre maintenant demande d’accepter à nouveau.",
+"IGS set {0} ({1} vs {2})": "IGS a fixé {0} ({1} contre {2})",
+"You accepted — waiting for {0}": "Tu as accepté — en attente de {0}"
 }

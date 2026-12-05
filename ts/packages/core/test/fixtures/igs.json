@@ -88,15 +88,17 @@
       "to_move": "black",
       "black": {
        "main": 600,
-       "periods": 0,
-       "period_time": 0,
-       "moves_left": null
+       "periods": 1,
+       "period_time": 600,
+       "moves_left": null,
+       "stones": 25
       },
       "white": {
        "main": 595,
-       "periods": 0,
-       "period_time": 0,
-       "moves_left": null
+       "periods": 1,
+       "period_time": 600,
+       "moves_left": null,
+       "stones": 25
       },
       "last_move": 1,
       "paused": false
@@ -143,15 +145,17 @@
      "to_move": "white",
      "black": {
       "main": 600,
-      "periods": 0,
-      "period_time": 0,
-      "moves_left": null
+      "periods": 1,
+      "period_time": 600,
+      "moves_left": null,
+      "stones": 25
      },
      "white": {
       "main": 595,
-      "periods": 0,
-      "period_time": 0,
-      "moves_left": null
+      "periods": 1,
+      "period_time": 600,
+      "moves_left": null,
+      "stones": 25
      },
      "last_move": 1,
      "paused": false
@@ -192,15 +196,17 @@
      "to_move": "black",
      "black": {
       "main": 600,
-      "periods": 0,
-      "period_time": 0,
-      "moves_left": null
+      "periods": 1,
+      "period_time": 600,
+      "moves_left": null,
+      "stones": 25
      },
      "white": {
       "main": 595,
-      "periods": 0,
-      "period_time": 0,
-      "moves_left": null
+      "periods": 1,
+      "period_time": 600,
+      "moves_left": null,
+      "stones": 25
      },
      "last_move": 1,
      "paused": false
@@ -242,15 +248,17 @@
      "to_move": "white",
      "black": {
       "main": 580,
-      "periods": 0,
-      "period_time": 0,
-      "moves_left": null
+      "periods": 1,
+      "period_time": 600,
+      "moves_left": null,
+      "stones": 25
      },
      "white": {
       "main": 590,
-      "periods": 0,
-      "period_time": 0,
-      "moves_left": null
+      "periods": 1,
+      "period_time": 600,
+      "moves_left": null,
+      "stones": 25
      },
      "last_move": 1,
      "paused": false
@@ -326,15 +334,17 @@
       "to_move": null,
       "black": {
        "main": 580,
-       "periods": 0,
-       "period_time": 0,
-       "moves_left": null
+       "periods": 1,
+       "period_time": 600,
+       "moves_left": null,
+       "stones": 25
       },
       "white": {
        "main": 590,
-       "periods": 0,
-       "period_time": 0,
-       "moves_left": null
+       "periods": 1,
+       "period_time": 600,
+       "moves_left": null,
+       "stones": 25
       },
       "last_move": 1,
       "paused": false
@@ -426,7 +436,7 @@
        "period_time": 0,
        "moves_left": null
       },
-      "last_move": 1,
+      "last_move": null,
       "paused": false
      },
      "speed": "live",
@@ -468,7 +478,7 @@
    {
     "ev": "notice",
     "server": "igs",
-    "text": "bob wants to play you on IGS — see Play"
+    "text": "bob wants to play you on IGS \u2014 see Play"
    }
   ],
   [
@@ -543,7 +553,7 @@
        "period_time": 0,
        "moves_left": null
       },
-      "last_move": 1,
+      "last_move": null,
       "paused": false
      },
      "speed": "live",
@@ -1540,19 +1550,19 @@
  ],
  "line": [
   [
-   "say hiĊresign",
+   "say hi\u010aresign",
    "say hi?resign"
   ],
   [
-   "tell bob ačb",
+   "tell bob a\u010db",
    "tell bob a?b"
   ],
   [
-   "say café",
-   "say café"
+   "say caf\u00e9",
+   "say caf\u00e9"
   ],
   [
-   "say 你好",
+   "say \u4f60\u597d",
    "say ??"
   ],
   [
@@ -1649,15 +1659,15 @@
  "desc": [
   [
    "match bob B 19 10 10",
-   "19×19, 10 min, you play Black"
+   "19\u00d719, 10 min, you play Black"
   ],
   [
    "nmatch bob N 2 19 600 300 25 0 0 0",
-   "19×19, 10 min, 25 stones / 5 min, handicap 2, Nigiri (random)"
+   "19\u00d719, 10 min, 25 stones / 5 min, handicap 2, Nigiri (random)"
   ],
   [
    "nmatch bob W 0 9 150 30 0 0 0 0",
-   "9×9, 2 min, 1 min byo-yomi, you play White"
+   "9\u00d79, 2 min, 1 min byo-yomi, you play White"
   ],
   [
    "nmatch bob B 1 13",

@@ -29,7 +29,7 @@ test("the page: a clock that ran out shows 0:00; byo-yomi shows the periods left
   const p = page();
   assert.ok(p.includes("if(t.out) return [fmt(0),true];"));
   assert.ok(p.includes(": inByo ? `${fmt(main)} ×${periods+1}`"));
-  assert.ok(p.includes("if(!inByo && !t.bank && !t.moves_left && pt && periods>0 && main<=0){ main=pt; periods--; inByo=true; }"));
+  assert.ok(p.includes("if(!inByo && !t.bank && !t.moves_left && pt && periods>0 && main<=0) roll();"));
 });
 
 test("Tygem clocks: frozen at the game's end; the loser on time at 0:00, not back at the turn's start", () => {

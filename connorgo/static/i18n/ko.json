@@ -2479,5 +2479,8 @@
 "Your move on {0} vs {1}": "{0}에서 {1} 상대로 내 차례입니다",
 "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "이 타이젬 방은 승부 예측 방이라 대국이 아닙니다. 바둑판은 자리 표시용이며 바뀌지 않습니다",
 "Tygem sent nothing for that game (it may have ended, or not started yet)": "타이젬이 이 대국에 대해 아무것도 보내지 않았습니다(끝났거나 아직 시작하지 않았을 수 있습니다)",
-"Ended while ConnorGo was closed": "ConnorGo가 꺼져 있는 동안 끝남"
+"Ended while ConnorGo was closed": "ConnorGo가 꺼져 있는 동안 끝남",
+"Changing a stone now means accepting again.": "지금 돌을 바꾸면 다시 수락해야 합니다.",
+"IGS set {0} ({1} vs {2})": "IGS 설정: {0} ({1} 대 {2})",
+"You accepted — waiting for {0}": "수락했습니다 — {0}을(를) 기다리는 중"
 }

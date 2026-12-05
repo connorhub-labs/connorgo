@@ -14,7 +14,9 @@ const LET = "ABCDEFGHJKLMNOPQRST";
 
 // [^\]]* then trim(), rather than \s*([^\]]*?)\s*, so a crafted line can't make the match slow
 const GAMELINE = /^7 \[\s*(\d+)\]\s+(\S+) \[([^\]]*)\] vs\.\s+(\S+) \[([^\]]*)\] \(\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?[\d.]+)\s+(-?\d+)\s+(\w+)\)\s*\(\s*(\d+)\)/;
-const GAMEHDR = /^15 Game (\d+) I: (\S+) \((-?\d+) (-?\d+) (-?\d+)\) vs (\S+) \((-?\d+) (-?\d+) (-?\d+)\)/;
+/** IGS's overtime is Canadian: this many stones in each period */
+const IGS_BYO_STONES = 25;
+const GAMEHDR =/^15 Game (\d+) I: (\S+) \((-?\d+) (-?\d+) (-?\d+)\) vs (\S+) \((-?\d+) (-?\d+) (-?\d+)\)/;
 const MOVELINE = /^15\s+(\d+)\((B|W)\): (.+)$/;
 const MATCHDESC = /Match\[(\d+)x\d+\] in (\d+) minutes requested with (\S+) as (White|Black)/;
 const RESULT = /^9 \{Game (\d+): (\S+) vs (\S+) : (.+)\}/;
@@ -98,6 +100,10 @@ interface IgsGame {
   phase: string;
   white?: string; black?: string;
   wtime?: [number, number]; btime?: [number, number];
+  /** the clocks as they stood when the game ended (kept from then on) */
+  final?: { black: Json; white: Json };
+  /** we accepted the score (sent 'done'); a stone changed afterwards undoes it, as on IGS */
+  accepted?: boolean;
   clock_ts?: number; loaded?: boolean; result?: string;
   chat?: Json[];
   undo?: Json | null;
@@ -665,7 +671,8 @@ export class IGS implements Adapter {
         g.phase = "stone removal";
         const xy = coordToXy(m[3], this.size(gid));
         if (xy) { const k = xy.join(","); if (g.removed.has(k)) g.removed.delete(k); else g.removed.set(k, xy); }
-        await this.hub.broadcast({ ev: "removed", server: this.name, game_id: gid, removed: [...g.removed.values()].map((p) => [...p]) });
+        g.accepted = false;                // a stone changed: IGS wants 'done' again
+        await this.hub.broadcast({ ev: "removed", server: this.name, game_id: gid, removed: [...g.removed.values()].map((p) => [...p]) });   // (the page: a changed set undoes "accepted")
       }
       return;
     }
@@ -705,6 +712,7 @@ export class IGS implements Adapter {
       if (g) {
         g.phase = "finished";
         g.result = m[4];
+        this.freezeClock(parseInt(m[1], 10));
         await this.pushGame(parseInt(m[1], 10));
         this.refreshOverview();
       }
@@ -720,6 +728,7 @@ export class IGS implements Adapter {
         const d = Math.round((ws - bs) * 10) / 10;
         g.phase = "finished";
         g.result = d > 0 ? `W+${d}` : d < 0 ? `B+${-d}` : "Jigo";
+        this.freezeClock(gid);
         await this.pushGame(gid);
         this.refreshOverview();
       }
@@ -1154,10 +1163,31 @@ export class IGS implements Adapter {
   }
 
   // ---------- game state ----------
+  /** The game is over: its clocks as they stand now, kept from here on — the player to move's time counted down
+   *  (into the overtime if it ran out), the loser on time at 0:00 (round 34: the loser's clock showed 0:53 again). */
+  private freezeClock(gid: number) {
+    const g = this.games.get(gid);
+    if (!g || g.final) return;
+    const bs = this.byoSecs(gid), elapsed = Math.max(0, Math.floor(Date.now() / 1000 - (g.clock_ts ?? Date.now() / 1000)));
+    const mover = g.moves.size || g.btime ? this.toMove(gid) : null;
+    const loser = /^([BW])\+T/i.exec(g.result || "")?.[1] === "B" ? "white" : /^([BW])\+T/i.exec(g.result || "")?.[1] === "W" ? "black" : null;
+    const side = (c: "black" | "white") => {
+      if (c === loser) return { main: 0, periods: 0, period_time: bs, moves_left: null, out: true };
+      let [secs, stones] = (c === "black" ? g.btime : g.wtime) || [0, -1];
+      if (c === mover) {
+        secs -= elapsed;
+        if (stones <= 0 && secs < 0 && bs) { secs += bs; stones = IGS_BYO_STONES; }
+      }
+      return { main: Math.max(0, secs), periods: 0, period_time: stones > 0 ? bs : 0, moves_left: stones > 0 ? stones : null };
+    };
+    g.final = { black: side("black"), white: side("white") };
+  }
+
   async finish(gid: number, who: string, how: string) {
     const g = this.games.get(gid)!;
     g.phase = "finished";
     g.result = `${who === g.black ? "W" : "B"}+${how}`;
+    this.freezeClock(gid);
     await this.pushGame(gid);
     this.refreshOverview();
   }
@@ -1206,13 +1236,13 @@ export class IGS implements Adapter {
     g.termsNoted = true;
     const parts: string[] = [];
     if (e.handicap > 1) parts.push(`handicap ${e.handicap}`);
-    if (e.komi < 0) parts.push(`komi ${e.komi} (Black gets ${-e.komi})`);
+    if (e.komi < 0) parts.push(`reverse komi: Black gets ${-e.komi} points`);
     const me = this.user.username, mine = g.black === me ? "B" : g.white === me ? "W" : null;
     const asked = this.params.get(gid)?.[0]?.toUpperCase();
     const colour = mine && asked && asked !== "N" && asked !== mine ? `you play ${mine === "B" ? "Black" : "White"}` : "";
     if (!parts.length && !colour) return;
     const line = { user: "", t: Date.now(), mine: false,
-                   text: `IGS set ${[...parts, colour].filter(Boolean).join(", ")} from the ranks (${e.brank || "?"} Black, ${e.wrank || "?"} White)` };
+                   text: `IGS set ${[...parts, colour].filter(Boolean).join(", ")} (${e.brank || "?"} vs ${e.wrank || "?"})` };
     (g.chat ||= []).push(line);   // goes out with the game itself, just after
   }
 
@@ -1251,11 +1281,24 @@ export class IGS implements Adapter {
     return last === "B" ? "white" : "black";
   }
 
+  /** IGS's overtime (Canadian byo-yomi): its length in seconds (from the game list's "By" minutes), 0 if unknown. */
+  private byoSecs(gid: number): number {
+    const e = this.info.get(gid);
+    return e && e.byo > 0 ? e.byo * 60 : 0;
+  }
+
   clock(gid: number): Json {
     const g = this.games.get(gid)!;
+    if (g.phase === "finished" && g.final) return { to_move: null, black: g.final.black, white: g.final.white, elapsed: 0, last_move: null, paused: false };
+    const bs = this.byoSecs(gid);
+    // A player's time comes only with the header after a move: (secs, -1) in the main time, (secs, stones) in overtime.
+    // So with the overtime's length known, a clock in the main time carries it, and the page rolls into it when the
+    // main time runs out (round 34: a player thinking past their main time showed 0:00 for the whole 10 minutes)
     const side = (t?: [number, number]) => {
       const [secs, stones] = t || [0, -1];
-      return { main: secs, periods: 0, period_time: 0, moves_left: stones > 0 ? stones : null };
+      if (stones > 0) return { main: secs, periods: 0, period_time: bs, moves_left: stones };
+      return bs ? { main: secs, periods: 1, period_time: bs, moves_left: null, stones: IGS_BYO_STONES }
+        : { main: secs, periods: 0, period_time: 0, moves_left: null };
     };
     const now = Date.now() / 1000;
     const c: Json = { to_move: g.phase === "play" ? this.toMove(gid) : null, black: side(g.btime), white: side(g.wtime),
@@ -1287,6 +1330,7 @@ export class IGS implements Adapter {
       outcome: res, winner, clock: this.clock(gid), speed: "live",
       time: e ? `${pyStr(e.byo)} min byo-yomi` : "", me, url: "", can_mark: true,
       caps: { undo: !g.noundo, chat: true, add_time: true, rematch: true }, chat: (g.chat || []).slice(-100), undo: g.undo ?? null,
+      ...(g.phase === "stone removal" && g.accepted ? { accepted: true } : {}),
     };
   }
 
@@ -1458,6 +1502,9 @@ export class IGS implements Adapter {
         this.stillIn(gid);
         const word = op === "resign" ? "resign" : "done";
         this.gameFail(gid, await this.cmd(this.mine.size > 1 ? `${word} ${gid}` : word, 12000, gid));
+        // accepted: the scoring panel says so until the result comes or a stone changes (round 34: it looked the same)
+        const g = this.games.get(gid);
+        if (op === "accept_score" && g && g.phase === "stone removal") { g.accepted = true; await this.pushGame(gid); }
         return null;
       }
       case "resume": {

@@ -2479,5 +2479,8 @@
 "Your move on {0} vs {1}": "Đến lượt bạn trên {0} với {1}",
 "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "Phòng Tygem này là phòng dự đoán kết quả, không phải ván cờ: bàn cờ chỉ để minh họa và không thay đổi",
 "Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem không gửi gì về ván đó (có thể đã kết thúc, hoặc chưa bắt đầu)",
-"Ended while ConnorGo was closed": "Đã kết thúc khi ConnorGo đang đóng"
+"Ended while ConnorGo was closed": "Đã kết thúc khi ConnorGo đang đóng",
+"Changing a stone now means accepting again.": "Đổi một quân bây giờ thì phải chấp nhận lại.",
+"IGS set {0} ({1} vs {2})": "IGS đã đặt {0} ({1} gặp {2})",
+"You accepted — waiting for {0}": "Bạn đã chấp nhận — đang chờ {0}"
 }

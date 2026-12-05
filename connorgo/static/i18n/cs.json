@@ -2479,5 +2479,8 @@
 "Your move on {0} vs {1}": "Jsi na tahu na {0} proti {1}",
 "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "Tato místnost Tygemu je pro tipování výsledků, ne partie: její deska je jen zástupná a nemění se",
 "Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem pro tuto partii nic neposlal (možná skončila, nebo ještě nezačala)",
-"Ended while ConnorGo was closed": "Skončila, když byl ConnorGo zavřený"
+"Ended while ConnorGo was closed": "Skončila, když byl ConnorGo zavřený",
+"Changing a stone now means accepting again.": "Změna kamene teď znamená přijmout znovu.",
+"IGS set {0} ({1} vs {2})": "IGS nastavil {0} ({1} proti {2})",
+"You accepted — waiting for {0}": "Přijal jsi — čeká se na {0}"
 }

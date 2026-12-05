@@ -130,7 +130,7 @@ test("IGS: a request card shows the terms from its own command; IGS's rank-based
   await ticks(10);
   const chat = t.g.norm(50).chat;
   assert.equal(chat.length, 1);
-  assert.match(chat[0].text, /^IGS set handicap 5, you play Black from the ranks/);
+  assert.match(chat[0].text, /^IGS set handicap 5, you play Black \(/);
   assert.equal(t.g.norm(50).handicap, 5);
 });
 
