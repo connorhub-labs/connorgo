@@ -2498,5 +2498,13 @@
 "KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS ไม่ได้เล่นเกมนี้ต่อ ลบออกจากหน้าแรกไหม? เกมยังอยู่ในคลังของ KGS",
 "KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS จบเกมก่อนตาแรก แต่ไม่เก็บผลไว้ (อาจยังแสดงว่ายังไม่จบที่นั่น)",
 "Removed from Home ✓": "ลบออกจากหน้าแรกแล้ว ✓",
-"This game is already over": "เกมนี้จบไปแล้ว"
+"This game is already over": "เกมนี้จบไปแล้ว",
+"{0} is back in your KGS game": "{0} กลับมาในเกม KGS ของคุณแล้ว",
+"{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)": "{0} ออกจากเกม — KGS หยุดนาฬิกาแล้ว รอให้กลับมา หรือออกไป: เกมจะอยู่ที่ หน้าแรก → กำลังเล่น (เล่นต่อ)",
+"{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)": "{0} ออกจากเกม — กำลังรอให้กลับมา (ถ้าไม่กลับ KGS จะพักเกมไว้)",
+"{0} left your KGS game": "{0} ออกจากเกม KGS ของคุณ",
+"Game adjourned — {0} left": "เกมถูกพักไว้ — {0} ออกไป",
+"is back in your KGS game": "กลับมาในเกม KGS ของคุณแล้ว",
+"KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS หยุดนาฬิกาแล้ว กดเล่นต่อ แล้วเกมจะเดินต่อเมื่อทั้งสองกลับมา หรือหาเกมนี้ภายหลังที่ หน้าแรก → กำลังเล่น",
+"left your KGS game": "ออกจากเกม KGS ของคุณ"
 }

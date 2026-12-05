@@ -2498,5 +2498,13 @@
 "KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS hat diese Partie nicht fortgesetzt. Von der Startseite entfernen? Sie bleibt im KGS-Archiv.",
 "KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS hat die Partie vor dem ersten Zug beendet, speichert aber kein Ergebnis (sie steht dort vielleicht weiter als unbeendet)",
 "Removed from Home ✓": "Von der Startseite entfernt ✓",
-"This game is already over": "Diese Partie ist schon vorbei"
+"This game is already over": "Diese Partie ist schon vorbei",
+"{0} is back in your KGS game": "{0} ist zurück in deiner KGS-Partie",
+"{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)": "{0} hat die Partie verlassen — KGS hat die Uhren angehalten. Warte, bis er zurückkommt, oder geh: Die Partie bleibt unter Start → Aktiv (Fortsetzen)",
+"{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)": "{0} hat die Partie verlassen — warte, bis er zurückkommt (sonst unterbricht KGS die Partie)",
+"{0} left your KGS game": "{0} hat deine KGS-Partie verlassen",
+"Game adjourned — {0} left": "Partie unterbrochen — {0} ist gegangen",
+"is back in your KGS game": "ist zurück in deiner KGS-Partie",
+"KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS hat die Uhr angehalten. Setze fort, und die Partie geht weiter, sobald beide zurück sind; oder finde sie später unter Start → Aktiv.",
+"left your KGS game": "hat deine KGS-Partie verlassen"
 }

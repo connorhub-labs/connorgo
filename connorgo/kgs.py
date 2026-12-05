@@ -412,9 +412,25 @@ class KGS:
             g["summary"].update({"players": gs.get("players") or {}, "gameType": gs.get("gameType")})
             if cid in self.actives:
                 g["summary"].update(self.actives[cid])
+            if isinstance(m.get("users"), list):     # a player not among the channel's users has left (as kgs.ts)
+                here = {str(u.get("name") if isinstance(u, dict) else u) for u in m["users"]}
+                pl = gs.get("players") or {}
+                g["away"] = {n for n in (str((pl.get(r) or {}).get("name") or "") for r in ("black", "white")) if n and n not in here}
             self.update_state(g, m)
             await self.game_changed(cid, full=True)
             self.refresh_overview()
+        elif ty in ("USER_REMOVED", "USER_ADDED") and cid in self.games:
+            # a player left the game's channel (disconnected, closed the game) or came back (as kgs.ts)
+            g, name = self.games[cid], str((m.get("user") or {}).get("name") or "")
+            pl = g["summary"].get("players") or {}
+            if name and name != (self.user or {}).get("username") and any((pl.get(r) or {}).get("name") == name for r in ("black", "white")):
+                away = g.setdefault("away", set())
+                was = name in away
+                (away.add if ty == "USER_REMOVED" else away.discard)(name)
+                if was != (name in away) and self.phase(g) != "finished":
+                    await self.game_changed(cid, full=True)
+                    await self.hub.broadcast({"ev": "notice", "server": self.name,
+                                              "text": f"{name} left your KGS game" if ty == "USER_REMOVED" else f"{name} is back in your KGS game"})
         elif ty == "GAME_UPDATE" and cid in self.games:
             before = self.moves(cid)
             self.games[cid]["tree"].apply(m.get("sgfEvents"))
@@ -583,9 +599,19 @@ class KGS:
         cl = g["state"].get("clocks") or {}
         if not cl:
             return {"to_move": self.to_move(g), "black": None, "white": None, "elapsed": 0}
+        running = any(c.get("running") for c in cl.values())
+        stopped = bool(self.opp_away(g)) and not running     # the opponent out, KGS's clocks stopped (as kgs.ts)
         return {"to_move": self.to_move(g), "black": side(cl.get("black")), "white": side(cl.get("white")),
-                "elapsed": 0, "paused": bool(g["state"].get("paused") or g["state"].get("adjourned")),
-                "last_move": 1 if any(c.get("running") for c in cl.values()) else None}
+                "elapsed": 0, "paused": bool(g["state"].get("paused") or g["state"].get("adjourned") or stopped),
+                "last_move": 1 if running else None}
+
+    def opp_away(self, g):
+        """The opponent's name while they're out of a game of ours still going, else None."""
+        me = self.me_role(g["summary"].get("players"))
+        if not me or self.phase(g) == "finished":
+            return None
+        opp = str(((g["summary"].get("players") or {}).get("white" if me == "black" else "black") or {}).get("name") or "")
+        return opp if opp and opp in (g.get("away") or set()) else None
 
     def rules(self, cid):
         q = self.games[cid]["tree"].find("RULES")
@@ -636,7 +662,21 @@ class KGS:
             # we accepted these marks (KGS's whiteDoneSent / blackDoneSent; cleared when the marks change)
             "accepted": self.phase(g) == "stone removal" and bool(self.me_role(players))
                         and bool(g.get("state", {}).get(f"{self.me_role(players)}DoneSent")),
+            **self._away_fields(g),
         }
+
+    def _away_fields(self, g):
+        """The opponent out of the game: said on the game screen (an adjourned game says it its own way; as kgs.ts)."""
+        opp = self.opp_away(g)
+        if not opp:
+            return {}
+        out = {"opp_away": opp}
+        if not g["state"].get("adjourned"):
+            running = any(c.get("running") for c in (g["state"].get("clocks") or {}).values())
+            out["status_note"] = ("{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)" if running
+                                  else "{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)")
+            out["status_vars"] = [opp]
+        return out
 
     async def game_changed(self, cid, full=True):
         await self.hub.broadcast({"ev": "game", "server": self.name, "game": self.norm(cid)})

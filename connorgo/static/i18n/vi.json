@@ -2498,5 +2498,13 @@
 "KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS không tiếp tục ván này. Gỡ khỏi trang chủ? Ván vẫn còn trong kho của KGS.",
 "KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS đã kết thúc ván trước nước đầu nhưng không lưu kết quả (có thể vẫn hiện là chưa xong ở đó)",
 "Removed from Home ✓": "Đã gỡ khỏi trang chủ ✓",
-"This game is already over": "Ván này đã kết thúc"
+"This game is already over": "Ván này đã kết thúc",
+"{0} is back in your KGS game": "{0} đã quay lại ván KGS của bạn",
+"{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)": "{0} đã rời ván — KGS đã dừng đồng hồ. Chờ họ quay lại, hoặc rời đi: ván vẫn nằm ở Trang chủ → Đang chơi (Tiếp tục)",
+"{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)": "{0} đã rời ván — đang chờ họ quay lại (nếu không, KGS sẽ tạm hoãn ván)",
+"{0} left your KGS game": "{0} đã rời ván KGS của bạn",
+"Game adjourned — {0} left": "Ván tạm hoãn — {0} đã rời đi",
+"is back in your KGS game": "đã quay lại ván KGS của bạn",
+"KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS đã dừng đồng hồ. Bấm Tiếp tục, ván sẽ chơi tiếp khi cả hai quay lại; hoặc tìm lại sau ở Trang chủ → Đang chơi.",
+"left your KGS game": "đã rời ván KGS của bạn"
 }

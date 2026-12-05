@@ -2498,5 +2498,13 @@
 "KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS가 이 대국을 재개하지 않았습니다. 홈에서 지울까요? KGS 기보 보관함에는 남습니다.",
 "KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS가 첫 수 전에 대국을 끝냈지만 결과는 남기지 않습니다(미완료로 남아 있을 수 있습니다)",
 "Removed from Home ✓": "홈에서 지웠습니다 ✓",
-"This game is already over": "이 대국은 이미 끝났습니다"
+"This game is already over": "이 대국은 이미 끝났습니다",
+"{0} is back in your KGS game": "{0}이(가) KGS 대국에 돌아왔습니다",
+"{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)": "{0}이(가) 대국을 떠났습니다 — KGS가 시계를 멈췄습니다. 돌아오길 기다리거나 나가세요: 대국은 홈 → 진행 중(재개)에 남습니다",
+"{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)": "{0}이(가) 대국을 떠났습니다 — 돌아오길 기다리는 중(돌아오지 않으면 KGS가 대국을 중단합니다)",
+"{0} left your KGS game": "{0}이(가) KGS 대국을 떠났습니다",
+"Game adjourned — {0} left": "대국 중단 — {0}이(가) 떠났습니다",
+"is back in your KGS game": "이(가) KGS 대국에 돌아왔습니다",
+"KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS가 시계를 멈췄습니다. 재개하면 두 사람이 모두 돌아왔을 때 대국이 이어집니다. 나중에 홈 → 진행 중에서도 찾을 수 있습니다.",
+"left your KGS game": "이(가) KGS 대국을 떠났습니다"
 }

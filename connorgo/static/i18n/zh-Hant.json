@@ -2498,5 +2498,13 @@
 "KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS 沒有續下這盤棋。要從首頁移除嗎？它仍保留在 KGS 棋譜庫中。",
 "KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS 在第一手之前結束了對局，但不保留結果（那邊可能仍顯示為未完成）",
 "Removed from Home ✓": "已從首頁移除 ✓",
-"This game is already over": "這盤棋已經結束"
+"This game is already over": "這盤棋已經結束",
+"{0} is back in your KGS game": "{0} 回到了你的 KGS 對局",
+"{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)": "{0} 離開了對局 — KGS 已停止計時。等對方回來，或離開：對局會留在 首頁 → 進行中（續下）",
+"{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)": "{0} 離開了對局 — 正在等對方回來（否則 KGS 會封盤）",
+"{0} left your KGS game": "{0} 離開了你的 KGS 對局",
+"Game adjourned — {0} left": "對局已封盤 — {0} 離開了",
+"is back in your KGS game": "回到了你的 KGS 對局",
+"KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS 已停止計時。續下後，雙方都回來時對局繼續；也可以稍後在 首頁 → 進行中 找到它。",
+"left your KGS game": "離開了你的 KGS 對局"
 }

@@ -2498,5 +2498,13 @@
 "KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS はこの対局を再開しませんでした。ホームから削除しますか？ KGS の棋譜庫には残ります。",
 "KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS は初手の前に対局を終わらせましたが、結果は残しません（未終局のまま表示されることがあります）",
 "Removed from Home ✓": "ホームから削除しました ✓",
-"This game is already over": "この対局はもう終わっています"
+"This game is already over": "この対局はもう終わっています",
+"{0} is back in your KGS game": "{0} が KGS の対局に戻りました",
+"{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)": "{0} が対局を離れました — KGS は時計を止めています。戻るのを待つか退出してください：対局はホーム → 対局中（再開）に残ります",
+"{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)": "{0} が対局を離れました — 戻るのを待っています（戻らなければ KGS が打ち掛けにします）",
+"{0} left your KGS game": "{0} が KGS の対局を離れました",
+"Game adjourned — {0} left": "打ち掛け — {0} が離れました",
+"is back in your KGS game": "が KGS の対局に戻りました",
+"KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS は時計を止めました。再開すると、二人がそろったところで続きます。後でホーム → 対局中からも探せます。",
+"left your KGS game": "が KGS の対局を離れました"
 }

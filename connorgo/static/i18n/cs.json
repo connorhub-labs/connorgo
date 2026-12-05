@@ -2498,5 +2498,13 @@
 "KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS tuto partii neobnovil. Odebrat ji z úvodu? V archivu KGS zůstane.",
 "KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS partii před prvním tahem ukončil, ale výsledek si neponechá (může tam zůstat jako nedohraná)",
 "Removed from Home ✓": "Odebráno z úvodu ✓",
-"This game is already over": "Tato partie už skončila"
+"This game is already over": "Tato partie už skončila",
+"{0} is back in your KGS game": "{0} je zpět ve tvé partii na KGS",
+"{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)": "{0} opustil partii — KGS zastavil hodiny. Počkej na návrat, nebo odejdi: partie zůstane v Úvod → Aktivní (Pokračovat)",
+"{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)": "{0} opustil partii — čeká se na návrat (jinak KGS partii odloží)",
+"{0} left your KGS game": "{0} opustil tvou partii na KGS",
+"Game adjourned — {0} left": "Partie odložena — {0} odešel",
+"is back in your KGS game": "je zpět ve tvé partii na KGS",
+"KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS zastavil hodiny. Pokračuj a partie půjde dál, až budou oba zpět; nebo ji najdi později v Úvod → Aktivní.",
+"left your KGS game": "opustil tvou partii na KGS"
 }

@@ -2498,5 +2498,13 @@
 "KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS не возобновил эту партию. Убрать её с главной? Она останется в архиве KGS.",
 "KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS завершил партию до первого хода, но не сохраняет результат (она может остаться незаконченной)",
 "Removed from Home ✓": "Убрано с главной ✓",
-"This game is already over": "Эта партия уже закончена"
+"This game is already over": "Эта партия уже закончена",
+"{0} is back in your KGS game": "{0} вернулся в вашу партию на KGS",
+"{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)": "{0} покинул партию — KGS остановил часы. Подождите его, или уйдите: партия останется в Главная → Активные (Продолжить)",
+"{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)": "{0} покинул партию — ждём его возвращения (иначе KGS отложит партию)",
+"{0} left your KGS game": "{0} покинул вашу партию на KGS",
+"Game adjourned — {0} left": "Партия отложена — {0} ушёл",
+"is back in your KGS game": "вернулся в вашу партию на KGS",
+"KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS остановил часы. Продолжите, и партия пойдёт дальше, когда оба вернутся; или найдите её позже в Главная → Активные.",
+"left your KGS game": "покинул вашу партию на KGS"
 }

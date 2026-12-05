@@ -153,7 +153,8 @@ test("Little Golem: both passed → nobody to move and 'Little Golem is scoring 
   // one pass isn't the end
   lg.games.set(5, { ...base, moves: base.moves.slice(0, 4), status: 0, onmove: 178303 });
   assert.equal(lg.norm(5).status_note, undefined);
-  assert.ok(page().includes("g.status_note ? `<b>${esc(tr(g.status_note))}</b>`"));
+  // (round 39: a note can carry names — status_vars; without them it's translated as before)
+  assert.ok(page().includes("g.status_note ? `<b>${esc(Array.isArray(g.status_vars)?trT(g.status_note,...g.status_vars):tr(g.status_note))}</b>`"));
 });
 
 test("PlayOK: the Connection log asked without a game (call('connection_log', {server:'playok'})) gives the table's frames", async () => {

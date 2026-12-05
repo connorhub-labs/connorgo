@@ -27,6 +27,10 @@ const KGS_NO_RESULT_OUTCOME = "Ended before the first move — no result on KGS"
 const KGS_NO_RESULT_AT_START = "KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)";
 // i18n: after Resign before the first move, when KGS didn't end the game
 const KGS_LEFT_AT_START = "KGS didn't end the game before its first move, so you left it instead: KGS keeps it adjourned, with no result";
+// i18n: the game screen while the opponent is out of a KGS game and KGS has the clocks stopped ({0}: their name)
+const KGS_OPP_LEFT_STOPPED = "{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)";
+// i18n: the game screen while the opponent is out of a KGS game and a clock still runs ({0}: their name)
+const KGS_OPP_LEFT_RUNNING = "{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)";
 // i18n: Resign that KGS didn't confirm
 const KGS_RESIGN_UNCONFIRMED = "KGS didn't confirm the resignation — the game may still be going there";
 // i18n: Resume of an adjourned KGS game that KGS didn't load (no answer)
@@ -226,6 +230,8 @@ interface KgsGame {
   seenComments?: Map<Json, string>;
   /** over without a result KGS keeps (resigned before the first move) */
   noResult?: boolean;
+  /** players not in the game's channel now (KGS's USER_REMOVED / USER_ADDED, and the users list on joining) */
+  away?: Set<string>;
 }
 
 /** What a KGS game lets a player do in ConnorGo (the page shows only these controls). */
@@ -876,6 +882,11 @@ export class KGS implements Adapter {
       if (g.chat.length > 200) g.chat.splice(0, g.chat.length - 200);
       const gs = m.gameSummary || {};
       Object.assign(g.summary, { players: gs.players || {}, gameType: gs.gameType ?? null });
+      // who is in the game's channel: a player not among its users has left (disconnected, or closed the game)
+      if (Array.isArray(m.users)) {
+        const here = new Set(m.users.map((u: Json) => String(isObj(u) ? u.name ?? "" : u ?? "")));
+        g.away = new Set(["black", "white"].map((r) => String(((gs.players || {})[r] || {}).name ?? "")).filter((n) => n && !here.has(n)));
+      }
       if (this.actives.has(cid)) Object.assign(g.summary, this.actives.get(cid));
       this.updateState(g, m);
       this.rejoining.delete(cid);
@@ -950,6 +961,22 @@ export class KGS implements Adapter {
       if (/RESIGN/i.test(String(g.score ?? "")) && this.moves(cid).length === 0) g.noResult = true;
       await this.gameChanged(cid);
       this.refreshOverview();
+    } else if ((ty === "USER_REMOVED" || ty === "USER_ADDED") && this.games.has(cid)) {
+      // a player left the game's channel (disconnected, or closed the game) or came back (round 39: the opponent's
+      // tablet slept, KGS stopped the clocks, and ConnorGo kept saying "Waiting for opponent…")
+      const g = this.games.get(cid)!, name = String((m.user || {}).name ?? "");
+      const pl = g.summary.players || {}, isPlayer = ["black", "white"].some((r) => (pl[r] || {}).name === name);
+      if (name && isPlayer && name !== this.user?.username) {
+        const away = (g.away ||= new Set());
+        const was = away.has(name);
+        if (ty === "USER_REMOVED") away.add(name); else away.delete(name);
+        if (was !== away.has(name) && this.phase(g) !== "finished") {
+          this.hub.platform.log.info(`KGS game ${cid}: ${name} ${ty === "USER_REMOVED" ? "left" : "came back"}`);
+          await this.gameChanged(cid);
+          await this.hub.broadcast({ ev: "notice", server: this.name,
+            text: ty === "USER_REMOVED" ? `${name} left your KGS game` : `${name} is back in your KGS game` });
+        }
+      }
     } else if (ty === "GAME_TIME_EXPIRED") {
       await this.post({ type: "GAME_TIME_EXPIRED", channelId: cid });
     } else if (ty === "CHALLENGE_JOIN" || (ty === "CHANNEL_ALREADY_JOINED" && this.pendingAccept.has(cid))) {
@@ -1212,10 +1239,21 @@ export class KGS implements Adapter {
     };
     const cl = g.state.clocks || {};
     if (!Object.keys(cl).length) return { to_move: this.toMove(g), black: null, white: null, elapsed: 0 };
+    const running = Object.values<Json>(cl).some((c) => c.running);
+    // the opponent out of the game with KGS's clocks stopped: shown stopped, not as a game running normally
+    const stopped = Boolean(this.oppAway(g)) && !running;
     return { to_move: this.toMove(g), black: side(cl.black), white: side(cl.white), elapsed: 0,
-             paused: Boolean(g.state.paused || g.state.adjourned),
+             paused: Boolean(g.state.paused || g.state.adjourned || stopped),
              ...(g.state.adjourned ? { adjourned: true } : {}),
-             last_move: Object.values<Json>(cl).some((c) => c.running) ? 1 : null };
+             last_move: running ? 1 : null };
+  }
+
+  /** The opponent's name while they're out of a game of ours still going (they left its channel), else null. */
+  oppAway(g: KgsGame): string | null {
+    const me = this.meRole(g.summary.players);
+    if (!me || this.phase(g) === "finished") return null;
+    const opp = String(((g.summary.players || {})[me === "black" ? "white" : "black"] || {}).name ?? "");
+    return opp && g.away?.has(opp) ? opp : null;
   }
 
   norm(cid: number): Json {
@@ -1253,6 +1291,10 @@ export class KGS implements Adapter {
       moves: mv.map((x) => [x[0], x[1]]), phase: this.phase(g), removed: this.dead(cid),
       outcome: outcome === null ? null : resultCode(winner, outcome), winner, clock: this.clock(cid),
       speed: g.summary.gameType ?? null, time: kgsTime(rules),
+      // the opponent out of the game: said on the game screen with what to do (an adjourned game says it its own way)
+      ...(this.oppAway(g) ? { opp_away: this.oppAway(g),
+        ...(g.state.adjourned ? {} : { status_note: Object.values<Json>(g.state.clocks || {}).some((c) => c.running) ? KGS_OPP_LEFT_RUNNING : KGS_OPP_LEFT_STOPPED,
+                                       status_vars: [this.oppAway(g)] }) } : {}),
       me: this.meRole(players), url: "", can_mark: true,
       done_id: g.state.doneId ?? 0,       // which dead-stone marks this board shows
       // we accepted these marks (KGS's whiteDoneSent / blackDoneSent; KGS clears it when the marks change)

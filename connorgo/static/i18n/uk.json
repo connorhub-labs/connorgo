@@ -2498,5 +2498,13 @@
 "KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.": "KGS не відновив цю партію. Прибрати її з головної? Вона залишиться в архіві KGS.",
 "KGS ended the game before its first move, but keeps no result for it (it may stay listed as unfinished there)": "KGS завершив партію до першого ходу, але не зберігає результат (вона може лишитися незавершеною)",
 "Removed from Home ✓": "Прибрано з головної ✓",
-"This game is already over": "Ця партія вже завершена"
+"This game is already over": "Ця партія вже завершена",
+"{0} is back in your KGS game": "{0} повернувся у вашу партію на KGS",
+"{0} left the game — KGS has stopped the clocks. Wait for them to come back, or leave: the game stays under Home → Active (Resume)": "{0} вийшов з партії — KGS зупинив годинники. Зачекайте на нього, або вийдіть: партія лишиться в Головна → Активні (Продовжити)",
+"{0} left the game — waiting for them to come back (KGS adjourns the game if they don't)": "{0} вийшов з партії — чекаємо на повернення (інакше KGS відкладе партію)",
+"{0} left your KGS game": "{0} вийшов з вашої партії на KGS",
+"Game adjourned — {0} left": "Партію відкладено — {0} пішов",
+"is back in your KGS game": "повернувся у вашу партію на KGS",
+"KGS stopped the clock. Resume, and the game goes on once both players are back; or find it later under Home → Active.": "KGS зупинив годинник. Продовжте, і партія піде далі, коли обидва повернуться; або знайдіть її пізніше в Головна → Активні.",
+"left your KGS game": "вийшов з вашої партії на KGS"
 }
