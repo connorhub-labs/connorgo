@@ -601,9 +601,16 @@ export class Fox implements Adapter {
     const col = g.uids.get(opt(c, 5));
     if (!col) return;
     const pt = pn(c, 4) || g.period_time;          // 0 = the byo-yomi period was reset to full after a move
-    // field 6 = the time bank once main time is gone (in Fox blitz ONE bank that doesn't reset between moves)
-    g.clock[col] = { main: pn(c, 2), periods: pn(c, 3), period_time: pt, bank: opt(c, 6) };
-    if (pn(c, 6)) g.bank_max = Math.max(g.bank_max ?? 0, pn(c, 6));
+    // field 6 = the time bank once main time is gone (in Fox blitz ONE bank that doesn't reset between moves, never more
+    // than one period: 30 -> 24 -> 21, captured in a "10m + 3×30s" game). In real byo-yomi it's the byo-yomi time left,
+    // more than one period at first (3 × 30 = 90): from then on it's shown as periods ("0:30 ×3", as the Fox app does),
+    // not as a 90 s bank (live test: "1:30 left" where Fox showed 0:30 ×3)
+    if ((g.periods ?? 0) > 1 && (g.period_time ?? 0) > 0 && pn(c, 6) > g.period_time) g.byo6 = true;
+    const byo = Boolean(g.byo6);
+    let periods = pn(c, 3);
+    if (byo && !periods && pn(c, 6)) periods = Math.max(1, Math.round(pn(c, 6) / g.period_time));
+    g.clock[col] = { main: pn(c, 2), periods, period_time: pt, bank: byo ? null : opt(c, 6) };
+    if (!byo && pn(c, 6)) g.bank_max = Math.max(g.bank_max ?? 0, pn(c, 6));
     g.last_move = now();
   }
 

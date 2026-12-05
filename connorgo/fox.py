@@ -569,8 +569,16 @@ class Fox:
         pt = c.get(4) or g["period_time"]          # 0 = the byo-yomi period was reset to full after a move
         # field 6 = the time bank once main time is gone. In Fox blitz it is ONE 30 s bank that does not reset
         # between moves (seen 30 -> 24 -> 21 -> 19 -> 15, then a time loss), while fields 3/4 never change.
-        g["clock"][col] = {"main": c.get(2, 0), "periods": c.get(3, 0), "period_time": pt, "bank": c.get(6)}
-        if c.get(6):
+        # In real byo-yomi field 6 is the byo-yomi time left, more than one period at first (3 x 30 = 90): from then on
+        # periods, not a bank (Fox blitz's bank never exceeds one period) (as fox.ts)
+        if (g.get("periods") or 0) > 1 and (g.get("period_time") or 0) > 0 and (c.get(6) or 0) > g["period_time"]:
+            g["byo6"] = True
+        byo = bool(g.get("byo6"))
+        periods = c.get(3, 0)
+        if byo and not periods and c.get(6):
+            periods = max(1, round(c[6] / g["period_time"]))
+        g["clock"][col] = {"main": c.get(2, 0), "periods": periods, "period_time": pt, "bank": None if byo else c.get(6)}
+        if not byo and c.get(6):
             g["bank_max"] = max(g.get("bank_max", 0), c[6])
         g["last_move"] = time.time()
 
