@@ -40,24 +40,23 @@ const gameOver = (score: string) => (k: KGS, msg: any) => {
   if (msg.type === "GAME_RESIGN") setImmediate(() => void k.onMessage({ type: "GAME_OVER", channelId: msg.channelId, score }));
 };
 
-test("KGS: resigning before the first move — KGS's 'W+RESIGN' isn't shown as a win (KGS keeps no result), and the person is told", async () => {
+// (round 40: KGS records a resignation before the first move — ShinKGS "Game Over: W+Resign" — so it shows like any other)
+test("KGS: resigning before the first move shows KGS's result (W+Resign), once KGS confirms it", async () => {
   const { k, sent, pg } = kgs(gameOver("W+RESIGN"));
   game(k, 41, 0);
-  const r: any = await k.act("resign", { game_id: 41 });
+  assert.equal(await k.act("resign", { game_id: 41 }), null);
   assert.equal(sent[0].type, "GAME_RESIGN", "the resignation goes to KGS");
-  assert.match(r.note, /KGS ended the game before its first move, but keeps no result for it/);
   const n = k.norm(41);
-  assert.deepEqual([n.phase, n.winner, n.outcome], ["finished", null, "Ended before the first move — no result on KGS"]);
-  assert.ok(!pg.got.some((e: any) => e.ev === "game" && e.game.winner), "never a winner on the page");
+  assert.deepEqual([n.phase, n.winner, n.outcome], ["finished", "white", "W+Resign"]);
+  assert.ok(pg.got.some((e: any) => e.ev === "game" && e.game.winner === "white"));
 });
 
-test("KGS: resigning before the first move when KGS doesn't end it — leave the game (KGS adjourns it) and say so", async () => {
+test("KGS: resigning before the first move without KGS's word is 'not confirmed' (no result, nothing left)", async () => {
   const { k, sent } = kgs();
   game(k, 42, 0);
-  const r: any = await k.act("resign", { game_id: 42 });
-  assert.deepEqual(sent.map((m) => m.type), ["GAME_RESIGN", "UNJOIN_REQUEST"]);
-  assert.match(r.note, /KGS didn't end the game before its first move, so you left it instead/);
-  assert.equal(k.norm(42).winner, null);
+  await assert.rejects(k.act("resign", { game_id: 42 }), /KGS didn't confirm the resignation/);
+  assert.deepEqual(sent.map((m) => m.type), ["GAME_RESIGN"]);
+  assert.equal(k.norm(42).phase, "play");
 });
 
 test("KGS: a resignation during the game shows once KGS confirms it; without KGS's word it's an error, not a result", async () => {
@@ -83,18 +82,6 @@ test("KGS Resume: a game of ours KGS still has is joined again, and the page hea
   assert.deepEqual(r, { game_id: 45, waiting_for: "bob" });
 });
 
-test("KGS Resume: the game we 'resigned' before its first move here (KGS kept it unfinished) is the one joined again", async () => {
-  const { k, sent } = kgs((k, msg) => {
-    if (msg.type === "JOIN_REQUEST") setImmediate(() => void k.onMessage({ type: "GAME_JOIN", channelId: msg.channelId,
-      gameSummary: { players, gameType: "free" }, sgfEvents: [] }));
-  });
-  game(k, 46, 0);
-  Object.assign((k as any).games.get(46), { noResult: true }); (k as any).games.get(46).state.over = true;
-  k.adjourned.set("ts46", { timestamp: "ts46", players, size: 19 });
-  const r: any = await k.act("resume", { timestamp: "ts46" });
-  assert.deepEqual(r, { game_id: 46 }, "joined (it was still loaded here, so no new join needed) — opponent there");
-  assert.ok(!sent.some((m) => m.type === "ROOM_LOAD_GAME"), "not loaded a second time");
-});
 
 test("KGS Resume: when KGS doesn't load the game, the reason is said and the row can be removed for good", async () => {
   const { k, sent, f } = kgs();

@@ -461,9 +461,6 @@ class KGS:
         elif ty == "GAME_OVER" and cid in self.games:
             self.games[cid]["state"]["over"] = True
             self.games[cid]["score"] = m.get("score")
-            # a resignation before the first move: KGS doesn't keep it, so no winner is shown (as kgs.ts)
-            if "RESIGN" in str(m.get("score") or "").upper() and not self.moves(cid):
-                self.games[cid]["no_result"] = True
             await self.game_changed(cid, full=True)
             self.refresh_overview()
         elif ty == "GAME_TIME_EXPIRED":
@@ -638,9 +635,7 @@ class KGS:
         first = mv[0][2] if mv else ("white" if hc and not free_hc else "black")
         score = g.get("score")
         winner, outcome = None, None
-        if g.get("no_result"):
-            outcome = "Ended before the first move — no result on KGS"
-        elif isinstance(score, (int, float)):
+        if isinstance(score, (int, float)):
             winner = "black" if score > 0 else "white" if score < 0 else None
             outcome = f"{abs(score)} points"
         elif isinstance(score, str) and "+" in score:
