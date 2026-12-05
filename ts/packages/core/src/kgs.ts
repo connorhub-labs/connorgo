@@ -250,6 +250,17 @@ export class KGS implements Adapter {
   invitee: string | null = null;
   /** the terms we posted for our open game (final offers go out on these, whatever the challenger sent) */
   myProposal: Json | null = null;
+  /** our open game's terms as KGS reported them when it was posted (CHALLENGE_CREATED) */
+  createdProposal: Json | null = null;
+  /** What an answer to our open game is compared with: the terms KGS keeps for it (its game summary's initialProposal,
+   *  or what CHALLENGE_CREATED reported), which is what a client answering without changing anything sends back —
+   *  KGS may store them differently from what we sent (round 36: random colours on KGS and in the answer, but the
+   *  answer filed as "different terms: random colours", and neither an open game nor a rematch started by itself).
+   *  What we sent only when KGS hasn't said. */
+  termsBase(): Json | null {
+    const stored = this.myChallenge !== null ? (this.challenges.get(this.myChallenge) || {}).initialProposal : null;
+    return isObj(stored) ? stored : this.createdProposal ?? this.myProposal;
+  }
   /** challenges listed in rooms we're in (private invitations show up only there) */
   roomChallenges = new Map<number, Json>();
   /** games (not challenges) in the room we're in, channel -> game channel entry */
@@ -949,6 +960,8 @@ export class KGS implements Adapter {
       }
     } else if (ty === "CHALLENGE_CREATED" && m.callbackKey === this.createKey) {
       this.myChallenge = (m.game || {}).channelId ?? null;
+      // the terms as KGS keeps them (what answers echo): the base for "did they change anything?"
+      this.createdProposal = isObj(m.game?.initialProposal) ? structuredClone(m.game.initialProposal) : null;
       this.hub.platform.log.info(`KGS our challenge is channel ${this.myChallenge}`);
     } else if (ty === "CHALLENGE_SUBMIT" && cid === this.myChallenge) {
       // someone answered our open game: offer them the game as proposed; they answer with CHALLENGE_ACCEPT.
@@ -958,11 +971,12 @@ export class KGS implements Adapter {
       if (this.invitee && who !== this.invitee) {
         await this.post({ type: "CHALLENGE_DECLINE", channelId: cid, name: who });     // not the player we invited
       } else if (this.autoAccept || this.invitee) {
-        const diff = kgsTermsDiff(this.myProposal, m.proposal || {}, this.user.username);
+        const diff = kgsTermsDiff(this.termsBase(), m.proposal || {}, this.user.username);
         if (!diff.length) {
           await this.post({ type: "CHALLENGE_PROPOSAL", channelId: cid, ...upstream(m.proposal || {}) });
           await this.hub.broadcast({ ev: "notice", server: this.name, text: `${who} answered your KGS game — starting` });
         } else {
+          this.hub.platform.log.info(`KGS answer from ${who} differs (${diff.join(", ")}): ours ${JSON.stringify(this.termsBase()).slice(0, 400)} theirs ${JSON.stringify(m.proposal || {}).slice(0, 400)}`);
           // their terms aren't the game we posted: offering ours back makes their client leave, accepting theirs
           // silently would ignore what was chosen here (the colour, usually). The person decides in Play.
           this.answers.set(who, { name: who, rank: (m.user || {}).rank ?? "", proposal: m.proposal || {}, diff });
@@ -972,7 +986,7 @@ export class KGS implements Adapter {
         }
       } else {
         this.answers.set(who, { name: who, rank: (m.user || {}).rank ?? "", proposal: m.proposal || {},
-                                diff: kgsTermsDiff(this.myProposal, m.proposal || {}, this.user.username) });
+                                diff: kgsTermsDiff(this.termsBase(), m.proposal || {}, this.user.username) });
         await this.hub.broadcast(this.answersMsg());
       }
     } else if (ty === "CHALLENGE_CANT_PLAY_RANKED" || ty === "CHALLENGE_NOT_CREATED" || ty === "AUTOMATCH_CREATE_FAILED") {
@@ -1123,6 +1137,10 @@ export class KGS implements Adapter {
       // KGS sends periodsLeft 0 (or nothing) while main time lasts; in byo-yomi it counts down from the full number
       if ((per === null || per === 0) && rules.timeSystem === "byo_yomi" && (c.time ?? 0) > 0) per = rules.byoYomiPeriods ?? 0;
       const pt = per ? (rules.byoYomiTime ?? 0) : 0;
+      // a timed game's clock with nothing left (KGS after a loss on time: time 0, no periods) ran out — 0:00, not
+      // "No time limit" (round 36)
+      if (rules.timeSystem && rules.timeSystem !== "none" && (c.time ?? 0) <= 0 && !per)
+        return { main: 0, periods: 0, period_time: rules.byoYomiTime ?? 0, out: true };
       return { main: c.time ?? 0, periods: per || 0, period_time: pt };
     };
     const cl = g.state.clocks || {};
@@ -1527,6 +1545,7 @@ export class KGS implements Adapter {
           if (prop.gameType !== "ranked") prop.private = true;
         }
         this.myProposal = structuredClone(prop);
+        this.createdProposal = null;
         this.autoAccept = m.auto_accept !== false;
         this.answers.clear();
         this.invitee = invitee;

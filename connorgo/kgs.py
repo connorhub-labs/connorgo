@@ -573,6 +573,9 @@ class KGS:
             if not per and rules.get("timeSystem") == "byo_yomi" and (c.get("time") or 0) > 0:
                 per = rules.get("byoYomiPeriods", 0)
             pt = rules.get("byoYomiTime", 0) if per else 0
+            # a timed game's clock with nothing left (after a loss on time) ran out: 0:00, not "No time limit" (as kgs.ts)
+            if rules.get("timeSystem") not in (None, "none") and (c.get("time") or 0) <= 0 and not per:
+                return {"main": 0, "periods": 0, "period_time": rules.get("byoYomiTime", 0), "out": True}
             return {"main": c.get("time", 0), "periods": per or 0, "period_time": pt}
         cl = g["state"].get("clocks") or {}
         if not cl:

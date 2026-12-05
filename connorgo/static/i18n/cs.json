@@ -2482,5 +2482,10 @@
 "Ended while ConnorGo was closed": "Skončila, když byl ConnorGo zavřený",
 "Changing a stone now means accepting again.": "Změna kamene teď znamená přijmout znovu.",
 "IGS set {0} ({1} vs {2})": "IGS nastavil {0} ({1} proti {2})",
-"You accepted — waiting for {0}": "Přijal jsi — čeká se na {0}"
+"You accepted — waiting for {0}": "Přijal jsi — čeká se na {0}",
+"{0} answered with other terms: {1}": "{0} odpověděl s jinými podmínkami: {1}",
+"Rematch failed: {0}": "Odveta selhala: {0}",
+"Rematch sent — waiting for {0}": "Odveta odeslána — čeká se na {0}",
+"Sending the rematch invitation…": "Posílá se pozvánka k odvetě…",
+"You declined their answer": "Odmítl jsi jeho odpověď"
 }

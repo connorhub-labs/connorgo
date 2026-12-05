@@ -2482,5 +2482,10 @@
 "Ended while ConnorGo was closed": "Zakończona, gdy ConnorGo był zamknięty",
 "Changing a stone now means accepting again.": "Zmiana kamienia teraz oznacza ponowną akceptację.",
 "IGS set {0} ({1} vs {2})": "IGS ustawił {0} ({1} kontra {2})",
-"You accepted — waiting for {0}": "Zaakceptowano — czekam na {0}"
+"You accepted — waiting for {0}": "Zaakceptowano — czekam na {0}",
+"{0} answered with other terms: {1}": "{0} odpowiedział z innymi warunkami: {1}",
+"Rematch failed: {0}": "Rewanż nie wyszedł: {0}",
+"Rematch sent — waiting for {0}": "Rewanż wysłany — czekam na {0}",
+"Sending the rematch invitation…": "Wysyłanie zaproszenia na rewanż…",
+"You declined their answer": "Odrzucono odpowiedź"
 }

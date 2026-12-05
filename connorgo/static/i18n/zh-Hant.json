@@ -2482,5 +2482,10 @@
 "Ended while ConnorGo was closed": "在 ConnorGo 關閉期間結束",
 "Changing a stone now means accepting again.": "現在改動棋子就需要重新確認。",
 "IGS set {0} ({1} vs {2})": "IGS 設定：{0}（{1} 對 {2}）",
-"You accepted — waiting for {0}": "你已確認 — 等待 {0}"
+"You accepted — waiting for {0}": "你已確認 — 等待 {0}",
+"{0} answered with other terms: {1}": "{0} 以不同條件回應：{1}",
+"Rematch failed: {0}": "再來一局失敗：{0}",
+"Rematch sent — waiting for {0}": "已發出再來一局 — 等待 {0}",
+"Sending the rematch invitation…": "正在傳送再來一局邀請…",
+"You declined their answer": "你拒絕了對方的回應"
 }

@@ -2482,5 +2482,10 @@
 "Ended while ConnorGo was closed": "จบลงขณะที่ ConnorGo ปิดอยู่",
 "Changing a stone now means accepting again.": "ถ้าเปลี่ยนหมากตอนนี้ ต้องยอมรับใหม่อีกครั้ง",
 "IGS set {0} ({1} vs {2})": "IGS ตั้ง {0} ({1} กับ {2})",
-"You accepted — waiting for {0}": "คุณยอมรับแล้ว — กำลังรอ {0}"
+"You accepted — waiting for {0}": "คุณยอมรับแล้ว — กำลังรอ {0}",
+"{0} answered with other terms: {1}": "{0} ตอบด้วยเงื่อนไขอื่น: {1}",
+"Rematch failed: {0}": "แข่งใหม่ไม่สำเร็จ: {0}",
+"Rematch sent — waiting for {0}": "ส่งคำขอแข่งใหม่แล้ว — กำลังรอ {0}",
+"Sending the rematch invitation…": "กำลังส่งคำเชิญแข่งใหม่…",
+"You declined their answer": "คุณปฏิเสธคำตอบของเขาแล้ว"
 }

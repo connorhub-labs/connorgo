@@ -2482,5 +2482,10 @@
 "Ended while ConnorGo was closed": "Đã kết thúc khi ConnorGo đang đóng",
 "Changing a stone now means accepting again.": "Đổi một quân bây giờ thì phải chấp nhận lại.",
 "IGS set {0} ({1} vs {2})": "IGS đã đặt {0} ({1} gặp {2})",
-"You accepted — waiting for {0}": "Bạn đã chấp nhận — đang chờ {0}"
+"You accepted — waiting for {0}": "Bạn đã chấp nhận — đang chờ {0}",
+"{0} answered with other terms: {1}": "{0} trả lời với điều kiện khác: {1}",
+"Rematch failed: {0}": "Đấu lại thất bại: {0}",
+"Rematch sent — waiting for {0}": "Đã gửi lời mời đấu lại — đang chờ {0}",
+"Sending the rematch invitation…": "Đang gửi lời mời đấu lại…",
+"You declined their answer": "Bạn đã từ chối câu trả lời"
 }

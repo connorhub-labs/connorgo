@@ -679,6 +679,7 @@ function onEvent(m){
     case "idle_warning": idleWarning(m); break;
     case "emote": if(isCur(m,m.game_id)) showEmote(m); break;
     case "seek_answers": (S.answers=S.answers||new Map()).set(m.server,m); renderAnswers();
+      if(S.game&&S.rematch&&rematchFor(S.game)) renderGame();      // (an answer to the rematch shows on the game screen)
       if((m.answers||[]).length && !(S.tab==="play"&&S.srv===m.server)) toast(`${m.answers[m.answers.length-1].name} wants to play your ${LABEL[m.server]} game — see Play`,"wait",8000);
       break;
     case "invite": // a player's newest invitation replaces their older one (that one was withdrawn or has lapsed)
@@ -702,6 +703,10 @@ function onEvent(m){
       } else if(m.game && m.game.me && m.game.phase!=="finished" && m.game.rematch_of!=null && S.game && !S.game.archived && S.game.server===m.server && S.game.id==m.game.rematch_of){
         // the rematch of the game on screen started (its own id): go to it, or its board takes no moves
         play("start"); toast("Rematch started ✓","ok"); S.game=m.game; S.clockT=0; S.sel=null; S.view=null; renderGame(); openGame(m.server,m.game.id);
+      } else if(m.game && m.game.me && m.game.phase==="play" && S.game && S.rematch && rematchFor(S.game) && String(m.game.id)!==S.rematch.from
+                && oppName(m.game).toLowerCase()===String(S.rematch.opp).toLowerCase()){
+        // the rematch we sent from the finished game on screen started (a new game with that opponent): open it
+        S.rematch=null; play("start"); toast("Rematch started ✓","ok"); openGame(m.server,m.game.id);
       } else if(m.game && m.game.me && m.game.phase==="play" && !(m.game.moves||[]).length && !S.game){
         // a game I'm in just started (a challenge was accepted): open it
         S.autoOpened=S.autoOpened||{}; const key=m.server+":"+m.game.id;
@@ -1370,6 +1375,26 @@ function renderPlay(){
   renderAnswers(); renderInvites();
   if(PULL.has(k)) pullSeeks(false); else renderSeeks();
 }
+/* A Rematch from a finished game: where it stands, on that game's screen (sending / sent / failed, and an answer that
+   needs a decision — on KGS, an answer whose terms differ from the game offered). S.rematch = {server, from, opp, state}. */
+const oppName=g=>((g.me==="black"?g.white:g.black)||{}).name||"";
+// (a server that reports its own rematch state — PlayOK's g.rematch / finish_note — keeps it; this is for the others)
+const rematchFor=g=>g.rematch===undefined&&S.rematch&&S.rematch.server===g.server&&S.rematch.from===String(g.id)?S.rematch:null;
+function rematchAnswer(g){
+  const R=rematchFor(g); if(!R||R.state!=="sent") return null;
+  const my=S.answers?.get(g.server); const list=(my&&my.answers)||[];
+  return list.find(a=>String(a.name).toLowerCase()===String(R.opp).toLowerCase())||null;
+}
+function rematchLine(g){
+  const R=rematchFor(g); if(!R) return "";
+  const a=rematchAnswer(g);
+  const t=a ? trT("{0} answered with other terms: {1}",a.name,(a.diff||[]).map(tr).join(", ")||"—")
+    : R.state==="sending" ? tr("Sending the rematch invitation…")
+    : R.state==="sent" ? trT("Rematch sent — waiting for {0}",R.opp||tr("your opponent"))
+    : R.state==="declined" ? tr("You declined their answer")
+    : trT("Rematch failed: {0}",tr(R.error||""));
+  return `<div class="sub"><b>${esc(t)}</b></div>`;
+}
 /* people who answered our open game, when we chose to pick the opponent ourselves */
 function renderAnswers(){
   const box=$("#answers"); if(!box) return; const k=S.srv;
@@ -1956,8 +1981,11 @@ function renderActions(){
     // with no winner the result reads as its own sentence ("Game over. Cancelled"): translate first, then capitalise
     const ow=g.outcome?(w?outcomeWord(g.outcome):capFirst(tr(outcomeWord(g.outcome)))):"";
     stt.innerHTML=`<b>Game over.</b> ${w?`<span>${esc(w)} wins</span>`:""} ${ow?`<span>${esc(ow)}</span>`:""}`
-      +(g.finish_note&&!g.archived?`<div class="sub">${esc(tr(g.finish_note))}</div>`:"");   // (PlayOK: a Rematch's progress, an empty seat)
-    if(g.me && (g.caps||{}).rematch && !g.archived) h+=`<button class="b" id="a-rematch">Rematch</button>`;
+      +(g.finish_note&&!g.archived?`<div class="sub">${esc(tr(g.finish_note))}</div>`:"")   // (PlayOK: a Rematch's progress, an empty seat)
+      +(!g.finish_note&&!g.archived?rematchLine(g):"");                                    // (the others: sending / sent / failed, and an answer)
+    const rmAns=!g.archived&&rematchAnswer(g);
+    if(rmAns) h+=`<button class="b pri" id="a-rmplay">Play</button><button class="b" id="a-rmdec">Decline</button>`;
+    else if(g.me && (g.caps||{}).rematch && !g.archived && !(rematchFor(g)&&["sending","sent"].includes(rematchFor(g).state))) h+=`<button class="b" id="a-rematch">Rematch</button>`;
   }
   a.innerHTML=h; a.classList.toggle("g2", g.phase==="play" && !!g.me);
   const on=(id,f)=>{const e=$("#"+id); if(e) e.onclick=f};
@@ -1972,7 +2000,15 @@ function renderActions(){
   on("a-undo",()=>gsubmit("Asking for an undo","undo_request",{},"Undo requested ✓ — waiting for your opponent").catch(()=>{}));
   on("a-draw",async()=>{ if(await askConfirm("Offer your opponent a draw?","Offer draw")) gsubmit("Offering a draw","draw_offer",{},"Draw offered ✓ — waiting for your opponent").catch(()=>{}); });
   on("a-count",async()=>{ if(await askConfirm(g.server==="fox"?"Ask your opponent to count the game? If they agree, Fox counts the board and you both accept its count.":g.server==="tygem"?"Ask your opponent to count the game? If they agree, Tygem counts the board and you both have 20 seconds to accept its count.":"Ask your opponent to count the game? If they agree, you both mark the dead stones and accept the score.","Ask to count")) gsubmit("Asking to count","count_request",{},"Asked ✓ — waiting for your opponent").catch(()=>{}); });
-  on("a-rematch",()=>gsubmit("Inviting to a rematch","rematch",{},r=>r&&r.note?tr("Rematch invitation sent ✓ — the game starts when they accept")+" · "+tr(r.note):"Rematch invitation sent ✓ — the game starts when they accept").catch(()=>{}));
+  on("a-rematch",()=>{
+    // the game screen keeps saying where the rematch stands (a toast alone was gone before anything happened)
+    const R=S.rematch={server:g.server,from:String(g.id),opp:oppName(g),state:"sending"}; renderGame();
+    gsubmit("Inviting to a rematch","rematch",{},r=>r&&r.note?tr("Rematch invitation sent ✓ — the game starts when they accept")+" · "+tr(r.note):"Rematch invitation sent ✓ — the game starts when they accept")
+      .then(()=>{ if(S.rematch===R&&R.state==="sending"){ R.state="sent"; renderGame(); } })
+      .catch(e=>{ if(S.rematch===R){ R.state="failed"; R.error=e&&e.message||""; renderGame(); } });
+  });
+  on("a-rmplay",()=>{ const a=rematchAnswer(g); if(a) submit("Starting the game","answer_accept",{server:g.server,name:a.name},"Starting ✓ — the game opens in a moment").catch(()=>{}); });
+  on("a-rmdec",()=>{ const a=rematchAnswer(g); if(a) submit("Declining","answer_decline",{server:g.server,name:a.name},"Declined ✓").then(()=>{ if(S.rematch){ S.rematch.state="declined"; renderGame(); } }).catch(()=>{}); });
   on("a-hplace",()=>gsubmit("Placing the handicap stones","set_handicap",{points:[...S.hsel]},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
   on("a-hstd",()=>gsubmit("Placing the handicap stones","set_handicap",{std:true},"Handicap stones placed ✓").then(()=>{ S.hsel=null; }).catch(()=>{}));
   on("a-pause",()=>gsubmit("Pausing the clock","pause",{},"Clock paused ✓").catch(()=>{}));

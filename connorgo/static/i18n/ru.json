@@ -2482,5 +2482,10 @@
 "Ended while ConnorGo was closed": "Закончилась, пока ConnorGo был закрыт",
 "Changing a stone now means accepting again.": "Если сейчас изменить камень, придётся принять заново.",
 "IGS set {0} ({1} vs {2})": "IGS задал {0} ({1} против {2})",
-"You accepted — waiting for {0}": "Вы приняли — ждём {0}"
+"You accepted — waiting for {0}": "Вы приняли — ждём {0}",
+"{0} answered with other terms: {1}": "{0} ответил на других условиях: {1}",
+"Rematch failed: {0}": "Реванш не удался: {0}",
+"Rematch sent — waiting for {0}": "Реванш отправлен — ждём {0}",
+"Sending the rematch invitation…": "Отправляем приглашение на реванш…",
+"You declined their answer": "Вы отклонили ответ"
 }

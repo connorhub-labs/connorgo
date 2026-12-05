@@ -2482,5 +2482,10 @@
 "Ended while ConnorGo was closed": "ConnorGo を閉じている間に終局",
 "Changing a stone now means accepting again.": "今石を変えると、もう一度承認が必要です。",
 "IGS set {0} ({1} vs {2})": "IGS が設定：{0}（{1} 対 {2}）",
-"You accepted — waiting for {0}": "承認しました — {0} を待っています"
+"You accepted — waiting for {0}": "承認しました — {0} を待っています",
+"{0} answered with other terms: {1}": "{0} が別の条件で返答しました：{1}",
+"Rematch failed: {0}": "再戦に失敗しました：{0}",
+"Rematch sent — waiting for {0}": "再戦を送りました — {0} を待っています",
+"Sending the rematch invitation…": "再戦の招待を送っています…",
+"You declined their answer": "相手の返答を断りました"
 }
