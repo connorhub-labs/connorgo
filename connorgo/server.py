@@ -40,6 +40,11 @@ VERSION = _version()
 # Servers ConnorGo reaches by copying how their own apps talk to them (no official API). Off until the user turns them
 # on in Me > Experimental servers, with a warning: they can break without notice and the server may suspend accounts.
 EXPERIMENTAL = {"playgo": "PlayGo", "fox": "Fox", "tygem": "Tygem"}
+CORRESPONDENCE_ONLY = {"dgs", "littlegolem"}
+# servers whose game ids stay that game's own (the server can say what became of one); the others reuse them
+STABLE_IDS = {"ogs", "dgs", "littlegolem", "fox", "playgo"}
+ENDED_AWAY = "Ended while ConnorGo was closed"
+GIVE_UP_S = 6 * 3600       # a live game on such a server that it can't tell about is closed after this long
 
 # Every server: what kind of Go it has, whether ConnorGo can play and watch there, and (settings "server_modes") what
 # the person chose: play, watch or hidden. Same rules as ts/packages/core/src/servers.ts.
@@ -118,6 +123,64 @@ class Hub:
         self.gamelog = gamelog.GameLog()
         self.update = {"current": VERSION, "latest": None, "available": False, "notes": [], "checked": None,
                        "error": None, "can_update": False, "why_not": ""}
+
+    unfinished_grace_s = 120
+
+    async def settle_unfinished(self, server):
+        """Games that ended while ConnorGo wasn't running (or was cut off): their log still says they're going but the
+        server no longer lists them among the person's games. Where the id is the game's own the server is asked;
+        elsewhere the game is closed as "Ended while ConnorGo was closed", dated at its last news (as hub.ts)."""
+        a = self.adapters.get(server)
+        if a is None:
+            return 0
+        st = a.status()
+        if not st.get("connected") or not st.get("signed_in"):
+            return 0
+        ongoing = {str(g.get("id")) for g in (getattr(a, "overview", None) or [])}
+        settled = 0
+        for u in self.gamelog.unfinished(server):
+            if u["id"] in ongoing:
+                continue
+            quiet = float("inf") if u["t"] is None else time.time() - u["t"]
+            if quiet < self.unfinished_grace_s or (u["game"].get("clock") or {}).get("adjourned"):
+                continue                # (news just now; or adjourned on KGS / IGS: it can still be resumed)
+            corr = u["game"].get("speed") == "correspondence" or server in CORRESPONDENCE_ONLY
+            end, at = None, (u["t"], u["iso"])
+            if server in STABLE_IDS:
+                still = False
+                try:
+                    g = await asyncio.wait_for(a.act("open", {"game_id": u["game"].get("id")}), 20)
+                    if isinstance(g, dict) and str(g.get("id")) == u["id"]:
+                        if g.get("phase") == "finished":
+                            end, at = dict(g, me=g.get("me") or u["game"].get("me")), (None, None)
+                        else:
+                            still = True
+                except Exception:
+                    pass
+                try:
+                    await a.act("close", {"game_id": u["game"].get("id")})
+                except Exception:
+                    pass
+                if still or (end is None and (corr or quiet < GIVE_UP_S)):
+                    continue
+            if end is None:
+                end = dict(u["game"], phase="finished", winner=None, outcome=ENDED_AWAY, undo=None)
+            self.gamelog.close_logged(u["log"], end, at)
+            log.info("%s game %s: ended while ConnorGo was away (in Completed)", server, u["id"])
+            settled += 1
+        if settled:
+            await self.broadcast({"ev": "history_stale", "server": server})
+        return settled
+
+    async def settle_loop(self):
+        await asyncio.sleep(20)
+        while True:
+            for k in list(self.adapters):
+                try:
+                    await self.settle_unfinished(k)
+                except Exception as e:
+                    log.warning("settling %s: %r", k, e)
+            await asyncio.sleep(60)
 
     async def broadcast(self, msg):
         try:
@@ -1684,6 +1747,7 @@ async def on_startup(app):
     import updater
     hub.update["can_update"], hub.update["why_not"] = updater.how_installed()
     app["update_task"] = asyncio.ensure_future(update_loop(hub))
+    app["settle_task"] = asyncio.ensure_future(hub.settle_loop())   # games that ended while ConnorGo was closed
 
 
 # ---------- update check ----------

@@ -287,6 +287,35 @@ class GameLog:
                 break
         return out
 
+    def unfinished(self, server):
+        """A server's games of the person's whose log still says they're going, with their last board and when the log
+        last had news of them, newest first (as gamelog.ts)."""
+        out = []
+        for p in DIR.glob(f"*-{_safe(server)}-*.jsonl"):
+            if p.name.startswith("actions-"):
+                continue
+            try:
+                _first, iso, t, g = self._read(p)
+            except Exception:
+                continue
+            if not g or str(g.get("server") or server) != server or not g.get("phase") or g.get("phase") == "finished":
+                continue
+            if g.get("me") not in ("black", "white") or not p.name.endswith(f"-{_safe(server)}-{_safe(g.get('id'))}.jsonl"):
+                continue
+            out.append({"id": str(g.get("id")), "log": p.name, "t": t, "iso": iso, "game": g})
+        return sorted(out, key=lambda u: -(u["t"] or 0))
+
+    def close_logged(self, log_name, game, at):
+        """Finish a game in its own log file, dated `at` = (t, iso) (its last news), or now when that's unknown."""
+        p = DIR / log_name
+        if "/" in log_name or "\\" in log_name or not p.exists():
+            return
+        t, iso = at
+        rec = {"t": t if t is not None else round(time.time(), 3), "iso": iso or time.strftime("%Y-%m-%d %H:%M:%S"),
+               "kind": "event", "ev": "game", "game": game}
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+
     def snapshot(self, server, gid, log_name=None):
         tail = f"-{_safe(server)}-{_safe(gid)}.jsonl"
         if isinstance(log_name, str) and log_name.endswith(tail) and "/" not in log_name and "\\" not in log_name and (DIR / log_name).exists():

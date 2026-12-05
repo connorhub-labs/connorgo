@@ -66,6 +66,9 @@ export interface GameLog {
   snapshot(server: Json, gameId: Json, log?: Json): Promise<Json>;
   /** the last frames sent / received for a game, secrets taken out (the page's Connection log) */
   frames?(server: Json, gameId: Json, limit?: number): Promise<Json[]>;
+  /** games whose log still says they're going, and finishing one in its own log (see Hub.settleUnfinished) */
+  unfinished?(server: string): Promise<{ id: string; log: string; t: number | null; iso: string | null; game: Json }[]>;
+  closeLogged?(log: string, game: Json, at: { t: number | null; iso: string | null }): void;
 }
 
 export const nullGameLog: GameLog = {
@@ -130,6 +133,13 @@ export function phaseOf(g: Json): string | null {
 
 /** Servers whose games are all correspondence: their invitations never depend on being Active. */
 const CORRESPONDENCE_ONLY = new Set(["dgs", "littlegolem"]);
+/** Servers whose game ids stay that game's own, so the server can say what became of one. The others reuse them
+ *  (PlayOK tables, Tygem rooms, IGS game numbers, KGS channels): asking would find another game. */
+const STABLE_IDS = new Set(["ogs", "dgs", "littlegolem", "fox", "playgo"]);
+// i18n: the result of a game of the person's that ended while ConnorGo wasn't running (or had lost the connection)
+export const ENDED_AWAY = "Ended while ConnorGo was closed";
+/** a live game on a server with lasting ids that the server can't tell us about is closed after this long (s) */
+const GIVE_UP_S = 6 * 3600;
 
 export class Hub {
   readonly clients = new Set<Client>();
@@ -218,6 +228,70 @@ export class Hub {
     this.store = new Store(platform.storage, platform.log);
     this.update = { current: platform.version, latest: null, available: false, notes: [], checked: null,
                     error: null, can_update: false, why_not: "" };
+  }
+
+  /**
+   * Games that ended while ConnorGo wasn't running (or was cut off): their log still says they're going, but the server
+   * no longer has them among the person's games (round 33: the app crashed mid-game, PlayOK forfeited the game, and
+   * after a restart it was in neither Active nor Completed). For a server signed in now, each such game whose log has
+   * been quiet a while is settled: where the game's id is its own, the server is asked and its result kept (a game it
+   * still has going is left alone; one it can't tell about is asked again later, a live one given up on after hours);
+   * elsewhere the id may be another game by now, so it's closed as "Ended while ConnorGo was closed", dated at its last
+   * news. Either way it goes to Completed. Returns how many were settled.
+   */
+  async settleUnfinished(server: string): Promise<number> {
+    const a = this.adapters.get(server), gl = this.gamelog;
+    if (!a || !gl.unfinished || !gl.closeLogged) return 0;
+    const st = a.status();
+    if (!st.connected || !st.signed_in) return 0;                     // (its own list of games isn't known yet)
+    const ongoing = new Set((a.overview || []).map((g) => String(g?.id)));
+    const nowS = Date.now() / 1000;
+    let settled = 0;
+    for (const u of await gl.unfinished(server)) {
+      if (ongoing.has(u.id)) continue;
+      const quiet = u.t === null ? Infinity : nowS - u.t;
+      if (quiet < this.unfinishedGraceS) continue;                    // (a game just starting, or a list a moment behind)
+      if (u.game.clock?.adjourned) continue;                          // (adjourned on KGS / IGS: it can still be resumed)
+      const corr = u.game.speed === "correspondence" || CORRESPONDENCE_ONLY.has(server);
+      let end: Json = null, at = { t: u.t, iso: u.iso };
+      if (STABLE_IDS.has(server)) {
+        let still = false;
+        try {
+          const g = await withTimeout(a.act("open", { game_id: u.game.id }), 20000);
+          if (g && typeof g === "object" && String(g.id) === u.id) {
+            if (g.phase === "finished") { end = { ...g, me: g.me ?? u.game.me }; at = { t: null, iso: null }; }
+            else still = true;
+          }
+        } catch { /* the server couldn't say */ }
+        try { await a.act("close", { game_id: u.game.id }); } catch { /* not open */ }
+        if (still) continue;                                          // still going there, just not listed: leave it
+        if (!end && (corr || quiet < GIVE_UP_S)) continue;            // ask again next time
+      }
+      if (!end) end = { ...u.game, phase: "finished", winner: null, outcome: ENDED_AWAY, undo: null };
+      gl.closeLogged(u.log, end, at);
+      this.platform.log.info(`${server} game ${u.id}: ended while ConnorGo was away — ${end.outcome || "finished"} (in Completed)`);
+      settled++;
+    }
+    if (settled) await this.broadcast({ ev: "history_stale", server });
+    return settled;
+  }
+  /** how long a game's log must have been quiet before settleUnfinished looks at it (s) */
+  unfinishedGraceS = 120;
+  private settling: ReturnType<typeof setInterval> | null = null;
+  /** Look for games that ended meanwhile: shortly after start-up, then every minute (servers signed in at the time). */
+  startSettling(firstMs = 20000, everyMs = 60000) {
+    if (this.settling) return;
+    let busy = false;
+    const run = async () => {
+      if (busy) return;
+      busy = true;
+      try { for (const k of [...this.adapters.keys()]) await this.settleUnfinished(k).catch((e) => this.platform.log.warn(`settling ${k}: ${errText(e)}`)); }
+      finally { busy = false; }
+    };
+    const first = setTimeout(() => void run(), firstMs);
+    (first as { unref?: () => void }).unref?.();
+    this.settling = setInterval(() => void run(), everyMs);
+    (this.settling as { unref?: () => void }).unref?.();
   }
 
   async broadcast(msg: Json): Promise<void> {

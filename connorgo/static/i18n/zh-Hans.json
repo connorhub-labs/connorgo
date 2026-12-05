@@ -2478,5 +2478,6 @@
 "Your opponent's seat is empty: they left the table, or PlayOK freed it.": "对手的座位空了：对手离开了桌子，或 PlayOK 空出了座位。",
 "Your move on {0} vs {1}": "{0} 上对 {1}：轮到你了",
 "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "这个 Tygem 房间是胜负竞猜房间，不是对局：棋盘只是占位，不会变化",
-"Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem 没有发送这盘棋的任何内容（可能已经结束，或还没开始）"
+"Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem 没有发送这盘棋的任何内容（可能已经结束，或还没开始）",
+"Ended while ConnorGo was closed": "在 ConnorGo 关闭期间结束"
 }

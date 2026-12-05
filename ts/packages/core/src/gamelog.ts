@@ -340,6 +340,43 @@ export class StorageGameLog implements GameLog {
     return out;
   }
 
+  /** A server's games whose log still says they're going (in play or being counted), with their last board and when
+   *  their log last had news of them (seconds), newest first. Games ConnorGo saw end aren't here. */
+  async unfinished(server: string): Promise<{ id: string; log: string; t: number | null; iso: string | null; game: Json }[]> {
+    await this.flush();
+    const tail = `-${safeName(server)}-`;
+    const out: { id: string; log: string; t: number | null; iso: string | null; game: Json }[] = [];
+    for (const n of this.names) {
+      if (n.startsWith("actions-") || !n.endsWith(".jsonl") || !n.includes(tail)) continue;
+      // the summary (kept per file until it changes) says which are still going; only those are read again
+      const st = await this.storage.stat(DIR + n).catch(() => null);
+      if (!st) continue;
+      let c = this.hcache.get(n);
+      if (!c || c[0] !== st.mtime) {
+        try { c = [st.mtime, summarize((await this.storage.get(DIR + n)) ?? "")]; } catch { continue; }
+        this.hcache.set(n, c);
+      }
+      if (!c[1] || !c[1].phase || c[1].phase === "finished" || !c[1].color) continue;
+      let text: string | null;
+      try { text = await this.storage.get(DIR + n); } catch { continue; }
+      const [, iso, t, g] = readLog(text ?? "");
+      if (!g || String(g.server ?? server) !== server || !g.phase || g.phase === "finished") continue;
+      if (g.me !== "black" && g.me !== "white") continue;          // (only the person's own games)
+      if (!n.endsWith(`-${safeName(server)}-${safeName(g.id)}.jsonl`)) continue;
+      out.push({ id: String(g.id), log: n, t: typeof t === "number" ? t : null, iso, game: g });
+    }
+    return out.sort((a, b) => (b.t ?? 0) - (a.t ?? 0));
+  }
+
+  /** Finish a game in its own log file (`log`, from unfinished()), with the board given. `at`: the time it's dated
+   *  (its last news, so Completed shows when it ended rather than when ConnorGo found out). */
+  closeLogged(log: string, game: Json, at: { t: number | null; iso: string | null }) {
+    if (!this.names.has(log) || log.includes("/")) return;
+    const s = localStamp(this.clock());
+    this.appendTo(() => log, { t: at.t ?? s.t, iso: at.iso ?? s.iso, kind: "event", ev: "game", game });
+    this.queue = this.queue.then(() => { this.hcache.delete(log); });
+  }
+
   /** The last frames ConnorGo exchanged with the server for one game ("raw" lines, with what ConnorGo was asked to
    *  do), newest last, secrets taken out: the Connection log the person can look at. */
   async frames(server: Json, gid: Json, limit = 200): Promise<Json[]> {

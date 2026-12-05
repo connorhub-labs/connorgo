@@ -362,7 +362,15 @@ export class LittleGolem implements Adapter {
    * again, and one already finished when we first see it isn't fetched at all (until it's opened). Fetching every game
    * every minute got Little Golem's "too many requests".
    */
-  async refresh() {
+  refresh(): Promise<void> {
+    // one refresh at a time: the Active tab asking for the games right after a cold start shares the start-up one
+    // (round 33: a second one alongside it came back with nothing, and doubled the requests Little Golem limits)
+    if (!this.refreshing) this.refreshing = this.doRefresh().finally(() => { this.refreshing = null; });
+    return this.refreshing;
+  }
+  private refreshing: Promise<void> | null = null;
+
+  private async doRefresh() {
     if (!this.token && !(await this.login())) return;
     const mine: Json = await this.call("GET", "/games/mygames");
     const entries = new Map<number, string>();

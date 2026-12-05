@@ -2478,5 +2478,6 @@
 "Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Место соперника пусто: он ушёл из-за стола, или PlayOK его освободил.",
 "Your move on {0} vs {1}": "Ваш ход на {0} против {1}",
 "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "Эта комната Tygem — для прогнозов результата, а не партия: доска в ней — заглушка и не меняется",
-"Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem ничего не прислал по этой партии (возможно, она закончилась или ещё не началась)"
+"Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem ничего не прислал по этой партии (возможно, она закончилась или ещё не началась)",
+"Ended while ConnorGo was closed": "Закончилась, пока ConnorGo был закрыт"
 }

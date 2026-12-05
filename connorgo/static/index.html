@@ -689,6 +689,7 @@ function onEvent(m){
     case "invite_gone": S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&i.challenge_id===m.challenge_id)); renderInvites(); break;
     case "automatch": { const sv=Object.entries(S.status?.servers||{}).find(([k])=>k===m.server)?.[1]; if(sv) sv.automatch=m.on;
       if(S.tab==="play"&&S.srv===m.server&&!S.game&&$("#amcard")){ $("#amcard").outerHTML=automatchHTML(m.server); wireAutomatch(m.server); } } break;
+    case "history_stale": markHistStale(); break;   // games that ended while ConnorGo was closed went to Completed
     case "game":
       if(m.game) rvOnGame(m);
       if(m.game && m.game.phase==="finished" && m.game.me){ markHistStale(); turnClear(m.server,m.game.id); }

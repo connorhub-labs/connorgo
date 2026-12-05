@@ -2478,5 +2478,6 @@
 "Your opponent's seat is empty: they left the table, or PlayOK freed it.": "Der Platz deines Gegners ist leer: Er hat den Tisch verlassen oder PlayOK hat ihn freigegeben.",
 "Your move on {0} vs {1}": "Du bist am Zug auf {0} gegen {1}",
 "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "Dieser Tygem-Raum ist ein Ergebnis-Tipp-Raum, keine Partie: Sein Brett ist ein Platzhalter und ändert sich nicht",
-"Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem hat für diese Partie nichts gesendet (sie ist vielleicht vorbei oder hat noch nicht begonnen)"
+"Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem hat für diese Partie nichts gesendet (sie ist vielleicht vorbei oder hat noch nicht begonnen)",
+"Ended while ConnorGo was closed": "Beendet, während ConnorGo geschlossen war"
 }

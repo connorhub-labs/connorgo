@@ -2478,5 +2478,6 @@
 "Your opponent's seat is empty: they left the table, or PlayOK freed it.": "ที่นั่งของคู่แข่งว่าง: คู่แข่งออกจากโต๊ะ หรือ PlayOK ปล่อยที่นั่งนั้น",
 "Your move on {0} vs {1}": "ตาของคุณบน {0} กับ {1}",
 "That Tygem room is a result-prediction room, not a game: its board is a placeholder and doesn't change": "ห้อง Tygem นี้เป็นห้องทายผล ไม่ใช่เกม: กระดานเป็นแค่ตัวอย่างและไม่เปลี่ยน",
-"Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem ไม่ได้ส่งอะไรมาสำหรับเกมนั้น (อาจจบแล้ว หรือยังไม่เริ่ม)"
+"Tygem sent nothing for that game (it may have ended, or not started yet)": "Tygem ไม่ได้ส่งอะไรมาสำหรับเกมนั้น (อาจจบแล้ว หรือยังไม่เริ่ม)",
+"Ended while ConnorGo was closed": "จบลงขณะที่ ConnorGo ปิดอยู่"
 }
