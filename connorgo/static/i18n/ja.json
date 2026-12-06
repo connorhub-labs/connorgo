@@ -2515,5 +2515,10 @@
 "The game is stopped": "対局は止まっています",
 "{0} wants to play you": "{0} が対局を申し込んでいます",
 "Answer": "応答する",
-"Requests for you": "あなたへの申し込み"
+"Requests for you": "あなたへの申し込み",
+"{0} left — your move still counts: play it, and KGS adjourns the game after it": "{0} が離れました — あなたの手は有効です。打てば、その後 KGS が打ち掛けにします",
+"KGS didn't post the game": "KGS は対局を掲示しませんでした",
+"KGS no longer has this game, so it can't be resumed — you can remove it from Home": "KGS にはもうこの対局がないため再開できません — ホームから削除できます",
+"The game is stopped: undo and extra time come back when it runs again": "対局は止まっています：待ったや時間追加は再開後に使えます",
+"This game is over on KGS — it's in Completed": "この対局は KGS で終わっています — 終局済みにあります"
 }

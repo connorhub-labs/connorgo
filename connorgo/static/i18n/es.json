@@ -2515,5 +2515,10 @@
 "The game is stopped": "La partida está detenida",
 "{0} wants to play you": "{0} quiere jugar contigo",
 "Answer": "Responder",
-"Requests for you": "Solicitudes para ti"
+"Requests for you": "Solicitudes para ti",
+"{0} left — your move still counts: play it, and KGS adjourns the game after it": "{0} se fue — tu jugada aún cuenta: juégala, y KGS aplaza la partida después",
+"KGS didn't post the game": "KGS no publicó la partida",
+"KGS no longer has this game, so it can't be resumed — you can remove it from Home": "KGS ya no tiene esta partida, no se puede reanudar — puedes quitarla del inicio",
+"The game is stopped: undo and extra time come back when it runs again": "La partida está detenida: deshacer y tiempo extra vuelven cuando siga",
+"This game is over on KGS — it's in Completed": "Esta partida terminó en KGS — está en Terminadas"
 }

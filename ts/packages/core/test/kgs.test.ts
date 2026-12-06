@@ -702,6 +702,9 @@ async function withAdjourned(ts: string, priv = false) {
   s.k.roomId = 5;
   (s.k as any).adjourned.set(ts, { timestamp: ts, inPlay: true, size: 9, gameType: "free", ...(priv ? { private: true } : {}),
                                    players: { black: { name: "chris" }, white: { name: "ann" } } });
+  // (round 43: Resume reads our archive first, which lists the game as unfinished)
+  (s.k as any).askArchive = async () => ({ type: "ARCHIVE_JOIN", channelId: 77,
+    games: [{ timestamp: ts, inPlay: true, players: { black: { name: "chris" }, white: { name: "ann" } } }] });
   return s;
 }
 

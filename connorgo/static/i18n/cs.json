@@ -2515,5 +2515,10 @@
 "The game is stopped": "Partie je zastavená",
 "{0} wants to play you": "{0} s tebou chce hrát",
 "Answer": "Odpovědět",
-"Requests for you": "Žádosti pro tebe"
+"Requests for you": "Žádosti pro tebe",
+"{0} left — your move still counts: play it, and KGS adjourns the game after it": "{0} odešel — tvůj tah ještě platí: zahraj ho, KGS pak partii odloží",
+"KGS didn't post the game": "KGS partii nevypsal",
+"KGS no longer has this game, so it can't be resumed — you can remove it from Home": "KGS už tuto partii nemá, nejde obnovit — můžeš ji odebrat z úvodu",
+"The game is stopped: undo and extra time come back when it runs again": "Partie je zastavená: vrácení tahu a čas navíc budou zpět, až poběží",
+"This game is over on KGS — it's in Completed": "Tato partie na KGS skončila — je v Dohraných"
 }

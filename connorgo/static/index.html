@@ -1976,6 +1976,8 @@ function renderActions(){
       if(caps.undo && (caps.undo_my_turn ? myTurn(g) && g.moves.length>1 : !myTurn(g) && g.moves.length) && !(g.undo&&g.undo.state==="asked")) h+=`<button class="b" id="a-undo"${off}>Ask for undo</button>`;
       if(g.server==="ogs" && !myTurn(g) && !(g.clock&&g.clock.paused)) h+=`<button class="b" id="a-plan">Plan moves</button>`;
       if(caps.add_time) h+=`<button class="b" id="a-time"${off}>Give 1 min</button>`;
+      // (said in words too: a tooltip never shows on a phone — round 43)
+      if(halted&&(caps.undo||caps.add_time)) h+=`<div class="sub" style="grid-column:1/-1">${esc(tr("The game is stopped: undo and extra time come back when it runs again"))}</div>`;
       if(caps.draw && (!caps.draw_my_turn||myTurn(g)) && !(g.draw&&g.draw.state==="asked")) h+=`<button class="b" id="a-draw">Offer draw</button>`;
       if(caps.count && !g.count) h+=`<button class="b" id="a-count">Ask to count</button>`;
       if(caps.force_count && g.force_count) h+=`<button class="b" id="a-fc">Force count</button>`;

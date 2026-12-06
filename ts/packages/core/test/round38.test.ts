@@ -19,6 +19,7 @@ function kgs(onPost: (k: KGS, msg: any) => void = () => {}) {
   k.user = { id: "chris", username: "chris", rank: "5k" } as any;
   k.connected = true; (k as any).roomId = 3;
   k.resignWaitMs = 60; k.resumeWaitMs = 60;
+  (k as any).askArchive = async () => { throw new Error("no archive in this test"); };   // (round 43: Resume reads it first)
   hub.adapters.set("kgs", k);
   const sent: any[] = [];
   (k as any).post = async (msg: any) => { if (msg.type !== "WAKE_UP") sent.push(msg); onPost(k, msg); };   // (KGS's idle clock: not what's tested)

@@ -677,8 +677,10 @@ class KGS:
         out = {"opp_away": opp}
         if not g["state"].get("adjourned"):
             running = any(c.get("running") for c in (g["state"].get("clocks") or {}).values())
-            out["status_note"] = ("{0} left — waiting for them (KGS adjourns the game if they don't come back)" if running
-                                  else "{0} left — KGS stopped the clocks. Wait, or find the game later under Home → Active")
+            mine = self.to_move(g) == self.me_role(g["summary"].get("players"))
+            out["status_note"] = ("{0} left — KGS stopped the clocks. Wait, or find the game later under Home → Active" if not running
+                                  else "{0} left — your move still counts: play it, and KGS adjourns the game after it" if mine
+                                  else "{0} left — waiting for them (KGS adjourns the game if they don't come back)")
             out["status_vars"] = [opp]
         return out
 

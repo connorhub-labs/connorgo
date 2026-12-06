@@ -28,6 +28,26 @@ public class MainActivity extends BridgeActivity {
         recoverFromRendererCrash();
     }
 
+    /**
+     * Capacitor tells the page about resume / pause by running window.Capacitor.triggerEvent(...) in the WebView. Right
+     * after launch (or a page restart) that can run before the page's Capacitor bridge is there, which throws
+     * "Cannot read properties of undefined (reading 'triggerEvent')" (seen once in the CI smoke test). A no-op
+     * stand-in, queued just before Capacitor's own call, only where nothing is there yet: the real bridge replaces it.
+     */
+    private static final String TRIGGER_GUARD =
+        "(function(){var w=window;w.Capacitor=w.Capacitor||{};if(typeof w.Capacitor.triggerEvent!=='function')w.Capacitor.triggerEvent=function(){};})();";
+
+    private void guardTriggerEvent() {
+        try { if (bridge != null && bridge.getWebView() != null) bridge.getWebView().evaluateJavascript(TRIGGER_GUARD, null); }
+        catch (RuntimeException e) { /* no WebView yet: nothing will be evaluated in it either */ }
+    }
+
+    @Override
+    public void onResume() { guardTriggerEvent(); super.onResume(); }
+
+    @Override
+    public void onPause() { guardTriggerEvent(); super.onPause(); }
+
     /** When the last recovery was (one per activity process), so a renderer that dies straight away again isn't restarted in a tight loop. */
     private static long lastRecovery = 0;
 

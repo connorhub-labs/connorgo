@@ -2515,5 +2515,10 @@
 "The game is stopped": "เกมหยุดอยู่",
 "{0} wants to play you": "{0} อยากเล่นกับคุณ",
 "Answer": "ตอบ",
-"Requests for you": "คำขอถึงคุณ"
+"Requests for you": "คำขอถึงคุณ",
+"{0} left — your move still counts: play it, and KGS adjourns the game after it": "{0} ออกไปแล้ว — ตาของคุณยังนับ: เดินได้เลย แล้ว KGS จะพักเกมหลังจากนั้น",
+"KGS didn't post the game": "KGS ไม่ได้ลงประกาศเกม",
+"KGS no longer has this game, so it can't be resumed — you can remove it from Home": "KGS ไม่มีเกมนี้แล้ว จึงเล่นต่อไม่ได้ — คุณลบออกจากหน้าแรกได้",
+"The game is stopped: undo and extra time come back when it runs again": "เกมหยุดอยู่: การขอคืนตาและเวลาเพิ่มจะกลับมาเมื่อเกมเดินต่อ",
+"This game is over on KGS — it's in Completed": "เกมนี้จบแล้วบน KGS — อยู่ในเสร็จสิ้น"
 }

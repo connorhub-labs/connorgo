@@ -2515,5 +2515,10 @@
 "The game is stopped": "Партия остановлена",
 "{0} wants to play you": "{0} хочет сыграть с вами",
 "Answer": "Ответить",
-"Requests for you": "Запросы вам"
+"Requests for you": "Запросы вам",
+"{0} left — your move still counts: play it, and KGS adjourns the game after it": "{0} ушёл — ваш ход ещё засчитается: сделайте его, и KGS отложит партию после него",
+"KGS didn't post the game": "KGS не разместил партию",
+"KGS no longer has this game, so it can't be resumed — you can remove it from Home": "У KGS больше нет этой партии, её нельзя продолжить — можно убрать её с главной",
+"The game is stopped: undo and extra time come back when it runs again": "Партия остановлена: отмена хода и дополнительное время вернутся, когда она пойдёт",
+"This game is over on KGS — it's in Completed": "Эта партия на KGS закончена — она в Завершённых"
 }

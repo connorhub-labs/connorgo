@@ -2515,5 +2515,10 @@
 "The game is stopped": "Ván đang dừng",
 "{0} wants to play you": "{0} muốn chơi với bạn",
 "Answer": "Trả lời",
-"Requests for you": "Lời mời gửi bạn"
+"Requests for you": "Lời mời gửi bạn",
+"{0} left — your move still counts: play it, and KGS adjourns the game after it": "{0} đã rời đi — nước của bạn vẫn tính: hãy đi, KGS sẽ tạm hoãn ván sau đó",
+"KGS didn't post the game": "KGS không đăng ván",
+"KGS no longer has this game, so it can't be resumed — you can remove it from Home": "KGS không còn ván này nên không thể tiếp tục — bạn có thể gỡ nó khỏi trang chủ",
+"The game is stopped: undo and extra time come back when it runs again": "Ván đang dừng: xin đi lại và thêm giờ sẽ trở lại khi ván tiếp tục",
+"This game is over on KGS — it's in Completed": "Ván này đã kết thúc trên KGS — nằm trong Đã xong"
 }
