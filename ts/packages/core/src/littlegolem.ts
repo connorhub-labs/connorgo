@@ -40,7 +40,7 @@ export const LG_API = "https://api.littlegolem.net";
 export const LG_WEB = "https://www.littlegolem.net";
 const POLL_MS = 60_000;
 const LIMIT_BACKOFF_MIN = [5, 10, 20];   // minutes to wait after each "too many requests" in a row
-/** Little Golem's Go variants ConnorGo plays: square boards with ordinary rules. */
+/** Little Golem's Go variants Gobana plays: square boards with ordinary rules. */
 export const LG_VARIANTS: Record<string, number> = { GO9: 9, GO13: 13, DEFAULT: 19 };
 const SIZE_VARIANT: Record<number, string> = { 9: "GO9", 13: "GO13", 19: "DEFAULT" };
 
@@ -53,7 +53,7 @@ function vacationDays(v: Json): number | null {
   return v !== null && v !== undefined && v !== "" && Number.isInteger(n) && n >= 0 ? n : null;
 }
 
-/** "cc" on a 9×9 board -> [2, 6] (ConnorGo counts rows from the top); "pass" -> [-1, -1]; anything else null. */
+/** "cc" on a 9×9 board -> [2, 6] (Gobana counts rows from the top); "pass" -> [-1, -1]; anything else null. */
 export function lgPoint(jmove: string, size: number): number[] | null {
   if (jmove === "pass") return [-1, -1];
   if (!/^[a-z]{2}$/.test(jmove)) return null;
@@ -144,12 +144,12 @@ export class LittleGolem implements Adapter {
   private seen = new Map<number, string>();
   /** from the login reply: the account's country and its vacation days left. The reply's top-level `vacation` is that
    *  number (5 on an account that isn't on vacation, with a normal deadline), not "on vacation now": nothing in it says
-   *  the clocks are stopped, so ConnorGo never shows a game as paused. */
+   *  the clocks are stopped, so Gobana never shows a game as paused. */
   private account: { country: string; vacationDays: number | null } = { country: "", vacationDays: null };
 
   constructor(private hub: Hub, private api = LG_API) {
-    this.http = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 ConnorGo", Origin: LG_WEB });
-    this.web = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 ConnorGo", Origin: LG_WEB, Referer: `${LG_WEB}/web/` });
+    this.http = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 Gobana", Origin: LG_WEB });
+    this.web = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 Gobana", Origin: LG_WEB, Referer: `${LG_WEB}/web/` });
   }
 
   status(): Json {
@@ -590,7 +590,7 @@ export class LittleGolem implements Adapter {
         if (!Number.isInteger(gid)) throw new Error("no such game");
         const path = `/games/gamedetail/${gid}`;
         const g = (this.token || await this.login()) ? await this.call("GET", path) : await this.pub(path);   // watching needs no login
-        if (!isObj(g) || g.gtid !== "go19" || !LG_VARIANTS[g.variant]) throw new Error("ConnorGo shows Little Golem's 9×9, 13×13 and 19×19 Go");
+        if (!isObj(g) || g.gtid !== "go19" || !LG_VARIANTS[g.variant]) throw new Error("Gobana shows Little Golem's 9×9, 13×13 and 19×19 Go");
         this.games.set(gid, g);
         this.opened.add(gid);
         await this.loadChat(gid, false);

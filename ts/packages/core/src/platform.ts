@@ -76,13 +76,13 @@ export interface Lan {
   address(): Promise<string | null>;
   /** Listen on a port on every interface (0 = any free port). */
   listen(port: number): Promise<LanListener>;
-  /** A broadcast-capable UDP socket bound to this port, shared with other ConnorGo copies on the same device. */
+  /** A broadcast-capable UDP socket bound to this port, shared with other Gobana copies on the same device. */
   udp?(port: number): Promise<LanUdp>;
 }
 
 /**
- * Small named records: settings, logins, OAuth tokens, game logs. Desktop keeps them as files in ~/.connorgo (logins
- * in ~/.connorgo/logins, mode 0600, same files as the Python version); phones keep secrets in Keychain/Keystore.
+ * Small named records: settings, logins, OAuth tokens, game logs. Desktop keeps them as files in ~/.gobana (logins
+ * in ~/.gobana/logins, mode 0600, same files as the Python version); phones keep secrets in Keychain/Keystore.
  * Keys are like "settings", "logins/ogs" or "gamelogs/ogs/123".
  */
 export interface Storage {
@@ -117,8 +117,8 @@ export interface Platform {
   deviceName?: string;
   /** Device details for problem reports (report.ts): OS, log tail, home folder (redacted), ... */
   diagnostics?(): Promise<import("./report").DiagInfo>;
-  /** Wi-Fi lobbies and games between ConnorGo devices on the same network. */
+  /** Wi-Fi lobbies and games between Gobana devices on the same network. */
   lan?: Lan;
-  /** ConnorGo's own version, sent to the Go servers as the client version. */
+  /** Gobana's own version, sent to the Go servers as the client version. */
   version: string;
 }

@@ -16,7 +16,7 @@ import { fakePlatform, fakeClient, until } from "./fake";
 
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const s of stops.splice(0)) await s().catch(() => {}); });
-const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
+const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
 
 test("OGS: with no live game of ours the pulse doesn't watch, so a quiet socket after a game isn't dropped", async () => {
   const f = fakePlatform([(r) => r.url.endsWith("/api/v1/ui/config") ? { text: JSON.stringify({ csrf_token: "c", user: { id: 0, anonymous: true } }) } : undefined]);

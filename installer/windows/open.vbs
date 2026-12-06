@@ -1,4 +1,4 @@
-' Opens ConnorGo in its own app window (no address bar) with Edge, Chrome or Brave; otherwise in the default browser.
+' Opens Gobana in its own app window (no address bar) with Edge, Chrome or Brave; otherwise in the default browser.
 Set sh = CreateObject("WScript.Shell")
 Set fs = CreateObject("Scripting.FileSystemObject")
 url = "http://localhost:8101"

@@ -341,7 +341,7 @@ export class StorageGameLog implements GameLog {
   }
 
   /** A server's games whose log still says they're going (in play or being counted), with their last board and when
-   *  their log last had news of them (seconds), newest first. Games ConnorGo saw end aren't here. */
+   *  their log last had news of them (seconds), newest first. Games Gobana saw end aren't here. */
   async unfinished(server: string): Promise<{ id: string; log: string; t: number | null; iso: string | null; game: Json }[]> {
     await this.flush();
     const tail = `-${safeName(server)}-`;
@@ -369,7 +369,7 @@ export class StorageGameLog implements GameLog {
   }
 
   /** Finish a game in its own log file (`log`, from unfinished()), with the board given. `at`: the time it's dated
-   *  (its last news, so Completed shows when it ended rather than when ConnorGo found out). */
+   *  (its last news, so Completed shows when it ended rather than when Gobana found out). */
   closeLogged(log: string, game: Json, at: { t: number | null; iso: string | null }) {
     if (!this.names.has(log) || log.includes("/")) return;
     const s = localStamp(this.clock());
@@ -377,7 +377,7 @@ export class StorageGameLog implements GameLog {
     this.queue = this.queue.then(() => { this.hcache.delete(log); });
   }
 
-  /** The last frames ConnorGo exchanged with the server for one game ("raw" lines, with what ConnorGo was asked to
+  /** The last frames Gobana exchanged with the server for one game ("raw" lines, with what Gobana was asked to
    *  do), newest last, secrets taken out: the Connection log the person can look at. */
   async frames(server: Json, gid: Json, limit = 200): Promise<Json[]> {
     await this.flush();

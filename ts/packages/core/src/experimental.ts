@@ -73,6 +73,6 @@ export async function applyModes(hub: Hub): Promise<{ started: string[]; stopped
   for (const k of SERVER_ORDER)
     if (hub.adapters.has(k) && !started.includes(k) && !switched.includes(k) && wasAvail[k] !== hub.available(k))
       await hub.applyAvailable(k, hub.available(k));
-  hub.startSettling();                     // games that ended while ConnorGo was closed go to Completed
+  hub.startSettling();                     // games that ended while Gobana was closed go to Completed
   return { started, stopped, switched };
 }

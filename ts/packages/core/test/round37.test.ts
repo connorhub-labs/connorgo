@@ -76,15 +76,15 @@ test("KGS: a stranger answering an open game with random colours where we asked 
   assert.deepEqual(k.answers.get("ann")?.diff, ["random colours"]);
 });
 
-test("Android: the app's log goes to logcat (tag ConnorGo) and to connorgo/connorgo.log, not only the WebView console", () => {
+test("Android: the app's log goes to logcat (tag Gobana) and to gobana/gobana.log, not only the WebView console", () => {
   const mobile = [3, 4].map((n) => join(__dirname, ...Array(n).fill(".."), "mobile")).find((p) => existsSync(join(p, "src", "main.ts")))!;
   const main = readFileSync(join(mobile, "src", "main.ts"), "utf8");
   assert.ok(main.includes("const log = memoryLogger((lvl, line) => { ConnorNet.log({ level: lvl, text: line }).catch(() => {}); toFile(line); });"));
   const plat = readFileSync(join(mobile, "src", "platform-capacitor.ts"), "utf8");
-  assert.ok(plat.includes('export function fileLog(storage: Storage, key = "connorgo.log", maxBytes = 400_000)'));
+  assert.ok(plat.includes('export function fileLog(storage: Storage, key = "gobana.log", maxBytes = 400_000)'));
   assert.ok(plat.includes("try { sink?.(lvl, s); } catch"));
-  const java = readFileSync(join(mobile, "android", "app", "src", "main", "java", "com", "connorgo", "app", "ConnorNetPlugin.java"), "utf8");
-  assert.ok(java.includes('android.util.Log.i("ConnorGo", part);'));
+  const java = readFileSync(join(mobile, "android", "app", "src", "main", "java", "com", "gobana", "app", "ConnorNetPlugin.java"), "utf8");
+  assert.ok(java.includes('android.util.Log.i("Gobana", part);'));
   assert.ok(readFileSync(join(mobile, "src", "connornet.ts"), "utf8").includes("log(o: { level: string; text: string }): Promise<void>;"));
 });
 

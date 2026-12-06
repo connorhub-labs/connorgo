@@ -6,7 +6,7 @@
 import type { Hub } from "./hub";
 import { errText } from "./util";
 
-export const REPO = "connorhub-labs/connorgo";
+export const REPO = "connorhub-labs/gobana";
 export const RAW = `https://raw.githubusercontent.com/${REPO}/main`;
 export const CHECK_EVERY_MS = 24 * 3600 * 1000;
 
@@ -43,7 +43,7 @@ export function notesBetween(changelog: string, current: string, latest: string,
 export async function checkUpdate(hub: Hub, raw = RAW): Promise<void> {
   const u = hub.update;
   const get = (path: string) => hub.platform.http.request({ method: "GET", url: `${raw}/${path}`, timeoutMs: 15000,
-                                                            headers: { "User-Agent": `ConnorGo/${hub.platform.version}` } });
+                                                            headers: { "User-Agent": `Gobana/${hub.platform.version}` } });
   try {
     const r = await get("pyproject.toml");
     if (r.status !== 200) throw new Error(`HTTP ${r.status}`);

@@ -1,4 +1,4 @@
-/** The desktop platform: Node's fetch, the ws package, net/tls sockets, files in ~/.connorgo. */
+/** The desktop platform: Node's fetch, the ws package, net/tls sockets, files in ~/.gobana. */
 import { mkdirSync, openSync, fstatSync, writeSync, closeSync, renameSync, promises as fsp } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import * as net from "node:net";
@@ -7,7 +7,7 @@ import * as tls from "node:tls";
 import * as dgram from "node:dgram";
 import { networkInterfaces } from "node:os";
 import WebSocket from "ws";
-import { lanPeerOk, type Platform, type Storage, type Logger, type HttpResponse, type WebSocketConn, type SocketConn, type Lan, type LanListener, type LanUdp } from "@connorgo/core";
+import { lanPeerOk, type Platform, type Storage, type Logger, type HttpResponse, type WebSocketConn, type SocketConn, type Lan, type LanListener, type LanUdp } from "@gobana/core";
 
 export function fileStorage(home: string): Storage {
   const root = resolve(home);
@@ -59,9 +59,9 @@ export function fileStorage(home: string): Storage {
   };
 }
 
-/** Log to the terminal (when there is one) and to ~/.connorgo/connorgo.log, kept under about 1 MB. */
+/** Log to the terminal (when there is one) and to ~/.gobana/gobana.log, kept under about 1 MB. */
 export function fileLogger(home: string, quiet = false): Logger {
-  const file = join(home, "connorgo.log");
+  const file = join(home, "gobana.log");
   let fd: number | null = null, size = 0;
   const open = () => {
     try { fd = openSync(file, "a", 0o600); size = fstatSync(fd).size; } catch { fd = null; }   // read-only home: terminal only

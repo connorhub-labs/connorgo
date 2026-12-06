@@ -1,5 +1,5 @@
 /**
- * PlayOK (playok.com), experimental. Without a login ConnorGo connects as a guest, the way PlayOK's own web page does,
+ * PlayOK (playok.com), experimental. Without a login Gobana connects as a guest, the way PlayOK's own web page does,
  * lists the tables where two people are playing and shows a table's game live. With a saved login it also plays:
  * PlayOK games happen at tables, so "posting a game" opens a table and sits at it, and "accepting" sits at someone's.
  *
@@ -16,7 +16,7 @@
  *        a table leaves the one opened before (opening it again rejoins it and gets the whole game again).
  *     <- [91, table, move…] the whole game, [92, table, move…] new moves, [89, table, …] settings ("bs" = board size)
  *     <- [-1] + ["login-1"]   the same guest connected from somewhere else (every guest on one home internet connection
- *        gets the same guest name): this one is closed. ConnorGo then steps aside until this device is used again.
+ *        gets the same guest name): this one is closed. Gobana then steps aside until this device is used again.
  *   A move v: colour v%2 (0 black), (v>>1)%2 = 1 for a stone taken off, p = v>>2: x = p%19, y = ⌊p/19⌋%19;
  *   p 400 is a pass, p 484 isn't a board point.
  *
@@ -95,7 +95,7 @@ export function parseRooms(text: string): PokRoom[] {
   return out;
 }
 
-/** PlayOK's [90] table state, as far as ConnorGo needs it. */
+/** PlayOK's [90] table state, as far as Gobana needs it. */
 export interface Pok90 { turn: number; result: number; swapped: boolean; undoOff: boolean; phase: number; dead: number[][];
                          seats: Record<number, number[]>; stones: [number, number] }
 
@@ -200,7 +200,7 @@ export function parseDesc(desc: string): { time: string; size: number | null } {
   return { time: parts[0] || "", size };
 }
 
-/** PlayOK's move list -> stones placed before the game proper (handicap) and the moves, as ConnorGo has them. */
+/** PlayOK's move list -> stones placed before the game proper (handicap) and the moves, as Gobana has them. */
 export function decodeMoves(vals: number[], size: number): { initial: { black: number[][]; white: number[][] }; first: "black" | "white"; moves: number[][] } {
   const placed: [number, number, number][] = [];     // [colour, x, y]; x = -1 for a pass
   for (const v of vals) {
@@ -516,7 +516,7 @@ export class PlayOK implements Adapter {
     return undefined;
   }
 
-  /** Frame types ConnorGo doesn't handle, logged once per type for the whole run (not on every connect: dozens of lines
+  /** Frame types Gobana doesn't handle, logged once per type for the whole run (not on every connect: dozens of lines
    *  each time, round 27), and every one while a table is being opened. */
   private otherSeen = new Set<number>();
   /** while opening a table: the text of frames we don't know, PlayOK's likely reason when no table comes */
@@ -529,11 +529,11 @@ export class PlayOK implements Adapter {
       this.hub.platform.log.info(`PlayOK while opening a table: ${JSON.stringify({ i: i.slice(0, 40), s: text.slice(0, 10) })}`);
     } else if (!this.otherSeen.has(t)) {
       this.otherSeen.add(t);
-      this.hub.platform.log.info(`PlayOK frame ConnorGo doesn't use: ${JSON.stringify({ i: i.slice(0, 40), s: text.slice(0, 10) })}`);
+      this.hub.platform.log.info(`PlayOK frame Gobana doesn't use: ${JSON.stringify({ i: i.slice(0, 40), s: text.slice(0, 10) })}`);
     }
   }
 
-  /** The room ConnorGo is in, as PlayOK numbers its tables (#100–199 is one room): "#100–199", or "" if unknown. */
+  /** The room Gobana is in, as PlayOK numbers its tables (#100–199 is one room): "#100–199", or "" if unknown. */
   roomRange(): string {
     let lo = this.room !== null && this.room >= 100 ? Math.floor(this.room / 100) * 100 : null;
     if (lo === null) {
@@ -557,7 +557,7 @@ export class PlayOK implements Adapter {
     const tables = new Promise<void>((res) => this.tablesWaiters.push(res));
     this.send([20], [`/join ${r.token}`]);
     const ok = await Promise.race([inRoom.then(() => true), sleep(this.openWaitMs).then(() => false)]);
-    if (!ok) throw new Error(`PlayOK didn't move ConnorGo to the room ${r.token} ${r.name}`.trim());
+    if (!ok) throw new Error(`PlayOK didn't move Gobana to the room ${r.token} ${r.name}`.trim());
     await Promise.race([tables, sleep(Math.min(3000, this.openWaitMs))]);       // its tables (if any) come next
     this.hub.platform.log.info(`PlayOK: in room ${r.token} ${r.name}`);
   }
@@ -672,7 +672,7 @@ export class PlayOK implements Adapter {
   }
 
   /** Our seat at a table still waiting for its game is empty again (live test: seat #1 empty at our own table while
-   *  ConnorGo still showed "waiting for …"). Sit down again once; if it happens again within a minute, close the
+   *  Gobana still showed "waiting for …"). Sit down again once; if it happens again within a minute, close the
    *  table and say so, so Play doesn't keep offering a table nobody sits at. */
   private async onUnseated(m: MyTable) {
     const t = m.t, again = m.lostAt !== undefined && now() - m.lostAt < 60;
@@ -687,7 +687,7 @@ export class PlayOK implements Adapter {
     try { this.send([73, t]); } catch { /* gone anyway */ }
     this.refreshOverview();
     await this.hub.broadcast(this.seeksMsg());
-    await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayOK took your seat at table #${t}, so ConnorGo closed it — open a new one from Play` });
+    await this.hub.broadcast({ ev: "notice", server: this.name, text: `PlayOK took your seat at table #${t}, so Gobana closed it — open a new one from Play` });
   }
 
   private async onState(i: number[]) {
@@ -780,7 +780,7 @@ export class PlayOK implements Adapter {
     if (m && (m.started || (m.z & 1))) await this.hub.broadcast({ ev: "game", server: this.name, game: this.normMine() });
   }
 
-  /** Our table as a ConnorGo game. */
+  /** Our table as a Gobana game. */
   normMine(): Json {
     const m = this.my!;
     const size = this.size();
@@ -942,7 +942,7 @@ export class PlayOK implements Adapter {
     if (frame[0] === 71)
       throw new Error(room ? `PlayOK didn't open a table and didn't say why — its room for tables ${room} may be full (PlayOK's own page can open one in another room)`
                            : "PlayOK didn't open a table and didn't say why — its room may be full (PlayOK's own page can open one in another room)");
-    throw new Error("PlayOK didn't let ConnorGo sit at that table and didn't say why");
+    throw new Error("PlayOK didn't let Gobana sit at that table and didn't say why");
   }
 
   /** The invitation to our private table, again ([95, t, 0] + [name]). A private table isn't in the lobby, so an
@@ -1163,7 +1163,7 @@ export class PlayOK implements Adapter {
     return this.rooms.map((r) => ({ id: r.token, name: r.name, num: r.num, count: r.count, full: r.full, current: r.num === this.room }));
   }
 
-  /** Games at the tables of the room ConnorGo is in (PlayOK sends a room's tables only to those in it). m.room: a room
+  /** Games at the tables of the room Gobana is in (PlayOK sends a room's tables only to those in it). m.room: a room
    *  to move to first (the room menu), when not playing at a table. */
   async watchlist(m: Json): Promise<Json> {
     const want = typeof m.room === "string" ? m.room : "";

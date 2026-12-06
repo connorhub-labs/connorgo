@@ -1,8 +1,8 @@
-/** Device details for problem reports and `connorgo doctor`. */
+/** Device details for problem reports and `gobana doctor`. */
 import { existsSync, openSync, readSync, fstatSync, closeSync } from "node:fs";
 import { homedir, release, userInfo, arch, type as osType } from "node:os";
 import { join } from "node:path";
-import type { report } from "@connorgo/core";
+import type { report } from "@gobana/core";
 import { HOME, PORT } from "./paths";
 
 /** The last n lines of a file, reading at most `budget` bytes from its end. */
@@ -31,7 +31,7 @@ export async function diagnostics(autostartState?: string): Promise<report.DiagI
   let user = "";
   try { user = userInfo().username; } catch { /* none */ }
   let logTail: string[] = [];
-  for (const p of [join(HOME, "connorgo.log"), join(HOME, "connorgo-stdout.log")]) { logTail = tail(p, 40); if (logTail.length) break; }
+  for (const p of [join(HOME, "gobana.log"), join(HOME, "gobana-stdout.log")]) { logTail = tail(p, 40); if (logTail.length) break; }
   return {
     os: `${osType()} ${release()} (${arch()})`, runtime: `Node: ${process.version} (${process.execPath})`, home: homedir(), user,
     port: PORT, autostart: autostartState, logTail, updateTail: tail(join(HOME, "update.log"), 12),

@@ -1,7 +1,7 @@
 /** The Platform for phones and tablets: network through the ConnorNet plugin, records in the app's private folder. */
 import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { Capacitor } from "@capacitor/core";
-import type { Platform, Storage, Logger, WebSocketConn, SocketConn, LanListener, LanUdp, report } from "@connorgo/core";
+import type { Platform, Storage, Logger, WebSocketConn, SocketConn, LanListener, LanUdp, report } from "@gobana/core";
 import { ConnorNet, type NetEvent, type LanEvent } from "./connornet";
 
 const b64 = (d: Uint8Array) => { let s = ""; for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000)); return btoa(s); };
@@ -35,12 +35,12 @@ function tcpConn(id: string): SocketConn {
   };
 }
 
-/** Records under the app's private data folder ("connorgo/<key>"): not visible to other apps or in backups' clear text. */
+/** Records under the app's private data folder ("gobana/<key>"): not visible to other apps or in backups' clear text. */
 export function appStorage(): Storage {
   const dir = Directory.Data;
   const p = (k: string) => {
     if (k.includes("..") || k.startsWith("/") || k.includes("\0")) throw new Error(`bad storage key ${k}`);
-    return `connorgo/${k}`;
+    return `gobana/${k}`;
   };
   const parent = (k: string) => p(k).split("/").slice(0, -1).join("/");
   const ensure = async (k: string) => { try { await Filesystem.mkdir({ path: parent(k), directory: dir, recursive: true }); } catch { /* exists */ } };
@@ -59,7 +59,7 @@ export function appStorage(): Storage {
       const out: string[] = [];
       const walk = async (rel: string) => {
         let r;
-        try { r = await Filesystem.readdir({ path: rel ? `connorgo/${rel}` : "connorgo", directory: dir }); } catch { return; }
+        try { r = await Filesystem.readdir({ path: rel ? `gobana/${rel}` : "gobana", directory: dir }); } catch { return; }
         for (const f of r.files) {
           const k = rel ? `${rel}/${f.name}` : f.name;
           if (f.type === "directory") await walk(k); else if (k.startsWith(prefix)) out.push(k);
@@ -81,7 +81,7 @@ export function appStorage(): Storage {
 }
 
 /** A log kept in memory (the last 400 lines) for problem reports and Me → App log, on the console, and passed to
- *  `sink` (the app: logcat with tag ConnorGo, and the log file connorgo/connorgo.log). */
+ *  `sink` (the app: logcat with tag Gobana, and the log file gobana/gobana.log). */
 export function memoryLogger(sink?: (lvl: string, line: string) => void): Logger & { lines: string[] } {
   const lines: string[] = [];
   const add = (lvl: string, m: string) => {
@@ -94,9 +94,9 @@ export function memoryLogger(sink?: (lvl: string, line: string) => void): Logger
            error: (m, e) => add("ERROR", e ? `${m}: ${(e as Error)?.stack || e}` : m) };
 }
 
-/** The app's log file (connorgo/connorgo.log in the app's data): lines written in batches every 2 s, the file cut to
+/** The app's log file (gobana/gobana.log in the app's data): lines written in batches every 2 s, the file cut to
  *  its last half once it passes 400 KB. */
-export function fileLog(storage: Storage, key = "connorgo.log", maxBytes = 400_000): (line: string) => void {
+export function fileLog(storage: Storage, key = "gobana.log", maxBytes = 400_000): (line: string) => void {
   let buf: string[] = [], timer: ReturnType<typeof setTimeout> | null = null, busy = Promise.resolve();
   const flush = () => {
     timer = null;

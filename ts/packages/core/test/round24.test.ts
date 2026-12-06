@@ -56,7 +56,7 @@ function serveJoin(ws: any) {
   }, 5);
 }
 
-test("PlayOK: our room full → ConnorGo moves to one with space (the page's own /join) and opens the table there", async () => {
+test("PlayOK: our room full → Gobana moves to one with space (the page's own /join) and opens the table there", async () => {
   const { a, ws } = await signedIn();
   const srv = serveJoin(ws);
   const opening = a.act("create_seek", { size: 9, main_time: 420, byo_minutes: 7, rated: false });
@@ -106,7 +106,7 @@ test("PlayOK watch list: the rooms with their players come along; picking one mo
 });
 
 test("the page: PlayOK's watch list has a room menu that sends the room picked", () => {
-  const p = readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((x) => existsSync(x))!, "utf8");
+  const p = readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((x) => existsSync(x))!, "utf8");
   assert.ok(p.includes('...(k==="playok"&&W.room?{room:W.room}:{})'));
   assert.ok(p.includes('$("#wroom").onchange=e=>{W.room=e.target.value; W.from=0; loadWatch(true)};'));
 });

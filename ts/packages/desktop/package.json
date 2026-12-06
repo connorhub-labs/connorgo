@@ -1,12 +1,12 @@
 {
-  "name": "@connorgo/desktop",
+  "name": "@gobana/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "ConnorGo for Windows, Mac and Linux: runs the core as a local server for the page (and for phones over Tailscale).",
+  "description": "Gobana for Windows, Mac and Linux: runs the core as a local server for the page (and for phones over Tailscale).",
   "type": "commonjs",
   "main": "dist/src/cli.js",
   "dependencies": {
-    "@connorgo/core": "0.1.0",
+    "@gobana/core": "0.1.0",
     "qrcode-generator": "^2.0.4",
     "ws": "^8.18.0"
   }

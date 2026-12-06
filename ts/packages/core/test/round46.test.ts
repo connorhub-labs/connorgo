@@ -8,7 +8,7 @@ import { Hub } from "../src/hub";
 import { KGS } from "../src/kgs";
 import { fakePlatform, fakeClient } from "./fake";
 
-const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
+const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
 const players = { black: { name: "chris" }, white: { name: "bob" } };
 
 function kgs(onPost: (k: KGS, msg: any) => void = () => {}, archive: any[] = []) {
@@ -50,6 +50,6 @@ test("KGS Resume: an archive entry 'UNFINISHED' is a game KGS dropped — 'no lo
 test("the page: the adjourned screen and leaving an adjourned KGS game say KGS may drop it", () => {
   const p = page();
   assert.ok(p.includes('<div class="sub">${esc(tr("If you both leave, KGS may drop this game."))}</div>'));
-  assert.ok(p.includes('toast(tr("If you both leave KGS, it may drop this adjourned game — keep ConnorGo connected to resume it"),"wait",8000)'));
+  assert.ok(p.includes('toast(tr("If you both leave KGS, it may drop this adjourned game — keep Gobana connected to resume it"),"wait",8000)'));
   assert.ok(p.includes("if(!S.dropWarned[id]){ S.dropWarned[id]=1;"), "once per game");
 });

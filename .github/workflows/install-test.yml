@@ -1,4 +1,4 @@
-# Installs ConnorGo on real macOS, Windows and Linux machines and checks install, start at login, the page and
+# Installs Gobana on real macOS, Windows and Linux machines and checks install, start at login, the page and
 # icons, one-tap update and autostart off. See .github/ci/install_test.py. Start it by hand from the Actions tab
 # (Run workflow), and it also runs on every change to main.
 name: Install test
@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v7   # only runs the test script; ConnorGo gets its own Python from uv
+      - uses: actions/setup-python@v7   # only runs the test script; Gobana gets its own Python from uv
         with:
           python-version: "3.12"
 

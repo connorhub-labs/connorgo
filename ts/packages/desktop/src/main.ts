@@ -1,8 +1,8 @@
-/** `connorgo serve`: run ConnorGo's desktop server. Same settings and data folder as the Python version. */
+/** `gobana serve`: run Gobana's desktop server. Same settings and data folder as the Python version. */
 import { join } from "node:path";
 import { mkdirSync, chmodSync } from "node:fs";
 import type { Server } from "node:http";
-import { startCore, update as upd, type Hub } from "@connorgo/core";
+import { startCore, update as upd, type Hub } from "@gobana/core";
 import { nodePlatform, fileLogger } from "./platform-node";
 import { makeServer } from "./server";
 import { diagnostics } from "./diag-node";
@@ -29,7 +29,7 @@ export function listen(server: Server, port: number, host: string, waitMs = 2000
 
 function updateLoop(hub: Hub) {
   const tick = async () => {
-    if (process.env.CONNORGO_NO_UPDATE_CHECK !== "1" && (await upd.updateChecksOn(hub))) await upd.checkUpdate(hub, RAW);
+    if (process.env.GOBANA_NO_UPDATE_CHECK !== "1" && (await upd.updateChecksOn(hub))) await upd.checkUpdate(hub, RAW);
   };
   setTimeout(() => { void tick(); setInterval(() => void tick(), upd.CHECK_EVERY_MS).unref(); }, 30000).unref();
 }
@@ -39,7 +39,7 @@ export async function main() {
     mkdirSync(d, { recursive: true, mode: 0o700 });
     try { chmodSync(d, 0o700); } catch { /* Windows */ }
   }
-  const host = process.env.CONNORGO_HOST || "127.0.0.1";
+  const host = process.env.GOBANA_HOST || "127.0.0.1";
   const log = fileLogger(HOME);
   const v = version();
   const platform = nodePlatform(HOME, v, log);
@@ -52,8 +52,8 @@ export async function main() {
   [hub.update.can_update, hub.update.why_not] = howInstalled();
   const server = makeServer({ hub, staticDir: findStatic(), port: PORT });
   await listen(server, PORT, host);
-  log.info(`ConnorGo ${v} (desktop, Node ${process.version}) on http://localhost:${PORT}`);
-  process.stdout.write(`\n  ConnorGo ${v} is running: open http://localhost:${PORT}\n  Your data: ${HOME}\n\n`);
+  log.info(`Gobana ${v} (desktop, Node ${process.version}) on http://localhost:${PORT}`);
+  process.stdout.write(`\n  Gobana ${v} is running: open http://localhost:${PORT}\n  Your data: ${HOME}\n\n`);
   updateLoop(hub);
   const quit = () => { server.close(); process.exit(0); };
   process.on("SIGTERM", quit);

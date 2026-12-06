@@ -42,7 +42,7 @@ const KGS_GONE = "KGS no longer has this game, so it can't be resumed — you ca
 // i18n: Resume of an adjourned KGS game that KGS's archive shows finished
 const KGS_RESUME_OVER = "This game is over on KGS — it's in Completed";
 // i18n: posting a KGS game with no answer from KGS while an adjourned game of ours is still open there
-const KGS_POST_BLOCKED = "KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS";
+const KGS_POST_BLOCKED = "KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — Gobana doesn't leave it, as leaving can end it on KGS";
 // i18n: posting a KGS game that KGS refused (the reason in KGS's words follows)
 const KGS_POST_REFUSED = "KGS didn't post the game";
 // i18n: Resume of an adjourned KGS game that KGS didn't load (no answer)
@@ -247,7 +247,7 @@ interface KgsGame {
   joinedAt?: number;
 }
 
-/** What a KGS game lets a player do in ConnorGo (the page shows only these controls). */
+/** What a KGS game lets a player do in Gobana (the page shows only these controls). */
 export const KGS_CAPS = { undo: true, chat: true, add_time: true, rematch: true };
 
 /** "ann invites you to a 9x9 free game, komi 6.5" -> "9×9, free, komi 6.5": the invite card already names who's asking. */
@@ -773,8 +773,8 @@ export class KGS implements Adapter {
         this.mailbox = [];                // KGS sends the mailbox again after signing in
         // no timer keeps the account awake: KGS's idle sign-out is the server's rule. WAKE_UP goes only with something
         // the person does (act), and IDLE_WARNING asks them (the page's "Stay signed in")
-        // everything ConnorGo sends for the first 30 s of a session goes to the log (round 45: an adjourned game vanished
-        // from KGS about 15 s after ConnorGo signed in again — this shows whether anything we send is the cause)
+        // everything Gobana sends for the first 30 s of a session goes to the log (round 45: an adjourned game vanished
+        // from KGS about 15 s after Gobana signed in again — this shows whether anything we send is the cause)
         this.outTraceUntil = Date.now() + 30000;
         await this.post({ type: "LOGIN", name: cred[0], password: cred[1], locale: "en_US" });
         while (!this.stopped) {
@@ -1089,7 +1089,7 @@ export class KGS implements Adapter {
       this.refreshOverview();
     } else if ((ty === "USER_REMOVED" || ty === "USER_ADDED") && this.games.has(cid)) {
       // a player left the game's channel (disconnected, or closed the game) or came back (round 39: the opponent's
-      // tablet slept, KGS stopped the clocks, and ConnorGo kept saying "Waiting for opponent…")
+      // tablet slept, KGS stopped the clocks, and Gobana kept saying "Waiting for opponent…")
       const g = this.games.get(cid)!, name = String((m.user || {}).name ?? "");
       const pl = g.summary.players || {}, isPlayer = ["black", "white"].some((r) => (pl[r] || {}).name === name);
       if (name && isPlayer && name !== this.user?.username) {
@@ -1156,7 +1156,7 @@ export class KGS implements Adapter {
       const who = (m.user || {}).name;
       if (who) this.convos.set(who, cid);
     } else if (ty === "CHAT" && [...this.convos.values()].includes(cid)) {
-      // a private message; game invitations from ConnorGo carry the challenge and room so the app can open them
+      // a private message; game invitations from Gobana carry the challenge and room so the app can open them
       const who = pyStr((m.user || {}).name);
       if (who !== this.user?.username) {
         const inv = /\(KGS challenge (\d+) in room (\d+)\)/.exec(String(m.text ?? ""));
@@ -1172,7 +1172,7 @@ export class KGS implements Adapter {
     } else if (ty === "CHALLENGE_SUBMIT" && cid === this.myChallenge) {
       // someone answered our open game: offer them the game as proposed; they answer with CHALLENGE_ACCEPT.
       // Only the owner sends CHALLENGE_PROPOSAL; CHALLENGE_SUBMIT is the challenger's message, and KGS ignores it
-      // from the owner (open games posted from ConnorGo never started until this was fixed).
+      // from the owner (open games posted from Gobana never started until this was fixed).
       const who = pyStr((m.user || {}).name);
       if (this.invitee && who !== this.invitee) {
         await this.post({ type: "CHALLENGE_DECLINE", channelId: cid, name: who });     // not the player we invited
@@ -1314,7 +1314,7 @@ export class KGS implements Adapter {
   private resumeTraceUntil = 0;
   /** until when every KGS message is logged (a post in progress) */
   private traceUntil = 0;
-  /** until when everything ConnorGo sends is logged (the start of a session) */
+  /** until when everything Gobana sends is logged (the start of a session) */
   private outTraceUntil = 0;
 
   loadedChannel(names: string[]): number | null {
@@ -1975,19 +1975,19 @@ export class KGS implements Adapter {
         this.invitee = invitee;
         // KGS's answer: posted, or refused — said at once with KGS's reason, not 10 s of silence. With an adjourned game
         // of ours still open on KGS, KGS gave no answer at all (round 43, 45); leaving that game's channel made posting
-        // work but ended the game on KGS (round 45: the opponent's "Unfinished Games" entry went at once), so ConnorGo
+        // work but ended the game on KGS (round 45: the opponent's "Unfinished Games" entry went at once), so Gobana
         // never does that: it says what's in the way. Every KGS message during a post is logged.
         const postOnce = async (): Promise<string | null> => {
           this.createKey += 1;
           const key = this.createKey;
           // KGS's refusals of a create: CANT_PLAY_TWICE is its "you have a game open already" (round 46: it came in
-          // 0.3 s while an adjourned game was open, and ConnorGo waited out 10 s before saying so)
+          // 0.3 s while an adjourned game was open, and Gobana waited out 10 s before saying so)
           const answer = this.expect((x) => (x.type === "CHALLENGE_CREATED" && x.callbackKey === key) || KGS_CREATE_REFUSALS.has(x.type));
           this.traceUntil = Date.now() + this.postWaitMs + 2000;
           this.hub.platform.log.info(`KGS post: CHALLENGE_CREATE to room ${this.roomId}, key ${key}`);
           try {
             await this.post({ type: "CHALLENGE_CREATE", channelId: this.roomId, callbackKey: key,
-                              global: !prop.private && !invitee, text: String(m.name || "ConnorGo game").slice(0, 80), proposal: prop });
+                              global: !prop.private && !invitee, text: String(m.name || "Gobana game").slice(0, 80), proposal: prop });
             const r = await withTimeout(answer.d.promise, this.postWaitMs, "timeout");
             if (r.type === "CANT_PLAY_TWICE") return KGS_POST_BLOCKED;
             return r.type === "CHALLENGE_CREATED" ? null : `${KGS_POST_REFUSED} (${String(r.type).toLowerCase().replace(/_/g, " ")})`;

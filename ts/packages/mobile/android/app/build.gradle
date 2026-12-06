@@ -1,14 +1,14 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace "com.connorgo.app"
+    namespace "com.gobana.app"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.connorgo.app"
+        applicationId "com.gobana.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // set by the build: -PconnorgoVersion=1.2.3 (versionCode 1002003)
-        def v = (project.findProperty("connorgoVersion") ?: "0.0.1").toString()
+        // set by the build: -PgobanaVersion=1.2.3 (versionCode 1002003)
+        def v = (project.findProperty("gobanaVersion") ?: "0.0.1").toString()
         def p = v.tokenize(".-").take(3).collect { it.isInteger() ? it.toInteger() : 0 }
         while (p.size() < 3) p << 0
         versionCode p[0] * 1000000 + p[1] * 1000 + p[2]

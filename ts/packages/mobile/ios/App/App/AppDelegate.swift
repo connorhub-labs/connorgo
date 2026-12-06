@@ -48,13 +48,13 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
 }
 
-// MARK: - ConnorGo's network plugin and view controller
+// MARK: - Gobana's network plugin and view controller
 // Kept in this file so the Xcode project needs no new entries. See src/connornet.ts for the JavaScript side.
 
 import Network
 
 /// The app's screen: Capacitor's web view, with ConnorNet registered (Main.storyboard uses this class).
-class ConnorGoViewController: CAPBridgeViewController {
+class GobanaViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(ConnorNetPlugin())
     }
@@ -369,7 +369,7 @@ public class ConnorNetPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionWebSocketDe
         DispatchQueue.main.async {
             if call.getBool("on") ?? false {
                 if self.bgTask == .invalid {
-                    self.bgTask = UIApplication.shared.beginBackgroundTask(withName: "ConnorGo games") {
+                    self.bgTask = UIApplication.shared.beginBackgroundTask(withName: "Gobana games") {
                         UIApplication.shared.endBackgroundTask(self.bgTask); self.bgTask = .invalid
                     }
                 }

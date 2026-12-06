@@ -283,7 +283,7 @@ export class OGS implements Adapter {
     while (!this.stopped) {
       let restartNow = false;
       try {
-        const hdr: Record<string, string> = { "User-Agent": `ConnorGo/${this.hub.platform.version}` };
+        const hdr: Record<string, string> = { "User-Agent": `Gobana/${this.hub.platform.version}` };
         this.tok = (await this.hub.loginFor(this.name)) || this.hub.modes[this.name] === "watch" ? null : await ogsToken(this.hub);
         if (this.tok) hdr["Authorization"] = `Bearer ${this.tok}`;
         this.session = new HttpSession(this.hub.platform.http, hdr);
@@ -318,8 +318,8 @@ export class OGS implements Adapter {
           ws.close();          // the login was changed while this one connected: start over with it
           restartNow = true;
         } else {
-          await this.send("authenticate", { jwt: this.jwt, client: "connorgo", client_version: this.hub.platform.version,
-                                             device_id: "connorgo" });
+          await this.send("authenticate", { jwt: this.jwt, client: "gobana", client_version: this.hub.platform.version,
+                                             device_id: "connorgo" });   // (an id, kept from before the rename to Gobana)
           this.connected = true;
           backoff = 2;
           await this.send("seek_graph/connect", { channel: "global" });

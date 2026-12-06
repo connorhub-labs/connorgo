@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">ConnorGo</string>
-    <string name="title_activity_main">ConnorGo</string>
-    <string name="package_name">com.connorgo.app</string>
-    <string name="custom_url_scheme">com.connorgo.app</string>
+    <string name="app_name">Gobana</string>
+    <string name="title_activity_main">Gobana</string>
+    <string name="package_name">com.gobana.app</string>
+    <string name="custom_url_scheme">com.gobana.app</string>
 </resources>

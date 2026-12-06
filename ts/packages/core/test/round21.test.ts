@@ -13,7 +13,7 @@ import { PlayGo } from "../src/playgo";
 import { type Json } from "../src/util";
 import { fakePlatform, fakeClient } from "./fake";
 
-const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
+const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
 
 test("resultCode: every server's words become KGS/IGS's form; no winner or other words stay as they are", () => {
   const cases: [Json, string, string][] = [

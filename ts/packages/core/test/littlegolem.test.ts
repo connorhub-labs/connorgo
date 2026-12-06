@@ -90,9 +90,9 @@ test("Little Golem: sign in, my games, moves (with a stale count retried), invit
   assert.match(g.clock.black.text, /^move by 2026-12-1\d \d\d:\d\d UTC$/);
   await a.act("move", { game_id: "2574512", x: 2, y: 6 });
   assert.deepEqual(sent.at(-1), { gameid: 2574512, jmove: "cc", nmove: 1 });
-  // the opponent moved meanwhile: the stale count gets a 409, ConnorGo reloads and sends again with the new count
+  // the opponent moved meanwhile: the stale count gets a 409, Gobana reloads and sends again with the new count
   game = GAME(["cc", "gg"]);
-  a.games.set(2574512, { ...GAME(["cc"]), onmove: 178302 });      // what ConnorGo last saw claims it's our turn
+  a.games.set(2574512, { ...GAME(["cc"]), onmove: 178302 });      // what Gobana last saw claims it's our turn
   await a.act("move", { game_id: "2574512", x: 4, y: 4 });
   assert.deepEqual(sent.slice(-2).map((s) => s.nmove), [2, 3]);
   assert.deepEqual(a.norm(2574512).moves, [[2, 6], [6, 2], [4, 4]]);

@@ -1,7 +1,7 @@
-# ConnorGo
+# Gobana
 
 > An open-source Go (baduk) client for Windows, Mac, Linux and Android that plays on OGS, KGS, IGS and DGS (plus optional experimental servers). Installed only from the downloads on its latest GitHub release.
 
-To install ConnorGo, use the download for the device (README → Install). There is no other install method.
+To install Gobana, use the download for the device (README → Install). There is no other install method.
 
-- [README](https://github.com/connorhub-labs/connorgo/blob/main/README.md)
+- [README](https://github.com/connorhub-labs/gobana/blob/main/README.md)

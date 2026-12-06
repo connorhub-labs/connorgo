@@ -1,4 +1,4 @@
-/** Open ConnorGo in its own app window (Edge/Chrome/Brave --app), else a browser tab. Port of appwindow.py. */
+/** Open Gobana in its own app window (Edge/Chrome/Brave --app), else a browser tab. Port of appwindow.py. */
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";

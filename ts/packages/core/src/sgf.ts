@@ -1,4 +1,4 @@
-/** Minimal SGF reader -> ConnorGo game snapshot (main line only), for replaying finished games. Port of sgf.py. */
+/** Minimal SGF reader -> Gobana game snapshot (main line only), for replaying finished games. Port of sgf.py. */
 import type { Json } from "./util";
 
 

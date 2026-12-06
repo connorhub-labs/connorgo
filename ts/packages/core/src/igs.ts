@@ -240,7 +240,7 @@ export function parseStats(lines: string[]): Json {
 
 /** IGS's error for a move typed when we're no longer in the game (the "move" is then read as a command) */
 // i18n
-const NOT_IN_GAME = "IGS says you're not in this game any more: it ended or was put away while you were offline. ConnorGo is checking what happened.";
+const NOT_IN_GAME = "IGS says you're not in this game any more: it ended or was put away while you were offline. Gobana is checking what happened.";
 
 const newGame = (): IgsGame => ({ moves: new Map(), removed: new Map(), phase: "play" });
 
@@ -594,7 +594,7 @@ export class IGS implements Adapter {
       throw new Error(NOT_IN_GAME);
     }
     if (/not your (turn|move)/i.test(t)) {
-      // ConnorGo's idea of whose move it is was off (a handicap it didn't see?): read the game again
+      // Gobana's idea of whose move it is was off (a handicap it didn't see?): read the game again
       void this.fetchInfo(gid).catch(() => {});
       throw new Error("It's not your turn on IGS — the board is being read again");
     }
@@ -776,7 +776,7 @@ export class IGS implements Adapter {
         const g = this.games.get(gid)!;
         const opp = g.black === this.user?.username ? g.white : g.black;
         await this.hub.broadcast({ ev: "notice", server: this.name,
-          text: `${opp ?? "Your opponent"} left the game (lost the connection to IGS). If they don't come back, IGS ends or adjourns the game — ConnorGo will show which.` });
+          text: `${opp ?? "Your opponent"} left the game (lost the connection to IGS). If they don't come back, IGS ends or adjourns the game — Gobana will show which.` });
         await this.addChat(gid, "", `${opp ?? "Your opponent"} lost the connection to IGS`);
         g.seen = Date.now() - 45000;   // check on the game soon (the watchdog looks after a minute of quiet)
       }
@@ -948,7 +948,7 @@ export class IGS implements Adapter {
     return live.length === 1 ? live[0] : null;
   }
 
-  /** A "Hi!" in our own name: ConnorGo never sends one (the Pandanet app greets with "say Hi!" when a game starts,
+  /** A "Hi!" in our own name: Gobana never sends one (the Pandanet app greets with "say Hi!" when a game starts,
    *  which is the opponent's line and shows like any other). */
   private autoHi(who: string, text: string): boolean {
     return text.trim() === "Hi!" && !!this.user && who === this.user.username;
@@ -1113,7 +1113,7 @@ export class IGS implements Adapter {
       }
       // Not found and not adjourned. After our own drop IGS holds a game 5 minutes for us, and the opponent's 'load'
       // may still bring it back under a new number: not over yet, keep looking (Resume stays)
-      // (afterDrop: checked right after signing in — ConnorGo itself may have restarted, so it can't know about the
+      // (afterDrop: checked right after signing in — Gobana itself may have restarted, so it can't know about the
       // drop, but we were away all the same)
       if (this.signedInAt && Date.now() - this.signedInAt < RECONNECT_HOLD_MS && (this.dropBefore || afterDrop)) {
         if (!g.adjourned) await this.adjourn(gid);
@@ -1123,7 +1123,7 @@ export class IGS implements Adapter {
       g.phase = "finished";
       g.adjourned = false;
       // i18n
-      const unknown = "ended on IGS (ConnorGo didn't get the result)";
+      const unknown = "ended on IGS (Gobana didn't get the result)";
       if (!g.result) g.result = unknown;
       await this.pushGame(gid);
       this.refreshOverview();

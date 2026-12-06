@@ -1,21 +1,38 @@
 /**
- * Start ConnorGo at login (and the tray / menu-bar icon), like `connorgo autostart` in the Python version:
+ * Start Gobana at login (and the tray / menu-bar icon), like `gobana autostart` in the Python version:
  * a LaunchAgent on macOS, Startup items on Windows, a systemd user service on Linux.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { ENTRY, HOME, LABEL, NODE, TRAY_LABEL, URL_, findTray, running } from "./paths";
 
-const envVars = () => Object.entries(process.env).filter(([k]) => k.startsWith("CONNORGO_")) as [string, string][];
+const envVars = () => Object.entries(process.env).filter(([k]) => k.startsWith("GOBANA_")) as [string, string][];
 
 export const startupDir = () => join(process.env.APPDATA || "", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
-export const winVbs = () => join(startupDir(), "ConnorGo.vbs");
-export const winTrayVbs = () => join(startupDir(), "ConnorGo Tray.vbs");
+const newVbs = () => join(startupDir(), "Gobana.vbs");
+export const winTrayVbs = () => join(startupDir(), "Gobana Tray.vbs");
+/** The Startup item that starts the server: Gobana.vbs, or ConnorGo.vbs of a copy installed before the rename. */
+export const winVbs = () => !existsSync(newVbs()) && existsSync(LEGACY.vbs()) ? LEGACY.vbs() : newVbs();
 export const macPlist = () => join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
 export const macTrayPlist = () => join(homedir(), "Library", "LaunchAgents", `${TRAY_LABEL}.plist`);
-const linuxUnit = () => join(homedir(), ".config", "systemd", "user", "connorgo.service");
+const linuxUnit = () => join(homedir(), ".config", "systemd", "user", "gobana.service");
+
+/** Login items made before ConnorGo became Gobana: they count as on, and "on"/"off" replace or remove them. */
+export const LEGACY = {
+  vbs: () => join(startupDir(), "ConnorGo.vbs"),
+  trayVbs: () => join(startupDir(), "ConnorGo Tray.vbs"),
+  plist: () => join(homedir(), "Library", "LaunchAgents", "com.connorgo.plist"),
+  trayPlist: () => join(homedir(), "Library", "LaunchAgents", "com.connorgo.tray.plist"),
+  unit: () => join(homedir(), ".config", "systemd", "user", "connorgo.service"),
+};
+/** Started by an old login item (its connorgo.js stub loads this program): removing that item would stop this process. */
+function underLegacyItem(): boolean {
+  if (process.platform === "darwin") return (process.env.XPC_SERVICE_NAME || "").startsWith("com.connorgo");
+  if (process.platform === "linux") { try { return readFileSync("/proc/self/cgroup", "utf8").includes("connorgo.service"); } catch { return false; } }
+  return false;
+}
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 function plist(d: Record<string, unknown>): string {
@@ -47,13 +64,15 @@ export async function autostart(action: "on" | "off" | "status", say = (m: strin
 
 function mac(action: string, say: (m: string) => void): number {
   const p = macPlist(), tp = macTrayPlist();
-  if (action === "status") { say(existsSync(p) ? "on" : "off"); return 0; }
+  if (action === "status") { say(existsSync(p) || existsSync(LEGACY.plist()) ? "on" : "off"); return 0; }
+  if (action === "on" && underLegacyItem()) { say(`Gobana is running and will start at login. Open ${URL_}`); return 0; }
+  for (const f of [LEGACY.trayPlist(), LEGACY.plist()]) if (existsSync(f)) { spawnSync("launchctl", ["unload", "-w", f]); rmSync(f, { force: true }); }
   if (action === "off") {
     for (const f of [tp, p]) { spawnSync("launchctl", ["unload", "-w", f]); rmSync(f, { force: true }); }
-    say("ConnorGo will no longer start at login.");
+    say("Gobana will no longer start at login.");
     return 0;
   }
-  const log = join(HOME, "connorgo-stdout.log");
+  const log = join(HOME, "gobana-stdout.log");
   mkdirSync(HOME, { recursive: true });
   mkdirSync(join(homedir(), "Library", "LaunchAgents"), { recursive: true });
   writeFileSync(p, plist({ Label: LABEL, ProgramArguments: [NODE, ENTRY, "serve"], EnvironmentVariables: Object.fromEntries(envVars()),
@@ -69,26 +88,29 @@ function mac(action: string, say: (m: string) => void): number {
     spawnSync("launchctl", ["unload", "-w", tp]);
     spawnSync("launchctl", ["load", "-w", tp]);
   }
-  say(`ConnorGo is running and will start at login. Open ${URL_}`);
+  say(`Gobana is running and will start at login. Open ${URL_}`);
   return 0;
 }
 
 /** Stop running copies of this app (server and tray) on Windows, except this process. */
 export function windowsStopAll(alsoTray = true) {
   const me = process.pid;
-  const filter = alsoTray ? "$_.CommandLine -like '*connorgo.js*' -or $_.CommandLine -like '*tray-windows.ps1*'" : "$_.CommandLine -like '*connorgo.js*serve*'";
+  // (connorgo.js: the stub that a copy installed before the rename still starts)
+  const filter = alsoTray ? "$_.CommandLine -like '*gobana.js*' -or $_.CommandLine -like '*connorgo.js*' -or $_.CommandLine -like '*tray-windows.ps1*'"
+    : "$_.CommandLine -like '*gobana.js*serve*' -or $_.CommandLine -like '*connorgo.js*serve*'";
   spawnSync("powershell", ["-NoProfile", "-Command",
     `Get-CimInstance Win32_Process | Where-Object { (${filter}) -and $_.ProcessId -ne ${me} -and $_.CommandLine -notlike '*Get-CimInstance*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`],
     { windowsHide: true });
 }
 
 async function windows(action: string, say: (m: string) => void): Promise<number> {
-  const vbs = winVbs(), tvbs = winTrayVbs();
-  if (action === "status") { say(existsSync(vbs) ? "on" : "off"); return 0; }
+  const vbs = newVbs(), tvbs = winTrayVbs();
+  if (action === "status") { say(existsSync(vbs) || existsSync(LEGACY.vbs()) ? "on" : "off"); return 0; }
+  rmSync(LEGACY.vbs(), { force: true }); rmSync(LEGACY.trayVbs(), { force: true });
   if (action === "off") {
     rmSync(vbs, { force: true }); rmSync(tvbs, { force: true });
     windowsStopAll();
-    say("ConnorGo will no longer start at login, and the running copy was stopped.");
+    say("Gobana will no longer start at login, and the running copy was stopped.");
     return 0;
   }
   mkdirSync(startupDir(), { recursive: true });
@@ -103,18 +125,20 @@ async function windows(action: string, say: (m: string) => void): Promise<number
       { encoding: "utf8", windowsHide: true }).stdout?.trim();
     if (!n || n === "0") spawnSync("wscript", [tvbs], { windowsHide: true });
   }
-  say(`ConnorGo is running and will start at login. Open ${URL_}`);
+  say(`Gobana is running and will start at login. Open ${URL_}`);
   return 0;
 }
 
 function linux(action: string, say: (m: string) => void): number {
   const unit = linuxUnit();
-  if (action === "status") { say(existsSync(unit) ? "on" : "off"); return 0; }
+  if (action === "status") { say(existsSync(unit) || existsSync(LEGACY.unit()) ? "on" : "off"); return 0; }
+  if (action === "on" && underLegacyItem()) { say(`Gobana is running and will start at login. Open ${URL_}`); return 0; }
+  if (existsSync(LEGACY.unit())) { spawnSync("systemctl", ["--user", "disable", "--now", "connorgo"]); rmSync(LEGACY.unit(), { force: true }); }
   if (action === "off") {
-    spawnSync("systemctl", ["--user", "disable", "--now", "connorgo"]);
+    spawnSync("systemctl", ["--user", "disable", "--now", "gobana"]);
     rmSync(unit, { force: true });
     spawnSync("systemctl", ["--user", "daemon-reload"]);
-    say("ConnorGo will no longer start at login, and the running copy was stopped.");
+    say("Gobana will no longer start at login, and the running copy was stopped.");
     return 0;
   }
   // quoted, so a value with spaces stays whole; systemd also reads % and \ specially
@@ -122,7 +146,7 @@ function linux(action: string, say: (m: string) => void): number {
   const env = envVars().map(([k, v]) => `Environment="${esc(k)}=${esc(v)}"\n`).join("");
   mkdirSync(join(homedir(), ".config", "systemd", "user"), { recursive: true });
   writeFileSync(unit, `[Unit]
-Description=ConnorGo web client for online Go servers
+Description=Gobana web client for online Go servers
 After=network-online.target
 
 [Service]
@@ -133,11 +157,11 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 `);
-  for (const cmd of [["daemon-reload"], ["enable", "--now", "connorgo"], ["restart", "connorgo"]]) {
+  for (const cmd of [["daemon-reload"], ["enable", "--now", "gobana"], ["restart", "gobana"]]) {
     const r = spawnSync("systemctl", ["--user", ...cmd], { encoding: "utf8" });
     if (r.status !== 0) { say("systemctl failed: " + (r.stderr || "").trim()); return 1; }
   }
-  say(`ConnorGo is running and will start at login. Open ${URL_}`);
+  say(`Gobana is running and will start at login. Open ${URL_}`);
   say("On a headless machine (like a Raspberry Pi) it only starts at boot after: sudo loginctl enable-linger $USER");
   return 0;
 }

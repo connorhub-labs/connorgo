@@ -651,8 +651,8 @@ export class Tygem implements Adapter {
                                                  accepted: !!g.resultMine } : {}) };
   }
 
-  /** While counting: the count ConnorGo will report, with its breakdown. Normally that's Tygem's own count (the
-   *  server counts the game and both players' apps show it); ConnorGo's own marks only count if Tygem's didn't come. */
+  /** While counting: the count Gobana will report, with its breakdown. Normally that's Tygem's own count (the
+   *  server counts the game and both players' apps show it); Gobana's own marks only count if Tygem's didn't come. */
   marksNote(g: HumanGame): string {
     // i18n
     const counting = "Tygem is counting the game…";
@@ -669,13 +669,13 @@ export class Tygem implements Adapter {
     // i18n
     const differ = `Tygem's count: ${res}. Your marks give ${marks}, but Tygem's count is the one both players agree to, so Accept only works with its dead stones. Tap the stones back, or tap Don't accept to play on.`;
     // i18n
-    const own = `Tygem's count didn't come. With ConnorGo's marks: ${res}. Check the dead stones (tap to change them): Accept reports this score.`;
+    const own = `Tygem's count didn't come. With Gobana's marks: ${res}. Check the dead stones (tap to change them): Accept reports this score.`;
     return `${g.tygemCount ? (g.marksMatchTygem() ? same : differ) : own} · ${parts}`;   // the page translates each part
   }
 
   async actHuman(op: string, gid: string, m: Json): Promise<Json> {
     const g = this.play.games.get(pyInt(gid.slice(1))) as HumanGame | undefined;
-    if (!g) throw new Error("That Tygem game is gone (ConnorGo restarted or the connection dropped)");
+    if (!g) throw new Error("That Tygem game is gone (Gobana restarted or the connection dropped)");
     if (op === "open") return this.normHuman(g);
     if (op === "close") { if (g.phase === "finished" && this.play.online) await this.play.leaveFinished(); return null; }
     if (!this.play.online) throw new Error("Not connected to Tygem");
@@ -747,7 +747,7 @@ export class Tygem implements Adapter {
 
   async actAi(op: string, gid: string, m: Json): Promise<Json> {
     const a = this.aiGames.get(gid);
-    if (!a) throw new Error("That AI game is gone (ConnorGo restarted?)");
+    if (!a) throw new Error("That AI game is gone (Gobana restarted?)");
     if (op === "open") return this.normAi(a);
     if (op === "close") return null;
     if (op === "move") await a.playMine(pyInt(m.x), pyInt(m.y));

@@ -8,7 +8,7 @@ import { Hub } from "../src/hub";
 import { StorageGameLog } from "../src/gamelog";
 import { fakePlatform } from "./fake";
 
-const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
+const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
 
 function game(server: string, id: string, phase: string, opp: string, extra: Record<string, unknown> = {}) {
   return { ev: "game", server, game: { server, id, phase, me: "black", black: { name: "me" }, white: { name: opp }, width: 9, height: 9,

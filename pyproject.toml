@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "connorgo"
+name = "gobana"
 version = "1.0.0"
 description = "A self-hosted web client for the online Go (baduk/weiqi) servers: OGS, KGS, IGS, DGS, plus experimental PlayGo, Fox and Tygem"
 readme = "README.md"
@@ -16,10 +16,11 @@ playgo = ["pycognito"]
 tray = ["pystray>=0.19", "Pillow>=10"]       # the tray / menu-bar icon (the setup apps install it)
 
 [project.scripts]
-connorgo = "connorgo.__main__:main"
+gobana = "gobana.__main__:main"
+connorgo = "connorgo.__main__:main"   # the name before the rename: prints a notice and runs gobana
 
 [tool.setuptools]
-packages = ["connorgo"]
+packages = ["gobana", "connorgo"]
 
 [tool.setuptools.package-data]
-connorgo = ["static/*"]
+gobana = ["static/*"]

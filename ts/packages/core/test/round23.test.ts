@@ -1,5 +1,5 @@
 /** Round 23: PlayOK "Open table" failing says why (PlayOK's own words when it sends any, else that its room may be
- *  full), and frames ConnorGo doesn't handle are logged so a live test shows them; Yike's broadcasts aren't "ranked"
+ *  full), and frames Gobana doesn't handle are logged so a live test shows them; Yike's broadcasts aren't "ranked"
  *  and its link says it needs a Yike login. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -42,18 +42,18 @@ test("PlayOK: what PlayOK sends instead of a table is shown as the reason, and l
   const { a, ws, lines } = await signedIn();
   const opening = a.act("create_seek", { size: 9, main_time: 420, byo_minutes: 7, rated: false });
   await until(() => ws.sent.some((m: any) => m.i[0] === 71));
-  ws.push({ i: [57, 3], s: ["this room is full"] });              // (a frame type ConnorGo doesn't know)
+  ws.push({ i: [57, 3], s: ["this room is full"] });              // (a frame type Gobana doesn't know)
   await assert.rejects(opening, /PlayOK didn't open the table: this room is full/);
   assert.ok(lines.some((l) => l.startsWith("PlayOK while opening a table: ") && l.includes("this room is full")));
   await a.stop();
 });
 
-test("PlayOK: a frame type ConnorGo doesn't use is logged once a connection (the room list, refusals…)", async () => {
+test("PlayOK: a frame type Gobana doesn't use is logged once a connection (the room list, refusals…)", async () => {
   const { a, ws, lines } = await signedIn();
   ws.push({ i: [24, 5, 100, 0, 200, 32], s: ["bogart", "chengdu"] });
   ws.push({ i: [24, 5, 100, 0, 200, 31], s: ["bogart", "chengdu"] });
   await until(() => lines.some((l) => l.includes("doesn't use")));
-  assert.equal(lines.filter((l) => l.startsWith("PlayOK frame ConnorGo doesn't use: ") && l.includes('"i":[24')).length, 1);
+  assert.equal(lines.filter((l) => l.startsWith("PlayOK frame Gobana doesn't use: ") && l.includes('"i":[24')).length, 1);
   assert.equal(a.roomRange(), "#100–199");
   await a.stop();
 });

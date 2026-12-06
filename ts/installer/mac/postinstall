@@ -1,50 +1,63 @@
 #!/bin/bash
-# ConnorGo.pkg: runs after "Install", as root. ConnorGo belongs to the person signed in, so: give them the app (so it
-# can update itself), put `connorgo` on their PATH, and as them, in their login session: start it now and at login
-# with the menu-bar icon, then open it. A Python copy of ConnorGo, if there is one, is replaced at login.
-# Log: ~/Library/Logs/ConnorGo-install.log
-APP=/Applications/ConnorGo.app
+# Gobana.pkg: runs after "Install", as root. Gobana belongs to the person signed in, so: give them the app (so it
+# can update itself), put `gobana` on their PATH, and as them, in their login session: start it now and at login
+# with the menu-bar icon, then open it. A Python copy of Gobana, if there is one, is replaced at login.
+# Log: ~/Library/Logs/Gobana-install.log
+APP=/Applications/Gobana.app
 USER_NAME="$(stat -f%Su /dev/console)"
 if [ -z "$USER_NAME" ] || [ "$USER_NAME" = "root" ] || [ "$USER_NAME" = "loginwindow" ]; then
-    echo "ConnorGo: nobody is signed in to the desktop; sign in and run the installer again" >&2
+    echo "Gobana: nobody is signed in to the desktop; sign in and run the installer again" >&2
     exit 1
 fi
 USER_ID="$(id -u "$USER_NAME")"
 USER_HOME="$(dscl . -read "/Users/$USER_NAME" NFSHomeDirectory | awk '{print $2}')"
-LOG="$USER_HOME/Library/Logs/ConnorGo-install.log"
+LOG="$USER_HOME/Library/Logs/Gobana-install.log"
 chown -R "$USER_NAME":staff "$APP"
 mkdir -p /usr/local/bin
-cat > /usr/local/bin/connorgo <<'SH'
+cat > /usr/local/bin/gobana <<'SH'
 #!/bin/bash
-exec /Applications/ConnorGo.app/Contents/Resources/app/node /Applications/ConnorGo.app/Contents/Resources/app/connorgo.js "$@"
+exec /Applications/Gobana.app/Contents/Resources/app/node /Applications/Gobana.app/Contents/Resources/app/gobana.js "$@"
 SH
-chmod 755 /usr/local/bin/connorgo
+chmod 755 /usr/local/bin/gobana
+# from before the rename to Gobana: the old app and command go (the login items go below; ~/.connorgo, the logins,
+# moves to ~/.gobana when Gobana first starts)
+rm -f /usr/local/bin/connorgo
+rm -rf /Applications/ConnorGo.app
 
 launchctl asuser "$USER_ID" sudo -u "$USER_NAME" -H env LOG="$LOG" /bin/bash <<'SH'
 mkdir -p "$(dirname "$LOG")"
 exec >"$LOG" 2>&1
 set -e
-echo "ConnorGo install $(date)"
-CG=/usr/local/bin/connorgo
+echo "Gobana install $(date)"
+CG=/usr/local/bin/gobana
 # a Python copy (uv tool) still running on the same port: stop it; its LaunchAgents are rewritten below
-launchctl unload -w "$HOME/Library/LaunchAgents/com.connorgo.plist" 2>/dev/null || true
-launchctl unload -w "$HOME/Library/LaunchAgents/com.connorgo.tray.plist" 2>/dev/null || true
+launchctl unload -w "$HOME/Library/LaunchAgents/com.gobana.plist" 2>/dev/null || true
+launchctl unload -w "$HOME/Library/LaunchAgents/com.gobana.tray.plist" 2>/dev/null || true
+pkill -f -- "-m gobana" 2>/dev/null || true
+# the same from before the rename to Gobana (ConnorGo: the Python copy or the app)
+for p in com.connorgo.plist com.connorgo.tray.plist; do
+    launchctl unload -w "$HOME/Library/LaunchAgents/$p" 2>/dev/null || true
+    rm -f "$HOME/Library/LaunchAgents/$p"
+done
 pkill -f -- "-m connorgo" 2>/dev/null || true
-# and remove the Python version itself (a uv tool); your logins and settings in ~/.connorgo stay
+pkill -f -- "connorgo.js" 2>/dev/null || true
+# and remove the Python version itself (a uv tool); your logins and settings in ~/.gobana stay
 UV="$HOME/.local/bin/uv"; [ -x "$UV" ] || UV="$(command -v uv 2>/dev/null || true)"
-if [ -n "$UV" ] && "$UV" tool list 2>/dev/null | grep -q '^connorgo '; then "$UV" tool uninstall connorgo || true; fi
+for t in connorgo gobana; do
+    if [ -n "$UV" ] && "$UV" tool list 2>/dev/null | grep -q "^$t "; then "$UV" tool uninstall "$t" || true; fi
+done
 "$CG" autostart on
 for i in $(seq 1 90); do
     if curl -fsS -m 5 -o /dev/null http://127.0.0.1:8101/api/settings; then
-        echo "ConnorGo is installed and running."
+        echo "Gobana is installed and running."
         "$CG" open || true
         exit 0
     fi
     sleep 1
 done
-echo "ConnorGo is installed but was still starting after 90 seconds; it may take a moment to open."
+echo "Gobana is installed but was still starting after 90 seconds; it may take a moment to open."
 exit 0
 SH
 status=$?
-[ $status -ne 0 ] && echo "ConnorGo setup failed; details in $LOG" >&2
+[ $status -ne 0 ] && echo "Gobana setup failed; details in $LOG" >&2
 exit $status

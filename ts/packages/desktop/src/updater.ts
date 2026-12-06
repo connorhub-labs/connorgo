@@ -1,21 +1,21 @@
 /**
  * One-click update for installed desktop copies. A release (a version bump on main) gets a GitHub release vX.Y.Z with
- * connorgo-app.tar.gz (the app files, the same on every computer) and SHA256SUMS. Update now downloads that archive,
+ * gobana-app.tar.gz (the app files, the same on every computer) and SHA256SUMS. Update now downloads that archive,
  * checks its checksum, swaps the app files (keeping the old ones until the new ones are in place) and restarts
- * ConnorGo the way it was started. The Node runtime itself only changes with a new installer.
+ * Gobana the way it was started. The Node runtime itself only changes with a new installer.
  */
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { accessSync, appendFileSync, constants, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { update as upd, type Hub } from "@connorgo/core";
+import { update as upd, type Hub } from "@gobana/core";
 import { APP_DIR, ENTRY, HOME, INSTALLED, NODE } from "./paths";
 import { winVbs } from "./autostart";
 
-export const ASSET = "connorgo-app.tar.gz";
-// CONNORGO_RELEASE_API / CONNORGO_UPDATE_RAW: the install tests point these at a local copy of a newer release
-const API = process.env.CONNORGO_RELEASE_API || `https://api.github.com/repos/${upd.REPO}/releases/tags/`;
-export const RAW = process.env.CONNORGO_UPDATE_RAW || upd.RAW;
+export const ASSET = "gobana-app.tar.gz";
+// GOBANA_RELEASE_API / GOBANA_UPDATE_RAW: the install tests point these at a local copy of a newer release
+const API = process.env.GOBANA_RELEASE_API || `https://api.github.com/repos/${upd.REPO}/releases/tags/`;
+export const RAW = process.env.GOBANA_UPDATE_RAW || upd.RAW;
 
 function say(m: string) {
   try { mkdirSync(HOME, { recursive: true }); appendFileSync(join(HOME, "update.log"), `${new Date().toISOString().replace("T", " ").slice(0, 19)} ${m}\n`); }
@@ -25,19 +25,19 @@ function say(m: string) {
 export function howInstalled(): [boolean, string] {
   if (!INSTALLED) return [false, existsSync("/.dockerenv") ? "running in Docker: pull the new image instead"
                                                             : "not an installed copy: update the way you got it"];
-  try { accessSync(APP_DIR, constants.W_OK); } catch { return [false, "ConnorGo's folder isn't writable by this account"]; }
+  try { accessSync(APP_DIR, constants.W_OK); } catch { return [false, "Gobana's folder isn't writable by this account"]; }
   return [true, ""];
 }
 
 export function restartMode(): "windows" | "managed" | "plain" {
   if (process.platform === "win32") return "windows";
   if (process.env.INVOCATION_ID) return "managed";                                     // systemd
-  if (process.platform === "darwin" && (process.env.XPC_SERVICE_NAME || "").startsWith("com.connorgo")) return "managed";
+  if (process.platform === "darwin" && /^com\.(gobana|connorgo)/.test(process.env.XPC_SERVICE_NAME || "")) return "managed";   // (connorgo: a login item from before the rename)
   return "plain";
 }
 
 async function download(url: string, accept = "application/octet-stream"): Promise<Buffer> {
-  const r = await fetch(url, { headers: { Accept: accept, "User-Agent": "ConnorGo" }, signal: AbortSignal.timeout(120000) });
+  const r = await fetch(url, { headers: { Accept: accept, "User-Agent": "Gobana" }, signal: AbortSignal.timeout(120000) });
   if (!r.ok) throw new Error(`HTTP ${r.status} for ${url.replace(/^https:\/\/[^/]+/, "")}`);
   return Buffer.from(await r.arrayBuffer());
 }
@@ -49,7 +49,7 @@ export async function fetchRelease(version: string): Promise<string> {
   const a = asset(ASSET), sums = asset("SHA256SUMS");
   if (!a || !sums) throw new Error("the new version is still being built; try again in a few minutes");
   const data = await download(a.browser_download_url);
-  const want = /^([0-9a-f]{64})\s+\*?connorgo-app\.tar\.gz$/m.exec((await download(sums.browser_download_url)).toString("utf8"))?.[1];
+  const want = /^([0-9a-f]{64})\s+\*?gobana-app\.tar\.gz$/m.exec((await download(sums.browser_download_url)).toString("utf8"))?.[1];
   const got = createHash("sha256").update(data).digest("hex");
   if (!want || want !== got) throw new Error("the download didn't match its checksum");
   const dir = join(HOME, "update");
@@ -59,7 +59,7 @@ export async function fetchRelease(version: string): Promise<string> {
   const t = spawnSync("tar", ["-xzf", join(dir, ASSET), "-C", join(dir, "new")], { encoding: "utf8", windowsHide: true });
   if (t.status !== 0) throw new Error("couldn't unpack it: " + (t.stderr || "").trim().slice(0, 200));
   const neu = join(dir, "new");
-  if (!existsSync(join(neu, "connorgo.js")) || !existsSync(join(neu, ".connorgo-app"))) throw new Error("the download isn't a ConnorGo app");
+  if (!existsSync(join(neu, "gobana.js")) || !existsSync(join(neu, ".gobana-app"))) throw new Error("the download isn't a Gobana app");
   return neu;
 }
 

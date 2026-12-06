@@ -1,47 +1,47 @@
 #!/bin/bash
-# ConnorGo.pkg: runs after "Install". The Installer runs this as root, but ConnorGo belongs to the person who is
+# Gobana.pkg: runs after "Install". The Installer runs this as root, but Gobana belongs to the person who is
 # signed in, so everything below runs as that user, in their login session (needed for the LaunchAgents):
-#   uv (installs ConnorGo and its own Python) if missing, ConnorGo with the menu-bar icon, start now and at login.
-# Log: ~/Library/Logs/ConnorGo-install.log
+#   uv (installs Gobana and its own Python) if missing, Gobana with the menu-bar icon, start now and at login.
+# Log: ~/Library/Logs/Gobana-install.log
 SPEC_FILE="$(dirname "$0")/spec.txt"
 SPEC="$(cat "$SPEC_FILE")"
 
 USER_NAME="$(stat -f%Su /dev/console)"
 if [ -z "$USER_NAME" ] || [ "$USER_NAME" = "root" ] || [ "$USER_NAME" = "loginwindow" ]; then
-    echo "ConnorGo: nobody is signed in to the desktop; sign in and run the installer again" >&2
+    echo "Gobana: nobody is signed in to the desktop; sign in and run the installer again" >&2
     exit 1
 fi
 USER_ID="$(id -u "$USER_NAME")"
 USER_HOME="$(dscl . -read "/Users/$USER_NAME" NFSHomeDirectory | awk '{print $2}')"
-LOG="$USER_HOME/Library/Logs/ConnorGo-install.log"
+LOG="$USER_HOME/Library/Logs/Gobana-install.log"
 
 launchctl asuser "$USER_ID" sudo -u "$USER_NAME" -H env SPEC="$SPEC" LOG="$LOG" /bin/bash <<'EOF'
 mkdir -p "$(dirname "$LOG")"
 exec >"$LOG" 2>&1
 set -e
-echo "ConnorGo install $(date): $SPEC"
+echo "Gobana install $(date): $SPEC"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 if ! command -v uv >/dev/null 2>&1; then
     echo "Installing uv"
     curl -LsSf https://astral.sh/uv/install.sh | sh
 fi
 uv tool install --force --python 3.12 "$SPEC"
-CG="$(uv tool dir --bin)/connorgo"
+CG="$(uv tool dir --bin)/gobana"
 "$CG" autostart on
 # a slow first start isn't a failed install: wait up to 90 s, then finish anyway
 for i in $(seq 1 90); do
     if curl -fsS -m 5 -o /dev/null http://127.0.0.1:8101/api/settings; then
-        echo "ConnorGo is installed and running."
+        echo "Gobana is installed and running."
         "$CG" open || open http://localhost:8101 || true
         exit 0
     fi
     sleep 1
 done
-echo "ConnorGo is installed but was still starting after 90 seconds; it may take a moment to open."
+echo "Gobana is installed but was still starting after 90 seconds; it may take a moment to open."
 exit 0
 EOF
 status=$?
 if [ $status -ne 0 ]; then
-    echo "ConnorGo setup failed; details in $LOG" >&2
+    echo "Gobana setup failed; details in $LOG" >&2
 fi
 exit $status

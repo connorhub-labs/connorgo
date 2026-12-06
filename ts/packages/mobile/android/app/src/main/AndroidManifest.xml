@@ -27,15 +27,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- OGS sign-in sends the person back here: com.connorgo.app://oauth/ogs/callback -->
+            <!-- OGS sign-in sends the person back here: com.gobana.app://oauth/ogs/callback -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="com.connorgo.app" android:host="oauth" />
+                <data android:scheme="com.gobana.app" android:host="oauth" />
             </intent-filter>
 
-            <!-- Share → ConnorGo: a profile someone sent (the message, or a file with it in), added on Players → People -->
+            <!-- Share → Gobana: a profile someone sent (the message, or a file with it in), added on Players → People -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

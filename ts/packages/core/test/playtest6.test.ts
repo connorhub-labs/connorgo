@@ -171,7 +171,7 @@ test("IGS: the opponent's 'Hi!' (the Pandanet app's greeting, its own 'say') sho
 
 test("IGS: chat at the very start of a game, before its header, isn't lost (the Pandanet app's 'say Hi!')", async () => {
   const t = igs({ "games 71": [GL(71, "xeno", "chris")] });
-  // as captured: the game starts, the app says Hi! before its first move, so before ConnorGo has the game
+  // as captured: the game starts, the app says Hi! before its first move, so before Gobana has the game
   await t.g.onLine("9 Match [71] with xeno in 10 accepted.");
   await t.g.onLine("51 Say in game 71"); await t.g.onLine("19 *xeno*: Hi!");
   await t.g.onLine("19 *xeno*: good luck");        // (no "51" line: matched by name once the game is known)
@@ -181,7 +181,7 @@ test("IGS: chat at the very start of a game, before its header, isn't lost (the 
   assert.ok(t.page.got.some((e: any) => e.ev === "chat" && e.game_id === 71 && e.line.text === "Hi!"));
 });
 
-test("IGS reconnect: the opponent's 'load' restarted our game under a new number — ConnorGo follows it, not 'over'", async () => {
+test("IGS reconnect: the opponent's 'load' restarted our game under a new number — Gobana follows it, not 'over'", async () => {
   const t = await igsGame();                            // game 12, xeno (White) vs chris (Black)
   await t.g.onLine("51 Say in game 12"); await t.g.onLine("19 *xeno*: good luck");
   // back after a drop: 12 is gone; Pandanet loaded it again, now game 228 (same players), and IGS sent us nothing
@@ -208,7 +208,7 @@ test("IGS reconnect: a game not found right after our drop isn't called over wit
   await t.g.verify(12, true);
   assert.notEqual(t.g.norm(12).phase, "finished", "kept (Resume), not 'ended on IGS'");
   assert.equal(t.g.norm(12).clock.adjourned, true);
-  // IGS has it stored: ConnorGo loads it itself (once), as the Pandanet app does
+  // IGS has it stored: Gobana loads it itself (once), as the Pandanet app does
   const t2 = await igsGame({ "stored": ["18 xeno-chris"], "load xeno": [] });
   (t2.g as any).dropBefore = true; (t2.g as any).signedInAt = Date.now();
   delete t2.answers["games 12"];

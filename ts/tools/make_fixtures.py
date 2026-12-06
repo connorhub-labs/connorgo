@@ -6,7 +6,7 @@ The TypeScript tests (ts/packages/core/test) check that the port gives exactly t
 import json, pathlib, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "connorgo"))
+sys.path.insert(0, str(ROOT / "gobana"))
 import server, sgf  # noqa: E402
 
 OUT = ROOT / "ts" / "packages" / "core" / "test" / "fixtures"
@@ -947,7 +947,7 @@ REDACT_CASES = [
     "plain text with nothing",
     "signed in as chrisc, token=abc123 and password: hunter22 then user=bob; uid 12345",
     "mail me at chris.connor+go@example.co.uk or x@y.io",
-    "path /home/tester/.connorgo/connorgo.log and C:\\Users\\tester\\x",
+    "path /home/tester/.gobana/gobana.log and C:\\Users\\tester\\x",
     "ip 192.168.1.50 local 127.0.0.1 v6 fe80::1%eth0 and ::1 and 2001:db8::8a2e:370:7334 time 12:30:45 abcd:ef",
     "jwt eyJhbGciOi.eyJzdWIiOjF9.sig_part-1 long " + "A" * 45 + " tail",
     "the saved one: s3cretPW and myname appear; (user Some Body) login: 'x'",

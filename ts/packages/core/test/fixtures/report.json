@@ -13,8 +13,8 @@
 "mail me at <email> or <email>"
 ],
 [
-"path /home/tester/.connorgo/connorgo.log and C:\\Users\\tester\\x",
-"path ~/.connorgo/connorgo.log and C:\\Users\\<user>\\x"
+"path /home/tester/.gobana/gobana.log and C:\\Users\\tester\\x",
+"path ~/.gobana/gobana.log and C:\\Users\\<user>\\x"
 ],
 [
 "ip 192.168.1.50 local 127.0.0.1 v6 fe80::1%eth0 and ::1 and 2001:db8::8a2e:370:7334 time 12:30:45 abcd:ef",

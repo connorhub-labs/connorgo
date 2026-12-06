@@ -161,7 +161,7 @@ test("Tygem undo: the WIT line and later moves take the next gibo numbers, and b
   await B.answerOffer("alice", true); await settle();
   const ga = A.games.get(77) as HumanGame, gb = B.games.get(77) as HumanGame;
   tc.after(() => { ga.stopWatch(); gb.stopWatch(); });
-  // ConnorGo hosts with undo off ("Undo impossible"): no undo then
+  // Gobana hosts with undo off ("Undo impossible"): no undo then
   await assert.rejects(gb.requestUndo(), /undo off/);
   ga.undoAllowed = gb.undoAllowed = true;     // as in a game set up with undo allowed
   for (const [g, x, y] of [[ga, 2, 2], [gb, 6, 6], [ga, 2, 6], [gb, 6, 2]] as [HumanGame, number, number][]) { await g.play(x, y); await settle(100); }
@@ -215,9 +215,9 @@ test("Tygem counting: the server's count is shown with its dead stones marked, a
     assert.equal(fmtResult(g.score), "B+2.5");
     assert.ok(g.agreeBy > 0);
   }
-  // ConnorGo's own scoring of the same marks, Tygem's way, agrees
+  // Gobana's own scoring of the same marks, Tygem's way, agrees
   assert.equal(fmtResult(ga.marksScore()), "B+2.5");
-  // with B5 unmarked the count would be White's (the live test's W+33.5): ConnorGo won't accept that
+  // with B5 unmarked the count would be White's (the live test's W+33.5): Gobana won't accept that
   ga.toggleDead(1, 4);
   assert.equal(fmtResult(ga.marksScore()), "W+33.5");
   await assert.rejects(ga.acceptScore(), /aren't Tygem's count.*Tygem's count: B\+2\.5$/);
@@ -248,7 +248,7 @@ test("Tygem counting: no result is ever sent without both players agreeing; not 
   ga.stopWatch(); gb.stopWatch();
 });
 
-test("Tygem counting: if the server's count doesn't come, ConnorGo marks its own guess and reports it only after Accept", async (tc) => {
+test("Tygem counting: if the server's count doesn't come, Gobana marks its own guess and reports it only after Accept", async (tc) => {
   const { log, ga, gb, settle } = await gameWith(WALLS, null, tc);
   await ga.startCounting(); await gb.startCounting();
   await assert.rejects(ga.acceptScore(), /still counting/);
@@ -284,17 +284,17 @@ test("Tygem clock words go little-endian on the wire, as the Tygem client writes
   // what bob shows for alice: 4:56, not "3h 0m"
   const [left] = gb.clocks.black.left();
   assert.ok(left <= 300 && left > 290, `bob sees alice's main time as ${left}`);
-  // the words that ConnorGo used to show as "3h 0m": 5:00 + 3 periods for Black, little-endian
+  // the words that Gobana used to show as "3h 0m": 5:00 + 3 periods for Black, little-endian
   gb.onTime(Buffer.from("03000540", "hex").readUInt32LE(0), Buffer.from("03000500", "hex").readUInt32LE(0));
   assert.equal(gb.clocks.black.main, 300);
 });
 
-test("ConnorGo never refuses a move because of its own clock (Tygem decides time losses)", async (tc) => {
+test("Gobana never refuses a move because of its own clock (Tygem decides time losses)", async (tc) => {
   const { log, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
   ga.moves.length = 0; gb.moves.length = 0;
   T += 1; await ga.play(2, 2); await settle(100);
   T += 1; await gb.play(6, 6); await settle(100);
-  T += 3600;                      // ConnorGo's clock says alice's time is long gone
+  T += 3600;                      // Gobana's clock says alice's time is long gone
   await ga.play(2, 6);
   assert.equal(log.filter((e) => e[0] === "alice" && e[1] === 124).length, 2, "the move went to Tygem");
 });
@@ -344,7 +344,7 @@ test("Tygem halt: when the opponent's connection drops the clocks stop; when the
   assert.equal(ga.moves.length, 2);
 });
 
-test("Tygem halt: if the opponent doesn't come back in time, ConnorGo reports the win by disconnection", async (tc) => {
+test("Tygem halt: if the opponent doesn't come back in time, Gobana reports the win by disconnection", async (tc) => {
   const { log, A, ga, settle } = await gameWith(Array(9).fill("........."), [], tc);
   A.haltMs = 200;
   await A.onPacket(103, whoEvent(person("bob", 18), true)); await settle(500);
@@ -354,7 +354,7 @@ test("Tygem halt: if the opponent doesn't come back in time, ConnorGo reports th
   assert.equal(ga.phase === "ending" || ga.phase === "finished", true);
 });
 
-test("Tygem rejoin: after our own drop ConnorGo goes back into the room, asks to go on, and the game continues", async (tc) => {
+test("Tygem rejoin: after our own drop Gobana goes back into the room, asks to go on, and the game continues", async (tc) => {
   const { log, A, B, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
   B.restartDelayMs = 100;
   ga.moves.length = 0; gb.moves.length = 0;
@@ -376,7 +376,7 @@ test("Tygem rejoin: after our own drop ConnorGo goes back into the room, asks to
   assert.equal(ga.moves.length, 2);
 });
 
-test("Tygem rejoin: after a drop ConnorGo keeps trying to sign in, then goes back into the room by itself", async (tc) => {
+test("Tygem rejoin: after a drop Gobana keeps trying to sign in, then goes back into the room by itself", async (tc) => {
   const { log, B, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
   B.restartDelayMs = 50; B.reconnectDelayMs = 20;
   const me = B.me, ws = B.ws;
@@ -458,7 +458,7 @@ test("Tygem: every request to us gets an answer, and none of them is 'negotiatin
   await B.onPacket(67, invite(101));
   assert.deepEqual(answers(), [12]);
   assert.equal(B.requests.size, 0);
-  assert.ok(notices().some((t) => /alice asked for a 9-line Go Server game, which ConnorGo can't play/.test(t)));
+  assert.ok(notices().some((t) => /alice asked for a 9-line Go Server game, which Gobana can't play/.test(t)));
   await B.onPacket(67, invite(11));                  // 11×11: the same
   assert.deepEqual(answers(), [12, 12]);
   // "Watching" (not taking games): REJECT_SETUP too
@@ -466,7 +466,7 @@ test("Tygem: every request to us gets an answer, and none of them is 'negotiatin
   await B.onPacket(67, invite(10));
   assert.deepEqual(answers(), [12, 12, 12]);
   delete (B.o.hub as any).available;
-  // a request nobody answers in ConnorGo: closed while the Tygem app still waits, as the Tygem client's own request
+  // a request nobody answers in Gobana: closed while the Tygem app still waits, as the Tygem client's own request
   // box closes when it runs out — INVITE_RSP 0 (no client ever sends REJECT_TIMEOUT 19)
   log.length = 0;
   B.requestWaitMs = 40;
@@ -537,7 +537,7 @@ test("Tygem: a request to us is an invitation card on the page — Accept sends 
   assert.equal(B.requests.size, 0);
 });
 
-test("Tygem counting: when they say no first, ConnorGo sends its own no too (their app leaves counting only with both answers)", async (tc) => {
+test("Tygem counting: when they say no first, Gobana sends its own no too (their app leaves counting only with both answers)", async (tc) => {
   const { log, ga, gb, settle } = await gameWith(WALLS, [B5], tc);
   await ga.startCounting(); await gb.startCounting(); await settle(100);
   log.length = 0;
@@ -566,7 +566,7 @@ test("Tygem asking to count follows the client's rules; a request with no answer
   await ga.requestCount();
   assert.equal(log.filter((e) => e[0] === "alice" && e[1] === 106).length, 1);
   await assert.rejects(ga.requestCount(), /already asked/);
-  // their app never answers (still counting from before, say): after the wait it's over, and ConnorGo says so
+  // their app never answers (still counting from before, say): after the wait it's over, and Gobana says so
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(ga.count, null);
   assert.ok(log.some((e) => e[0] === "notice" && /didn't answer the request to count \(its box gives 7 seconds\)/.test(String(e[1]))));
@@ -604,7 +604,7 @@ function settingsFrom(A: PlaySession, dolsel: number, stones = 0): Uint8Array {
 
 test("Tygem colours: dolsel 1 = the settings' sender plays White (the Tygem app hosting as White, 4 stones for the 11k)", async (tc) => {
   const { log, A, B, settle } = await twoSessions();
-  // as live: the Tygem app (alice here) accepted, hosts, takes White and gives 4 handicap stones to bob (ConnorGo)
+  // as live: the Tygem app (alice here) accepted, hosts, takes White and gives 4 handicap stones to bob (Gobana)
   B.fixed = "alice"; B.fixedSize = 19;
   A.pendingSettings.set(77, { person: person("bob", 18), settings: { size: 19, time: "live", _dolsel: 1 } });
   await B.onPacket(69, settingsFrom(A, 1, 4));
@@ -621,7 +621,7 @@ test("Tygem colours: dolsel 1 = the settings' sender plays White (the Tygem app 
   const ga = A.games.get(77) as HumanGame, gb = B.games.get(77) as HumanGame;
   tc.after(() => { ga?.stopWatch(); gb?.stopWatch(); });
   assert.equal(gb.me, "black"); assert.equal(ga.me, "white");
-  // ConnorGo hosting and wanting Black: its settings say 0 (the sender plays Black), the game agrees
+  // Gobana hosting and wanting Black: its settings say 0 (the sender plays Black), the game agrees
   const st: Json = { size: 9, time: "live", color: "black" };
   const mine = Buffer.from(A.matchBody(78, person("alice", 20), person("bob", 18), st));
   assert.equal(mine[40], 0);
@@ -655,7 +655,7 @@ test("Tygem: the host's game settings are a card too — Accept, Decline (MATCH_
   await B.answerOffer("alice", true);
   assert.equal(sent(70).pop()![43], 1);
   assert.deepEqual(cards(), ["invite set:alice", "invite_gone set:alice"]);
-  // not answered: when its time is up ConnorGo says no (MATCH_RSP 0, leaves), and the card goes
+  // not answered: when its time is up Gobana says no (MATCH_RSP 0, leaves), and the card goes
   evs.length = 0; log.length = 0; B.fixed = "alice";
   B.offerAnswerMs = 40;
   await B.onPacket(69, settingsFrom(A, 1, 4));
@@ -703,7 +703,7 @@ function joinRsp(bok: number): Uint8Array {
   return j;
 }
 
-test("Tygem rejoin within a session: the server's JOIN_INFO and ConnorGo's own fallback don't end the game (live test)", async (tc) => {
+test("Tygem rejoin within a session: the server's JOIN_INFO and Gobana's own fallback don't end the game (live test)", async (tc) => {
   const { log, A, B, ga, gb, settle } = await gameWith(Array(9).fill("........."), [], tc);
   B.restartDelayMs = 150; B.reconnectDelayMs = 20;
   ga.moves.length = 0; gb.moves.length = 0;
@@ -727,7 +727,7 @@ test("Tygem rejoin within a session: the server's JOIN_INFO and ConnorGo's own f
   assert.equal(ga.moves.length, 2);
 });
 
-test("Tygem rejoin refused: the game stays paused and ConnorGo tries again while Tygem holds it; only after that is it given up", async (tc) => {
+test("Tygem rejoin refused: the game stays paused and Gobana tries again while Tygem holds it; only after that is it given up", async (tc) => {
   const { log, B, gb, held, settle } = await gameWith(Array(9).fill("........."), [], tc);
   B.rejoinRetryMs = 50;
   held.add("bob:56");                 // Tygem doesn't let us back in

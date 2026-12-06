@@ -1,7 +1,7 @@
 # Plan: everything players can do, on every server
 
-Goal: anything a player can do in a server's own client, they can do in ConnorGo. Built server by server, each one
-tested two-sided (our main account in ConnorGo against a second account) before moving on. What each server offers
+Goal: anything a player can do in a server's own client, they can do in Gobana. Built server by server, each one
+tested two-sided (our main account in Gobana against a second account) before moving on. What each server offers
 is in [server-features.md](server-features.md).
 
 ## Shared pieces (built once, used by every server)

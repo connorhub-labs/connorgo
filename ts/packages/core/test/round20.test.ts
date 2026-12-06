@@ -84,7 +84,7 @@ test("Little Golem: Resign is greyed out on the opponent's turn, with Little Gol
   await a.refresh();
   const g = await a.act("open", { game_id: "2574600" });
   assert.equal(g.caps.resign_my_turn, "Little Golem only lets you resign on your turn");
-  const file = [4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!;
+  const file = [4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!;
   const page = readFileSync(file, "utf8");
   assert.ok(page.includes('caps.resign_my_turn && !myTurn(g) ? `<button class="b quiet" id="a-res" style="grid-column:1/-1" disabled title="${esc(tr(String(caps.resign_my_turn)))}">'));
   assert.ok(page.includes('if(d.vacation_days_left!=null) facts.push('));
@@ -92,7 +92,7 @@ test("Little Golem: Resign is greyed out on the opponent's turn, with Little Gol
 
 test("the page: a clock paused with its own reason shows that reason, not 'Either player can resume it'", async () => {
   // (run from the sources or from the compiled tests: the page is 4 or 5 folders up)
-  const file = [4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!;
+  const file = [4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!;
   const page = readFileSync(file, "utf8");
   assert.ok(page.includes("(g.clock&&g.clock.paused&&g.clock.pause_text) ? `<b>${esc(tr(g.clock.pause_text))}</b>`"));
 });
@@ -111,10 +111,10 @@ test("Little Golem: after our resign the result names the winner (W+Resign), eve
   assert.deepEqual(a.overview, [], "off Home");
 });
 
-test("Little Golem notation: columns a… without skipping, rows from the bottom; ConnorGo's G3 (x 6, y 6 on 9×9) is 'gc'", () => {
+test("Little Golem notation: columns a… without skipping, rows from the bottom; Gobana's G3 (x 6, y 6 on 9×9) is 'gc'", () => {
   assert.equal(lgMove(6, 6, 9), "gc");
   assert.deepEqual(lgPoint("gc", 9), [6, 6]);
-  assert.equal(lgMove(8, 0, 9), "ii", "the ninth column is 'i' to Little Golem (ConnorGo shows it as J)");
+  assert.equal(lgMove(8, 0, 9), "ii", "the ninth column is 'i' to Little Golem (Gobana shows it as J)");
   assert.deepEqual(lgPoint("ii", 9), [8, 0]);
   assert.equal(lgMove(18, 18, 19), "sa");
 });

@@ -1,12 +1,12 @@
 name: Install or startup problem
-description: ConnorGo didn't install, didn't start, or a server won't connect
+description: Gobana didn't install, didn't start, or a server won't connect
 labels: ["install"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! Please paste the output of `connorgo doctor` (it leaves out passwords, usernames and tokens).
-        **Never paste passwords or anything from `~/.connorgo/logins/`.**
+        Thanks for reporting! Please paste the output of `gobana doctor` (it leaves out passwords, usernames and tokens).
+        **Never paste passwords or anything from `~/.gobana/logins/`.**
   - type: textarea
     id: what
     attributes:
@@ -18,11 +18,11 @@ body:
     id: how
     attributes:
       label: How was it installed?
-      options: ["Windows (ConnorGo-Setup.exe)", "Mac (ConnorGo.pkg)", "Linux download", "Android (ConnorGo.apk)", "Other"]
+      options: ["Windows (Gobana-Setup.exe)", "Mac (Gobana.pkg)", "Linux download", "Android (Gobana.apk)", "Other"]
   - type: textarea
     id: doctor
     attributes:
-      label: Output of `connorgo doctor`
+      label: Output of `gobana doctor`
       render: markdown
   - type: textarea
     id: error

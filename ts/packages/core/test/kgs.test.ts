@@ -146,7 +146,7 @@ test("KGS: when someone answers our open game we send the owner's CHALLENGE_PROP
     const r = await k.act("create_seek", { size: 9, time: "live", ranked: false, color: "black" });
     assert.equal(r.challenge_id, 555);
     // the challenger's client changed the terms (Shin GoKGS turns nigiri on and may swap the seats): the final offer
-    // must still be the game we posted, ConnorGo black
+    // must still be the game we posted, Gobana black
     const proposal = { gameType: "free", nigiri: true,
                        rules: { rules: "japanese", size: 9, komi: 6.5, timeSystem: "byo_yomi", mainTime: 600, byoYomiTime: 30, byoYomiPeriods: 5 },
                        players: [{ role: "black", user: { name: "xenograph" } }, { role: "white", user: { name: "chris" } }] };

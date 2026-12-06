@@ -1,4 +1,4 @@
-/** Round 33: a game that ended while ConnorGo wasn't running goes to Completed (every server); Little Golem's games are
+/** Round 33: a game that ended while Gobana wasn't running goes to Completed (every server); Little Golem's games are
  *  there right after a cold start. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { StorageGameLog } from "../src/gamelog";
 import { LittleGolem } from "../src/littlegolem";
 import { fakePlatform } from "./fake";
 
-const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
+const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
 const HOUR_AGO = new Date(Date.now() - 3600_000), DAY_AGO = new Date(Date.now() - 86400_000);
 
 function game(server: string, id: string, extra: Record<string, unknown> = {}) {
@@ -48,7 +48,7 @@ test("PlayOK: a game cut off by a crash (the server has no such game now) is clo
   assert.deepEqual(rows.map((r: any) => [r.id, r.outcome, r.color, r.moves, r.result]), [["139-tpko30", ENDED_AWAY, "black", 3, ""]]);
   const p = (n: number) => String(n).padStart(2, "0"), h = HOUR_AGO;
   assert.equal(rows[0].ended, `${h.getFullYear()}-${p(h.getMonth() + 1)}-${p(h.getDate())} ${p(h.getHours())}:${p(h.getMinutes())}:${p(h.getSeconds())}`,
-    "dated at its last news, not when ConnorGo found out");
+    "dated at its last news, not when Gobana found out");
   assert.ok(pg.got.some((e: any) => e.ev === "history_stale"), "the page reloads Completed");
   assert.equal(await hub.settleUnfinished("playok"), 0, "once");
 });

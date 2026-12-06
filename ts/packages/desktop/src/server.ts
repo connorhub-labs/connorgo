@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import qrcode from "qrcode-generator";
-import { api, copy, report, update as upd, type Hub, type Client } from "@connorgo/core";
+import { api, copy, report, update as upd, type Hub, type Client } from "@gobana/core";
 import { lanBase, serveCopy } from "./copylan";
 import { howInstalled, runUpdate, RAW } from "./updater";
 import { guard, sameOrigin } from "./guard";
@@ -95,7 +95,7 @@ export function makeServer(o: ServerOptions): Server {
     }
     if (path === "/api/copy/start" && post) {
       let base: string;
-      try { base = openedRemotely(req) ? publicBase(req) : await lanBase(hub, Number(env.CONNORGO_COPY_PORT || o.port + 2)); }
+      try { base = openedRemotely(req) ? publicBase(req) : await lanBase(hub, Number(env.GOBANA_COPY_PORT || o.port + 2)); }
       catch (e) { return json(res, 200, { ok: false, error: (e as Error).message }); }
       const off = await copy.offer(hub);
       const code = `${base}/api/copy/${off.id}#k=${off.key}`;
@@ -147,9 +147,9 @@ export function makeServer(o: ServerOptions): Server {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
   server.on("upgrade", (req, socket, head) => {
     const path = new URL(req.url || "/", "http://x").pathname;
-    // stops other websites using your accounts: only ConnorGo's own page may connect
+    // stops other websites using your accounts: only Gobana's own page may connect
     if (path !== "/ws" || guard(req, env) || !sameOrigin(req, env)) {
-      socket.end("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n\r\nConnorGo only accepts its own page");
+      socket.end("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n\r\nGobana only accepts its own page");
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => attach(hub, ws));

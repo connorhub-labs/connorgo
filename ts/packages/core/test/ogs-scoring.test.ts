@@ -1,4 +1,4 @@
-/** OGS scoring and game chat: ConnorGo never accepts a score by itself, and chat that OGS replays isn't doubled. */
+/** OGS scoring and game chat: Gobana never accepts a score by itself, and chat that OGS replays isn't doubled. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,7 +21,7 @@ function ogsIn(phase: string) {
   return { ogs, sent, page, gd };
 }
 
-test("OGS scoring: marking, their accept and OGS's updates never make ConnorGo accept; only Accept does", async () => {
+test("OGS scoring: marking, their accept and OGS's updates never make Gobana accept; only Accept does", async () => {
   const { ogs, sent, gd } = ogsIn("stone removal");
   await ogs.onMessage(["game/9/gamedata", gd]);
   // we mark E2's group dead, as in the live game: only removed_stones/set goes out
@@ -36,7 +36,7 @@ test("OGS scoring: marking, their accept and OGS's updates never make ConnorGo a
   await ogs.onMessage(["game/9/removed_stones", { removed: false, stones: "eh", all_removed: "" }]);
   sent.length = 0;
   await ogs.act("mark_dead", { game_id: 9, x: 4, y: 7 });
-  // OGS echoes it, the opponent accepts these stones: ConnorGo sends nothing
+  // OGS echoes it, the opponent accepts these stones: Gobana sends nothing
   await ogs.onMessage(["game/9/removed_stones", { removed: true, stones: "eh", all_removed: "eh" }]);
   await ogs.onMessage(["game/9/removed_stones_accepted", { player_id: 42, stones: "eh", players: { black: { accepted_stones: "eh" }, white: { accepted_stones: null } } }]);
   assert.ok(!sent.some((s) => s[0] === "game/removed_stones/accept"), "no accept without the person");
@@ -72,7 +72,7 @@ test("OGS chat: lines OGS sends again (the game reopened at its end, or a reconn
 });
 
 test("the page: a chat line it already shows isn't added again (same id, or same sender, text and time)", () => {
-  const page = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "connorgo", "static", "index.html"), "utf8");
+  const page = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "gobana", "static", "index.html"), "utf8");
   const m = /^const sameChatLine=.*$/m.exec(page);
   assert.ok(m, "sameChatLine is in the page");
   const ctx: any = {};

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// For the install tests: ask a running, installed ConnorGo to check for and install the fake newer release, then wait
+// For the install tests: ask a running, installed Gobana to check for and install the fake newer release, then wait
 // for it to come back as that version.   Usage: node tools/update-e2e.js <version> [port]
 const [version, port = "8101"] = process.argv.slice(2);
 const base = `http://127.0.0.1:${port}`;

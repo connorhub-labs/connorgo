@@ -66,7 +66,7 @@ test("PlayOK: our seat taken while the table waits → sit again once; taken aga
     && ws.sent.filter((x: any) => x.i[0] === 83).length === 2));
   ws.push({ i: [88, 149, 4, 4, 0] });                               // back in the seat
   ws.push({ i: [88, 149, 0, 4, -1] });                              // and gone again
-  await until(() => page.got.some((e: any) => e.ev === "notice" && /PlayOK took your seat at table #149, so ConnorGo closed it/.test(e.text)));
+  await until(() => page.got.some((e: any) => e.ev === "notice" && /PlayOK took your seat at table #149, so Gobana closed it/.test(e.text)));
   assert.equal(a.my, null);
   assert.ok(ws.sent.some((m: any) => m.i[0] === 73 && m.i[1] === 149), "the table is left");
   assert.deepEqual(a.seeksMsg().seeks, [], "Play no longer shows it waiting");

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Collect every piece of English the person can see into connorgo/static/i18n/en.json (the catalog the translations
-// follow). The page translates text as it appears on screen (connorgo/static/index.html, I18N): a key is a piece of
+// Collect every piece of English the person can see into gobana/static/i18n/en.json (the catalog the translations
+// follow). The page translates text as it appears on screen (gobana/static/index.html, I18N): a key is a piece of
 // text as it shows in one text node, with {0}, {1}… where the code puts a value in, e.g. "{0} games on {1}".
 //   node tools/i18n-extract.js            write en.json
 //   node tools/i18n-extract.js --check    list keys a language file is missing (exit 1 if any)
@@ -9,9 +9,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const repo = path.resolve(__dirname, "..", "..");
-const PAGE = path.join(repo, "connorgo", "static", "index.html");
+const PAGE = path.join(repo, "gobana", "static", "index.html");
 const CORE = path.join(repo, "ts", "packages", "core", "src");
-const OUT = path.join(repo, "connorgo", "static", "i18n");
+const OUT = path.join(repo, "gobana", "static", "i18n");
 const HOLE = "\u0001";
 
 /** Is this a piece of UI text, not code (class names, CSS, event names, URLs)? */
@@ -151,4 +151,4 @@ if (process.argv.includes("--check")) {
 fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(path.join(OUT, "en.json"), JSON.stringify(sorted, null, 0).replace(/","/g, '",\n"') + "\n");
 const words = sorted.reduce((a, k) => a + k.split(/\s+/).length, 0);
-console.log(`${sorted.length} keys, ${words} words → connorgo/static/i18n/en.json`);
+console.log(`${sorted.length} keys, ${words} words → gobana/static/i18n/en.json`);

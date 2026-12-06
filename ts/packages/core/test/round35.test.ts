@@ -1,4 +1,4 @@
-/** Round 35: the diagnostics (connorgo doctor, problem reports) list every server ConnorGo knows — running ones with
+/** Round 35: the diagnostics (gobana doctor, problem reports) list every server Gobana knows — running ones with
  *  their state, the others as off and why — and still no usernames or tokens. */
 import { test } from "node:test";
 import assert from "node:assert/strict";

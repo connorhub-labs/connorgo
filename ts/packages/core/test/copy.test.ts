@@ -52,5 +52,5 @@ test("one device offers, another receives once: logins saved and signed in again
   await hubB.adapters.get("fox")!.stop();
   assert.equal(b.requests[0].url, `https://go.example.com/api/copy/${off.id}`);          // the key never goes out
   assert.match((await receive(hubB, code) as any).body.error, /used or has expired/);
-  assert.match((await receive(hubB, "https://x/y") as any).body.error, /isn't a ConnorGo copy code/);
+  assert.match((await receive(hubB, "https://x/y") as any).body.error, /isn't a Gobana copy code/);
 });

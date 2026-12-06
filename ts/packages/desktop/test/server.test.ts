@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import WebSocket from "ws";
-import { Hub } from "@connorgo/core";
+import { Hub } from "@gobana/core";
 import { nodePlatform, fileLogger } from "../src/platform-node";
 import { makeServer } from "../src/server";
 import { findStatic } from "../src/main";
@@ -44,22 +44,22 @@ test("addresses: private ranges, host names", () => {
     assert.equal(privateIp(ip), false, ip);
   assert.equal(hostName("[::1]:8101"), "::1");
   assert.equal(hostName("Example.COM.:80"), "example.com");
-  for (const h of ["localhost:8101", "127.0.0.1", "[::1]:8101", "mypi.tail0000.ts.net", "pi.local", "connorgo.localhost"])
+  for (const h of ["localhost:8101", "127.0.0.1", "[::1]:8101", "mypi.tail0000.ts.net", "pi.local", "gobana.localhost"])
     assert.equal(hostAllowed(h, {}), true, h);
   for (const h of ["evil.com", "localhost.evil.com", "", "go.example.com"]) assert.equal(hostAllowed(h, {}), false, h);
-  assert.equal(hostAllowed("go.example.com", { CONNORGO_HOSTS: "go.example.com" }), true);
+  assert.equal(hostAllowed("go.example.com", { GOBANA_HOSTS: "go.example.com" }), true);
 });
 
 test("the page loads; unknown host names and public clients are refused", async () => {
   const ok = await http("GET", "/");
   assert.equal(ok.status, 200);
-  assert.match(ok.text, /ConnorGo/);
+  assert.match(ok.text, /Gobana/);
   const rebind = await http("GET", "/", { Host: "evil.example" });
   assert.equal(rebind.status, 403);
   assert.match(rebind.text, /doesn't know this address/);
   const pub = await http("GET", "/", { "X-Forwarded-For": "8.8.8.8" });
   assert.equal(pub.status, 403);
-  assert.match(pub.text, /ConnorGo is private/);
+  assert.match(pub.text, /Gobana is private/);
   const funnel = await http("GET", "/", { "Tailscale-Funnel-Request": "1" });
   assert.equal(funnel.status, 403);
   assert.equal((await http("GET", "/static/../../src/main.ts")).status, 404);
@@ -84,7 +84,7 @@ test("logins: other sites can't save them; saved ones are private files; passwor
   assert.equal(bad.status, 400);
 });
 
-test("the WebSocket only accepts ConnorGo's own page, and speaks the page protocol", async () => {
+test("the WebSocket only accepts Gobana's own page, and speaks the page protocol", async () => {
   const refused = await new Promise<number>((resolve) => {
     const w = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Host: `localhost:${port}`, Origin: "https://evil.example" } });
     w.on("unexpected-response", (_q, res) => resolve(res.statusCode!));

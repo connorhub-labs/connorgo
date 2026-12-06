@@ -1,4 +1,4 @@
-/** Round 19: a PlayGo game we resign ends in ConnorGo (PlayGo didn't send this connection the end), PlayGo games
+/** Round 19: a PlayGo game we resign ends in Gobana (PlayGo didn't send this connection the end), PlayGo games
  *  get a game log (Connection log) without tokens, and our challenge withdrawal is the web client's own call. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -42,7 +42,7 @@ async function setup(answers: Record<string, any> = {}, log = false) {
   return { f, hub, p, asked, sent, page };
 }
 
-test("PlayGo: after our resign the game ends in ConnorGo from PlayGo's record when no end comes on the socket", async () => {
+test("PlayGo: after our resign the game ends in Gobana from PlayGo's record when no end comes on the socket", async () => {
   const { p, asked, sent, page } = await setup({
     "/games/b0d5835eaa8d": { ok: true, game: { gameId: "b0d5835eaa8d", gameEnded: true, winner: "aoeui1", winnerColor: "white", winReason: "resign",
                                                moves: [[4, 4], [6, 6]] } },
@@ -60,7 +60,7 @@ test("PlayGo: after our resign the game ends in ConnorGo from PlayGo's record wh
   assert.deepEqual(p.overview, [], "no longer on Home as YOUR MOVE");
 });
 
-test("PlayGo: the record not over yet → ConnorGo asks for the game again on the socket, and its end then counts", async () => {
+test("PlayGo: the record not over yet → Gobana asks for the game again on the socket, and its end then counts", async () => {
   let ended = false;
   const { p, sent, asked } = await setup({ "/games/b0d5835eaa8d": () => ({ ok: true, game: ended ? { gameEnded: true, winnerColor: 2, winReason: "resign" } : { gameEnded: false } }) });
   // each wait between checks is a gate the test opens

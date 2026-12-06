@@ -10,7 +10,7 @@ import { Hub } from "../src/hub";
 import { KGS } from "../src/kgs";
 import { fakePlatform, fakeClient } from "./fake";
 
-const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
+const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
 const rules = { rules: "japanese", size: 9, komi: 6.5, timeSystem: "byo_yomi", mainTime: 60, byoYomiTime: 10, byoYomiPeriods: 5 };
 const players = { black: { name: "chris" }, white: { name: "bob" } };
 const tick = () => new Promise((r) => setImmediate(r));
@@ -93,7 +93,7 @@ test("KGS: the opponent leaving on our turn — our move still counts, KGS adjou
 
 test("the page and the app: the stopped game's hint as text; the Android triggerEvent guard", () => {
   assert.ok(page().includes('esc(tr("The game is stopped: undo and extra time come back when it runs again"))'));
-  const act = [3, 4].map((n) => join(__dirname, ...Array(n).fill(".."), "mobile", "android", "app", "src", "main", "java", "com", "connorgo", "app", "MainActivity.java")).find((p) => existsSync(p))!;
+  const act = [3, 4].map((n) => join(__dirname, ...Array(n).fill(".."), "mobile", "android", "app", "src", "main", "java", "com", "gobana", "app", "MainActivity.java")).find((p) => existsSync(p))!;
   const java = readFileSync(act, "utf8");
   assert.ok(java.includes("if(typeof w.Capacitor.triggerEvent!=='function')w.Capacitor.triggerEvent=function(){};"));
   assert.ok(java.includes("public void onResume() { guardTriggerEvent(); super.onResume(); }"));

@@ -53,12 +53,12 @@ export class Yike implements Adapter {
   private poller = false;
 
   constructor(private hub: Hub, private api = YIKE_API) {
-    this.session = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 ConnorGo" });
+    this.session = new HttpSession(hub.platform.http, { "User-Agent": "Mozilla/5.0 Gobana" });
   }
 
   status(): Json {
     return { label: this.label, connected: this.connected, user: null, error: this.error, signed_in: false,
-             note: this.connected ? "watching the pro broadcasts (ConnorGo only watches on Yike)" : undefined };
+             note: this.connected ? "watching the pro broadcasts (Gobana only watches on Yike)" : undefined };
   }
 
   async start() {
@@ -194,6 +194,6 @@ export class Yike implements Adapter {
       }
       case "close": this.watching.delete(String(m.game_id)); return null;
     }
-    throw new Error("ConnorGo only watches games on Yike");
+    throw new Error("Gobana only watches games on Yike");
   }
 }

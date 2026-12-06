@@ -1,2 +1,1 @@
-"""ConnorGo: a self-hosted web client for the online Go servers."""
-__version__ = "0.8.0"
+"""ConnorGo is now Gobana. This small package only keeps `python -m connorgo` and the `connorgo` command working."""

@@ -12,7 +12,7 @@ import { fakePlatform, fakeClient, until } from "./fake";
 
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const s of stops.splice(0)) await s().catch(() => {}); });
-const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
+const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
 
 test("the page: 'Your move on PlayOK vs X · Open' for a game other than the one on screen, once a minute, opening it", () => {
   const p = page();

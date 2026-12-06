@@ -25,7 +25,7 @@ function igs(answers: Record<string, string[]> = {}) {
   return { g, sent, page, answers };
 }
 
-/** Game 31 as in the live test: Pandanet's aoeui1 White, ConnorGo Black on 9×9; C7, its 'say Hi!' and G3, then C3. */
+/** Game 31 as in the live test: Pandanet's aoeui1 White, Gobana Black on 9×9; C7, its 'say Hi!' and G3, then C3. */
 async function game31() {
   const t = igs({ "games 31": [GL(31, "aoeui1", "test", 9, 0, "6.5", 3)], "games 127": [GL(127, "aoeui1", "test", 9, 0, "6.5", 4)] });
   await t.g.onLine("9 Match [31] with aoeui1 in 10 accepted.");
@@ -44,7 +44,7 @@ test("IGS reconnect (game 31 → 127): the new game's header while 31 is still '
   const t = await game31();
   assert.equal(t.g.norm(31).moves.length, 3);
   assert.equal(t.g.norm(31).phase, "play");
-  assert.ok(!t.g.norm(31).clock.adjourned, "IGS never told ConnorGo that 31 was adjourned");
+  assert.ok(!t.g.norm(31).clock.adjourned, "IGS never told Gobana that 31 was adjourned");
   t.page.got.length = 0;
   for (const l of GAME127) await t.g.onLine(l);
   await ticks(20);
@@ -74,7 +74,7 @@ test("IGS reconnect (game 31 → 127): the new game's header while 31 is still '
   assert.ok(!t.page.got.some((e: any) => e.ev === "notice" && /is over/.test(e.text)));
 });
 
-test("IGS reconnect: after ConnorGo restarted, 127 found in the games list takes 31's place (31 never called over)", async () => {
+test("IGS reconnect: after Gobana restarted, 127 found in the games list takes 31's place (31 never called over)", async () => {
   const t = await game31();
   // the restart: 31 comes back from the saved state as one to check; IGS lists 127 (and not 31)
   t.g.mine.delete(31);
@@ -92,7 +92,7 @@ test("IGS reconnect: after ConnorGo restarted, 127 found in the games list takes
   assert.ok(!t.page.got.some((e: any) => e.ev === "notice" && /is over/.test(e.text)));
 });
 
-test("IGS reconnect: right after signing in, a vanished game is held (Resume) even when this run of ConnorGo saw no drop", async () => {
+test("IGS reconnect: right after signing in, a vanished game is held (Resume) even when this run of Gobana saw no drop", async () => {
   const t = await game31();
   (t.g as any).signedInAt = Date.now(); (t.g as any).dropBefore = false;     // e.g. the app restarted
   delete t.answers["games 31"];
@@ -130,6 +130,6 @@ test("Completed: a game closed as 'continued' isn't listed (it goes on under its
 });
 
 test("the page: game_continued moves the open game view to the new number", () => {
-  const page = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "connorgo", "static", "index.html"), "utf8");
+  const page = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "gobana", "static", "index.html"), "utf8");
   assert.ok(/case "game_continued":[\s\S]{0,300}S\.game\.id==m\.old_id\) openGame\(m\.server,m\.game_id\)/.test(page));
 });

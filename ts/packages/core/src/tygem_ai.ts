@@ -1,6 +1,6 @@
 /**
  * Playing Tygem's KataGo AI. Port of tygem_ai.py: a WebSocket to the AI server, the account's login (mode 1), then GTP
- * in PK_GTP_REQ (222) / PK_GTP_RSP (223). Like the Tygem app, ConnorGo keeps the board, the clock and the scoring,
+ * in PK_GTP_REQ (222) / PK_GTP_RSP (223). Like the Tygem app, Gobana keeps the board, the clock and the scoring,
  * and sends the result (GAME_DONE_IND, 114) at the end.
  */
 import type { WebSocketConn } from "./platform";
@@ -300,7 +300,7 @@ export class AIGame {
     }
     let v: [number, number] | null;
     try { v = parseVertex(r.slice(1), this.n); } catch {
-      this.error = `Tygem's AI sent a move ConnorGo couldn't read (${JSON.stringify(r.slice(0, 40))})`;
+      this.error = `Tygem's AI sent a move Gobana couldn't read (${JSON.stringify(r.slice(0, 40))})`;
       await this.finish(null, "AI error", 0, false);
       return;
     }
@@ -311,7 +311,7 @@ export class AIGame {
       const err = this.board.play(x, y, c);
       if (err) {
         this.o.hub.platform.log.warn(`Tygem AI move ${r} rejected locally: ${err}`);
-        this.error = "ConnorGo's board and Tygem's AI disagree";
+        this.error = "Gobana's board and Tygem's AI disagree";
         await this.finish(null, "board out of sync", 0, false);
         return;
       }

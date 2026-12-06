@@ -2,10 +2,10 @@
 
 Does what a person does, the way the install guides say, and checks each step:
   1. uv tool install from a zip of this commit (like the GitHub main.zip in the README)
-  2. connorgo autostart on  (LaunchAgent on macOS, Startup item on Windows, user service on Linux)
+  2. gobana autostart on  (LaunchAgent on macOS, Startup item on Windows, user service on Linux)
   3. the page, home-screen icons and API answer, and the running version is this commit's
   4. one-tap update: a fake 99.0.0 release served from this machine, checked, installed, restarted
-  5. connorgo autostart off, and ConnorGo stops
+  5. gobana autostart off, and Gobana stops
 
 Only the test's own fake release is used; nothing is published. Logs go to ci-logs/ for the workflow to upload.
 Run it with any Python 3.9+: python .github/ci/install_test.py
@@ -31,8 +31,8 @@ PORT = 8101
 URL = f"http://127.0.0.1:{PORT}"
 FAKE_PORT = 8766
 FAKE_VERSION = "99.0.0"
-WORK = pathlib.Path(tempfile.mkdtemp(prefix="connorgo-ci-"))
-DATA = pathlib.Path.home() / ".connorgo"
+WORK = pathlib.Path(tempfile.mkdtemp(prefix="gobana-ci-"))
+DATA = pathlib.Path.home() / ".gobana"
 LOGS = ROOT / "ci-logs"
 results = []
 
@@ -57,7 +57,7 @@ def fetch(path, method="GET", body=None, headers=None):
     data = json.dumps(body or {}).encode() if method == "POST" else None
     req = urllib.request.Request(URL + path, data=data, method=method)
     if method == "POST":
-        req.add_header("Origin", URL)            # ConnorGo only accepts its own page's requests
+        req.add_header("Origin", URL)            # Gobana only accepts its own page's requests
         req.add_header("Content-Type", "application/json")
     for k, v in (headers or {}).items():
         req.add_header(k, v)
@@ -148,7 +148,7 @@ def prepare():
     """A zip of this commit, plus a fake newer release (same code, version 99.0.0) served over HTTP."""
     shutil.copytree(ROOT, SRC, ignore=shutil.ignore_patterns(".git", "ci-logs", "build", "*.egg-info",
                                                               "__pycache__", ".venv", "venv"))
-    make_zip(SRC, WORK / "current.zip", "connorgo-main")
+    make_zip(SRC, WORK / "current.zip", "gobana-main")
     shutil.copytree(SRC, FAKE)
     pp = FAKE / "pyproject.toml"
     pp.write_text(re.sub(r'(?m)^version\s*=\s*"[^"]+"', f'version = "{FAKE_VERSION}"',
@@ -157,13 +157,13 @@ def prepare():
     text = cl.read_text(encoding="utf-8")
     i = text.index("\n## ")
     cl.write_text(text[:i] + f"\n## {FAKE_VERSION}\n\n- Install test release.\n" + text[i:], encoding="utf-8")
-    make_zip(FAKE, WORK / "fake.zip", "connorgo-main")
+    make_zip(FAKE, WORK / "fake.zip", "gobana-main")
     handler = functools.partial(httpserver.SimpleHTTPRequestHandler, directory=str(FAKE))
     srv = httpserver.ThreadingHTTPServer(("127.0.0.1", FAKE_PORT), handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    # these reach the started ConnorGo: `autostart on` copies CONNORGO_* settings into the login item
-    os.environ["CONNORGO_UPDATE_RAW"] = f"http://127.0.0.1:{FAKE_PORT}"
-    os.environ["CONNORGO_UPDATE_SPEC"] = f"connorgo[playgo] @ {(WORK / 'fake.zip').as_uri()}"
+    # these reach the started Gobana: `autostart on` copies GOBANA_* settings into the login item
+    os.environ["GOBANA_UPDATE_RAW"] = f"http://127.0.0.1:{FAKE_PORT}"
+    os.environ["GOBANA_UPDATE_SPEC"] = f"gobana[playgo] @ {(WORK / 'fake.zip').as_uri()}"
     if sys.platform.startswith("linux"):
         # a CI machine has no logged-in desktop session; this gives the user one so systemctl --user works
         uid = os.getuid()
@@ -176,10 +176,10 @@ def prepare():
     os.environ["PATH"] = bindir + os.pathsep + os.environ["PATH"]
 
 
-def connorgo(*args, check=True):
-    exe = shutil.which("connorgo")
+def gobana(*args, check=True):
+    exe = shutil.which("gobana")
     if not exe:
-        raise RuntimeError("the connorgo command isn't on PATH after installing")
+        raise RuntimeError("the gobana command isn't on PATH after installing")
     return run([exe, *args], check=check)
 
 
@@ -193,23 +193,23 @@ def s_fresh_mac():
         env.pop(k, None)
     run(["/usr/bin/python3", "--version"], check=False, env=env)
     try:
-        run([UV, "tool", "install", "--python", "3.12", f"connorgo[playgo] @ {(WORK / 'current.zip').as_uri()}"],
+        run([UV, "tool", "install", "--python", "3.12", f"gobana[playgo] @ {(WORK / 'current.zip').as_uri()}"],
             env=env)
     finally:
-        run([UV, "tool", "uninstall", "connorgo"], check=False, env=env)
+        run([UV, "tool", "uninstall", "gobana"], check=False, env=env)
 
 
 @step("1. install with uv from a zip, like the README")
 def s_install():
-    run([UV, "tool", "install", "--python", "3.12", f"connorgo[playgo] @ {(WORK / 'current.zip').as_uri()}"])
-    connorgo("status", check=False)
+    run([UV, "tool", "install", "--python", "3.12", f"gobana[playgo] @ {(WORK / 'current.zip').as_uri()}"])
+    gobana("status", check=False)
 
 
-@step("2. connorgo autostart on (start now and at login)")
+@step("2. gobana autostart on (start now and at login)")
 def s_autostart_on():
-    connorgo("autostart", "on")
-    wait("ConnorGo to answer on port 8101", up, 90)
-    st = connorgo("autostart").stdout.strip()
+    gobana("autostart", "on")
+    wait("Gobana to answer on port 8101", up, 90)
+    st = gobana("autostart").stdout.strip()
     if "on" not in st:
         raise RuntimeError(f"autostart status says {st!r}")
 
@@ -270,18 +270,18 @@ def s_update():
     r = api("/api/update/run", "POST")
     if not r.get("ok"):
         raise RuntimeError(f"Update now refused: {r}")
-    wait(f"ConnorGo to come back on {FAKE_VERSION}", lambda: api("/api/update").get("current") == FAKE_VERSION, 240)
-    if "on" not in connorgo("autostart").stdout:
+    wait(f"Gobana to come back on {FAKE_VERSION}", lambda: api("/api/update").get("current") == FAKE_VERSION, 240)
+    if "on" not in gobana("autostart").stdout:
         raise RuntimeError("start at login was lost by the update")
     if fetch("/static/icon-512.png")[0] != 200:
         raise RuntimeError("icons missing after the update")
 
 
-@step("5. connorgo autostart off (and it stops)")
+@step("5. gobana autostart off (and it stops)")
 def s_autostart_off():
-    connorgo("autostart", "off")
-    wait("ConnorGo to stop", lambda: not up(), 60)
-    if "off" not in connorgo("autostart").stdout:
+    gobana("autostart", "off")
+    wait("Gobana to stop", lambda: not up(), 60)
+    if "off" not in gobana("autostart").stdout:
         raise RuntimeError("autostart status still on")
 
 
@@ -290,19 +290,19 @@ MAIN_STEPS = (s_install, s_autostart_on, s_serve, s_guard, s_update, s_autostart
 
 def save_logs():
     LOGS.mkdir(exist_ok=True)
-    for f in ("connorgo.log", "update.log", "connorgo-stdout.log"):
+    for f in ("gobana.log", "update.log", "gobana-stdout.log"):
         p = DATA / f
         if p.exists():
             shutil.copy(p, LOGS / f)
     if sys.platform.startswith("linux"):
-        r = subprocess.run(["journalctl", "--user", "-u", "connorgo", "--no-pager", "-n", "200"],
+        r = subprocess.run(["journalctl", "--user", "-u", "gobana", "--no-pager", "-n", "200"],
                            capture_output=True, text=True)
         (LOGS / "journal.log").write_text(r.stdout + r.stderr, encoding="utf-8")
 
 
 def main():
-    say(f"ConnorGo {CURRENT} install test on {sys.platform}, uv at {UV}")
-    os.chdir(WORK)        # never from the checkout: `python -m connorgo` there would load its source folder
+    say(f"Gobana {CURRENT} install test on {sys.platform}, uv at {UV}")
+    os.chdir(WORK)        # never from the checkout: `python -m gobana` there would load its source folder
     try:
         prepare()
         if sys.platform == "darwin":
@@ -312,7 +312,7 @@ def main():
                 break
     finally:
         if up():
-            connorgo("autostart", "off", check=False)
+            gobana("autostart", "off", check=False)
         save_logs()
     say("\n=== summary")
     for name, ok, info in results:

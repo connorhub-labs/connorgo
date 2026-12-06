@@ -1,5 +1,5 @@
 /**
- * Wi-Fi play between ConnorGo devices on the same home network: lobbies anyone on the Wi-Fi can see, chat, game
+ * Wi-Fi play between Gobana devices on the same home network: lobbies anyone on the Wi-Fi can see, chat, game
  * offers and quick matching, then a direct connection between the two players for the game itself.
  *
  * - Finding lobbies: a lobby's host announces it by UDP broadcast every 2 s (port 37433); everyone listens.
@@ -115,7 +115,7 @@ export class LanLobby {
   // ---------- start / stop ----------
   async start(): Promise<void> {
     const lan = this.hub.platform.lan;
-    if (!lan) throw new Error("Wi-Fi play isn't available in this version of ConnorGo");
+    if (!lan) throw new Error("Wi-Fi play isn't available in this version of Gobana");
     this.started ??= (async () => {
       await this.clubs.load();
       this.me.pid = this.clubs.me.pid;
@@ -397,7 +397,7 @@ export class LanLobby {
       l.onMsg = (m) => {
         clearTimeout(timer);
         if (m.t === "no") { l.onClose = () => {}; l.close(); reject(new Error(clean(m.why, 120) || "The lobby said no")); return; }
-        if (m.t !== "welcome" || !m.state) { l.close("bad answer"); reject(new Error("That isn't a ConnorGo lobby")); return; }
+        if (m.t !== "welcome" || !m.state) { l.close("bad answer"); reject(new Error("That isn't a Gobana lobby")); return; }
         this.hostLine = l; this.role = "member"; this.leaving = false; this.migrating = false;
         this.lobby = this.readState(m.state);
         if (Array.isArray(m.chat)) this.chat = m.chat.slice(-CHAT_KEEP).map((c: Json) => this.readChat(c)).filter(Boolean) as ChatMsg[];

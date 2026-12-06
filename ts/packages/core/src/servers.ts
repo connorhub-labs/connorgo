@@ -1,10 +1,10 @@
 /**
- * Every server ConnorGo knows: what kind of Go it has (live, correspondence), what ConnorGo can do there (play, watch),
+ * Every server Gobana knows: what kind of Go it has (live, correspondence), what Gobana can do there (play, watch),
  * and what the person chose for it in Me > Servers: play (signed in with the saved login), watch (as a guest: the saved
  * login isn't used) or hidden (not connected).
  *
  * Settings (settings.json): `server_modes: {server: "play"|"watch"|"hidden"}`. A server without an entry gets its
- * default: play (or watch where ConnorGo can't play) for the main servers, hidden for the experimental ones, unless the
+ * default: play (or watch where Gobana can't play) for the main servers, hidden for the experimental ones, unless the
  * older `experimental` list has it turned on. `experimental` is still written, so older versions read the same choice.
  */
 import type { Json } from "./util";
@@ -40,7 +40,7 @@ export const CATALOG: Record<string, ServerInfo> = {
 /** The order servers appear in: the main ones first, then the experimental ones. */
 export const SERVER_ORDER: string[] = Object.keys(CATALOG);
 
-/** The closest mode the server can do: asking to play where ConnorGo can only watch gives watch, and so on. */
+/** The closest mode the server can do: asking to play where Gobana can only watch gives watch, and so on. */
 export function fitMode(key: string, want: Mode): Mode {
   const s = CATALOG[key];
   if (!s || want === "hidden") return "hidden";

@@ -9,7 +9,7 @@ import { Hub } from "../src/hub";
 import { KGS, kgsProposal, kgsTermsDiff } from "../src/kgs";
 import { fakePlatform, fakeClient } from "./fake";
 
-const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
+const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
 const live = { timeSystem: "byo_yomi", mainTime: 60, byoYomiTime: 10, byoYomiPeriods: 5 };
 /** an answer as a KGS client sends it back: 'user' objects instead of names */
 const echo = (p: any, me: string, them: string) => ({ ...structuredClone(p),

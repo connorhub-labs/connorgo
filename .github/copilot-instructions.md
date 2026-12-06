@@ -1,14 +1,14 @@
-# ConnorGo
+# Gobana
 
 <!-- Same text in AGENTS.md (Codex, Cursor, Copilot and most agents), CLAUDE.md, GEMINI.md and .github/copilot-instructions.md. Keep them in sync. -->
 
-If someone asks you to **install** ConnorGo, point them to the download for their device in README.md's Install section. Don't install it any other way.
+If someone asks you to **install** Gobana, point them to the download for their device in README.md's Install section. Don't install it any other way.
 
-For working on the code: the browser page is `connorgo/static/index.html` (one file, no build step, shared by every
+For working on the code: the browser page is `gobana/static/index.html` (one file, no build step, shared by every
 platform). The program is the TypeScript version in `ts/` (see `ts/README.md`): `ts/packages/core` (every server
 adapter, the page protocol, game logs, reports), `ts/packages/desktop` (the local server, CLI, tray, self-update),
 `ts/packages/mobile` (the Android and iPhone/iPad app) and `ts/installer`. Run it with `cd ts && npm ci && npm start`.
-The Python version in `connorgo/*.py` is the reference the TypeScript tests are checked against
+The Python version in `gobana/*.py` is the reference the TypeScript tests are checked against
 (`ts/tools/make_fixtures.py`): a behaviour change goes into both until the Python version is retired.
 
 Keep these properties: no password-less exposure to the internet (the `guard` middleware), the page only accepts its

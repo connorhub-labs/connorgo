@@ -18,15 +18,15 @@ const P = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, WHO_R
   DEAD_REQ: 106, DEAD_RSP: 107, LOSE: 112, DONE: 114, TIME: 125, USER_IND: 123, STORE_INFO: 131, USERINFO_REQ: 145, USERINFO_RSP: 146,
   TALK_GAME: 97, SERVER_NOTIFY: 27, LOGIN_KEY: 153, CREATE_INTEGRAL: 71, COUNTING_REQ: 246, COUNTING_RSP: 247,
   BLOCK_IND: 129, JOIN_INFO: 32, GAMES_REQ: 17, JOIN_INTEGRAL: 58, IMMEDIATE_IND: 220 };
-// The Tygem client also sends these, which ConnorGo leaves out on purpose (client-only; research/TYGEM.md):
+// The Tygem client also sends these, which Gobana leaves out on purpose (client-only; research/TYGEM.md):
 // 217 PK_DB_NOTIFY_IND (sign-in: AUTOMATCH_SETUP and USERNUMBER, auto-match options and event counts), 83
 // PK_SERVER_INFO_REQ (the server list for its server picker), 149 PK_GET_FRIENDLIST_REQ (its friends list), 198
 // PK_GET_NEGITYPE_REQ (the host's settings dialog asks which game-money stakes the two players may bet, to fill its
-// stake box; ConnorGo offers no stakes).
+// stake box; Gobana offers no stakes).
 // cmd 58 is PK_GAME_JOIN_INTEGRAL. With working servers ("integral" mode) the Tygem client doesn't send its JOIN_REQ
 // straight to the room's server: it sends the same body (lobby room number, bok, master key, password) as 58 to the
 // main server, and when the main server sends the 58 back it sends that body on as JOIN_REQ (56), which goes to the
-// room's working server. CREATE_REQ goes the same way as 71 (ConnorGo's CREATE_REQ to the main server works as is).
+// room's working server. CREATE_REQ goes the same way as 71 (Gobana's CREATE_REQ to the main server works as is).
 /** Rooms numbered 5000 and up live on a "working" server of the room server: room n is room n % 5000 on worker
  *  floor(n / 5000). The room server tells us the workers (PK_SERVER_NOTIFY_IND, type WORKINGINFO). */
 const MODE_GAMEROOMNO = 5000;
@@ -99,7 +99,7 @@ class WorkerLink {
 const POS_GAMEJOIN = 2;
 const POS_FOR_SIZE: Record<number, number> = { 19: 1, 13: 12, 9: 10 };
 const SIZE_FOR_POS: Record<number, number> = { 1: 19, 12: 13, 10: 9 };
-/** The Tygem client's invitation kinds ConnorGo can't take (Gcn.INVITEPOS_*): 11 = an 11×11 room game; 101-104 are
+/** The Tygem client's invitation kinds Gobana can't take (Gcn.INVITEPOS_*): 11 = an 11×11 room game; 101-104 are
  *  Tygem's separate "Go Server" games (9-line, score, omok, renju), played in another game service. */
 const POS_OTHER: Record<number, string> = { 11: "an 11×11 game", 100: "a Go Server game", 101: "a 9-line Go Server game",
   102: "a Go Server score game", 103: "an omok game", 104: "a renju game" };
@@ -123,9 +123,9 @@ const START_DEADSTONE = 1, WHITE_RESULT = 4, BLACK_RESULT = 5, SHOW_AUTOGEGA = 8
 export const AGREE_SECONDS = 20;
 /** The Tygem client's challenge box closes after 7 s and then answers no (the same code as tapping No). */
 export const INVITE_BOX_SECONDS = 7;
-/** how long ConnorGo lets the person answer a request to us (the requesting Tygem client keeps it 15 s) */
+/** how long Gobana lets the person answer a request to us (the requesting Tygem client keeps it 15 s) */
 export const REQUEST_WAIT_S = 14;
-/** how long ConnorGo lets the person answer a host's game settings before saying no */
+/** how long Gobana lets the person answer a host's game settings before saying no */
 export const OFFER_WAIT_S = 120;
 /** the Tygem client's box for a request to count closes (as no) after this long (MB_PROGRESSTIMEOUT7) */
 export const COUNT_BOX_SECONDS = 7;
@@ -280,7 +280,7 @@ export function fmtResult(s: Json): string {
   return d > 0 ? `B+${fmtG(d)}` : d < 0 ? `W+${fmtG(-d)}` : "a draw";
 }
 
-/** ConnorGo's own guess at the dead stones, for when Tygem's count doesn't come: a group is dead when, counting its
+/** Gobana's own guess at the dead stones, for when Tygem's count doesn't come: a group is dead when, counting its
  *  own colour as open space, the area it sits in is walled in by the other colour alone, small (under half the
  *  board) and holds only a few of its stones. The person checks and corrects it before accepting. */
 export function estimateDead(board: Board): [number, number][] {
@@ -417,7 +417,7 @@ export class HumanGame {
     if (this.phase !== "play") throw new Error("The game isn't in play");
     if (this.halted) throw new Error(this.dropped ? "Reconnecting to Tygem — the game is paused until you're back in the room"
                                                   : `The game is paused until ${this.opp.nick} is back`);
-    // (no check of ConnorGo's own clock: Tygem decides a time loss, and its clock may differ by a few seconds)
+    // (no check of Gobana's own clock: Tygem decides a time loss, and its clock may differ by a few seconds)
     if (this.sending) throw new Error("Your last move is still being sent");
     if (this.toMove() !== this.me) throw new Error("It's your opponent's turn");
     this.sending = true;              // claim the turn before any network wait, so a second tap can't send too
@@ -655,7 +655,7 @@ export class HumanGame {
     const me = this.s.me!;
     const body = utf8(String(me.scode).slice(-1) + text);
     if ([...text].some((ch) => ch.charCodeAt(0) > 0x7f) && [0, 1, 2, 4, 5, 6].includes(me.scode))
-      throw new Error("ConnorGo can send Tygem chat in English letters only for now");
+      throw new Error("Gobana can send Tygem chat in English letters only for now");
     const o = this.opp;
     await this.s.send(P.TALK_GAME, cat(be([this.room, 2], [this.owner, 1], [1, 1]), o.raw, Uint8Array.from([o.geuk]),
       me.raw, Uint8Array.from([me.geuk]), pad(utf8(me.nick), 10), Uint8Array.from([0, me.scode]), pad(utf8(o.nick), 10),
@@ -674,7 +674,7 @@ export class HumanGame {
   // START_DEADSTONE, SHOW_AUTOGEGA), and EACH client asks the server to count the position (PK_COUNTING_REQ). The
   // server counts from its own game record and answers with the territory, the dead stones and a board map of them
   // (PK_COUNTING_RSP). Both players see that count with a Yes / No box that closes (as No) after 20 s; when both say
-  // yes, both clients report it (DONE_IND) and the first to reach the server is the result. ConnorGo does the same:
+  // yes, both clients report it (DONE_IND) and the first to reach the server is the result. Gobana does the same:
   // it shows Tygem's count with its dead stones marked, and reports nothing else. Only if the server's count doesn't
   // come does it fall back to its own estimate, which the person checks before accepting.
 
@@ -748,7 +748,7 @@ export class HumanGame {
         else odd++;
       }
     }
-    if (odd) this.s.log(`Tygem game ${this.room}: ${odd} dead stones in Tygem's count aren't on ConnorGo's board`);
+    if (odd) this.s.log(`Tygem game ${this.room}: ${odd} dead stones in Tygem's count aren't on Gobana's board`);
     this.tygemCount = tygemCountScore(bZip, wZip, bDead, wDead, this.countKomi());
     this.tygemDead = new Set(dead.keys());
     this.removed = dead;
@@ -758,14 +758,14 @@ export class HumanGame {
     await this.s.push(this);
   }
 
-  /** Tygem's count didn't come: mark what ConnorGo thinks is dead, for the person to check before accepting. */
+  /** Tygem's count didn't come: mark what Gobana thinks is dead, for the person to check before accepting. */
   async countFailed() {
     if (this.phase !== "stone removal" || this.tygemCount || this.resultMine) return;
     this.countAsked = 0;
     this.removed = new Map(estimateDead(this.board).map((p) => [`${p[0]},${p[1]}`, p] as [string, [number, number]]));
     this.score = null;
     this.startAgreeTime();
-    await this.s.notice("Tygem didn't send its count, so ConnorGo marked the stones it thinks are dead. Check them (tap a stone to change it) before you accept: Accept reports the score your marks give");
+    await this.s.notice("Tygem didn't send its count, so Gobana marked the stones it thinks are dead. Check them (tap a stone to change it) before you accept: Accept reports the score your marks give");
     await this.s.push(this);
   }
 
@@ -782,7 +782,7 @@ export class HumanGame {
     });
   }
 
-  /** The score ConnorGo would report from the current marks (Tygem's way: a dead stone counts once). */
+  /** The score Gobana would report from the current marks (Tygem's way: a dead stone counts once). */
   marksScore(): Json { return this.board.score(this.removed.values(), this.komi, false); }
 
   /** Do the marks match Tygem's count? */
@@ -813,7 +813,7 @@ export class HumanGame {
     if (this.resultMine) return;
     if (!this.tygemCount && this.countAsked) throw new Error("Tygem is still counting — wait a moment");
     if (this.tygemCount && !this.marksMatchTygem()) {
-      // the other player's app agrees to Tygem's count and reports it: ConnorGo never reports a different one
+      // the other player's app agrees to Tygem's count and reports it: Gobana never reports a different one
       throw new Error(`Your marks aren't Tygem's count, and Tygem's count is what both players agree to: tap the stones back to match it, or tap Don't accept to play on. Tygem's count: ${fmtResult(this.tygemCount)}`);
     }
     const score = this.tygemCount ?? this.marksScore();
@@ -902,9 +902,9 @@ export class HumanGame {
     if (x >= 0) {
       const err = this.board.play(x, y, col);
       if (err) {
-        // ConnorGo's board and Tygem's disagree: playing on would show a wrong board and count it wrong
+        // Gobana's board and Tygem's disagree: playing on would show a wrong board and count it wrong
         this.s.log(`Tygem game ${this.room}: opponent move ${x},${y} rejected locally: ${err}`);
-        await this.s.notice("ConnorGo lost track of this Tygem board — please finish the game in the Tygem app");
+        await this.s.notice("Gobana lost track of this Tygem board — please finish the game in the Tygem app");
         this.phase = "finished"; this.outcome = "board out of sync — see the Tygem app"; this.winner = null;
         this.stopWatch();
         await this.s.push(this);
@@ -941,7 +941,7 @@ export class HumanGame {
       const voided = ["Tygem voided the game (too few moves)", "Tygem voided the game"];
       how = voided[this.moves.length < enough ? 0 : 1];
     }
-    // Tygem's count is the result; drop ConnorGo's own breakdown if it came out differently, and say so: the marks
+    // Tygem's count is the result; drop Gobana's own breakdown if it came out differently, and say so: the marks
     // that counted were the other player's (Tygem doesn't pass dead-stone marks between the players)
     if ((response === 0 || response === 1) && this.score) {
       const mineDiff = this.score.black - this.score.white, theirs = (response === 0 ? 1 : -1) * zipcnt / 10;
@@ -1112,7 +1112,7 @@ export class PlaySession {
   creating: string | null = null;
   creatingT = 0;
   checkBothDelayMs = 1500;
-  /** how long Tygem's count may take before ConnorGo falls back to its own marks */
+  /** how long Tygem's count may take before Gobana falls back to its own marks */
   countWaitMs = 10000;
   /** how long our request to count waits for an answer (their box answers within 7 s; this allows for the network) */
   countAnswerMs = 15000;
@@ -1134,7 +1134,7 @@ export class PlaySession {
   rejoining = new Set<number>();
   /** rooms we're back in since our last drop (a second JOIN_REQ for one of them gets a refusal that means nothing) */
   backIn = new Set<number>();
-  /** rooms we went back into without having their game (ConnorGo restarted): the game comes from the room's record */
+  /** rooms we went back into without having their game (Gobana restarted): the game comes from the room's record */
   rejoinNew = new Set<number>();
   private reconnecting = false;
   private closing = false;
@@ -1174,7 +1174,7 @@ export class PlaySession {
       // a room on a working server: its own connection, its own room number
       const room = (body[at] << 8) | body[at + 1], idx = Math.floor(room / MODE_GAMEROOMNO);
       const url = this.workers.get(idx);
-      if (!url) throw new Error(`That Tygem room is on a server ConnorGo doesn't know (${idx})`);
+      if (!url) throw new Error(`That Tygem room is on a server Gobana doesn't know (${idx})`);
       let l = this.links.get(idx);
       if (!l) { l = new WorkerLink(this, idx, url); this.links.set(idx, l); }
       const b = body.slice();
@@ -1263,7 +1263,7 @@ export class PlaySession {
       if (!this.online) {
         // still offline: the game isn't over on Tygem until its hold time has run out, so it stays paused until then
         for (const g of dropped) this.giveUpLater(g);
-        if (dropped.length) await this.notice("Couldn't get back to Tygem yet — the game stays paused; ConnorGo goes back into it when Tygem is reachable (or open the Tygem app)");
+        if (dropped.length) await this.notice("Couldn't get back to Tygem yet — the game stays paused; Gobana goes back into it when Tygem is reachable (or open the Tygem app)");
         return;
       }
       // the server normally says which game is halted (GAME_JOIN_INFO) right after sign-in, and that already takes us
@@ -1286,7 +1286,7 @@ export class PlaySession {
     if (!this.workers.size) { await this.send(P.JOIN_REQ, body); return; }
     const old = this.joinWait.get(room);
     if (old) clearTimeout(old);
-    // no answer to the 58: join directly (how ConnorGo joined before, which Tygem takes too)
+    // no answer to the 58: join directly (how Gobana joined before, which Tygem takes too)
     const t = setTimeout(() => {
       if (this.joinWait.get(room) !== t) return;
       this.joinWait.delete(room);
@@ -1310,7 +1310,7 @@ export class PlaySession {
 
   private joinNotSent(room: number, e: unknown) {
     this.log(`Tygem room ${room}: JOIN_REQ not sent: ${errText(e)}`);
-    if (this.rejoining.has(room)) { this.rejoining.delete(room); void this.rejoinFailed(room, "ConnorGo couldn't reach its game server").catch(() => {}); }
+    if (this.rejoining.has(room)) { this.rejoining.delete(room); void this.rejoinFailed(room, "Gobana couldn't reach its game server").catch(() => {}); }
   }
 
   /** JOIN_REQ again for a room whose game we're in: room, 0, the "master key" flag 1, no password. */
@@ -1322,7 +1322,7 @@ export class PlaySession {
       catch (e) { this.log(`Tygem room ${room}: rejoin not sent: ${errText(e)}`); await sleep(1000); }   // e.g. its game server not known yet
     }
     this.rejoining.delete(room);
-    await this.rejoinFailed(room, "ConnorGo couldn't reach its game server");
+    await this.rejoinFailed(room, "Gobana couldn't reach its game server");
   }
 
   /** how long between tries to get back into a room that refused us, while Tygem still holds the game */
@@ -1545,7 +1545,7 @@ export class PlaySession {
         this.leftRooms.delete(room);
         const g = this.games.get(room);
         if (g && g.phase !== "finished") g.replaying = true;   // the room's record comes again: take our own moves from it too
-        else this.rejoinNew.add(room);                 // a game ConnorGo didn't have (it restarted): built from the room's record
+        else this.rejoinNew.add(room);                 // a game Gobana didn't have (it restarted): built from the room's record
         await this.send(101, be([room, 2], [0, 1], [0, 1]));
         const back = async () => {
           let h = this.games.get(room);
@@ -1622,7 +1622,7 @@ export class PlaySession {
           if (ok) await g.onCountRequest();
           else {
             await this.send(P.DEAD_RSP, g.cvn(g.opp, 0));
-            await this.notice(`${g.opp.nick} asked to count — too early for Tygem (${enough} moves), so ConnorGo said not yet`);
+            await this.notice(`${g.opp.nick} asked to count — too early for Tygem (${enough} moves), so Gobana said not yet`);
           }
         }
       } else if (cmd === P.DEAD_RSP) {
@@ -1715,13 +1715,13 @@ export class PlaySession {
       if (this.o.hub.declined) this.o.hub.declined.length = Math.min(this.o.hub.declined.length, 20);
     };
     if (!(pos in SIZE_FOR_POS)) {
-      // A kind of game ConnorGo can't play (the Tygem app's "9-Line Request" is a Go Server game, pos 101). This used
+      // A kind of game Gobana can't play (the Tygem app's "9-Line Request" is a Go Server game, pos 101). This used
       // to answer REJECT_OTHERINVITE, which the Tygem app shows as "… is currently negotiating another game": the
-      // honest answer is REJECT_SETUP ("doesn't take these requests"), and ConnorGo says what came in.
+      // honest answer is REJECT_SETUP ("doesn't take these requests"), and Gobana says what came in.
       await this.send(P.INVITE_RSP, this.rspBody(frm, pos, room, RSP.SETUP));
-      const what = POS_OTHER[pos] ?? `a kind of game ConnorGo doesn't know (${pos})`;
+      const what = POS_OTHER[pos] ?? `a kind of game Gobana doesn't know (${pos})`;
       declined(what);
-      await this.notice(`${frm.nick} asked for ${what}, which ConnorGo can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works`);
+      await this.notice(`${frm.nick} asked for ${what}, which Gobana can't play — Tygem told them you don't take that kind of request. A regular game request (9×9, 13×13 or 19×19) works`);
       return;
     }
     if ([...this.games.values()].some((g) => ["play", "stone removal", "ending"].includes(g.phase))) {
@@ -1765,7 +1765,7 @@ export class PlaySession {
   /** PK_GAME_IMMEDIATE_IND (220) from the server: its auto-match ("search the lobby") offers us as the partner for
    *  someone's automatic matching (m_Type 0 = offer, m_PlayType 4 = 19×19 / 5 = 9×9). The Tygem client shows a 5 s
    *  box and answers with the same packet: m_Type 1, m_Response 1 / 0, m_bAutoReject (1 when its settings refuse game
-   *  invitations), m_RecvID := m_SendID (the partner), everything else as it came. ConnorGo can't follow an
+   *  invitations), m_RecvID := m_SendID (the partner), everything else as it came. Gobana can't follow an
    *  auto-match through, so it says no at once, as the client does with game invitations turned off.
    *  Body: Type, PlayType, Response, bAutoReject, RecvID[15] (at 4), RecvBDRank, RecvNick[10], …, SendID[15] at 52. */
   async onImmediate(d: Uint8Array) {
@@ -1920,7 +1920,7 @@ export class PlaySession {
     // dolsel in the settings (MATCH_REQ / MATCH_RSP) and MATCH_IND: 1 = the packet's sender plays WHITE, 0 = Black,
     // 2 = by lot. From the Tygem client: its settings text is "White: sender vs Black: receiver" when dolsel is 1, and
     // MATCH_IND's GetWhite() is the room's host when dolsel != 0. (Confirmed live 2026-12-04: the Tygem app hosting
-    // as White sent 1.) Until then ConnorGo read 1 as "the sender plays Black".
+    // as White sent 1.) Until then Gobana read 1 as "the sender plays Black".
     if (!("_dolsel" in st)) st._dolsel = color === "black" ? 0 : color === "white" ? 1 : (Math.random() < 0.5 ? 0 : 1);   // pick once
     const dolsel = st._dolsel;
     const kind = st.ranked ? 0 : 1;                  // UPDOWN (rated) / FRIEND
@@ -1951,7 +1951,7 @@ export class PlaySession {
     return m;
   }
 
-  /** how long a host's settings offer can be answered here before ConnorGo says no to it */
+  /** how long a host's settings offer can be answered here before Gobana says no to it */
   offerAnswerMs = OFFER_WAIT_S * 1000;
 
   /** The host offers settings: show them as a card (Accept / Decline, with how long is left) and let the person decide. */
@@ -1974,7 +1974,7 @@ export class PlaySession {
     const mine = m.dolsel === 1 ? "black" : m.dolsel === 0 ? "white" : null;
     const colour = mine === "black" ? "you play Black" : mine === "white" ? "you play White" : "colours by lot";
     const stonesFor = mine === "black" ? " for you" : mine === "white" ? ` for ${m.s_nick}` : "";
-    const extra = m.rule > 1 ? `${m.rule} handicap stones${stonesFor}${m.rule > 9 ? " (ConnorGo plays 2 to 9: Accept asks for an even game instead)" : ""}` : `komi ${fmtG(6.5 - m.dum)}`;
+    const extra = m.rule > 1 ? `${m.rule} handicap stones${stonesFor}${m.rule > 9 ? " (Gobana plays 2 to 9: Accept asks for an even game instead)" : ""}` : `komi ${fmtG(6.5 - m.dum)}`;
     const text = `${size}×${size} · ${Math.floor(m.time / 60)} min + ${m.seccnt}×${m.sec}s · ${m.kind === 0 ? "rated" : "friendly"} · ${colour} · ${extra}`;
     const old = this.offers.get(m.s_nick);
     if (old?.timer) clearTimeout(old.timer);
@@ -1999,7 +1999,7 @@ export class PlaySession {
   async expireOffer(nick: string, o: Json) {
     if (this.offers.get(nick) !== o) return;          // answered (or replaced) already
     await this.answerOffer(nick, false).catch(() => {});
-    await this.notice(`${nick}'s game settings weren't answered in time — ConnorGo said no and left the room`).catch(() => {});
+    await this.notice(`${nick}'s game settings weren't answered in time — Gobana said no and left the room`).catch(() => {});
   }
 
   async answerOffer(nick: string, accept: boolean) {
@@ -2110,7 +2110,7 @@ export class PlaySession {
     if (me !== m.r_nick && me !== m.s_nick) return;
     if (m.rule > 9) {
       this.fixed = null; this.agreedColour.delete(room); this.pendingSettings.delete(room);
-      await this.notice(`The Tygem game in room ${room} has ${m.rule} handicap stones, more than ConnorGo can play — please play it in the Tygem app`);
+      await this.notice(`The Tygem game in room ${room} has ${m.rule} handicap stones, more than Gobana can play — please play it in the Tygem app`);
       return;
     }
     const iAmSender = m.s_nick === me;

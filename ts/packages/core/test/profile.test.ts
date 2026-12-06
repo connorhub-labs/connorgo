@@ -7,7 +7,7 @@ import vm from "node:vm";
 import { Hub } from "../src/hub";
 import { fakePlatform } from "./fake";
 
-const PAGE = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "connorgo", "static", "index.html"), "utf8");
+const PAGE = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "gobana", "static", "index.html"), "utf8");
 
 /** One top-level function or const from the page, by name (up to its closing brace at the start of a line). */
 function pagePiece(name: string): string {
@@ -38,7 +38,7 @@ function freshPage(device?: { me?: string }) {
 test("a fresh install's shared profile code is readable", () => {
   const { api, store } = freshPage();
   const code = api.myProfileCode();
-  const p = api.readProfileCode(`Ann on ConnorGo: add me as a contact.\n\n${code}`);
+  const p = api.readProfileCode(`Ann on Gobana: add me as a contact.\n\n${code}`);
   assert.ok(p, "readProfileCode accepts it");
   assert.match(p.pid, /^[0-9a-f]{12}$/);
   assert.equal(p.name, "Ann");
@@ -55,7 +55,7 @@ test("the shared id is the device's own (the one Wi-Fi lobbies and clubs use) on
 
 test("a code from before every install had an id is told apart", () => {
   const { api } = freshPage();
-  const old = "connorgo-profile:" + Buffer.from(JSON.stringify({ v: 1, pid: "", name: "Bo", ids: {}, at: 1 })).toString("base64url");
+  const old = "gobana-profile:" + Buffer.from(JSON.stringify({ v: 1, pid: "", name: "Bo", ids: {}, at: 1 })).toString("base64url");
   assert.equal(api.readProfileCode(old), null);
   assert.equal(api.oldProfileCode(old), true);
   assert.equal(api.oldProfileCode(api.myProfileCode()), false);

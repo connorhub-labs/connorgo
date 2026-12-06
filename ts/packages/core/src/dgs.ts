@@ -244,7 +244,7 @@ export function playerCard(u: Json, finished: Json[] | null): Json {
 /** DGS allows 500 requests an hour and blocks the account for a day past that (quick suite 2c, FAQ Entry273). */
 export const QUOTA_LOW = 100, QUOTA_STOP = 5;
 // i18n: shown on the page while DGS's hourly allowance runs low
-const QUOTA_NOTE = "DGS requests are running low this hour ({0} left): ConnorGo checks your games less often until the limit resets, so your account isn't blocked";
+const QUOTA_NOTE = "DGS requests are running low this hour ({0} left): Gobana checks your games less often until the limit resets, so your account isn't blocked";
 // i18n: the colour on an invitation card, from DGS's calc_color (the signed-in player's colour)
 const INV_COLOR: Record<string, string> = { black: "you play Black", white: "you play White", nigiri: "colours by nigiri",
   double: "a double game (one with each colour)", fairkomi: "fair komi: bid on the DGS website" };
@@ -473,7 +473,7 @@ export class DGS implements Adapter {
       this.error = "no DGS login saved yet"; this.user = null; this.connected = false;
       return false;
     }
-    this.session = new HttpSession(this.hub.platform.http, { "User-Agent": "ConnorGo/0.3" });
+    this.session = new HttpSession(this.hub.platform.http, { "User-Agent": "Gobana/0.3" });
     // a form post: the password never goes in a URL (server and proxy logs keep those); login.php reads either
     const r = await this.session.request("POST", DGS_BASE + "login.php",
                                          { form: { quick_mode: "1", userid: cred[0], passwd: cred[1] }, timeoutMs: 30000 });
@@ -512,7 +512,7 @@ export class DGS implements Adapter {
       // one request left means the next one blocks the account for a day: stop well before that
       const left = this.quotaLeft();
       if (left !== null && left <= QUOTA_STOP)
-        throw new Error(`DGS's hourly request limit is nearly used up (${left} left): ConnorGo waits for it to reset so your account isn't blocked. Try again later`);
+        throw new Error(`DGS's hourly request limit is nearly used up (${left} left): Gobana waits for it to reset so your account isn't blocked. Try again later`);
       const r = await this.get(DGS_BASE + "quick_do.php?" + qs(params));
       const d = parseJson(r.text);
       if (!isObj(d)) throw new Error(`DGS sent something unexpected (${r.status})`);

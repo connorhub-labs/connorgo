@@ -1,8 +1,8 @@
 {
-  "name": "@connorgo/core",
+  "name": "@gobana/core",
   "version": "0.1.0",
   "private": true,
-  "description": "The ConnorGo core: Go server adapters, game logic and the page protocol. No Node or browser APIs: everything outside goes through the Platform interfaces.",
+  "description": "The Gobana core: Go server adapters, game logic and the page protocol. No Node or browser APIs: everything outside goes through the Platform interfaces.",
   "type": "commonjs",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts"

@@ -1,19 +1,19 @@
-# ConnorGo in TypeScript
+# Gobana in TypeScript
 
-The next ConnorGo: **one core that every platform runs**, so Windows, Mac, Linux, Android, iPhone and iPad stay in
-step. It does everything the Python version in `connorgo/` does; the Python version keeps shipping until the switch.
+The next Gobana: **one core that every platform runs**, so Windows, Mac, Linux, Android, iPhone and iPad stay in
+step. It does everything the Python version in `gobana/` does; the Python version keeps shipping until the switch.
 
 ```
 ts/packages/core      the shared core: Go server adapters, game logic, SGF, the page protocol, the /api endpoints,
                       game logs, problem reports, the update check. No Node or browser APIs: everything outside goes
                       through the Platform interfaces (platform.ts): Http, WebSockets, Sockets (raw TCP for IGS),
                       Storage, Logger.
-ts/packages/desktop   Windows/Mac/Linux: runs the core as a local server for the same page (connorgo/static/index.html),
-                      with the same guard, same-origin rule and ~/.connorgo files as the Python version, plus the
+ts/packages/desktop   Windows/Mac/Linux: runs the core as a local server for the same page (gobana/static/index.html),
+                      with the same guard, same-origin rule and ~/.gobana files as the Python version, plus the
                       command line, start at login, tray icons and self-update.
 ts/packages/mobile    Android and iPhone/iPad (Capacitor): the same page and core inside the app. The ConnorNet plugin
                       (Java / Swift) gives the core HTTP, WebSockets and TCP.
-ts/installer          Windows (Inno Setup), Mac (.pkg) and Linux (.tar.gz + get-connorgo.sh), each with its own Node.
+ts/installer          Windows (Inno Setup), Mac (.pkg) and Linux (.tar.gz + get-gobana.sh), each with its own Node.
 ```
 
 The page talks to the core with the same messages as before (`{id, op}` requests, `{ev}` events; see hub.ts), over
@@ -25,8 +25,8 @@ the /ws WebSocket on desktop and in-process in the app (mobile/src/bridge.ts). `
 cd ts
 npm ci
 npm test                    # builds (core, desktop, mobile type check), then runs every test
-npm start                   # the desktop server on http://localhost:8101 (stop the Python one first, or set CONNORGO_PORT)
-npm run bundle              # build/app (connorgo.js + the page + tray scripts) and build/connorgo-app.tar.gz
+npm start                   # the desktop server on http://localhost:8101 (stop the Python one first, or set GOBANA_PORT)
+npm run bundle              # build/app (gobana.js + the page + tray scripts) and build/gobana-app.tar.gz
 npm run mobile              # build the app's web part and copy it into the Android and Xcode projects
 ```
 
@@ -65,7 +65,7 @@ and uninstalls it; `ts-mobile.yml` builds the APK and the iOS simulator app and 
 - Everything runs on the phone; no computer needed. Logins stay in the app's private storage.
 - In the background, Android keeps games connected with a notification; iOS gives the app about 30 seconds, then the
   connection drops and comes back when you reopen it.
-- Updates come from the store (or a new APK); OGS's OAuth sign-in returns to the app through `com.connorgo.app://`.
+- Updates come from the store (or a new APK); OGS's OAuth sign-in returns to the app through `com.gobana.app://`.
 
 Keep the rules in CLAUDE.md here too: no password-less exposure to the internet, the page only accepts its own origin,
 logins never leave the device, experimental servers stay opt-in, no automated play.

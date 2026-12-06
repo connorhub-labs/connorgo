@@ -72,7 +72,7 @@ test("PlayGo: the player's list is fetched on Refresh, but at most once a minute
   assert.equal(asked.filter((x) => x.startsWith("/users/")).length, 2, "Refresh always asks");
 });
 
-test("PlayGo: what the lists answered is a line in ConnorGo's log, written again only when it changes", async () => {
+test("PlayGo: what the lists answered is a line in Gobana's log, written again only when it changes", async () => {
   const { p, f } = playgo({ "/me/correspondence-games": { ok: true, games: [] }, "/challenges/sent": { ok: true, challenges: [] },
                             "/users/TestAcct/games?limit=50": { ok: true, games: [] } });
   const lines: string[] = [];

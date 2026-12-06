@@ -1,7 +1,7 @@
-# ConnorGo protocol audit (phase 1: research)
+# Gobana protocol audit (phase 1: research)
 
 Researched 2026-12-03 at worktree HEAD `8c66ae1` (branch `claude/protocol-audit`). Research only: nothing under
-`ts/` or `connorgo/` changed. Each server section lists its sources (repos pinned to commits, doc pages) and cites them
+`ts/` or `gobana/` changed. Each server section lists its sources (repos pinned to commits, doc pages) and cites them
 inline. Unconfirmed claims say "(unverified)". Status words: **MATCHES**, **DIFFERS** (what, our `file:line`, likely
 effect), **MISSING**, **UNKNOWN** (only traffic can settle it). Line numbers refer to `ts/packages/core/src/<server>.ts`.
 What was learned earlier by watching each server's own client is in `docs/server-features.md`. It is referenced here,
@@ -97,7 +97,7 @@ hide the fields rather than scrape HTML.
 
 # OGS (online-go.com): protocol audit
 
-Our adapter is `ts/packages/core/src/ogs.ts` (1044 lines, read in full at worktree HEAD `8c66ae1`). The Python reference, `connorgo/server.py`, has a `challenge/keepalive` at line 305 and no `me/challenges` path. Line numbers marked "~" in upstream files are approximate: they come from fetched raw files, not from a checkout.
+Our adapter is `ts/packages/core/src/ogs.ts` (1044 lines, read in full at worktree HEAD `8c66ae1`). The Python reference, `gobana/server.py`, has a `challenge/keepalive` at line 305 and no `me/challenges` path. Line numbers marked "~" in upstream files are approximate: they come from fetched raw files, not from a checkout.
 
 ## 1. Sources used
 
@@ -128,14 +128,14 @@ Files:
 - OGS OAuth2 docs (tokens last 30 days; refresh grant): https://docs.online-go.com/oauth2.html
 - https://online-go.com/api-docs/ (apidocs.online-go.com redirects here) is rendered by JavaScript. It gave no usable content and no OpenAPI schema was found, so the REST paths below come from the client source.
 
-## 2. What ConnorGo does today, compared with the official client
+## 2. What Gobana does today, compared with the official client
 
 Key: MATCHES / DIFFERS / MISSING. "ogs.ts:N" refers to our file.
 
 ### Connect and authentication
 | Item | Official | Ours | Verdict |
 |---|---|---|---|
-| JWT source | `authenticate.jwt` is "the JSON Web Token (`user_jwt` field) from `/api/v1/ui/config`" (G ClientToServer, `authenticate`). Both the main socket and the AI socket authenticate with `jwt`, `device_id` and `user_agent` (O main.tsx ~295-299). | GET `/api/v1/ui/config` and take `user_jwt` (ogs.ts:157-167). Then send `authenticate {jwt, client, client_version, device_id:"connorgo"}` (ogs.ts:215-216). | MATCHES. With OAuth, ogs.ts:167 already flags a missing `user_jwt`. Whether ui/config returns `user_jwt` for a Bearer token: anoek says to use ui/config "after authenticating" (#2725), but OAuth is not stated explicitly (unverified). |
+| JWT source | `authenticate.jwt` is "the JSON Web Token (`user_jwt` field) from `/api/v1/ui/config`" (G ClientToServer, `authenticate`). Both the main socket and the AI socket authenticate with `jwt`, `device_id` and `user_agent` (O main.tsx ~295-299). | GET `/api/v1/ui/config` and take `user_jwt` (ogs.ts:157-167). Then send `authenticate {jwt, client, client_version, device_id:"gobana"}` (ogs.ts:215-216). | MATCHES. With OAuth, ogs.ts:167 already flags a missing `user_jwt`. Whether ui/config returns `user_jwt` for a Bearer token: anoek says to use ui/config "after authenticating" (#2725), but OAuth is not stated explicitly (unverified). |
 | Socket URL | `wss://online-go.com`, plus alternates `wsp.`/`wss.` (O sockets.ts ~32-34) | `wss://online-go.com/` (ogs.ts:69) | MATCHES |
 | Refreshed JWT | Server pushes `user/jwt: string` (G ServerToClient). The client re-authenticates on `config.user_jwt` change (O main.tsx ~308). | `user/jwt` is not handled | MISSING (low impact: every reconnect fetches ui/config again) |
 | On (re)connect | GobanSocket re-sends `authenticate` on every reconnect (G GobanSocket open handler). Games re-send `game/connect` on each `connect` (G OGSConnectivity `connect()`). Presence re-sends `user/monitor` (O online_status.ts). Chat re-joins (O chat_manager.ts). Automatch sends `automatch/list` (O automatch_manager.tsx ~86-89). | A new socket each loop. Re-sends authenticate, `seek_graph/connect`, `game/connect` for watched games and for games of pending challenges (ogs.ts:215-221). Does not resync automatch or presence. | DIFFERS (see automatch and presence) |
@@ -175,7 +175,7 @@ Key: MATCHES / DIFFERS / MISSING. "ogs.ts:N" refers to our file.
 | Clock | `game/{id}/clock` GameClock | normClock (ogs.ts:502-504, 533-551) | MATCHES |
 | Undo | `game/undo/request\|accept\|cancel {game_id, move_number}`. There is no reject message (G ClientToServer). Incoming `undo_requested` is "number **or** `{move_number, requested_by?, undo_move_count?}`", the number form being legacy. `undo_accepted` is "number or `{move_number, undo_move_count?}`" (G ServerToClient, OGSConnectivity). | ogs.ts:476-491, 867-897. Reads `data.requested_by` and `data.move_number`. Removes `undo_move_count \|\| 1` moves. | DIFFERS (small). A plain-number payload gives `move_number=null` and `role=null`. Handle the number form, and trim to `move_number` when it is given. |
 | Pause/resume | `game/pause`/`game/resume {game_id}` (G OGSConnectivity) | ogs.ts:906-911 | MATCHES |
-| Stone removal: mark | Tapping sends `removed_stones/set {game_id, removed, stones: encodeMoves(group)}`, where `group` comes from `engine.toggleSingleGroupRemoval(x, y, shift\|\|long-press)`: the client works out the group (G InteractiveBase `tapAtImpl`). | sends **one point** (ogs.ts:963-971; the page sends one tapped stone, index.html:1702) | DIFFERS, likely a bug. Unless the server expands groups (unverified), a ConnorGo player must tap every stone of a dead group, and the opponent's client sees single stones. Fix: send the whole connected group. |
+| Stone removal: mark | Tapping sends `removed_stones/set {game_id, removed, stones: encodeMoves(group)}`, where `group` comes from `engine.toggleSingleGroupRemoval(x, y, shift\|\|long-press)`: the client works out the group (G InteractiveBase `tapAtImpl`). | sends **one point** (ogs.ts:963-971; the page sends one tapped stone, index.html:1702) | DIFFERS, likely a bug. Unless the server expands groups (unverified), a Gobana player must tap every stone of a dead group, and the opponent's client sees single stones. Fix: send the whole connected group. |
 | Stone removal: auto-score | When stone removal starts, the official client runs `runStoneRemovalAutoScoring` and sends `removed_stones/set {removed:true, stones, needs_sealing, auto_scored:true, replace:true}` (G OGSConnectivity). | none | MISSING. Fine for us: the opponent's official client does it. Handle `needs_sealing`. |
 | Stone removal: incoming | With `strict_seki_mode` present, only that is set. With `auto_scored`, clear and use `all_removed`. Otherwise apply `removed`/`stones` (G OGSConnectivity). `removed_stones_accepted` records each side's accepted stones (G). | Uses `all_removed` when present, else the delta (ogs.ts:508-524). `removed_stones_accepted` and `needs_sealing` are ignored. | MATCHES, mostly. Show "opponent accepted" from `removed_stones_accepted`. |
 | Accept/reject score | `removed_stones/accept {game_id, stones: engine.getStoneRemovalString(), strict_seki_mode: engine.strict_seki_mode}`; `reject {game_id}` | `strict_seki_mode:false` always (ogs.ts:955-962) | DIFFERS (small). Track `strict_seki_mode` from `removed_stones` and echo it, or an accept may not match the opponent's. |
@@ -249,11 +249,11 @@ Key: MATCHES / DIFFERS / MISSING. "ogs.ts:N" refers to our file.
 | Delayed resign / stalling | `game/delayed_resign`, `game/prevent_stalling`, `game/prevent_escaping`; `stalling_score_estimate` (G) | Skip (moderation-adjacent) |
 | Remote storage | `remote_storage/set\|sync` (G) | Skip |
 
-Paid or limit notes: AI review creation and variation analysis are for supporters only (above). ConnorGo must not call `POST …/ai_reviews` for non-supporters or use `ai-analyze-variation` to get around that. Automated play (bot accounts, `bot_apikey`) stays out per CLAUDE.md.
+Paid or limit notes: AI review creation and variation analysis are for supporters only (above). Gobana must not call `POST …/ai_reviews` for non-supporters or use `ai-analyze-variation` to get around that. Automated play (bot accounts, `bot_apikey`) stays out per CLAUDE.md.
 # KGS (gokgs.com) — protocol audit
 
 Adapter audited: `ts/packages/core/src/kgs.ts` (1329 lines, branch `claude/protocol-audit` @ 8c66ae1). Built features: `docs/server-features.md`.
-Research only. Nothing under `ts/` or `connorgo/` was changed.
+Research only. Nothing under `ts/` or `gobana/` was changed.
 
 ## 1. Sources used
 
@@ -279,7 +279,7 @@ None of the official JSON pages show a version or date. The server sends its ver
   - SGF URL pattern: WWW::GoKGS, https://metacpan.org/module/WWW::GoKGS
   - Rank-graph image URL: lifein19x19 thread https://lifein19x19.com/viewtopic.php?p=173490 and kgschart https://rdrr.io/cran/kgschart/man/download_graph.html
 
-## 2. What ConnorGo does today vs the docs
+## 2. What Gobana does today vs the docs
 
 Legend: **MATCHES**, **DIFFERS** (with file:line and the likely effect), **MISSING**.
 
@@ -401,7 +401,7 @@ The documented sequence ([U], [D]) is:
   - `LOAD_GAME` is **not a documented upstream type**. [U] documents **`ROOM_LOAD_GAME`** (a channel message: `private` optional, `timestamp`): "Load a saved game in a room."
   - shinkgs sends exactly `{type: "ROOM_LOAD_GAME", channelId, private, timestamp}` (AppActions.js).
   - Unless the server quietly accepts the short name (unverified), Resume from Home either gets an error status (post() would throw "KGS said …") or does nothing until the 12 s `KGS_NOT_LOADED` timeout.
-  - Fix: rename to `ROOM_LOAD_GAME`. This is a TS-only path: `connorgo/kgs.py` has no LOAD_GAME.
+  - Fix: rename to `ROOM_LOAD_GAME`. This is a TS-only path: `gobana/kgs.py` has no LOAD_GAME.
 - **LOAD_FAILED {gameSummary} — MISSING.** "An attempt to load a game from archives has failed" ([D]). Handling it would end the Resume wait at once with a real error.
 - **GAME_STARTED {gameSummary} — MISSING.** "A game you played in has been started/loaded" ([D]). It is the documented signal for a loaded or resumed game, more robust than matching player names on the next GAME_JOIN (kgs.ts:591-599).
 - **JOIN_GAME_BY_ID {timestamp} — not used.** It joins a game by its start timestamp ([U]; shinkgs uses it). It may be a simpler way to watch archived or loaded games (unverified for adjourned games).
@@ -462,7 +462,7 @@ The documented sequence ([U], [D]) is:
   - (b) `CONVO_NO_CHATS` is "The other person in this convo does not want to talk" ([D]). It is a convo-channel message, not a direct reply to CONVO_REQUEST, so it may arrive after CONVO_JOIN and be missed (unverified).
 - **Offline users and mailbox — MISSING.**
   - [U] `MESSAGE_CREATE {callbackKey, name, text ≤1000}` leaves a message in another user's mailbox. The replies are `MESSAGE_CREATE_SUCCESS`, `_NO_USER`, `_FULL`, and `_CONNECTED` (the recipient is online, "so a convo is created instead") ([D]).
-  - [D] `MESSAGES {messages[{time, user, text}]}` is the user's own mailbox. We never read it, so **messages left for the user are silently lost** in ConnorGo.
+  - [D] `MESSAGES {messages[{time, user, text}]}` is the user's own mailbox. We never read it, so **messages left for the user are silently lost** in Gobana.
   - `MESSAGE_DELETE` clears them.
 - **Presence — MISSING.**
   - `USER_UPDATE {user}` ("a user's flags have changed"), the LOGIN_SUCCESS `friends` list, `FRIEND_ADD` / `FRIEND_REMOVE {friendType: buddy|censored|fan, name, text}` and the `FRIEND_*_SUCCESS` replies are all unused ([U], [D]).
@@ -499,7 +499,7 @@ The documented sequence ([U], [D]) is:
 | Teaching games | `gameType: "teaching"` in the proposal ([T]); white may stop, annotate and restart ([gametypes]) | **Maybe**: creating one is one enum. Playing it needs the review editor. |
 | Simul | `gameType: "simul"`; black players carry their own `handicap`/`komi` ([T]) | **Skip** to create. Watching is already allowed. |
 | Rengo | `gameType: "rengo"`, roles `white_2`, `black_2` ([T]) | **Skip** to play (4-seat challenge flow). Watching works, but `meRole` ignores `_2` roles (kgs.ts:828). |
-| Tournaments | `TOURN_NOTIFY {gameChannelId, roomChannelId, clocksStarted}`; `GAME_PREP_STATUS prepType TOURNAMENT`; game flag `event` | **Worth it (small)**: handle `TOURN_NOTIFY` so a KGS tournament game a ConnorGo user is paired into opens instead of being missed. Registration happens on the website ([help: tournaments.html](https://www.gokgs.com/help/tournaments.html)). |
+| Tournaments | `TOURN_NOTIFY {gameChannelId, roomChannelId, clocksStarted}`; `GAME_PREP_STATUS prepType TOURNAMENT`; game flag `event` | **Worth it (small)**: handle `TOURN_NOTIFY` so a KGS tournament game a Gobana user is paired into opens instead of being missed. Registration happens on the website ([help: tournaments.html](https://www.gokgs.com/help/tournaments.html)). |
 | Automatch preferences | `AUTOMATCH_SET_PREFS` (same fields as CREATE); `AUTOMATCH_PREFS` downstream | **Worth it**: pre-fill the saved rank and speeds. |
 | Leave a message for offline users | `MESSAGE_CREATE`, `MESSAGES`, `MESSAGE_DELETE` (see 2.12) | **Worth it**: incoming mailbox messages are currently lost. |
 | User search | No "search users" message in [U]. Nearest: `DETAILS_JOIN_REQUEST {name}` (exact name) → `DETAILS_NONEXISTANT` | **Maybe**: "find player by exact name" through DETAILS. No fuzzy search exists. |
@@ -533,8 +533,8 @@ The documented sequence ([U], [D]) is:
 # IGS / Pandanet (igs.joyjoy.net:6969) — protocol audit
 
 Adapter audited: `ts/packages/core/src/igs.ts` (956 lines, branch `claude/protocol-audit` at 8c66ae1), Python reference
-`connorgo/igs.py`, and what was observed in play tests (`docs/server-features.md` lines 172-176, 183).
-Research only; nothing under `ts/` or `connorgo/` was changed.
+`gobana/igs.py`, and what was observed in play tests (`docs/server-features.md` lines 172-176, 183).
+Research only; nothing under `ts/` or `gobana/` was changed.
 
 ## 1. Sources used
 
@@ -621,7 +621,7 @@ requests), `looking` (`!` in `who`), `kibitz`, `shout`, `gshout`, `bell`, `priva
 `Use <nmatch …> or <decline name>`. qGo assumes byo-yomi when the period is under 300 s and Canadian otherwise.
 Legacy `match <opp> <B|W> <size> <main min> <byo min>` [N match].
 
-## 3. What ConnorGo does vs IGS/client behaviour
+## 3. What Gobana does vs IGS/client behaviour
 
 ### Login and session
 - **Login, guest, `1 1` password prompt** — MATCHES qGo (`igs.ts:209-233`).
@@ -632,7 +632,7 @@ Legacy `match <opp> <B|W> <size> <main min> <byo min>` [N match].
     `20` lines (`:405-443`). Deliberate, but it also costs log-on notices that presence could use.
 - **`toggle newundo on`** (`:252`) — MATCHES qGo.
 - **`toggle open` / `looking`** (`:255-257`, `:744-756`) — MATCHES the NNGS toggle semantics [N toggle].
-- **No `id` command** — MISSING, minor. qGo announces itself with `id qGov…`. Sending `id ConnorGo <version>` is
+- **No `id` command** — MISSING, minor. qGo announces itself with `id qGov…`. Sending `id Gobana <version>` is
   probably harmless and polite (unverified whether IGS uses it).
 - **Keepalive `ayt` every 240 s** (`:265`) — MATCHES qGo (600 s). 240 s is fine.
 
@@ -688,7 +688,7 @@ Legacy `match <opp> <B|W> <size> <main min> <byo min>` [N match].
 - **Rematch** (`:832-843`) — IGS has no rematch command; sending a new `match` is what qGo would do too. MATCHES.
 
 ### Automatch
-- ConnorGo's "create seek" only sets `toggle looking true` (`:907-910`). This is not IGS automatch.
+- Gobana's "create seek" only sets `toggle looking true` (`:907-910`). This is not IGS automatch.
 - MISSING: the real `seek` protocol (`toggle seek on`, `seek config_list`, `seek entry n 19 …`, 63 lines,
   `seek entry_cancel`) [Q].
 - Worth it: this is IGS's equivalent of OGS/KGS automatch, and qGo shows the full flow. The meaning of the
@@ -787,10 +787,10 @@ Legacy `match <opp> <B|W> <size> <main min> <byo min>` [N match].
 | Results history | `results [user]` (winner, ranks, hc, komi, size, result, id) [N results] | **Maybe**: "recent games" list (unverified on IGS) |
 | SGF retrieval | `sgf <user>` lists game ids; the record is sent by `mail` [N sgf] | **Skip**: needs e-mail; build SGF locally from `moves` instead |
 | who filters | `who o` / `who l` / `who f` [N who] | **Maybe**: cheaper player list |
-| Teaching board | `teach 19` (play both colours; `undo n` allowed) [N teach] | **Skip** (ConnorGo has its own local board) |
+| Teaching board | `teach 19` (play both colours; `undo n` allowed) [N teach] | **Skip** (Gobana has its own local board) |
 | Review boards | `review …`, 56 lines [Q] (qGo never finished it) | **Skip**: undocumented |
 | Rooms / channels | `room`, `join N`, `channels`, `yell \N text` (32 lines) [Q] | **Maybe**: social; low priority |
-| Friend / notify list | NNGS `notifiedby` toggle + `notify` list [N toggle]; qGo has `friendslistdialog` | **Maybe**: ConnorGo's contacts already poll `who` |
+| Friend / notify list | NNGS `notifiedby` toggle + `notify` list [N toggle]; qGo has `friendslistdialog` | **Maybe**: Gobana's contacts already poll `who` |
 | Offline messages | `messages` (view), `message <user> <text>`, `erase` (14 lines) [N messages] | **Maybe**: cheap; shows "You have N messages" at login |
 | Tell / PMs | `tell` | Already built |
 | Kibitz while watching | `kibitz <gid> <text>`, parse 11 lines [N kibitz], [Q] | **Worth it**: small; gives watchers a chat |
@@ -837,7 +837,7 @@ list_header, list_result` [QS 2d]. Common options: `limit` (1..100, **default 10
 `fields=`, `with=`, `test=1` (text/plain) [QS 2b-2f] (limit rule from `quick_handler.php` `_parse_options`).
 FAQ cat=215 says quick_do "uses HTTP-POST requests". The handlers read through `get_request_arg`/`$_REQUEST`, so GET works too.
 
-| obj | cmd | parameters | returns | ConnorGo |
+| obj | cmd | parameters | returns | Gobana |
 |---|---|---|---|---|
 | game | info | gid; with=user_id,prio,notes,ratingdiff | id, double_id, tournament_id, game_action, status (KOMI/SETUP/PLAY/PASS/SCORE/SCORE2/FINISHED), flags, score (finished only), game_type, rated(0/1), ruleset, size, komi, jigo_mode, handicap, handicap_mode (STD/FREE), shape_id, time_* (time_mode, time_limit "J: 30d (+ 1d * 10)"-style), my_id, move_id(=Moves), move_count, move_color, move_uid, move_opp, move_last, prio, notes, black/white_user, black/white_gameinfo{prisoners, remtime, rating_start…} (`quick_game_info.php` fill_game_info) | used |
 | game | list | view=status\|running\|finished\|observe; uid=mine\|<id>\|all (all only for observe); filter_mpg, filter_tid; limit ('all' **only for view=status**) | same fields as info; observe+all adds obs_count, obs_mine [QS 3a] | used (running, observe) |
@@ -883,7 +883,7 @@ Supporting endpoints [QS 4]:
 game_action codes [QS 4, quick_status]: 0 unknown, 1 set handicap, 2 play/pass/resign, 3 scoring, 10 fair-komi bid,
 11 bid or accept, 12 choose colour, 13 wait.
 
-## 3. What ConnorGo does vs the spec
+## 3. What Gobana does vs the spec
 
 | Area | Verdict | Detail |
 |---|---|---|
@@ -905,9 +905,9 @@ game_action codes [QS 4, quick_status]: 0 unknown, 1 set handicap, 2 play/pass/r
 | **Scoring** | MATCHES | We read `status_score` (:377). Mark = `cmd=score&toggle=uniq&move=<pt>`, agree defaults to 0 (:468): this submits a disagreement/proposal and passes the turn, as the docs say. Accept = `cmd=score&move=&agree=1` (:469). DGS rejects agree=1 together with moves (`check.agreed_but_moves`). Note that DGS's default toggle is `all` (whole group); `uniq` toggles each unique group once, so it is equivalent for one point. `reject_score` is not a DGS concept (:480), correct. |
 | **Messages with moves** | MATCHES | `msg=` on move/pass/resign/set_handicap (:464, :492). There is no standalone game-message command in the quick suite. The text is trimmed and the handler sets no length limit (`quick_game.php`); our cap of 2000 is a client choice. The adapter correctly does not send msg on score toggles. |
 | Reading game messages | MATCHES | `sgf.php?owned_comments=1` only for players (:363). Spec: "1 = try to return private comments (for players only)". Appended notes are stripped (:44, behaviour observed live per docs:181). |
-| **Invitations** | MATCHES, with two gaps | `message list filter_folders=NEW,REPLY` (:346). Names are allowed aliases. Gap 1: an invitation opened on the website moves to MAIN, so ConnorGo never shows it. `filter_folders=0` (all received, the default) plus `game_status=='INVITED'` would catch it. Gap 2: the card shows `gs.handicap`/`gs.komi`, but for conventional/proper invitations the real values are `calc_handicap`, `calc_komi`, `calc_color`, `handicap_type` (`quick_message.php` game_settings). The user isn't told their colour. `rated` is an int 0/1, so `gs.rated ?` is correct. accept_inv returns nothing, so reading `message info` first for `game_id` (:539) is the right approach. |
+| **Invitations** | MATCHES, with two gaps | `message list filter_folders=NEW,REPLY` (:346). Names are allowed aliases. Gap 1: an invitation opened on the website moves to MAIN, so Gobana never shows it. `filter_folders=0` (all received, the default) plus `game_status=='INVITED'` would catch it. Gap 2: the card shows `gs.handicap`/`gs.komi`, but for conventional/proper invitations the real values are `calc_handicap`, `calc_komi`, `calc_color`, `handicap_type` (`quick_message.php` game_settings). The user isn't told their colour. `rated` is an int 0/1, so `gs.rated ?` is correct. accept_inv returns nothing, so reading `message info` first for `game_id` (:539) is the right approach. |
 | send_inv | correctly absent | Confirmed NOT IMPLEMENTED (see §2). |
-| **Waiting room list** | **DIFFERS** | `wroom list` (:525) uses the default `filter_suitable=1`, which **excludes the caller's own offers** (`quick_wroom.php`). So `mine` (:531) is never true and own offers can't be cancelled from ConnorGo (`cancel_seek` :551 is unreachable from the list). It also hides offers the user isn't eligible for, which is probably fine. Fix: a second call with `filter_suitable=2` for own offers. |
+| **Waiting room list** | **DIFFERS** | `wroom list` (:525) uses the default `filter_suitable=1`, which **excludes the caller's own offers** (`quick_wroom.php`). So `mine` (:531) is never true and own offers can't be cancelled from Gobana (`cancel_seek` :551 is unreachable from the list). It also hides offers the user isn't eligible for, which is probably fine. Fix: a second call with `filter_suitable=2` for own offers. |
 | wroom join | MATCHES | Join returns no game id (`process()` sets no result), so the overview refresh (:546-548) is correct. |
 | create_seek | correctly refused | `new_game` is not implemented (:553). |
 | Profile | MATCHES (by accident) | `user info uid=mine` (:261). uid is cast with `(int)`, `"mine"` becomes 0, so you get yourself. Better: omit uid. LABELS `elo9/13/19` (:159) never occur; DGS sends only `rating`, `rating_elo`, `rank`. |
@@ -961,7 +961,7 @@ game_action codes [QS 4, quick_status]: 0 unknown, 1 set handicap, 2 play/pass/r
 
 Researched 2026-12-03 from public docs and open-source code only. No logins and no traffic to these servers, apart
 from a few unauthenticated GETs of public PlayOK and Little Golem pages to check whether old URLs still answer.
-Things ConnorGo already learned by watching each server's own client are in `docs/server-features.md`
+Things Gobana already learned by watching each server's own client are in `docs/server-features.md`
 (lines 62-124). They are referenced here, not repeated. Line numbers are from `ts/packages/core/src/` on branch
 `claude/protocol-audit` (8c66ae1).
 
@@ -1136,14 +1136,14 @@ qGo command numbers vs ours.
   - qGo has `RESUMEBROKENMATCH 0x8e`, resume 0x86 (`sendResume` → `sendAdjournResume`), resume-from-disconnect 0x8d,
     and opponent disconnect/reconnect 0x81 (6 = gone, 1 = back + time chunk).
   - Endgame subtypes we_resume 0xf0 and opponent dis/reconnect 0xf1.
-  - We end the game locally on any drop: "ConnorGo can't rejoin a Tygem room" (tygem_play.ts:775-782). These packets show
+  - We end the game locally on any drop: "Gobana can't rejoin a Tygem room" (tygem_play.ts:775-782). These packets show
     the server supports rejoining. **Worth it**: on mobile, a dropped socket mid-game is routine. Exact current bodies
     are UNKNOWN (watch traffic).
 - **Server addresses:** DIFFERS (robustness). qGo reads the server list from `service.tygem.com/.../livebaduk3.cfg`.
   We hard-code IPs: tygem.ts:14-16, tygem_play.ts:14, tygem_ai.ts:12. If Tygem moves servers every install breaks
   until a release. **Maybe**: fetch the web client's equivalent config (UNKNOWN URL) with the IPs as a fallback.
 - **AI games:** UNKNOWN publicly. We map Tygem's "item is none" and "no cash" refusals (tygem_ai.ts:246-247). Tygem
-  limits AI games by items/cash, and ConnorGo must keep surfacing that, never work around it.
+  limits AI games by items/cash, and Gobana must keep surfacing that, never work around it.
 
 ### Features not used yet
 - **Rejoin after disconnect** (0x8e / 0x86 / 0x8d / 0x81): **worth it**, as above.
@@ -1328,7 +1328,7 @@ go.js's keepalive is 30 s or shorter on mobile.
     - `GET /trn/trndetail/{trnid}` (e.g. `go19.cv.GO9.53.2.1`) with header `Authorization: <token>` (no "Bearer").
       Its game entries include `messages`, `expire_time` and `moves[{nmove, plid, movetime, jmove, dmove}]`.
 - **Bot rules** (since 2026-01-01): bots play only casual games challenged by humans; bot accounts need approval.
-  ConnorGo is not a bot and must stay that way.
+  Gobana is not a bot and must stay that way.
   https://raw.githubusercontent.com/malaschitz/little-golem-doc/main/content/en/bots.md , https://docs.littlegolem.net/terms/
 - **Old endpoints are gone** (checked 2026-12-03):
   - `/jsp/info/player_game_list_txt.jsp?…` → HTTP 410.

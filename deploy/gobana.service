@@ -1,0 +1,17 @@
+# Example systemd unit for running Gobana on an always-on Linux box (a Raspberry Pi works well).
+# Install: pip install "gobana[playgo]" as user "go", then copy this to /etc/systemd/system/ and
+#   sudo systemctl enable --now gobana
+[Unit]
+Description=Gobana web client for online Go servers
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=go
+Environment=GOBANA_PORT=8101
+ExecStart=/home/go/.local/bin/gobana
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

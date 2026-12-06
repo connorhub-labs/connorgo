@@ -1,10 +1,10 @@
-"""Make the app icons and splash screens from the page's own icons (connorgo/static). Run when the icon changes:
+"""Make the app icons and splash screens from the page's own icons (gobana/static). Run when the icon changes:
     python3 ts/packages/mobile/tools/make-icons.py"""
 import pathlib
 from PIL import Image, ImageDraw
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
-STATIC = HERE.parents[2] / "connorgo" / "static"
+STATIC = HERE.parents[2] / "gobana" / "static"
 full = Image.open(STATIC / "icon-512.png").convert("RGBA")
 mask = Image.open(STATIC / "icon-maskable-512.png").convert("RGBA")     # full-bleed, safe zone in the middle
 bg = mask.getpixel((4, 4))

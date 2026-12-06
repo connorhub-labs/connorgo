@@ -14,8 +14,8 @@
  *   - msg 103 -> 30022/5 (the chat server), every ~6-7 s: {1: counter}, +1 each time.
  *   - moves: msg 201 -> the game server {1: x, 2: y, 3: colour (2 = White), 4: {1: 1}}.
  *   - at its time-out the app sent nothing special ("my time ran out" doesn't exist); Fox's result 402 had field 4 = 2.
- *     ConnorGo's own time losses that day (it sent moves only, and msg 200 every 20 s with microseconds) got 402 field
- *     4 = 7, shown in the Fox app as a loss by disconnection. So 402 reason 2 = time, 7 = disconnection; ConnorGo now
+ *     Gobana's own time losses that day (it sent moves only, and msg 200 every 20 s with microseconds) got 402 field
+ *     4 = 7, shown in the Fox app as a loss by disconnection. So 402 reason 2 = time, 7 = disconnection; Gobana now
  *     sends 200 every second (ms), 305/3 every 5 s and 110 every 10 s while a game of its is in play (gameBeat).
  */
 import type { Adapter, Hub } from "./hub";
@@ -52,7 +52,7 @@ const FOX_ERRORS: Record<number, string> = {
   109023: "you offered a draw too recently", 109025: "you've asked to count too many times", 109029: "you've used up your draw offers",
   109035: "that move can't be taken back", 109050: "the game is over", 109022: "your opponent is offline" };
 const foxErr = (what: string, code: number) => `Fox wouldn't ${what}: ${FOX_ERRORS[code] ?? `code ${code}`}`;
-// automatch "fields" (Chinese rules): (size, ConnorGo time preset) -> field id
+// automatch "fields" (Chinese rules): (size, Gobana time preset) -> field id
 const FIELDS: Record<string, number> = {
   "19,blitz": 108, "19,live_fast": 108, "19,live": 100, "19,correspondence": 101,
   "13,blitz": 104, "13,live_fast": 104, "13,live": 123, "13,correspondence": 123,
@@ -212,7 +212,7 @@ export class Fox implements Adapter {
       name = (await this.hub.platform.storage.get("fox-device.txt")) ?? "";
       if (!name) { name = crypto.randomUUID(); await this.hub.platform.storage.set("fox-device.txt", name); }
     }
-    this.dev = md5("connorgo-" + name);
+    this.dev = md5("connorgo-" + name);      // "connorgo-": from before the rename to Gobana, so Fox doesn't see a new device
     return this.dev;
   }
 
@@ -426,7 +426,7 @@ export class Fox implements Adapter {
 
   /** The in-game keepalive, as the official Fox app sends it (capture 2026-12-04, see the top of this file): msg 200
    *  to the game server every second (the app: every 0.67 s), 305 to 20045 and 3 to 30042 every 5 s, 110 to the game
-   *  server every 10 s. Without it Fox scored ConnorGo's time losses as losses by disconnection (402 reason 7).
+   *  server every 10 s. Without it Fox scored Gobana's time losses as losses by disconnection (402 reason 7).
    *  Only for my games in play: it stops when the game ends or its room is left. */
   async gameBeat(n: number) {
     for (const [gid, [st, sid]] of this.mine) {
@@ -693,7 +693,7 @@ export class Fox implements Adapter {
       const reason = opt(d, 4);
       if (pts && pts > 0) g.outcome = pts > 50 ? `${Number((pts / 100 * (g.chinese === false ? 1 : 2)).toPrecision(6))} points` : `${pts} points`;
       // 2 = a loss on time (the official app's own time-out, capture 2026-12-04); 7 = Fox scored it as a loss by
-      // disconnection (what ConnorGo's time-outs got while it didn't keep the game alive the way the app does)
+      // disconnection (what Gobana's time-outs got while it didn't keep the game alive the way the app does)
       else if (reason !== null) g.outcome = ({ 1: "resignation", 2: "time", 3: "resignation", 7: "by disconnection (Fox)" } as Json)[reason] ?? "";
       if (reason === 4) { g.winner = null; g.outcome = "draw (agreed)"; }
       if (reason === 8) { g.winner = null; g.outcome = "no result (Fox voids very short games)"; }
@@ -1137,9 +1137,9 @@ export class Fox implements Adapter {
   }
 
   /** Our invitations Fox may still hold open (uid -> when sent, the name): one per player at a time, none while a game
-   *  with them is going on. Fox keeps an invitation alive on its side after ConnorGo stops waiting (round 24: stale
+   *  with them is going on. Fox keeps an invitation alive on its side after Gobana stops waiting (round 24: stale
    *  invitations piled up in the Fox app; round 26: a second, different invitation reached the opponent minutes into a
-   *  game), and there's no known message to withdraw one — so ConnorGo makes sure it never creates an extra one. */
+   *  game), and there's no known message to withdraw one — so Gobana makes sure it never creates an extra one. */
   sentInvites = new Map<number, { at: number; name: string }>();
   private inviting = new Set<string>();
   static INVITE_OPEN_S = 60;

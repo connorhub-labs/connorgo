@@ -127,11 +127,11 @@ export async function authenticate(http: Http, pool: { poolId: string; clientId:
   const st = srpStart();
   const r = await call(http, pool.region, "InitiateAuth", { AuthFlow: "USER_SRP_AUTH", ClientId: pool.clientId,
     AuthParameters: { USERNAME: username, SRP_A: hexOf(st.A) } });
-  if (r.ChallengeName !== "PASSWORD_VERIFIER") throw new Error(`Cognito wants ${r.ChallengeName || "something else"}, which ConnorGo can't answer`);
+  if (r.ChallengeName !== "PASSWORD_VERIFIER") throw new Error(`Cognito wants ${r.ChallengeName || "something else"}, which Gobana can't answer`);
   const answer = await srpRespond(pool.poolId, password, st, r.ChallengeParameters, username, cognitoTimestamp(new Date()));
   const t = await call(http, pool.region, "RespondToAuthChallenge", { ClientId: pool.clientId,
     ChallengeName: "PASSWORD_VERIFIER", ChallengeResponses: answer });
-  if (!t.AuthenticationResult) throw new Error(`Cognito wants ${t.ChallengeName || "another step"}, which ConnorGo can't answer`);
+  if (!t.AuthenticationResult) throw new Error(`Cognito wants ${t.ChallengeName || "another step"}, which Gobana can't answer`);
   return t.AuthenticationResult;
 }
 

@@ -1,4 +1,4 @@
-/** Read-only public data from OGS that any ConnorGo user may browse without an account: puzzles (tsumego), the joseki
+/** Read-only public data from OGS that any Gobana user may browse without an account: puzzles (tsumego), the joseki
  *  explorer, ladders, tournaments and a player's rating history. GET only, a fixed list of paths, small cache. */
 import type { Hub } from "./hub";
 import { HttpSession, parseJson } from "./session";
@@ -22,13 +22,13 @@ export function publicPathOk(path: string): boolean { return ALLOWED.some((r) =>
 
 export async function ogsPublic(hub: Hub, path: unknown): Promise<Json> {
   const p = String(path ?? "");
-  if (p.length > 300 || !publicPathOk(p)) throw new Error("that isn't one of the public OGS pages ConnorGo reads");
+  if (p.length > 300 || !publicPathOk(p)) throw new Error("that isn't one of the public OGS pages Gobana reads");
   const hit = cache.get(p);
   if (hit && Date.now() - hit.t < 120000) return hit.v;
-  const r = await new HttpSession(hub.platform.http, { "User-Agent": "ConnorGo" }).request("GET", OGS + p);
+  const r = await new HttpSession(hub.platform.http, { "User-Agent": "Gobana" }).request("GET", OGS + p);
   if (r.status !== 200) throw new Error(`OGS answered ${r.status}`);
   const v = p.startsWith("/termination-api/") ? ratingRows(r.text) : (parseJson(r.text) as Json);
-  if (v === null || v === undefined) throw new Error("OGS sent something ConnorGo couldn't read");
+  if (v === null || v === undefined) throw new Error("OGS sent something Gobana couldn't read");
   cache.set(p, { t: Date.now(), v });
   if (cache.size > 300) cache.delete(cache.keys().next().value as string);
   return v;

@@ -1,5 +1,5 @@
 /**
- * Go clubs that meet on the same Wi-Fi, with no ConnorGo server: everything a club keeps travels between members'
+ * Go clubs that meet on the same Wi-Fi, with no Gobana server: everything a club keeps travels between members'
  * devices when they meet in the club's lobby (lan.ts), optionally mirrored to the organizer's Google Sheet.
  *
  * Trust without a server: every device has its own signing key (ECDSA P-256); a person's id is a hash of it.

@@ -1,13 +1,13 @@
 # What players can do on each Go server
 
-Researched 2026-11-30 for ConnorGo's play mode. "ConnorGo" is what the app supports today; ✓ = the server has it,
+Researched 2026-11-30 for Gobana's play mode. "Gobana" is what the app supports today; ✓ = the server has it,
 ✗ = it doesn't, ? = not confirmed yet. Sources are at the end; protocol names are what an app has to send.
 
 ## In a game
 
-| | OGS | KGS | IGS (Pandanet) | DGS | Fox | Tygem | PlayGo | PlayOK | ConnorGo today |
+| | OGS | KGS | IGS (Pandanet) | DGS | Fox | Tygem | PlayGo | PlayOK | Gobana today |
 |---|---|---|---|---|---|---|---|---|---|
-| Undo request | ✓ ask, opponent accepts (`game/undo/request`, `game/undo/accept`); only shown when it isn't your turn [1] | ✓ ask, opponent accepts or ignores (`GAME_UNDO_REQUEST` / `GAME_UNDO_ACCEPT`) [2][3] | ✓ `undoplease`; opponent answers `undo` or `noundo` (then the game becomes no-undo) [4] | ✗ (turn-based; no undo) | ✓ 悔棋 [6] | ✓ (asked for by the opponent; ConnorGo declines automatically today) | ? | ✓ (ConnorGo too) | ✗ |
+| Undo request | ✓ ask, opponent accepts (`game/undo/request`, `game/undo/accept`); only shown when it isn't your turn [1] | ✓ ask, opponent accepts or ignores (`GAME_UNDO_REQUEST` / `GAME_UNDO_ACCEPT`) [2][3] | ✓ `undoplease`; opponent answers `undo` or `noundo` (then the game becomes no-undo) [4] | ✗ (turn-based; no undo) | ✓ 悔棋 [6] | ✓ (asked for by the opponent; Gobana declines automatically today) | ? | ✓ (Gobana too) | ✗ |
 | Chat with opponent | ✓ game chat; separate "malkovich" log [1] | ✓ game chat; observers' comments are hidden from players except in teaching games [3] | ✓ `say` to opponent, `kibitz` to observers [5] | messages sent with moves | ✓ | ✓ (desktop; the Lite phone app has none) [8] | ✓ (app notes mention chat) [7] | ✓ table chat | ✗ |
 | Pause / adjourn | ✓ pause stops the clock; either player resumes [9] | ✓ adjourns if a player leaves (rejoin continues) | ✓ `adjourn`; continue an adjourned game later [10] | turn-based: vacation | ? | ? | ? | ? | ✗ (rejoins after a restart: KGS ✓) |
 | Add time to opponent | ? | ✓ (Options → Add Time) [3] | ? | ✓ (DGS "add time") ? | ? | ? | ? | ? | ✗ |
@@ -30,7 +30,7 @@ Researched 2026-11-30 for ConnorGo's play mode. "ConnorGo" is what the app suppo
 | Fox / Tygem | byo-yomi (count-down periods) |
 | PlayGo | main time + increment (Fischer) |
 | PlayOK | main time + per-move time (e.g. "15+5m") |
-| ConnorGo today | posts fixed presets (blitz/live/fast/correspondence) per server; shows each server's clock |
+| Gobana today | posts fixed presets (blitz/live/fast/correspondence) per server; shows each server's clock |
 
 ## Around games
 
@@ -47,10 +47,10 @@ Researched 2026-11-30 for ConnorGo's play mode. "ConnorGo" is what the app suppo
 | Rengo / pair go | ✓ | ✓ [24] | ✗ | ✗ | ? | ? | ✗ | ✗ | – |
 | Paid tiers | supporter (more vacation, AI) [23] | KGS Plus | – | – | FineArt subscription [24] | gems, betting (Pro app) [25] | Pro/Unlimited [26] | – | recharge |
 
-Not in ConnorGo yet (watch-only or not connected): Little Golem (turn-based tournaments; needs an account even to
+Not in Gobana yet (watch-only or not connected): Little Golem (turn-based tournaments; needs an account even to
 watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9×9/13×13), WBaduk/CyberOro.
 
-## What this means for ConnorGo
+## What this means for Gobana
 
 1. **Undo** — OGS, KGS, IGS, Fox, Tygem all have it; the protocols for OGS/KGS/IGS are documented. Build: "Ask for
    undo" (shown when it isn't your turn) and an Accept / Decline card when the opponent asks.
@@ -78,13 +78,13 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    line, an undo included, so after an undo a move's number is no longer its place in the game; the client goes by
    the last number it saw plus one, and ignores MOVE_EX's move count. Draw = 195/196 (the asker sends DONE code 2);
    count = DEAD_REQ 106 / DEAD_RSP 107; chat = TALK_GAME 97. DONE code 9 = cancelled (a resignation in the first few
-   moves), not a draw. The Tygem app offers handicap stones when ranks differ; ConnorGo answers with an even game
+   moves), not a draw. The Tygem app offers handicap stones when ranks differ; Gobana answers with an even game
    (MATCH_RSP response 2 = changed conditions, which the host's app shows to accept) when it's over 9 stones; 2-9
    are played: MATCH rule = stones, dum 0 = komi 0 (the client's SGF has KM[0]), Black's stones on the client's own
    table (2 = (3,15) and (15,3), then (3,3), (15,15), centre, sides), White moves first and gibo numbers still start at
    2. Rooms ≥5000 are on working servers. Not done: Tygem's AI judge (RuleSetCheck 254, SGF analysis): the server
    answered 29 to the web client even on a finished 9×9 board.
-   PlayGo (Dec 2026), from its web app and tested between two ConnorGo copies: challenges are REST
+   PlayGo (Dec 2026), from its web app and tested between two Gobana copies: challenges are REST
    (/users/search?q= gives the userId; /challenges/send {targetUserId, size, initialTime, increment, challengerColor,
    handicap, komi}; accept / decline / revoke {gameId}; /challenges/received and /sent list them) and the websocket
    says challengeReceived / Accepted / Declined / Revoked. In games from a challenge (isFriendGame): requestUndo
@@ -94,14 +94,14 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    games before both have moved ("friend games must wait 5 hours"). forceCount when forceCountAvailable for your
    colour. Handicap: initialStones, initialPlayerTurn 1 = White first. gameEnd score is {black, white, margin}.
    Checked 2026-12-04 against PlayGo's current web client (a local copy, not kept in the repo): a direct challenge is
-   exactly ConnorGo's (POST /challenges/send {targetUserId, size, initialTime, increment, challengerColor, handicap,
+   exactly Gobana's (POST /challenges/send {targetUserId, size, initialTime, increment, challengerColor, handicap,
    komi}, optional freeHandicap / perMoveTime / gameMode; the name comes from /users/search?q=&limit=10; same API
    host). Challenges to you arrive on the websocket (challengeReceived: a toast and the bell list) and are listed by
    GET /challenges/received, shown on your own profile under Games → Challenges (received and sent); no friendship
    is needed. The client no longer calls /users/{id}/active-games or /me/active-game for its own games: it loads
    GET /me/correspondence-games (games waiting for your move: gameId, fromUserId / fromDisplayName, size,
    moveNumber, lastMoveTime, createdAt; games from a challenge included) and GET /challenges/accepted (your
-   challenges accepted while you were away; it marks them seen with /challenges/accepted/seen). ConnorGo now reads
+   challenges accepted while you were away; it marks them seen with /challenges/accepted/seen). Gobana now reads
    both for Home (without marking anything seen) and shows a challenge to you as a card at the top of Play.
    PlayGo has emotes but no chat. Send `{action:"emote", gameId, emoteId}`; both players get
    `{type:"emote", gameId, color:"black"|"white", emoteId, ts}` (your own comes back too). The app allows one every 10 s,
@@ -110,7 +110,7 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    pass), and `/me` `emoteWheel` (4 slots, null = empty) lists what the player picked. Hiding emotes is
    `{action:"emoteMute", gameId, muted}`; `{type:"emoteMuteState", gameId, off:[colours]}` then stops both sides sending.
    Little Golem (Dec 2026), from its app (app/main.dart.js, the board on its redesigned website) and tested between
-   two ConnorGo copies: JSON at https://api.littlegolem.net with a bearer token from POST /admin/loginPassword
+   two Gobana copies: JSON at https://api.littlegolem.net with a bearer token from POST /admin/loginPassword
    {email (or login), password} (it answers 500 now and then: try again). /games/mygames, /games/gamedetail/<gid>
    (players: Black first; status 0/2; results 2 won, 0 lost; onmove is a plid; moves[0] is "<komi>|…"),
    POST /games/sendmove {gameid, jmove, nmove = entries in moves} (409 when stale), jmove = column + row from the
@@ -121,7 +121,7 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    the SGF after the end. The rest goes through the website: POST /web/session {"action":"login"} with the bearer
    token gives its cookie on a plain 200; /web/game-chat?id=<gid> is the chat as HTML (author 2 is Little Golem,
    which posts "white won by 0.5 points"); POST /web/invitations id=<id>&action=cancel withdraws (Origin checked).
-   PlayOK (Dec 2026), from its game page's script (go.js) and tested between two ConnorGo copies: sign in with
+   PlayOK (Dec 2026), from its game page's script (go.js) and tested between two Gobana copies: sign in with
    POST /en/login.phtml?js=1 (username, pw), which answers {"ksession"}; the room hello carries it instead of the
    guest "+|ap|ge". Games happen at tables: [71] opens one (we're its operator, [73] puts us there), [82, t, value]
    + [option] sets ttype (0 public, 2 private), gtype (1 rated), bs, tg (main minutes), tm (Canadian: 25 stones in

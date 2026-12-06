@@ -1,11 +1,11 @@
 /**
  * Copy to another device, from a computer: while a copy code is waiting, a tiny second listener on the home network
- * serves only GET /api/copy/<id> (the encrypted copy, once) to devices on the home network, then closes. ConnorGo
+ * serves only GET /api/copy/<id> (the encrypted copy, once) to devices on the home network, then closes. Gobana
  * itself keeps listening on this computer only.
  */
 import { createServer, type Server } from "node:http";
 import { networkInterfaces } from "node:os";
-import { copy, type Hub } from "@connorgo/core";
+import { copy, type Hub } from "@gobana/core";
 import { privateIp } from "./guard";
 
 const PRIVATE4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;

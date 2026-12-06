@@ -3,12 +3,12 @@
  * `new WebSocket(".../ws")` and `fetch("/api/...")` reach the hub and the api functions directly, so the page itself
  * is the very same file the desktop serves.
  */
-import { api, copy, report, update as upd, type Hub, type Client } from "@connorgo/core";
+import { api, copy, report, update as upd, type Hub, type Client } from "@gobana/core";
 import qrcode from "qrcode-generator";
 
 const realFetch = window.fetch.bind(window);
 const RealWebSocket = window.WebSocket;
-export const OAUTH_BASE = "com.connorgo.app:/";
+export const OAUTH_BASE = "com.gobana.app:/";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -40,7 +40,7 @@ async function apiRoute(hub: Hub, path: string, method: string, body: unknown): 
     return jsonResponse({ ok: true, svg: qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }) });
   }
   if (path === "/api/copy/start" && post)
-    return jsonResponse({ ok: false, error: "copy from a computer: open ConnorGo there, then Me → Copy to another device" });
+    return jsonResponse({ ok: false, error: "copy from a computer: open Gobana there, then Me → Copy to another device" });
   return jsonResponse({ ok: false, error: "not available in the app" }, 404);
 }
 

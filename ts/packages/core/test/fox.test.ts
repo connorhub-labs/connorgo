@@ -342,7 +342,7 @@ test("Fox: the captured end reasons (402 field 4: 2 = time, 7 = disconnection) a
   assert.ok(beat[2].endsWith(hex(fBytes(3, key))));
   assert.deepEqual(sent.find((s) => s[0] === 305), [305, 20045, hex(fBytes(1, key)), null]);
   assert.deepEqual(sent.find((s) => s[0] === 110), [110, 31000, hex(fBytes(1, key)), 43]);
-  // ConnorGo (Black) let its clock run out: Fox's 402 said reason 7 — a loss by disconnection
+  // Gobana (Black) let its clock run out: Fox's 402 said reason 7 — a loss by disconnection
   await f.onMessage(402, 31000, cat(fInt(1, 0), fInt(2, 2), fInt(3, (1n << 64n) - 1n), fInt(4, 7)));
   assert.equal(f.norm(gid).winner, "white");
   assert.equal(f.norm(gid).outcome, "by disconnection (Fox)");

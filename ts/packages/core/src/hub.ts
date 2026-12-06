@@ -17,7 +17,7 @@ export const PROTOCOL_VERSION = 1;
 /** How long opening a game may take (and how long it waits for its server to connect first). */
 export const OPEN_MS = 15000;
 
-/** Servers ConnorGo reaches by copying how their own apps talk to them. Hidden until turned on in Me > Servers. */
+/** Servers Gobana reaches by copying how their own apps talk to them. Hidden until turned on in Me > Servers. */
 export const EXPERIMENTAL: Record<string, string> = Object.fromEntries(
   Object.entries(CATALOG).filter(([, v]) => v.experimental).map(([k, v]) => [k, v.label]));
 
@@ -136,8 +136,8 @@ const CORRESPONDENCE_ONLY = new Set(["dgs", "littlegolem"]);
 /** Servers whose game ids stay that game's own, so the server can say what became of one. The others reuse them
  *  (PlayOK tables, Tygem rooms, IGS game numbers, KGS channels): asking would find another game. */
 const STABLE_IDS = new Set(["ogs", "dgs", "littlegolem", "fox", "playgo"]);
-// i18n: the result of a game of the person's that ended while ConnorGo wasn't running (or had lost the connection)
-export const ENDED_AWAY = "Ended while ConnorGo was closed";
+// i18n: the result of a game of the person's that ended while Gobana wasn't running (or had lost the connection)
+export const ENDED_AWAY = "Ended while Gobana was closed";
 /** a live game on a server with lasting ids that the server can't tell us about is closed after this long (s) */
 const GIVE_UP_S = 6 * 3600;
 
@@ -231,12 +231,12 @@ export class Hub {
   }
 
   /**
-   * Games that ended while ConnorGo wasn't running (or was cut off): their log still says they're going, but the server
+   * Games that ended while Gobana wasn't running (or was cut off): their log still says they're going, but the server
    * no longer has them among the person's games (round 33: the app crashed mid-game, PlayOK forfeited the game, and
    * after a restart it was in neither Active nor Completed). For a server signed in now, each such game whose log has
    * been quiet a while is settled: where the game's id is its own, the server is asked and its result kept (a game it
    * still has going is left alone; one it can't tell about is asked again later, a live one given up on after hours);
-   * elsewhere the id may be another game by now, so it's closed as "Ended while ConnorGo was closed", dated at its last
+   * elsewhere the id may be another game by now, so it's closed as "Ended while Gobana was closed", dated at its last
    * news. Either way it goes to Completed. Returns how many were settled.
    */
   async settleUnfinished(server: string): Promise<number> {
@@ -269,7 +269,7 @@ export class Hub {
       }
       if (!end) end = { ...u.game, phase: "finished", winner: null, outcome: ENDED_AWAY, undo: null };
       gl.closeLogged(u.log, end, at);
-      this.platform.log.info(`${server} game ${u.id}: ended while ConnorGo was away — ${end.outcome || "finished"} (in Completed)`);
+      this.platform.log.info(`${server} game ${u.id}: ended while Gobana was away — ${end.outcome || "finished"} (in Completed)`);
       settled++;
     }
     if (settled) await this.broadcast({ ev: "history_stale", server });
@@ -400,7 +400,7 @@ export class Hub {
       } else if (op === "profiles") {
         res = await this.mergedProfiles();
       } else if (op === "connection_log") {
-        // what ConnorGo itself sent and got for one game (from its game log), secrets taken out; an adapter that keeps
+        // what Gobana itself sent and got for one game (from its game log), secrets taken out; an adapter that keeps
         // its own in-memory log of a game's frames (PlayOK's tables) answers first
         const limit = Math.max(1, Math.min(1000, Number(req.limit) || 200));
         const ad = this.adapters.get(req.server) as Json;
@@ -410,7 +410,7 @@ export class Hub {
         if ((req.game_id === undefined || req.game_id === null) && mem && ad?.lastTable) res.game_id = String(ad.lastTable());
       } else if (op === "history_game") {
         const a = this.adapters.get(req.server);
-        // a row ConnorGo logged names its file: open exactly that game (another game may have had the same id)
+        // a row Gobana logged names its file: open exactly that game (another game may have had the same id)
         if (typeof req.log === "string" && req.log) {
           try { res = await this.gamelog.snapshot(req.server, req.game_id, req.log); } catch { /* the usual ways below */ }
         }

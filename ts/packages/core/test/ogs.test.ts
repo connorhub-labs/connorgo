@@ -36,7 +36,7 @@ test("OGS signs in with the saved login, authenticates the socket and lists game
   try {
     await until(() => f.sockets.length === 1 && f.sockets[0].sent.length > 0);
     const ws = f.sockets[0];
-    assert.deepEqual(ws.sent[0], ["authenticate", { jwt: "JWT", client: "connorgo", client_version: "9.9.9-test", device_id: "connorgo" }]);
+    assert.deepEqual(ws.sent[0], ["authenticate", { jwt: "JWT", client: "gobana", client_version: "9.9.9-test", device_id: "connorgo" }]);
     assert.equal(ws.headers.Cookie?.includes("sessionid=abc"), true);
     const { play_caps, automatch, ...st } = ogs.status();
     assert.deepEqual(st, { label: "OGS", connected: true, user: { id: 7, username: "chris", ranking: 25 }, error: null, signed_in: true });

@@ -23,7 +23,7 @@ export interface ConnorNetPlugin {
   shareText(o: { text: string; subject?: string }): Promise<void>;
   /** Android: save a text file where the person picks (file picker). Rejects with code CANCELLED if they back out. */
   saveFile(o: { name: string; text: string; b64?: string; mime?: string }): Promise<{ uri: string }>;
-  /** Android: one line of ConnorGo's log to logcat (tag "ConnorGo"). */
+  /** Android: one line of Gobana's log to logcat (tag "Gobana"). */
   log(o: { level: string; text: string }): Promise<void>;
   /** Android: say a short phrase with the phone's text-to-speech. */
   speak(o: { text: string }): Promise<void>;
@@ -40,7 +40,7 @@ export interface ConnorNetPlugin {
   notify(o: { id: number; title: string; text: string }): Promise<void>;
   /** Android: take back the "your move" notification with this id. */
   cancelNotify(o: { id: number }): Promise<void>;
-  /** Android: what another app shared to ConnorGo (once): {text, file?}, {error}, or {} if nothing. A "shared" event
+  /** Android: what another app shared to Gobana (once): {text, file?}, {error}, or {} if nothing. A "shared" event
    *  says something new arrived while the app was open. */
   takeShared(): Promise<{ text?: string; file?: boolean; error?: string }>;
   addListener(ev: "shared", fn: () => void): Promise<PluginListenerHandle>;

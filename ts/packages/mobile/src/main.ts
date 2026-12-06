@@ -1,6 +1,6 @@
 /** The app's start: the core with the phone's platform, the page wired to it, and app lifecycle (OGS sign-in links,
  *  keeping games connected in the background on Android). */
-import { startCore, api, type Hub } from "@connorgo/core";
+import { startCore, api, type Hub } from "@gobana/core";
 import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { CapacitorBarcodeScanner, CapacitorBarcodeScannerTypeHint } from "@capacitor/barcode-scanner";
@@ -8,46 +8,46 @@ import { appStorage, capacitorPlatform, fileLog, memoryLogger } from "./platform
 import { installBridge } from "./bridge";
 import { ConnorNet } from "./connornet";
 
-declare const __CONNORGO_VERSION__: string;
-(window as any).CONNORGO_APP = true;          // the page shows the app's own parts (Scan code, no copy sending)
+declare const __GOBANA_VERSION__: string;
+(window as any).GOBANA_APP = true;          // the page shows the app's own parts (Scan code, no copy sending)
 // Me → Receive from another device → Scan code
-(window as any).ConnorGoScan = async (instructions?: string): Promise<string> => {
+(window as any).GobanaScan = async (instructions?: string): Promise<string> => {
   const r = await CapacitorBarcodeScanner.scanBarcode({ hint: CapacitorBarcodeScannerTypeHint.QR_CODE,
     scanInstructions: instructions || "Point at the copy code on the other device's screen", scanButton: false });
   return r.ScanResult || "";
 };
 
 // game screen → SGF: the share sheet (save to Files or Drive, send, open in a Go app)
-(window as any).ConnorGoSaveFile = (name: string, text: string, b64?: string, mime?: string): Promise<{ uri: string }> => ConnorNet.saveFile({ name, text, b64, mime });
-(window as any).ConnorGoSpeak = (text: string): void => { ConnorNet.speak({ text }).catch(() => {}); };
+(window as any).GobanaSaveFile = (name: string, text: string, b64?: string, mime?: string): Promise<{ uri: string }> => ConnorNet.saveFile({ name, text, b64, mime });
+(window as any).GobanaSpeak = (text: string): void => { ConnorNet.speak({ text }).catch(() => {}); };
 // Correspondence games: "your move" notifications
-(window as any).ConnorGoNotify = (id: number, title: string, text: string): Promise<void> => ConnorNet.notify({ id, title, text });
+(window as any).GobanaNotify = (id: number, title: string, text: string): Promise<void> => ConnorNet.notify({ id, title, text });
 // ...and taking one back once it's no longer our move there (opened, played, or the game ended)
-(window as any).ConnorGoNotifyCancel = (id: number): Promise<void> => ConnorNet.cancelNotify({ id });
-(window as any).ConnorGoShareText = (text: string, subject?: string): Promise<void> => ConnorNet.shareText({ text, subject });
-(window as any).ConnorGoShareFile = (name: string, text: string, mime?: string, b64?: string): Promise<void> => ConnorNet.shareFile({ name, text, mime, b64 });
+(window as any).GobanaNotifyCancel = (id: number): Promise<void> => ConnorNet.cancelNotify({ id });
+(window as any).GobanaShareText = (text: string, subject?: string): Promise<void> => ConnorNet.shareText({ text, subject });
+(window as any).GobanaShareFile = (name: string, text: string, mime?: string, b64?: string): Promise<void> => ConnorNet.shareFile({ name, text, mime, b64 });
 
-// Android: Share → ConnorGo from another app (a profile message, or a file with it in): the page adds them on Players
+// Android: Share → Gobana from another app (a profile message, or a file with it in): the page adds them on Players
 async function takeShared(): Promise<void> {
   try {
     const r = await ConnorNet.takeShared();
     if (!r || (!r.text && !r.error)) return;
     const w = window as any;
-    if (typeof w.ConnorGoReceive === "function") w.ConnorGoReceive(r); else w.__cgShared = r;
+    if (typeof w.GobanaReceive === "function") w.GobanaReceive(r); else w.__cgShared = r;
   } catch { /* not on this platform */ }
 }
 void ConnorNet.addListener("shared", () => void takeShared()).catch(() => {});
 void takeShared();
 
-// the app's log: in memory (reports, Me → App log), to logcat with tag ConnorGo (`adb logcat -s ConnorGo`), and to
-// connorgo/connorgo.log in the app's data (round 37: release builds don't pass the WebView console to logcat)
+// the app's log: in memory (reports, Me → App log), to logcat with tag Gobana (`adb logcat -s Gobana`), and to
+// gobana/gobana.log in the app's data (round 37: release builds don't pass the WebView console to logcat)
 const toFile = fileLog(appStorage());
 const log = memoryLogger((lvl, line) => { ConnorNet.log({ level: lvl, text: line }).catch(() => {}); toFile(line); });
-const hubReady: Promise<Hub> = startCore(capacitorPlatform(__CONNORGO_VERSION__, log));
+const hubReady: Promise<Hub> = startCore(capacitorPlatform(__GOBANA_VERSION__, log));
 installBridge(hubReady);
-hubReady.then(() => log.info(`ConnorGo ${__CONNORGO_VERSION__} app started`), (e) => log.error("ConnorGo didn't start", e));
+hubReady.then(() => log.info(`Gobana ${__GOBANA_VERSION__} app started`), (e) => log.error("Gobana didn't start", e));
 
-// OGS sign-in: the page opens OGS in the system browser; OGS sends the person back to com.connorgo.app://oauth/...
+// OGS sign-in: the page opens OGS in the system browser; OGS sends the person back to com.gobana.app://oauth/...
 const realOpen = window.open.bind(window);
 window.open = ((url?: string | URL, target?: string, features?: string) => {
   const u = String(url ?? "");
@@ -55,7 +55,7 @@ window.open = ((url?: string | URL, target?: string, features?: string) => {
   return realOpen(url, target, features);
 }) as typeof window.open;
 App.addListener("appUrlOpen", async ({ url }) => {
-  const u = new URL(url.replace(/^com\.connorgo\.app:\/+/, "https://app/"));
+  const u = new URL(url.replace(/^com\.gobana\.app:\/+/, "https://app/"));
   if (u.pathname !== "/oauth/ogs/callback") return;
   void Browser.close().catch(() => {});
   const r = await api.ogsOauthCallback(await hubReady, Object.fromEntries(u.searchParams));

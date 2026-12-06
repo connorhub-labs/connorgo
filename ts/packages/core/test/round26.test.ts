@@ -12,7 +12,7 @@ import { PlayOK } from "../src/playok";
 import { cat, fBytes, fInt } from "../src/bytes";
 import { fakePlatform, fakeClient } from "./fake";
 
-const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
+const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
 
 function fox() {
   const hub = new Hub(fakePlatform([]).platform);

@@ -1,6 +1,6 @@
 {
-  "appId": "com.connorgo.app",
-  "appName": "ConnorGo",
+  "appId": "com.gobana.app",
+  "appName": "Gobana",
   "webDir": "www",
   "plugins": {
     "CapacitorHttp": { "enabled": false },

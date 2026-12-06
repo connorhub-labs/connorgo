@@ -1,8 +1,8 @@
-# ConnorGo setup, run by ConnorGo-Setup.exe for the signed-in user (no admin needed).
-# 1. uv (the tool that installs ConnorGo and its own Python), if it isn't here yet
-# 2. ConnorGo itself, with the tray icon
+# Gobana setup, run by Gobana-Setup.exe for the signed-in user (no admin needed).
+# 1. uv (the tool that installs Gobana and its own Python), if it isn't here yet
+# 2. Gobana itself, with the tray icon
 # 3. start it now and at every login
-# Everything is logged to %LOCALAPPDATA%\ConnorGo\install.log, which the setup app points to if something fails.
+# Everything is logged to %LOCALAPPDATA%\Gobana\install.log, which the setup app points to if something fails.
 param([Parameter(Mandatory = $true)][string]$Spec)
 
 $ErrorActionPreference = 'Stop'
@@ -10,12 +10,12 @@ $ErrorActionPreference = 'Stop'
 $env:PSModulePath = @([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'),
                       (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell\Modules')) -join ';'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$dir = Join-Path $env:LOCALAPPDATA 'ConnorGo'
+$dir = Join-Path $env:LOCALAPPDATA 'Gobana'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $log = Join-Path $dir 'install.log'
 Start-Transcript -Path $log -Force | Out-Null
 try {
-    if ($env:CONNORGO_INSTALL_SPEC) { $Spec = $env:CONNORGO_INSTALL_SPEC }     # tests install from a local build
+    if ($env:GOBANA_INSTALL_SPEC) { $Spec = $env:GOBANA_INSTALL_SPEC }     # tests install from a local build
     Write-Output "Installing: $Spec"
     $bin = Join-Path $env:USERPROFILE '.local\bin'
     $uv = Join-Path $bin 'uv.exe'
@@ -39,11 +39,11 @@ try {
     & $uv tool install --force --python 3.12 $Spec
     if ($LASTEXITCODE -ne 0) { throw "uv tool install failed ($LASTEXITCODE)" }
     $tools = (& $uv tool dir --bin).Trim()
-    $cg = Join-Path $tools 'connorgo.exe'
-    if (-not (Test-Path $cg)) { throw "connorgo.exe wasn't installed in $tools" }
+    $cg = Join-Path $tools 'gobana.exe'
+    if (-not (Test-Path $cg)) { throw "gobana.exe wasn't installed in $tools" }
     & $cg autostart on
-    if ($LASTEXITCODE -ne 0) { throw "starting ConnorGo failed ($LASTEXITCODE)" }
-    # wait until it answers, so "Open ConnorGo" at the end works straight away. Ask 127.0.0.1 directly: ConnorGo
+    if ($LASTEXITCODE -ne 0) { throw "starting Gobana failed ($LASTEXITCODE)" }
+    # wait until it answers, so "Open Gobana" at the end works straight away. Ask 127.0.0.1 directly: Gobana
     # listens on IPv4 only, and on Windows "localhost" tries IPv6 first and takes ~2 s to fall back, which made every
     # short check time out. A slow first start (cold Python, antivirus scanning new files) isn't a failed install, so
     # after the wait we finish anyway and say so in the log.
@@ -53,8 +53,8 @@ try {
         try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 http://127.0.0.1:8101/api/settings | Out-Null; $ok = $true; break }
         catch { Start-Sleep -Seconds 1 }
     }
-    if ($ok) { Write-Output 'ConnorGo is installed and running.' }
-    else { Write-Output 'ConnorGo is installed but was still starting after 90 seconds; it may take a moment to open.' }
+    if ($ok) { Write-Output 'Gobana is installed and running.' }
+    else { Write-Output 'Gobana is installed but was still starting after 90 seconds; it may take a moment to open.' }
     exit 0
 } catch {
     Write-Output "FAILED: $_"

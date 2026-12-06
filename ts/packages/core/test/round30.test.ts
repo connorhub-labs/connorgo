@@ -12,7 +12,7 @@ import { fakePlatform, fakeClient, until } from "./fake";
 
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const s of stops.splice(0)) await s().catch(() => {}); });
-const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "connorgo", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
+const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fill(".."), "gobana", "static", "index.html")).find((p) => existsSync(p))!, "utf8");
 
 /** our 9x9 table #113, seat #1 (black), guest_x at seat #2 */
 async function atTable() {

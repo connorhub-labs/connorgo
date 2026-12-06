@@ -1,7 +1,7 @@
 {
-  "name": "connorgo-ts",
+  "name": "gobana-ts",
   "private": true,
-  "description": "ConnorGo in TypeScript: one core for desktop (Node) and phones/tablets (Capacitor). See ts/README.md.",
+  "description": "Gobana in TypeScript: one core for desktop (Node) and phones/tablets (Capacitor). See ts/README.md.",
   "workspaces": [
     "packages/core",
     "packages/desktop",

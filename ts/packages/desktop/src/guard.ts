@@ -1,5 +1,5 @@
 /**
- * Safety: ConnorGo has no password of its own and holds the Go server logins, so it only answers on this computer,
+ * Safety: Gobana has no password of its own and holds the Go server logins, so it only answers on this computer,
  * the home network and Tailscale, only to host names a website can't control (DNS rebinding), and requests that
  * change something must come from its own page. Port of guard / host_allowed / same_origin in server.py.
  */
@@ -10,20 +10,20 @@ import type { IncomingMessage } from "node:http";
 export const PUBLIC_HEADERS = ["tailscale-funnel-request", "cf-connecting-ip", "cf-ray", "fly-client-ip", "true-client-ip"];
 const FORWARD_HEADERS = ["x-forwarded-for", "x-real-ip", "forwarded"];
 
-export const PUBLIC_PAGE = `<!doctype html><meta name=viewport content="width=device-width"><title>ConnorGo</title>
+export const PUBLIC_PAGE = `<!doctype html><meta name=viewport content="width=device-width"><title>Gobana</title>
 <body style="font:16px system-ui;background:#14171c;color:#e8ebef;padding:24px;max-width:560px;margin:auto">
-<h2>ConnorGo is private</h2><p>This page was opened through a public link (for example a Cloudflare Tunnel). ConnorGo
+<h2>Gobana is private</h2><p>This page was opened through a public link (for example a Cloudflare Tunnel). Gobana
 has no password of its own and holds your Go server logins, so it only answers on this computer and your home network.
-</p><p>On your phone, use the ConnorGo app instead. If you really want a public link, put your own sign-in in front of it and start ConnorGo with
-<code>CONNORGO_ALLOW_PUBLIC=1</code>.</p></body>`;
+</p><p>On your phone, use the Gobana app instead. If you really want a public link, put your own sign-in in front of it and start Gobana with
+<code>GOBANA_ALLOW_PUBLIC=1</code>.</p></body>`;
 
-export const HOST_PAGE = `<!doctype html><meta name=viewport content="width=device-width"><title>ConnorGo</title>
+export const HOST_PAGE = `<!doctype html><meta name=viewport content="width=device-width"><title>Gobana</title>
 <body style="font:16px system-ui;background:#14171c;color:#e8ebef;padding:24px;max-width:560px;margin:auto">
-<h2>ConnorGo doesn't know this address</h2><p>ConnorGo only answers to addresses it knows: localhost, IP addresses,
+<h2>Gobana doesn't know this address</h2><p>Gobana only answers to addresses it knows: localhost, IP addresses,
 Tailscale names, <code>.local</code> names and this computer's name. That stops other websites from reaching it by
 pointing their own name at your computer.</p><p>If you opened it through your own domain (for example a reverse proxy),
-add that name to <code>CONNORGO_HOSTS</code> (comma-separated, like <code>CONNORGO_HOSTS=go.example.com</code>) and
-restart ConnorGo.</p></body>`;
+add that name to <code>GOBANA_HOSTS</code> (comma-separated, like <code>GOBANA_HOSTS=go.example.com</code>) and
+restart Gobana.</p></body>`;
 
 /** IPv4 dotted string -> number, or null. */
 function v4(ip: string): number | null {
@@ -95,7 +95,7 @@ export function hostAllowed(host: string | undefined, env = process.env): boolea
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".ts.net") || h.endsWith(".local")) return true;
   const me = hostname().toLowerCase();
   if (h === me || h === me.split(".")[0]) return true;
-  const extra = (env.CONNORGO_HOSTS || "").split(",").filter((x) => x.trim()).map(hostName);
+  const extra = (env.GOBANA_HOSTS || "").split(",").filter((x) => x.trim()).map(hostName);
   return extra.includes(h);
 }
 
@@ -137,12 +137,12 @@ export function fromInternet(req: IncomingMessage): boolean {
 
 /** The guard: null to go on, or the refusal page. */
 export function guard(req: IncomingMessage, env = process.env): string | null {
-  if (env.CONNORGO_ALLOW_PUBLIC !== "1" && fromInternet(req)) return PUBLIC_PAGE;
+  if (env.GOBANA_ALLOW_PUBLIC !== "1" && fromInternet(req)) return PUBLIC_PAGE;
   if (!hostAllowed(req.headers.host, env)) return HOST_PAGE;
   return null;
 }
 
-/** Requests that change something must come from ConnorGo's own page (Origin's host = the request's host). */
+/** Requests that change something must come from Gobana's own page (Origin's host = the request's host). */
 export function sameOrigin(req: IncomingMessage, env = process.env): boolean {
   const origin = header(req, "origin")[0] || "";
   const host = req.headers.host || "";

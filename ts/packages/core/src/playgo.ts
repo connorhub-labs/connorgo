@@ -14,7 +14,7 @@ import { Deferred, errText, floorDiv, isObj, pyInt, pyRound, pyStr, same, Signal
 
 export const PLAYGO_API = "https://api2.playgo.gg/api/v2";
 export const PLAYGO_WS = "wss://ws.playgo.gg/ws";
-const HEADERS = { Origin: "https://www.playgo.gg", Referer: "https://www.playgo.gg/", "User-Agent": "Mozilla/5.0 ConnorGo" };
+const HEADERS = { Origin: "https://www.playgo.gg", Referer: "https://www.playgo.gg/", "User-Agent": "Mozilla/5.0 Gobana" };
 const POOL = { poolId: "us-east-1_OOZAsx4CY", clientId: "3hvi0sjoj4ub0447rgnmcgq24l", region: "us-east-1" };
 const BOT_RANKS = [...Array.from({ length: 30 }, (_, i) => `${30 - i}k`), ...Array.from({ length: 9 }, (_, i) => `${i + 1}d`)];
 const TIMES: Record<string, [number, number]> = { blitz: [60, 10], live_fast: [60, 10], live: [300, 20], correspondence: [300, 20] };
@@ -23,7 +23,7 @@ const TIMES: Record<string, [number, number]> = { blitz: [60, 10], live_fast: [6
 export const PLAYGO_CAPS = { undo: true, pause: true, cancel: true, force_count: true };
 
 /** PlayGo's emotes (its web app's list). Everyone has the four free ones; the others are unlocked on PlayGo's
- *  Reward Track, some only with the paid pass, so ConnorGo offers only what's on the player's own emote wheel. */
+ *  Reward Track, some only with the paid pass, so Gobana offers only what's on the player's own emote wheel. */
 export const PLAYGO_EMOTES = ["wave_sheep", "confused_bunny", "sad_bear", "cheer_shiba", "wave_kimono_girl", "wave_mermaid",
   "wave_reaper", "confused_jester", "confused_shadow", "confused_detective", "sad_dragon", "sad_robot", "sad_chick", "sad_hella",
   "sad_omega", "cheer_medusa", "cheer_empress", "cheer_cat"];
@@ -654,7 +654,7 @@ export class PlayGo implements Adapter {
   }
 
   /** After our resign PlayGo may not send this connection the game's end (live test: the website showed W+Res at
-   *  once, ConnorGo kept "Your move"): read the game back from PlayGo, then ask for it again on the socket. */
+   *  once, Gobana kept "Your move"): read the game back from PlayGo, then ask for it again on the socket. */
   resignChecks = [2000, 4000, 8000];
   /** at the second check, reconnect and resign again (off in tests that step the checks without a server) */
   resignRevive = true;
@@ -710,7 +710,7 @@ export class PlayGo implements Adapter {
     this.refreshOverviewSoon();
   }
 
-  /** One line in ConnorGo's log with what a PlayGo list answered (when it changed): what Home was built from. */
+  /** One line in Gobana's log with what a PlayGo list answered (when it changed): what Home was built from. */
   private noteList(path: string, answer: Json) {
     const text = JSON.stringify(redact(answer)).slice(0, 1500);
     if (this.listSeen.get(path) === text) return;

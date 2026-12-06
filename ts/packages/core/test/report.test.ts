@@ -37,5 +37,5 @@ test("preview then send: redacted, needs the diagnostics heading, goes to the re
   const r = await reportSend(hub, { title: p.title, body: p.body + "\nsecretpass" });
   assert.deepEqual(r.body, { ok: true, url: "https://x/1" });
   assert.ok(!sent.body.includes("secretpass"));
-  assert.equal(sent.source, "connorgo");
+  assert.equal(sent.source, "connorgo");   // the relay checks it (kept from before the rename)
 });

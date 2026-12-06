@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-        <string>ConnorGo</string>
+        <string>Gobana</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -49,10 +49,10 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.connorgo.app</string>
+			<string>com.gobana.app</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.connorgo.app</string>
+				<string>com.gobana.app</string>
 			</array>
 		</dict>
 	</array>
@@ -63,8 +63,8 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>ConnorGo uses the camera only to scan a copy code from your other device.</string>
+	<string>Gobana uses the camera only to scan a copy code from your other device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>ConnorGo connects to other ConnorGo devices on your Wi-Fi for lobbies and games.</string>
+	<string>Gobana connects to other Gobana devices on your Wi-Fi for lobbies and games.</string>
 </dict>
 </plist>

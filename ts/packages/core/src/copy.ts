@@ -1,5 +1,5 @@
 /**
- * Copy to another device: a one-time, encrypted copy of this ConnorGo's logins and settings (port of copyout.py; same
+ * Copy to another device: a one-time, encrypted copy of this Gobana's logins and settings (port of copyout.py; same
  * format, so a phone can receive from the Python version too).
  * The sending device shows a code (as a QR code): <its address>/api/copy/<id>#k=<key>. The receiver fetches
  * /api/copy/<id> once and decrypts it with the key after #, which never reaches any server. Each copy works once and
@@ -11,7 +11,7 @@ import { applyModes } from "./experimental";
 import { errText, type Json } from "./util";
 
 export const TTL_MS = 300_000;
-const AAD = new TextEncoder().encode("connorgo-copy-1");
+const AAD = new TextEncoder().encode("connorgo-copy-1");   // from before the rename to Gobana: copies between old and new versions still open
 export const FILE_RE = /^(logins\/[a-z0-9]+\.cred|logins\/ogs\.oauth\.json|settings\.json)$/;
 const CODE_RE = /^(https?:\/\/[^\s#]+\/api\/copy\/([A-Za-z0-9_-]{16,64}))#k=([A-Za-z0-9_-]{43})$/;
 
@@ -102,7 +102,7 @@ export function pending(hub: Hub): boolean {
 /** Receive a copy from its code: fetch it, decrypt it, save the logins and settings, sign in again. */
 export async function receive(hub: Hub, code: unknown) {
   const m = CODE_RE.exec(String(code ?? "").trim());
-  if (!m) return { status: 200, body: { ok: false, error: "that isn't a ConnorGo copy code" } };
+  if (!m) return { status: 200, body: { ok: false, error: "that isn't a Gobana copy code" } };
   let r;
   try { r = await hub.platform.http.request({ method: "GET", url: m[1], timeoutMs: 15000 }); }
   catch (e) { return { status: 200, body: { ok: false, error: `couldn't reach the other device (${errText(e).slice(0, 80)}): is it on the same network?` } }; }
@@ -110,7 +110,7 @@ export async function receive(hub: Hub, code: unknown) {
   if (r.status !== 200) return { status: 200, body: { ok: false, error: `the other device answered ${r.status}` } };
   let data: Json;
   try { data = await open(r.text, unb64u(m[3])); } catch (e) { return { status: 200, body: { ok: false, error: errText(e) } }; }
-  if (!data || data.v !== 1 || typeof data.files !== "object") return { status: 200, body: { ok: false, error: "that copy is from a newer ConnorGo: update this one" } };
+  if (!data || data.v !== 1 || typeof data.files !== "object") return { status: 200, body: { ok: false, error: "that copy is from a newer Gobana: update this one" } };
   const files: Record<string, string> = {};
   for (const [k, v] of Object.entries<Json>(data.files)) if (FILE_RE.test(k) && typeof v === "string" && v.length < 100_000) files[k] = v;
   for (const [k, v] of Object.entries(files)) await hub.platform.storage.set(k, v);
