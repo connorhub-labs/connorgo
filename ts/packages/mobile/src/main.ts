@@ -9,7 +9,7 @@ import { installBridge } from "./bridge";
 import { ConnorNet } from "./connornet";
 
 declare const __GOBANA_VERSION__: string;
-(window as any).GOBANA_APP = true;          // the page shows the app's own parts (Scan code, no copy sending)
+(window as any).GOBANA_APP = true;          // the page shows the app's own parts (Scan code, the offline copy code)
 // Me → Receive from another device → Scan code
 (window as any).GobanaScan = async (instructions?: string): Promise<string> => {
   const r = await CapacitorBarcodeScanner.scanBarcode({ hint: CapacitorBarcodeScannerTypeHint.QR_CODE,

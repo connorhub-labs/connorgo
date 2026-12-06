@@ -5,6 +5,12 @@
  * /api/copy/<id> once and decrypts it with the key after #, which never reaches any server. Each copy works once and
  * for 5 minutes. Payload: base64url(iv[12] + AES-256-GCM ciphertext), associated data "connorgo-copy-1", plaintext JSON
  * {"v": 1, "from": ..., "version": ..., "files": {name: text}}.
+ *
+ * The offline copy (round 48: from the phone app, or between two apps on one phone, with no computer): one string
+ * "copy2:<salt>.<iv + ciphertext>" (base64url) that the person copies as text or shows as a QR code, plus a passphrase
+ * shown on screen only (never on the clipboard). Key: PBKDF2-SHA256 (600,000 rounds, 16-byte random salt) of the
+ * passphrase; AES-256-GCM with associated data "connorgo-copy-2"; plaintext gzip(JSON) of the same contents as above
+ * plus "at" (when it was made): codes older than 15 minutes are refused.
  */
 import type { Hub } from "./hub";
 import { applyModes } from "./experimental";
@@ -14,6 +20,14 @@ export const TTL_MS = 300_000;
 const AAD = new TextEncoder().encode("connorgo-copy-1");   // from before the rename to Gobana: copies between old and new versions still open
 export const FILE_RE = /^(logins\/[a-z0-9]+\.cred|logins\/ogs\.oauth\.json|settings\.json)$/;
 const CODE_RE = /^(https?:\/\/[^\s#]+\/api\/copy\/([A-Za-z0-9_-]{16,64}))#k=([A-Za-z0-9_-]{43})$/;
+
+export const OFFLINE_TTL_MS = 15 * 60_000;
+export const KDF_ROUNDS = 600_000;
+const AAD2 = new TextEncoder().encode("connorgo-copy-2");   // the offline format (same in ConnorGo's bridge build)
+const OFFLINE_RE = /^copy2:([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{40,})$/;
+// no 0/O, 1/I/L: easy to read and type; 12 characters ≈ 59 bits, slowed down by the 600,000 rounds
+export const PASS_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export const PASS_LEN = 12;
 
 export function b64u(b: Uint8Array): string {
   let s = "";
@@ -48,6 +62,74 @@ export async function open(blob: string, key: Uint8Array): Promise<Json> {
                                      await aesKey(key, "decrypt"), raw.slice(12) as Uint8Array<ArrayBuffer>);
   } catch { throw new Error("that code doesn't match this copy (check it was copied whole)"); }
   return JSON.parse(new TextDecoder().decode(pt));
+}
+
+/** Is this text an offline copy code (it needs the passphrase)? */
+export const isOffline = (code: unknown) => OFFLINE_RE.test(String(code ?? "").replace(/\s+/g, ""));
+
+export function newPassphrase(): string {
+  const out: string[] = [];
+  while (out.length < PASS_LEN) {
+    for (const b of crypto.getRandomValues(new Uint8Array(32))) {
+      if (b < 248 && out.length < PASS_LEN) out.push(PASS_ALPHABET[b % PASS_ALPHABET.length]);   // 248 = 8 × 31: no bias
+    }
+  }
+  return out.join("");
+}
+/** The passphrase as typed: case, spaces and dashes don't matter. */
+const normPass = (p: string) => String(p ?? "").toUpperCase().replace(/[\s-]+/g, "");
+
+async function passKey(pass: string, salt: Uint8Array, use: "encrypt" | "decrypt") {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(normPass(pass)), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: salt as Uint8Array<ArrayBuffer>, iterations: KDF_ROUNDS },
+                                 base, { name: "AES-GCM", length: 256 }, false, [use]);
+}
+async function gz(data: Uint8Array, how: "compress" | "decompress"): Promise<Uint8Array> {
+  const s = new Blob([data as Uint8Array<ArrayBuffer>]).stream()
+    .pipeThrough(how === "compress" ? new CompressionStream("gzip") : new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+
+/** Seal an offline copy: [code, passphrase]. `at` and the random parts can be given (tests). */
+export async function sealOffline(obj: Json, pass = newPassphrase(), at = Date.now(),
+                                  salt: Uint8Array = crypto.getRandomValues(new Uint8Array(16)),
+                                  iv: Uint8Array = crypto.getRandomValues(new Uint8Array(12))): Promise<[string, string]> {
+  const pt = await gz(new TextEncoder().encode(JSON.stringify({ ...obj, at })), "compress");
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as Uint8Array<ArrayBuffer>, additionalData: AAD2 },
+                                                        await passKey(pass, salt, "encrypt"), pt as Uint8Array<ArrayBuffer>));
+  const out = new Uint8Array(12 + ct.length);
+  out.set(iv); out.set(ct, 12);
+  return [`copy2:${b64u(salt)}.${b64u(out)}`, pass];
+}
+
+/** Open an offline copy with its passphrase; refuses it after 15 minutes. */
+export async function openOffline(code: string, pass: string, now = Date.now()): Promise<Json> {
+  const m = OFFLINE_RE.exec(String(code ?? "").replace(/\s+/g, ""));
+  if (!m) throw new Error("that isn't a Gobana copy code");
+  let salt: Uint8Array, raw: Uint8Array;
+  try { salt = unb64u(m[1]); raw = unb64u(m[2]); } catch { throw new Error("that copy code is damaged (check it was copied whole)"); }
+  if (salt.length !== 16 || raw.length < 29) throw new Error("that copy code is damaged (check it was copied whole)");
+  if (!normPass(pass)) throw new Error("Type the passphrase shown with the code");
+  let pt: ArrayBuffer;
+  try {
+    pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) as Uint8Array<ArrayBuffer>, additionalData: AAD2 },
+                                     await passKey(pass, salt, "decrypt"), raw.slice(12) as Uint8Array<ArrayBuffer>);
+  } catch { throw new Error("That passphrase doesn't match"); }
+  let data: Json;
+  try { data = JSON.parse(new TextDecoder().decode(await gz(new Uint8Array(pt), "decompress"))); }
+  catch { throw new Error("that copy code is damaged (check it was copied whole)"); }
+  const at = Number(data?.at);
+  if (!Number.isFinite(at) || now - at > OFFLINE_TTL_MS || at - now > OFFLINE_TTL_MS)
+    throw new Error("That copy code is older than 15 minutes: make a new one");
+  return data;
+}
+
+/** Make an offline copy code of this device's logins and settings (the phone app's Copy to another device). */
+export async function offlineCode(hub: Hub) {
+  const b = await bundle(hub);
+  const [code, passphrase] = await sealOffline(b);
+  hub.platform.log.info(`offline copy code made (${Object.keys(b.files).length} files)`);
+  return { code, passphrase, expires_in: OFFLINE_TTL_MS / 1000, ...describe(b.files) };
 }
 
 /** What a copy carries: saved logins, the OGS sign-in, and settings. */
@@ -100,7 +182,13 @@ export function pending(hub: Hub): boolean {
 }
 
 /** Receive a copy from its code: fetch it, decrypt it, save the logins and settings, sign in again. */
-export async function receive(hub: Hub, code: unknown) {
+export async function receive(hub: Hub, code: unknown, passphrase?: unknown) {
+  if (isOffline(code)) {
+    if (!normPass(String(passphrase ?? ""))) return { status: 200, body: { ok: false, need_passphrase: true, error: "Type the passphrase shown with the code" } };
+    let data: Json;
+    try { data = await openOffline(String(code), String(passphrase)); } catch (e) { return { status: 200, body: { ok: false, error: errText(e) } }; }
+    return save(hub, data);
+  }
   const m = CODE_RE.exec(String(code ?? "").trim());
   if (!m) return { status: 200, body: { ok: false, error: "that isn't a Gobana copy code" } };
   let r;
@@ -110,6 +198,11 @@ export async function receive(hub: Hub, code: unknown) {
   if (r.status !== 200) return { status: 200, body: { ok: false, error: `the other device answered ${r.status}` } };
   let data: Json;
   try { data = await open(r.text, unb64u(m[3])); } catch (e) { return { status: 200, body: { ok: false, error: errText(e) } }; }
+  return save(hub, data);
+}
+
+/** Save what a copy brought (logins for the same servers are replaced) and sign in again with it. */
+async function save(hub: Hub, data: Json) {
   if (!data || data.v !== 1 || typeof data.files !== "object") return { status: 200, body: { ok: false, error: "that copy is from a newer Gobana: update this one" } };
   const files: Record<string, string> = {};
   for (const [k, v] of Object.entries<Json>(data.files)) if (FILE_RE.test(k) && typeof v === "string" && v.length < 100_000) files[k] = v;
