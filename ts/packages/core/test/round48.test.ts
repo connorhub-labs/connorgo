@@ -105,3 +105,18 @@ test("the page: the app makes an offline code, the passphrase is shown but never
   assert.ok(p.includes('btnSay(rv,"Received ✓","Receive")') && p.includes('btnSay(rv,"Not copied — try again","Receive",6000)'));
   assert.ok(p.includes('btnSay(st,"Code ready ✓","Make a new code")'));
 });
+
+// made by ConnorGo's bridge build (branch connorgo-bridge, the old app com.connorgo.app) with fixed inputs; the same
+// test is on both branches, so a code from either app opens in the other
+const BRIDGE = { code: "copy2:AQIDBAUGBwgJCgsMDQ4PEA.yMnKy8zNzs_Q0dLTTLnVbyd-WeaK8-99mg6sw_8aQF1fgZc4qMfGJ-lg2PBbs-x3HQfagkx91xosq6mRTOpvDvqCn-AYeGzbP3Q8K2hvjrJAbUrHn1eOYUcVIo0Q4Fnh0HBVPkxRhxyWQMczo2BI5PIwLHJLEZjQM97hfEqx8Vp7Q44dJBBckKooAl7mDehHw5thmHxTH6bDtc_i7pSYJgY4mWP3qq1o0rrnchU",
+                 pass: "BRDG2345HJKM", at: 1796558400000 };
+test("a code made by the old app's bridge build (ConnorGo) opens in Gobana, and the other way round", async () => {
+  const d = await copy.openOffline(BRIDGE.code, BRIDGE.pass, BRIDGE.at + 60_000);
+  assert.deepEqual(d.files, { "logins/kgs.cred": "tester\nnot-a-real-password\n", "settings.json": '{"lang":"en"}' });
+  assert.equal(d.at, BRIDGE.at);
+  await assert.rejects(copy.openOffline(BRIDGE.code, BRIDGE.pass, BRIDGE.at + 16 * 60_000), /older than 15 minutes/);
+  const salt = new Uint8Array(16).map((_, i) => i + 1), iv = new Uint8Array(12).map((_, i) => 200 + i);
+  const [again] = await copy.sealOffline({ v: 1, from: "capacitor", version: "1.0.0", files: d.files }, BRIDGE.pass, BRIDGE.at, salt, iv);
+  assert.equal(again.slice(0, 40), BRIDGE.code.slice(0, 40), "same salt and iv, same format");
+  assert.deepEqual((await copy.openOffline(again, BRIDGE.pass, BRIDGE.at)).files, d.files);
+});
