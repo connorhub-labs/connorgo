@@ -2521,5 +2521,7 @@
 "KGS no longer has this game, so it can't be resumed — you can remove it from Home": "У KGS більше немає цієї партії, її не можна продовжити — можна прибрати її з головної",
 "The game is stopped: undo and extra time come back when it runs again": "Партію зупинено: скасування ходу й додатковий час повернуться, коли вона піде",
 "This game is over on KGS — it's in Completed": "Ця партія на KGS завершена — вона в Завершених",
-"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS": "KGS не прийняв нову партію, поки ваша відкладена партія ще відкрита. Спершу продовжте або завершіть її (Головна → Активні) — ConnorGo не виходить з неї, бо вихід може завершити її на KGS"
+"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS": "KGS не прийняв нову партію, поки ваша відкладена партія ще відкрита. Спершу продовжте або завершіть її (Головна → Активні) — ConnorGo не виходить з неї, бо вихід може завершити її на KGS",
+"If you both leave KGS, it may drop this adjourned game — keep ConnorGo connected to resume it": "Якщо ви обидва покинете KGS, він може видалити цю відкладену партію — тримайте ConnorGo підключеним, щоб продовжити її",
+"If you both leave, KGS may drop this game.": "Якщо ви обидва підете, KGS може видалити цю партію."
 }

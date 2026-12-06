@@ -150,6 +150,10 @@ class KGS:
         for g in m.get("games", []):
             if g.get("inPlay"):
                 continue
+            # an unfinished game KGS dropped (score "UNFINISHED") didn't end: not a Completed row (as kgs.ts)
+            sc = g.get("score")
+            if not isinstance(sc, (int, float)) and "UNFINISHED" in str(sc or "").upper():
+                continue
             pl = g.get("players") or {}
             w, b = (pl.get("white") or {}), (pl.get("black") or {})
             if not w.get("name") or not b.get("name"):

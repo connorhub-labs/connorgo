@@ -2521,5 +2521,7 @@
 "KGS no longer has this game, so it can't be resumed — you can remove it from Home": "У KGS больше нет этой партии, её нельзя продолжить — можно убрать её с главной",
 "The game is stopped: undo and extra time come back when it runs again": "Партия остановлена: отмена хода и дополнительное время вернутся, когда она пойдёт",
 "This game is over on KGS — it's in Completed": "Эта партия на KGS закончена — она в Завершённых",
-"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS": "KGS не принял новую партию, пока ваша отложенная партия ещё открыта. Сначала продолжите или закончите её (Главная → Активные) — ConnorGo не выходит из неё, так как выход может завершить её на KGS"
+"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS": "KGS не принял новую партию, пока ваша отложенная партия ещё открыта. Сначала продолжите или закончите её (Главная → Активные) — ConnorGo не выходит из неё, так как выход может завершить её на KGS",
+"If you both leave KGS, it may drop this adjourned game — keep ConnorGo connected to resume it": "Если вы оба покинете KGS, он может удалить эту отложенную партию — оставьте ConnorGo подключённым, чтобы продолжить её",
+"If you both leave, KGS may drop this game.": "Если вы оба уйдёте, KGS может удалить эту партию."
 }

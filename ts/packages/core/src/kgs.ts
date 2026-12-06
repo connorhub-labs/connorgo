@@ -13,6 +13,10 @@ export const KGS_URL = "https://www.gokgs.com/json/access";
 const KGS_JOIN_REFUSED = new Set(["JOIN_DENIED", "CHANNEL_NO_SUCH", "CHANNEL_NONEXISTANT", "UNJOIN", "CLOSE", "PRIVATE_KEEP_OUT"]);
 /** How long opening a game may take before the page is told it didn't work. */
 export const KGS_OPEN_MS = 12000;
+/** KGS's answers that refuse a CHALLENGE_CREATE (CANT_PLAY_TWICE: a game of yours is open already, an adjourned one too) */
+const KGS_CREATE_REFUSALS = new Set(["CHALLENGE_NOT_CREATED", "CHALLENGE_CANT_PLAY_RANKED", "CANT_PLAY_TWICE"]);
+/** A real result in an archive entry (a score, or "B+…" / "W+…"), not "UNFINISHED" (a game KGS dropped). */
+const kgsHasResult = (score: Json) => typeof score === "number" || /^[BW]\+/i.test(String(score ?? ""));
 /** storage key: adjourned KGS games removed from Home */
 const KGS_DISMISSED = "kgs-dismissed-adjourned.json";
 /** storage key: adjourned KGS games this device saw, kept on Home until KGS's archive shows them over */
@@ -458,6 +462,8 @@ export class KGS implements Adapter {
           unfinished.set(ts, g);
         continue;
       }
+      // an unfinished game KGS dropped (score "UNFINISHED") didn't end: not a Completed row (round 46)
+      if (!kgsHasResult(g.score) && /UNFINISHED/i.test(String(g.score ?? ""))) continue;
       const pl = g.players || {};
       const w = pl.white || {}, b = pl.black || {};
       if (!w.name || !b.name) continue;                 // reviews, demos, rengo
@@ -486,7 +492,7 @@ export class KGS implements Adapter {
     out.sort((a, b) => (a.ended < b.ended ? 1 : a.ended > b.ended ? -1 : 0));
     // adjourned games this device saw: listed until KGS's archive shows them finished (it may not list them yet)
     await this.loadRemembered();
-    const finishedTs = new Set((m.games || []).filter((g: Json) => !g.inPlay && g.timestamp).map((g: Json) => String(g.timestamp)));
+    const finishedTs = new Set((m.games || []).filter((g: Json) => !g.inPlay && g.timestamp && kgsHasResult(g.score)).map((g: Json) => String(g.timestamp)));
     for (const [k, e] of [...this.remembered]) {
       if (e.timestamp && finishedTs.has(String(e.timestamp))) { await this.forgetAdjourned(k); continue; }
       // (what this device kept wins over the archive's summary of the same game: it has the move number — round 43)
@@ -1728,7 +1734,10 @@ export class KGS implements Adapter {
               this.hub.platform.log.info(`KGS resume: the archive ${entry ? `has it (${JSON.stringify(entry).slice(0, 300)})` : "doesn't list it"}`);
               // (only "finished" is news: KGS's archive doesn't have short or recent games at all — round 45: today's
               // games, finished ones too, weren't in it — so a game it doesn't list may still be loadable)
-              if (entry && !entry.inPlay) { this.finishedKeys.add(ts); await this.forgetAdjourned(ts); throw new Error(KGS_RESUME_OVER); }
+              // over only with a real result; "UNFINISHED" is a game KGS dropped (round 46: a dropped 12-move game got
+              // "This game is over on KGS" and a Completed row "Unfinished … Ended")
+              if (entry && !entry.inPlay && kgsHasResult(entry.score)) { this.finishedKeys.add(ts); await this.forgetAdjourned(ts); throw new Error(KGS_RESUME_OVER); }
+              if (entry && !entry.inPlay) { this.hub.platform.log.info(`KGS resume ${ts}: the archive has it unfinished (${entry.score}) — KGS dropped it`); throw new Error(KGS_GONE); }
             }
           } catch (e) {
             if (errText(e) === KGS_GONE || errText(e) === KGS_RESUME_OVER) {
@@ -1971,14 +1980,16 @@ export class KGS implements Adapter {
         const postOnce = async (): Promise<string | null> => {
           this.createKey += 1;
           const key = this.createKey;
-          const answer = this.expect((x) => (x.type === "CHALLENGE_CREATED" && x.callbackKey === key)
-            || ["CHALLENGE_NOT_CREATED", "CHALLENGE_CANT_PLAY_RANKED"].includes(x.type));
+          // KGS's refusals of a create: CANT_PLAY_TWICE is its "you have a game open already" (round 46: it came in
+          // 0.3 s while an adjourned game was open, and ConnorGo waited out 10 s before saying so)
+          const answer = this.expect((x) => (x.type === "CHALLENGE_CREATED" && x.callbackKey === key) || KGS_CREATE_REFUSALS.has(x.type));
           this.traceUntil = Date.now() + this.postWaitMs + 2000;
           this.hub.platform.log.info(`KGS post: CHALLENGE_CREATE to room ${this.roomId}, key ${key}`);
           try {
             await this.post({ type: "CHALLENGE_CREATE", channelId: this.roomId, callbackKey: key,
                               global: !prop.private && !invitee, text: String(m.name || "ConnorGo game").slice(0, 80), proposal: prop });
             const r = await withTimeout(answer.d.promise, this.postWaitMs, "timeout");
+            if (r.type === "CANT_PLAY_TWICE") return KGS_POST_BLOCKED;
             return r.type === "CHALLENGE_CREATED" ? null : `${KGS_POST_REFUSED} (${String(r.type).toLowerCase().replace(/_/g, " ")})`;
           } catch { return "KGS didn't confirm the game was posted"; }
           finally { this.unexpect(answer); }
@@ -1987,6 +1998,7 @@ export class KGS implements Adapter {
         if (failed) {
           // an adjourned game of ours still open on KGS: most likely what KGS won't post past — said, and left alone
           const held = [...this.games].filter(([, g]) => g.state.adjourned && this.meRole(g.summary.players) && this.phase(g) !== "finished");
+          if (failed === KGS_POST_BLOCKED) throw new Error(failed);
           if (held.length && !/refused|didn't post/.test(failed)) {
             this.hub.platform.log.info(`KGS post: ${failed} while adjourned game(s) ${held.map(([c]) => c).join(", ")} are open — not leaving them`);
             throw new Error(KGS_POST_BLOCKED);

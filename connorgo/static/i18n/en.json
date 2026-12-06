@@ -1009,6 +1009,8 @@
 "If they play",
 "If you agree, Fox counts the board.",
 "If you agree, you both mark the dead stones and accept the score.",
+"If you both leave KGS, it may drop this adjourned game — keep ConnorGo connected to resume it",
+"If you both leave, KGS may drop this game.",
 "If you pass too, the game ends and Fox counts it.",
 "If you use ConnorGo at more than one address (for example the phone app as well), add each one's Redirect URI, one per line.",
 "Ignore",

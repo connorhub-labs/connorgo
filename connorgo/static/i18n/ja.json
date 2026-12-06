@@ -2521,5 +2521,7 @@
 "KGS no longer has this game, so it can't be resumed — you can remove it from Home": "KGS にはもうこの対局がないため再開できません — ホームから削除できます",
 "The game is stopped: undo and extra time come back when it runs again": "対局は止まっています：待ったや時間追加は再開後に使えます",
 "This game is over on KGS — it's in Completed": "この対局は KGS で終わっています — 終局済みにあります",
-"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS": "打ち掛けの対局が開いたままのため、KGS は新しい対局を受け付けませんでした。先にその対局を再開するか終えてください（ホーム → 対局中）— 退出すると KGS で終わってしまうことがあるため、ConnorGo は退出しません"
+"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS": "打ち掛けの対局が開いたままのため、KGS は新しい対局を受け付けませんでした。先にその対局を再開するか終えてください（ホーム → 対局中）— 退出すると KGS で終わってしまうことがあるため、ConnorGo は退出しません",
+"If you both leave KGS, it may drop this adjourned game — keep ConnorGo connected to resume it": "二人とも KGS を離れると、この打ち掛けの対局は消えることがあります — 再開するには ConnorGo を接続したままにしてください",
+"If you both leave, KGS may drop this game.": "二人とも離れると、KGS はこの対局を消すことがあります。"
 }

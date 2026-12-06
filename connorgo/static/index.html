@@ -1775,7 +1775,11 @@ async function openArchived(srv,id,log){
     const b=$("#gretry"); if(b) b.onclick=()=>openArchived(srv,id,log); }
 }
 function closeGame(silent){
-  if(!S.game) return; const {server,id,archived}=S.game; S.game=null; if(S.pending) clearTimeout(S.pending.t); S.pending=null;
+  if(!S.game) return; const {server,id,archived}=S.game;
+  // leaving an adjourned KGS game: KGS drops it once neither player is connected — said once per game (round 46)
+  if(server==="kgs"&&!archived&&S.game.clock&&S.game.clock.adjourned){ S.dropWarned=S.dropWarned||{};
+    if(!S.dropWarned[id]){ S.dropWarned[id]=1; toast(tr("If you both leave KGS, it may drop this adjourned game — keep ConnorGo connected to resume it"),"wait",8000); } }
+  S.game=null; if(S.pending) clearTimeout(S.pending.t); S.pending=null;
   $("#game").style.display="none"; $("#tabs").style.display=""; document.body.classList.remove("ingame"); history.replaceState(null,"",location.pathname);
   if(!archived) call("close",{server,game_id:id}).catch(()=>{});
   if(!silent) showTab(S.tab);
@@ -1962,7 +1966,7 @@ function renderActions(){
     if(g.me){
       stt.innerHTML = (!g.archived&&srvState(g.server)[0]==="off") ? `<b>${esc(trT("Connection to {0} lost — reconnecting…",LABEL[g.server]))}</b>`
         : g.halted ? (g.dropped?`<b>Reconnecting to Tygem…</b> The game is paused until you're back in the room.`:`<b>Game paused.</b> Your opponent's connection dropped: Tygem gives them 3 minutes to come back, then you win.`)
-        : (g.clock&&g.clock.adjourned) ? (g.server==="kgs"?(g.opp_away?`<b>${esc(trT("Game adjourned — {0} left",g.opp_away))}</b> Resume when they're back, or later from Home → Active.`:`<b>Adjourned — a player left.</b> Resume when both are back, or later from Home → Active.`):`<b>Adjourned.</b> A player left, so ${esc(LABEL[g.server]||g.server)} put the game away. Resume, and the game goes on once both players are online.`)
+        : (g.clock&&g.clock.adjourned) ? (g.server==="kgs"?(g.opp_away?`<b>${esc(trT("Game adjourned — {0} left",g.opp_away))}</b> Resume when they're back, or later from Home → Active.`:`<b>Adjourned — a player left.</b> Resume when both are back, or later from Home → Active.`)+`<div class="sub">${esc(tr("If you both leave, KGS may drop this game."))}</div>`:`<b>Adjourned.</b> A player left, so ${esc(LABEL[g.server]||g.server)} put the game away. Resume, and the game goes on once both players are online.`)
         : (g.clock&&g.clock.paused&&g.undo&&g.undo.state==="asked") ? `<b>Clock stopped</b> while the undo request is open.` : g.status_note ? `<b>${esc(Array.isArray(g.status_vars)?trT(g.status_note,...g.status_vars):tr(g.status_note))}</b>` : (g.clock&&g.clock.paused&&g.clock.pause_text) ? `<b>${esc(tr(g.clock.pause_text))}</b>` : (g.clock&&g.clock.paused) ? `<b>Clock paused.</b> Either player can resume it.` : myTurn(g) ? `<span class="turn">Your move</span> — tap a point, then tap again (or Confirm) to play`+(S.sel?` · <b>${coord(g,S.sel[0],S.sel[1])}</b>`:"") : "Waiting for opponent…";
       if(g.server==="igs" && g.moves.length && g.moves[g.moves.length-1][0]<0) stt.innerHTML+=`<div class="sub">IGS starts counting after three passes in a row.</div>`;
       if(g.server==="fox" && g.moves.length && g.moves[g.moves.length-1][0]<0) stt.innerHTML+=`<div class="sub">If you pass too, the game ends and Fox counts it.</div>`;
