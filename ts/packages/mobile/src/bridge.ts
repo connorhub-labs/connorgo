@@ -30,7 +30,7 @@ async function apiRoute(hub: Hub, path: string, method: string, body: unknown): 
   if (path === "/api/report/status") return reply(await report.reportStatus(hub));
   if (path === "/api/report/preview" && post) return reply(await report.reportPreview(hub, body));
   if (path === "/api/report/send" && post) return reply(await report.reportSend(hub, body));
-  if (path === "/api/copy/receive" && post) return reply(await copy.receive(hub, (body as any)?.code));
+  if (path === "/api/copy/receive" && post) return reply(await copy.receive(hub, (body as any)?.code, (body as any)?.passphrase));
   if (path === "/api/qr" && post) {
     const text = typeof (body as any)?.text === "string" ? (body as any).text : "";
     if (!text || text.length > 2000) return jsonResponse({ ok: false, error: "text: 1 to 2000 characters" }, 400);
@@ -41,6 +41,17 @@ async function apiRoute(hub: Hub, path: string, method: string, body: unknown): 
   }
   if (path === "/api/copy/start" && post)
     return jsonResponse({ ok: false, error: "copy from a computer: open ConnorGo there, then Me → Copy to another device" });
+  // the offline copy: a code (text or QR) and a passphrase, no computer needed (round 48)
+  if (path === "/api/copy/offline" && post) {
+    try {
+      const r = await copy.offlineCode(hub);
+      let svg = "";
+      if (r.code.length <= 2900) {           // bigger doesn't fit a QR code: then it goes as text only
+        try { const qr = qrcode(0, "L"); qr.addData(r.code); qr.make(); svg = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); } catch { svg = ""; }
+      }
+      return jsonResponse({ ok: true, ...r, svg });
+    } catch (e) { return jsonResponse({ ok: false, error: (e as Error).message || String(e) }); }
+  }
   return jsonResponse({ ok: false, error: "not available in the app" }, 404);
 }
 

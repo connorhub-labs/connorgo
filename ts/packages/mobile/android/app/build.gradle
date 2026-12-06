@@ -11,8 +11,10 @@ android {
         def v = (project.findProperty("connorgoVersion") ?: "0.0.1").toString()
         def p = v.tokenize(".-").take(3).collect { it.isInteger() ? it.toInteger() : 0 }
         while (p.size() < 3) p << 0
-        versionCode p[0] * 1000000 + p[1] * 1000 + p[2]
-        versionName v
+        // connorgo-bridge: one above the 1.0.0 build already installed (1000000), so it installs over it
+        // (adb install -r) and keeps its data; the Gobana app (com.gobana.app) is a separate app
+        versionCode p[0] * 1000000 + p[1] * 1000 + p[2] + 1
+        versionName v + "-bridge"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

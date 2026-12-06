@@ -136,6 +136,12 @@ is only in the code, so the network never sees your logins. It includes your sav
 history (that stays on the Go servers). Windows may ask whether ConnorGo can use your network the first time: allow it
 on private networks.
 
+**From the phone app** (to another phone, a computer, or another ConnorGo app on the same phone; no computer or network
+needed): open **Me → Copy to another device → Make copy code**. It shows a code (as a QR code and **Copy code as
+text**) and a passphrase. On the other device, paste or scan the code in **Me → Receive from another device**, then
+type the passphrase. The passphrase is only shown on screen, never copied; the code is encrypted with it and expires
+after 15 minutes.
+
 ## Experimental servers
 
 PlayGo, Fox and Tygem don't offer a public way for other apps to connect, so ConnorGo talks to them the way their own

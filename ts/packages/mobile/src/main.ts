@@ -9,7 +9,7 @@ import { installBridge } from "./bridge";
 import { ConnorNet } from "./connornet";
 
 declare const __CONNORGO_VERSION__: string;
-(window as any).CONNORGO_APP = true;          // the page shows the app's own parts (Scan code, no copy sending)
+(window as any).CONNORGO_APP = true;          // the page shows the app's own parts (Scan code, the offline copy code)
 // Me → Receive from another device → Scan code
 (window as any).ConnorGoScan = async (instructions?: string): Promise<string> => {
   const r = await CapacitorBarcodeScanner.scanBarcode({ hint: CapacitorBarcodeScannerTypeHint.QR_CODE,

@@ -1042,45 +1042,82 @@ function bindServers(){
 }
 function copyCard(){
   const app=!!window.CONNORGO_APP;
-  return `<div class="card" id="copycard">${app?"":`<b>Copy to another device</b>
-    <div class="sub" style="margin-top:4px">Puts your saved logins and settings on your phone or another computer: show a code here, then scan it in the ConnorGo app (Me → Receive from another device). It works once, for 5 minutes, and only on your home network.</div>
-    <div id="cpout"></div><div class="actions"><button class="b pri" id="cpstart">Show copy code</button></div>`}
-    <div style="${app?"":"margin-top:14px;border-top:1px solid var(--line);padding-top:12px"}"><b>Receive from another device</b>
-    <div class="sub" style="margin-top:4px">On the device that has your logins, open ConnorGo → Me → Copy to another device. ${app?"Then scan its code here.":"Then paste its code here."} Logins you've saved here for the same servers are replaced.</div>
-    <label class="f" style="margin-top:6px">Copy code<input id="cpcode" autocomplete="off" spellcheck="false" placeholder="https://…/api/copy/…#k=…"></label>
+  return `<div class="card" id="copycard"><b>Copy to another device</b>
+    <div class="sub" style="margin-top:4px">${app?"Puts your saved logins and settings on another device, or into another ConnorGo app on this phone, without a computer: make a code here, paste or scan it on the other one (Me → Receive from another device), and type the passphrase shown here. It works for 15 minutes.":"Puts your saved logins and settings on your phone or another computer: show a code here, then scan it in the ConnorGo app (Me → Receive from another device). It works once, for 5 minutes, and only on your home network."}</div>
+    <div id="cpout"></div><div class="actions"><button class="b pri" id="cpstart">${app?"Make copy code":"Show copy code"}</button></div>
+    <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><b>Receive from another device</b>
+    <div class="sub" style="margin-top:4px">On the device that has your logins, open ConnorGo → Me → Copy to another device. ${app?"Then scan its code here, or paste it.":"Then paste its code here."} If it shows a passphrase, type it too. Logins you've saved here for the same servers are replaced.</div>
+    <label class="f" style="margin-top:6px">Copy code<input id="cpcode" autocomplete="off" spellcheck="false" placeholder="https://…/api/copy/…#k=… or copy2:…"></label>
+    <label class="f" id="cppassf" hidden>Passphrase<input id="cppass" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD EFGH JKMN"></label>
     <div class="actions">${app?`<button class="b pri" id="cpscan">Scan code</button>`:""}<button class="b${app?"":" pri"}" id="cprecv">Receive</button></div><div class="sub" id="cpres"></div></div></div>`;
 }
 /** What a copy code holds or brought ("OGS、KGS、OGS sign-in"), in the page's language. */
 const copiedList=r=>listJoin([...(r.servers||[]).map(s=>srvName(LABEL[s]||s.toUpperCase())),...(r.ogs_oauth?[tr("OGS sign-in")]:[])])||tr("no logins");
+/** An offline copy code (made by a phone app): it needs the passphrase shown with it. */
+const isOfflineCode=c=>/^copy2:/.test(String(c||"").replace(/\s+/g,""));
+/** A button says what happened for a moment, then its usual label again. */
+function btnSay(b,text,label,ms=4000){ if(!b) return; b.textContent=text; clearTimeout(b._sayT); b._sayT=setTimeout(()=>{ if(b.isConnected&&!b.disabled) b.textContent=label; },ms); }
 function bindCopy(){
-  const st=$("#cpstart"), rv=$("#cprecv"), sc=$("#cpscan");
+  const st=$("#cpstart"), rv=$("#cprecv"), sc=$("#cpscan"), app=!!window.CONNORGO_APP;
+  const showPass=()=>{ const f=$("#cppassf"); if(f) f.hidden=!isOfflineCode($("#cpcode")?.value); };
+  if($("#cpcode")) $("#cpcode").oninput=showPass;
+  const countdown=(secs)=>{ const end=Date.now()+secs*1000; clearInterval(S.cpT);
+    S.cpT=setInterval(()=>{ const t=$("#cptime"); if(!t){ clearInterval(S.cpT); return; } const left=Math.max(0,Math.round((end-Date.now())/1000));
+      t.textContent=left?`Expires in ${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}`:"Expired: make a new one if it wasn't used";
+      if(!left){ clearInterval(S.cpT); const q=$("#cpout .qr"); if(q) q.style.opacity=".15"; } },1000); };
+  const copyText=async(text,box)=>{ try{ await navigator.clipboard.writeText(text); return true; }
+    catch(e){ try{ box.select(); return document.execCommand("copy"); }catch(x){ return false; } } };
+  // the phone app: an offline code (no computer needed) — the code as text or QR, the passphrase only on screen
+  const startOffline=async()=>{
+    const r=await (await fetch("/api/copy/offline",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
+    if(!r.ok) throw new Error(r.error||"failed");
+    const what=copiedList(r), pass=String(r.passphrase).match(/.{1,4}/g).join(" ");
+    $("#cpout").innerHTML=`<div class="qr">${r.svg?`<div style="width:180px;height:180px;flex:none;background:#fff;border-radius:8px;overflow:hidden">${r.svg.replace("<svg",'<svg width="180" height="180"')}</div>`:""}
+      <div class="sub">${r.svg?"Paste the code in the other app, or scan it from another device.":"Paste the code in the other app (it's too long for a QR code)."} Contains: ${esc(what)} and settings. <b>Only use it with your own devices.</b>
+      <div style="margin-top:8px">Passphrase (type it on the other device):</div>
+      <div id="cppassout" translate="no" style="font:600 24px ui-monospace,Menlo,Consolas,monospace;letter-spacing:2px;margin:4px 0;user-select:none;-webkit-user-select:none">${esc(pass)}</div>
+      <span id="cptime"></span></div></div>
+      <textarea id="cpcodetxt" readonly rows="2" style="width:100%;margin-top:8px;font:11px ui-monospace,monospace;opacity:.7" translate="no">${esc(r.code)}</textarea>
+      <div class="actions"><button class="b" id="cpcopy">Copy code as text</button></div>`;
+    const cb=$("#cpcopy");
+    cb.onclick=async()=>{ cb.disabled=true; cb.textContent="Copying…";
+      const ok=await copyText(r.code,$("#cpcodetxt")); cb.disabled=false;
+      if(ok){ btnSay(cb,"Code copied ✓","Copy code as text"); toast("Code copied ✓ — now paste it in the other app","ok",5000); }
+      else { btnSay(cb,"Couldn't copy — select the text above","Copy code as text",6000); toast("Couldn't copy it: select the code above and copy it","bad",7000); } };
+    countdown(r.expires_in);
+  };
+  const startOnline=async()=>{
+    const r=await (await fetch("/api/copy/start",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
+    if(!r.ok) throw new Error(r.error||"failed");
+    const what=copiedList(r);
+    $("#cpout").innerHTML=`<div class="qr"><div style="width:180px;height:180px;flex:none;background:#fff;border-radius:8px;overflow:hidden">${r.svg.replace("<svg",'<svg width="180" height="180"')}</div>
+      <div class="sub">Scan it in the ConnorGo app. Contains: ${esc(what)} and settings. <b>Only scan it with your own device.</b><br><span id="cptime"></span></div></div>
+      <div class="actions"><button class="b" id="cpcopy">Copy code as text</button></div>`;
+    const cb=$("#cpcopy");
+    cb.onclick=()=>navigator.clipboard?.writeText(r.code).then(()=>{ btnSay(cb,"Code copied ✓","Copy code as text"); toast("Code copied ✓","ok"); },
+                                                             ()=>{ btnSay(cb,"Couldn't copy","Copy code as text"); toast("Couldn't copy it","bad"); });
+    countdown(r.expires_in);
+  };
   if(st) st.onclick=async()=>{ st.disabled=true; st.textContent="Making the code…"; toast("Making a copy code…","wait",0);
-    try{ const r=await (await fetch("/api/copy/start",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
-      if(!r.ok) throw new Error(r.error||"failed");
-      const what=copiedList(r);
-      $("#cpout").innerHTML=`<div class="qr"><div style="width:180px;height:180px;flex:none;background:#fff;border-radius:8px;overflow:hidden">${r.svg.replace("<svg",'<svg width="180" height="180"')}</div>
-        <div class="sub">Scan it in the ConnorGo app. Contains: ${esc(what)} and settings. <b>Only scan it with your own device.</b><br><span id="cptime"></span></div></div>
-        <div class="actions"><button class="b" id="cpcopy">Copy code as text</button></div>`;
-      $("#cpcopy").onclick=()=>navigator.clipboard?.writeText(r.code).then(()=>toast("Code copied ✓","ok"),()=>toast("Couldn't copy it","bad"));
-      const end=Date.now()+r.expires_in*1000; clearInterval(S.cpT);
-      S.cpT=setInterval(()=>{ const t=$("#cptime"); if(!t){ clearInterval(S.cpT); return; } const left=Math.max(0,Math.round((end-Date.now())/1000));
-        t.textContent=left?`Expires in ${Math.floor(left/60)}:${String(left%60).padStart(2,"0")}`:"Expired: make a new one if it wasn't scanned";
-        if(!left){ clearInterval(S.cpT); const q=$("#cpout .qr div"); if(q) q.style.opacity=".15"; } },1000);
-      toast("Copy code ready ✓","ok"); st.textContent="Make a new code"; }
-    catch(x){ toast("Couldn't make a code: "+x.message,"bad",8000); st.textContent="Show copy code"; }
-    st.disabled=false; };
+    try{ await (app?startOffline:startOnline)(); toast("Copy code ready ✓","ok"); st.disabled=false; btnSay(st,"Code ready ✓","Make a new code"); }
+    catch(x){ toast("Couldn't make a code: "+x.message,"bad",8000); st.disabled=false; btnSay(st,"Couldn't make it — try again",app?"Make copy code":"Show copy code",6000); } };
   const receive=async(code)=>{ code=(code||"").trim(); if(!code){ toast("Paste or scan a copy code first","bad"); return; }
+    const off=isOfflineCode(code), pass=off?($("#cppass").value||"").trim():"";
+    if(off&&!pass){ showPass(); $("#cppass").focus(); toast("Type the passphrase shown with the code","bad",6000); btnSay(rv,"Passphrase needed","Receive"); return; }
     rv.disabled=true; rv.textContent="Receiving…"; toast("Receiving your logins…","wait",0); $("#cpres").textContent="";
-    try{ const r=await (await fetch("/api/copy/receive",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})})).json();
+    try{ const r=await (await fetch("/api/copy/receive",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(off?{code,passphrase:pass}:{code})})).json();
       if(!r.ok) throw new Error(r.error||"failed");
-      $("#cpcode").value=""; toast(`Copied ✓ ${r.servers.length} login${r.servers.length===1?"":"s"}`,"ok",5000);
-      $("#cpres").textContent=r.settings?`Copied: ${copiedList(r)} and settings. Signing in now.`:`Copied: ${copiedList(r)}. Signing in now.`; }
-    catch(x){ toast("Not copied: "+x.message,"bad",9000); $("#cpres").textContent="Not copied: "+x.message; }
-    rv.disabled=false; rv.textContent="Receive"; };
+      $("#cpcode").value=""; if($("#cppass")) $("#cppass").value=""; showPass();
+      toast(`Copied ✓ ${r.servers.length} login${r.servers.length===1?"":"s"}`,"ok",5000);
+      $("#cpres").textContent=r.settings?`Copied: ${copiedList(r)} and settings. Signing in now.`:`Copied: ${copiedList(r)}. Signing in now.`;
+      rv.disabled=false; btnSay(rv,"Received ✓","Receive"); }
+    catch(x){ toast("Not copied: "+x.message,"bad",9000); $("#cpres").textContent="Not copied: "+x.message; rv.disabled=false; btnSay(rv,"Not copied — try again","Receive",6000); } };
   if(rv) rv.onclick=()=>receive($("#cpcode").value);
-  if(sc) sc.onclick=async()=>{ try{ const c=await window.ConnorGoScan(); if(c){ $("#cpcode").value=c; receive(c); } }
+  if(sc) sc.onclick=async()=>{ try{ const c=await window.ConnorGoScan(); if(!c) return; $("#cpcode").value=c;
+      if(isOfflineCode(c)){ showPass(); $("#cppass").focus(); toast("Code scanned ✓ — now type its passphrase","ok",6000); } else receive(c); }
     catch(x){ toast("Couldn't scan: "+x.message,"bad",7000); } };
 }
+
 function bindProf(){ const b=$("#pref"); if(b) b.onclick=()=>loadProfiles(true);
   const m=$("#manage"); if(m) m.onclick=openLogins;
   bindCopy(); bindReport(); bindUpdate();

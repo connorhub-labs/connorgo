@@ -107,7 +107,7 @@ export function makeServer(o: ServerOptions): Server {
     }
     if (path === "/api/copy/receive" && post) {
       const b = await body();
-      return reply(await copy.receive(hub, (b as any)?.code));
+      return reply(await copy.receive(hub, (b as any)?.code, (b as any)?.passphrase));
     }
     if (path.startsWith("/api/copy/") && method === "GET") {
       const blob = serveCopy(hub, path);
