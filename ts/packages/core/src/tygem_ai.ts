@@ -155,6 +155,8 @@ export class AIGame {
   key = 0;
   error: string | null = null;
   finishedAt: number | null = null;
+  /** my clock as it stood when the game ended */
+  finalClock: Json | null = null;
   started = now();
   private rsp = new Queue<string | null>();
   private lock = new Mutex();
@@ -373,8 +375,11 @@ export class AIGame {
   clock(): Json {
     const tm = this.phase === "play" ? this.toMove() : null;
     const [, per] = this.tc;
-    const mine = { main: this.mainLeft > 0 ? this.mainLeft : per,
-                   periods: this.mainLeft > 0 ? this.periodsLeft : Math.max(this.periodsLeft - 1, 0), period_time: per };
+    // in byo-yomi: a period's time and the periods after it, marked byo so the page shows the periods left ("0:18 ×2");
+    // over: as it stood at the end (0:00 after a loss on time)
+    const mine = this.finalClock ? { period_time: per, ...this.finalClock }
+      : this.mainLeft > 0 ? { main: this.mainLeft, periods: this.periodsLeft, period_time: per }
+      : { main: per, periods: Math.max(this.periodsLeft - 1, 0), period_time: per, byo: true };
     const elapsed = this.turnStart && tm === this.me ? now() - this.turnStart : 0;
     return { to_move: tm, elapsed, last_move: tm === this.me ? 1 : null, paused: false, [this.me]: mine, [this.ai]: { text: "AI — no clock" } };
   }
@@ -414,6 +419,13 @@ export class AIGame {
     const was = this.phase;
     this.phase = "finished";
     this.winner = winner; this.outcome = how;
+    // my clock as it stood at the end, kept from now on: out of time at 0:00 (round 44: it showed the 1:00 it had when
+    // the turn began), or what was left when I resigned during my turn
+    if (how === "time" && winner === this.ai) this.finalClock = { main: 0, periods: 0, out: true };
+    else if (this.turnStart) {
+      const [left, periods, out, inMain] = this.remaining();
+      this.finalClock = out ? { main: 0, periods: 0, out: true } : inMain ? { main: left, periods: this.periodsLeft } : { main: left, periods: Math.max(periods - 1, 0), byo: true };
+    }
     this.turnStart = null;
     this.stopTimer();
     if (report && (was === "play" || was === "stone removal")) {

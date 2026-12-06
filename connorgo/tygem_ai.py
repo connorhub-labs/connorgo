@@ -395,8 +395,14 @@ class AIGame:
     def clock(self):
         tm = self.to_move() if self.phase == "play" else None
         main, per, cnt = self.tc
-        mine = {"main": self.main_left if self.main_left > 0 else per, "periods": self.periods_left if self.main_left > 0 else max(self.periods_left - 1, 0),
-                "period_time": per}
+        # in byo-yomi marked byo (the page shows the periods left); over: as it stood at the end (as tygem_ai.ts)
+        final = getattr(self, "final_clock", None)
+        if final:
+            mine = {"period_time": per, **final}
+        elif self.main_left > 0:
+            mine = {"main": self.main_left, "periods": self.periods_left, "period_time": per}
+        else:
+            mine = {"main": per, "periods": max(self.periods_left - 1, 0), "period_time": per, "byo": True}
         elapsed = time.time() - self.turn_start if (self.turn_start and tm == self.me) else 0
         ai = {"text": "AI — no clock"}
         return {"to_move": tm, "elapsed": elapsed, "last_move": 1 if tm == self.me else None, "paused": False,
@@ -441,6 +447,13 @@ class AIGame:
         was = self.phase
         self.phase = "finished"
         self.winner, self.outcome = winner, how
+        # my clock as it stood at the end: out of time at 0:00, or what was left when I resigned on my turn (as tygem_ai.ts)
+        if how == "time" and winner == self.ai:
+            self.final_clock = {"main": 0, "periods": 0, "out": True}
+        elif self.turn_start:
+            left, periods, out, in_main = self.remaining()
+            self.final_clock = ({"main": 0, "periods": 0, "out": True} if out else {"main": left, "periods": self.periods_left} if in_main
+                                else {"main": left, "periods": max(periods - 1, 0), "byo": True})
         self.turn_start = None
         self.stop_timer()
         if report and was in ("play", "stone removal"):
