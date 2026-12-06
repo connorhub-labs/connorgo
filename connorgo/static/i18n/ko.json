@@ -2520,5 +2520,6 @@
 "KGS didn't post the game": "KGS가 대국을 게시하지 않았습니다",
 "KGS no longer has this game, so it can't be resumed — you can remove it from Home": "KGS에 이 대국이 더 이상 없어 재개할 수 없습니다 — 홈에서 지울 수 있습니다",
 "The game is stopped: undo and extra time come back when it runs again": "대국이 멈춰 있습니다: 무르기와 추가 시간은 다시 진행되면 돌아옵니다",
-"This game is over on KGS — it's in Completed": "이 대국은 KGS에서 끝났습니다 — 완료에 있습니다"
+"This game is over on KGS — it's in Completed": "이 대국은 KGS에서 끝났습니다 — 완료에 있습니다",
+"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS": "중단된 대국이 아직 열려 있어 KGS가 새 대국을 받지 않았습니다. 먼저 그 대국을 재개하거나 끝내세요(홈 → 진행 중) — 나가면 KGS에서 끝날 수 있어 ConnorGo는 나가지 않습니다"
 }

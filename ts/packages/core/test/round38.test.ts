@@ -18,7 +18,7 @@ function kgs(onPost: (k: KGS, msg: any) => void = () => {}) {
   const k = new KGS(hub);
   k.user = { id: "chris", username: "chris", rank: "5k" } as any;
   k.connected = true; (k as any).roomId = 3;
-  k.resignWaitMs = 60; k.resumeWaitMs = 60;
+  k.resignWaitMs = 60; k.resumeWaitMs = 60; k.loadWaitMs = 60;
   (k as any).askArchive = async () => { throw new Error("no archive in this test"); };   // (round 43: Resume reads it first)
   hub.adapters.set("kgs", k);
   const sent: any[] = [];
@@ -87,7 +87,7 @@ test("KGS Resume: a game of ours KGS still has is joined again, and the page hea
 test("KGS Resume: when KGS doesn't load the game, the reason is said and the row can be removed for good", async () => {
   const { k, sent, f } = kgs();
   k.adjourned.set("2026-12-05T19:39:26.966Z", { timestamp: "2026-12-05T19:39:26.966Z", players, size: 19 });
-  await assert.rejects(k.act("resume", { timestamp: "2026-12-05T19:39:26.966Z" }), /KGS didn't load the game again .* you can remove it from Home/);
+  await assert.rejects(k.act("resume", { timestamp: "2026-12-05T19:39:26.966Z" }), /KGS no longer has this game, so it can't be resumed — you can remove it from Home/);
   assert.equal(sent.at(-1).type, "ROOM_LOAD_GAME");
   assert.deepEqual(await k.act("forget_adjourned", { timestamp: "2026-12-05T19:39:26.966Z" }), { ok: true });
   assert.equal(k.adjourned.size, 0);

@@ -22,7 +22,7 @@ function kgs(onPost: (k: KGS, msg: any) => void = () => {}, archive: any[] = [])
   hub.adapters.set("kgs", k);
   k.user = { id: "chris", username: "chris", rank: "5k" } as any;
   k.connected = true; (k as any).roomId = 3;
-  k.presenceQuietMs = 0; k.resumeWaitMs = 80; k.postWaitMs = 80;
+  k.presenceQuietMs = 0; k.resumeWaitMs = 80; k.postWaitMs = 80; k.loadWaitMs = 80;
   const sent: any[] = [];
   (k as any).post = async (msg: any) => { if (msg.type !== "WAKE_UP") sent.push(msg); onPost(k, msg); };
   (k as any).askArchive = async () => ({ type: "ARCHIVE_JOIN", channelId: 77, games: archive });
@@ -60,8 +60,9 @@ test("KGS Resume from the archive: gone or over is said at once; otherwise the l
   const old = { key: "T-old", timestamp: "T-old", players, size: 9, moveNum: 2, at: Date.now() - 86400_000 };
   const gone = kgs(() => {}, []);
   gone.k.adjourned.set("T-old", old);
+  // (round 45: the archive doesn't list short or recent games at all, so the load is tried; no answer = gone)
   await assert.rejects(gone.k.act("resume", { timestamp: "T-old" }), /KGS no longer has this game, so it can't be resumed — you can remove it from Home/);
-  assert.ok(!gone.sent.some((m) => m.type === "ROOM_LOAD_GAME"));
+  assert.ok(gone.sent.some((m) => m.type === "ROOM_LOAD_GAME"));
   assert.ok(gone.sent.some((m) => m.type === "UNJOIN_REQUEST" && m.channelId === 77), "the archive left again");
   const over = kgs(() => {}, [{ inPlay: false, score: "W+RESIGN", timestamp: "T-old", players }]);
   over.k.adjourned.set("T-old", old);
@@ -76,22 +77,7 @@ test("KGS Resume from the archive: gone or over is said at once; otherwise the l
   assert.ok(types.indexOf("ROOM_LOAD_GAME") >= 0 && types.lastIndexOf("UNJOIN_REQUEST") > types.indexOf("ROOM_LOAD_GAME"), "loaded while the archive was joined, left after");
 });
 
-test("KGS: posting a game after an adjournment — KGS's refusal is said, the adjourned channel left (row kept), posted again", async () => {
-  let refuse = true;
-  const { k, sent } = kgs((k, msg) => {
-    if (msg.type === "UNJOIN_REQUEST") refuse = false;
-    if (msg.type === "CHALLENGE_CREATE") setImmediate(() => void k.onMessage(refuse ? { type: "CHALLENGE_NOT_CREATED" }
-      : { type: "CHALLENGE_CREATED", callbackKey: msg.callbackKey, game: { channelId: 300 } }));
-  });
-  await join2(k, 20, "T2");
-  await k.onMessage({ type: "GAME_STATE", channelId: 20, adjourned: true, clocks: {} });
-  await tick();
-  const r: any = await k.act("create_seek", { size: 9, color: "automatic", main_time: 60, byo_time: 10, byo_periods: 5 });
-  assert.deepEqual(r, { challenge_id: 300 });
-  assert.deepEqual(sent.filter((m) => m.type === "CHALLENGE_CREATE").length, 2);
-  assert.ok(sent.some((m) => m.type === "UNJOIN_REQUEST" && m.channelId === 20));
-  assert.equal(rows(k)[0]?.id, "adjourned:T2", "the adjourned game stays on Home with Resume");
-  // refused with nothing to leave: KGS's reason at once
+test("KGS: posting a game — KGS's refusal is said at once with its reason (round 45: the adjourned-game case is in round45)", async () => {
   const { k: k2 } = kgs((k, msg) => { if (msg.type === "CHALLENGE_CREATE") setImmediate(() => void k.onMessage({ type: "CHALLENGE_NOT_CREATED" })); });
   await assert.rejects(k2.act("create_seek", { size: 9 }), /KGS didn't post the game \(challenge not created\)/);
 });

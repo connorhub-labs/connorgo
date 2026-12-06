@@ -2520,5 +2520,6 @@
 "KGS didn't post the game": "KGS hat die Partie nicht ausgeschrieben",
 "KGS no longer has this game, so it can't be resumed — you can remove it from Home": "KGS hat diese Partie nicht mehr, sie lässt sich nicht fortsetzen — du kannst sie von der Startseite entfernen",
 "The game is stopped: undo and extra time come back when it runs again": "Die Partie ist angehalten: Rücknahme und Extrazeit gibt es wieder, wenn sie weiterläuft",
-"This game is over on KGS — it's in Completed": "Diese Partie ist auf KGS vorbei — sie steht unter Beendet"
+"This game is over on KGS — it's in Completed": "Diese Partie ist auf KGS vorbei — sie steht unter Beendet",
+"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS": "KGS hat die neue Partie nicht angenommen, solange deine unterbrochene Partie noch offen ist. Setze sie zuerst fort oder beende sie (Start → Aktiv) — ConnorGo verlässt sie nicht, weil das sie auf KGS beenden kann"
 }

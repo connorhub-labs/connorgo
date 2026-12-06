@@ -2520,5 +2520,6 @@
 "KGS didn't post the game": "KGS partii nevypsal",
 "KGS no longer has this game, so it can't be resumed — you can remove it from Home": "KGS už tuto partii nemá, nejde obnovit — můžeš ji odebrat z úvodu",
 "The game is stopped: undo and extra time come back when it runs again": "Partie je zastavená: vrácení tahu a čas navíc budou zpět, až poběží",
-"This game is over on KGS — it's in Completed": "Tato partie na KGS skončila — je v Dohraných"
+"This game is over on KGS — it's in Completed": "Tato partie na KGS skončila — je v Dohraných",
+"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS": "KGS novou partii nepřijal, dokud je tvá odložená partie ještě otevřená. Nejdřív ji obnov nebo dohraj (Úvod → Aktivní) — ConnorGo ji neopouští, protože opuštění ji může na KGS ukončit"
 }

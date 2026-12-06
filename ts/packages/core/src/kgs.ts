@@ -19,8 +19,6 @@ const KGS_DISMISSED = "kgs-dismissed-adjourned.json";
 const KGS_REMEMBERED = "kgs-adjourned.json";
 /** how long a remembered adjourned game stays on Home without KGS's archive listing it */
 const KGS_REMEMBER_DAYS = 30;
-/** how long after an adjournment KGS's archive may still not list the game (it lags) */
-const KGS_ARCHIVE_LAG_MS = 30 * 60_000;
 // i18n: the page shows these
 const KGS_NO_GAME = "KGS didn't send that game — it may have ended or been adjourned";
 // i18n: the page shows this
@@ -39,6 +37,8 @@ const KGS_RESIGN_UNCONFIRMED = "KGS didn't confirm the resignation — the game 
 const KGS_GONE = "KGS no longer has this game, so it can't be resumed — you can remove it from Home";
 // i18n: Resume of an adjourned KGS game that KGS's archive shows finished
 const KGS_RESUME_OVER = "This game is over on KGS — it's in Completed";
+// i18n: posting a KGS game with no answer from KGS while an adjourned game of ours is still open there
+const KGS_POST_BLOCKED = "KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS";
 // i18n: posting a KGS game that KGS refused (the reason in KGS's words follows)
 const KGS_POST_REFUSED = "KGS didn't post the game";
 // i18n: Resume of an adjourned KGS game that KGS didn't load (no answer)
@@ -723,6 +723,8 @@ export class KGS implements Adapter {
   async post(msg: Json): Promise<void> {
     if (isObj(msg) && msg.channelId !== undefined && msg.channelId !== null)
       this.hub.gamelog.raw(this.name, msg.channelId, "out", { msg });
+    if (Date.now() < this.outTraceUntil && isObj(msg))
+      this.hub.platform.log.info(`KGS out: ${JSON.stringify({ ...msg, ...("password" in msg ? { password: "[hidden]" } : {}) }).slice(0, 400)}`);
     const s = this.session;
     if (!s) throw new Error("KGS is not connected");
     for (const attempt of [1, 2, 3]) {
@@ -765,6 +767,9 @@ export class KGS implements Adapter {
         this.mailbox = [];                // KGS sends the mailbox again after signing in
         // no timer keeps the account awake: KGS's idle sign-out is the server's rule. WAKE_UP goes only with something
         // the person does (act), and IDLE_WARNING asks them (the page's "Stay signed in")
+        // everything ConnorGo sends for the first 30 s of a session goes to the log (round 45: an adjourned game vanished
+        // from KGS about 15 s after ConnorGo signed in again — this shows whether anything we send is the cause)
+        this.outTraceUntil = Date.now() + 30000;
         await this.post({ type: "LOGIN", name: cred[0], password: cred[1], locale: "en_US" });
         while (!this.stopped) {
           const r = await this.session.request("GET", KGS_URL, { timeoutMs: 90000 });
@@ -848,6 +853,7 @@ export class KGS implements Adapter {
     if (this.pendingAccept.has(cid) || ty.startsWith("CHALLENGE") || ["GAME_NOTIFY", "JOIN_COMPLETE", "PRIVATE_KEEP_OUT"].includes(ty))
       this.hub.platform.log.info(`KGS ${ty} ${JSON.stringify(m).slice(0, 700)}`);
     else if (Date.now() < this.resumeTraceUntil) this.hub.platform.log.info(`KGS resume reply: ${ty} ${JSON.stringify(m).slice(0, 700)}`);
+    else if (Date.now() < this.traceUntil) this.hub.platform.log.info(`KGS trace in: ${ty} ${JSON.stringify(m).slice(0, 700)}`);
     // asked to join a channel we're already in (Resume of a game we never left): that's joined
     if (ty === "CHANNEL_ALREADY_JOINED" && cid !== null && this.joinWait.has(cid) && this.games.has(cid)) {
       this.joinWait.get(cid)!.resolve(cid);
@@ -1300,6 +1306,10 @@ export class KGS implements Adapter {
   }
   /** until when every KGS message is logged (a Resume in progress) */
   private resumeTraceUntil = 0;
+  /** until when every KGS message is logged (a post in progress) */
+  private traceUntil = 0;
+  /** until when everything ConnorGo sends is logged (the start of a session) */
+  private outTraceUntil = 0;
 
   loadedChannel(names: string[]): number | null {
     for (const list of [this.actives, this.roomGames]) {
@@ -1594,6 +1604,8 @@ export class KGS implements Adapter {
   resumeWaitMs = 20000;
   /** how long posting a game waits for KGS's answer */
   postWaitMs = 10000;
+  /** how long Resume waits for KGS to answer a load from the archive */
+  loadWaitMs = 8000;
 
   /**
    * Resign: the game shows as over only once KGS says so (GAME_OVER), with KGS's result, at any move number; without
@@ -1714,8 +1726,8 @@ export class KGS implements Adapter {
               archCh = arch.channelId ?? null;
               const entry = (arch.games || []).find((x: Json) => String(x.timestamp ?? "") === String(a.timestamp));
               this.hub.platform.log.info(`KGS resume: the archive ${entry ? `has it (${JSON.stringify(entry).slice(0, 300)})` : "doesn't list it"}`);
-              const fresh = a.at && Date.now() - Number(a.at) < KGS_ARCHIVE_LAG_MS;   // (the archive lists a game late)
-              if (!entry && !fresh) throw new Error(KGS_GONE);
+              // (only "finished" is news: KGS's archive doesn't have short or recent games at all — round 45: today's
+              // games, finished ones too, weren't in it — so a game it doesn't list may still be loadable)
               if (entry && !entry.inPlay) { this.finishedKeys.add(ts); await this.forgetAdjourned(ts); throw new Error(KGS_RESUME_OVER); }
             }
           } catch (e) {
@@ -1733,11 +1745,17 @@ export class KGS implements Adapter {
             if (a.private) load.private = true;
             await this.post(load);
             try {
-              const ch = await withTimeout(ld.d.promise, this.resumeWaitMs, KGS_CANT_RESUME);
+              // a load KGS can do comes back within moments; no answer means KGS doesn't hold the game any more (it
+              // keeps a short adjourned game only while a player is in it) — one plain answer, not a 20-s wait
+              const ch = await withTimeout(ld.d.promise, this.loadWaitMs, KGS_CANT_RESUME);
               return opened(ch);
             } catch (e) {
               // no answer to the load: KGS may still have the game loaded (listed without its timestamp) — join that
               const alt = this.loadedChannel(names);
+              if (errText(e) === KGS_CANT_RESUME && alt === null) {
+                this.hub.platform.log.info(`KGS resume ${ts}: no answer to the load — KGS no longer holds the game`);
+                throw new Error(KGS_GONE);
+              }
               if (alt === null || errText(e) !== KGS_CANT_RESUME) throw e;
               this.hub.platform.log.info(`KGS resume: no answer to the load; game ${alt} with the same players is loaded, joining it`);
               const d = new Deferred<Json>();
@@ -1946,15 +1964,17 @@ export class KGS implements Adapter {
         this.autoAccept = m.auto_accept !== false;
         this.answers.clear();
         this.invitee = invitee;
-        // KGS's answer: posted, or refused — said at once with KGS's reason, not 10 s of silence. Refused or no answer
-        // while we still sit in an adjourned game's channel: leave those channels (the games stay on KGS and on Home
-        // with Resume) and post once more (round 43: posting failed 3 of 3 after an adjournment; after a restart —
-        // which leaves those channels — it worked at once)
+        // KGS's answer: posted, or refused — said at once with KGS's reason, not 10 s of silence. With an adjourned game
+        // of ours still open on KGS, KGS gave no answer at all (round 43, 45); leaving that game's channel made posting
+        // work but ended the game on KGS (round 45: the opponent's "Unfinished Games" entry went at once), so ConnorGo
+        // never does that: it says what's in the way. Every KGS message during a post is logged.
         const postOnce = async (): Promise<string | null> => {
           this.createKey += 1;
           const key = this.createKey;
           const answer = this.expect((x) => (x.type === "CHALLENGE_CREATED" && x.callbackKey === key)
             || ["CHALLENGE_NOT_CREATED", "CHALLENGE_CANT_PLAY_RANKED"].includes(x.type));
+          this.traceUntil = Date.now() + this.postWaitMs + 2000;
+          this.hub.platform.log.info(`KGS post: CHALLENGE_CREATE to room ${this.roomId}, key ${key}`);
           try {
             await this.post({ type: "CHALLENGE_CREATE", channelId: this.roomId, callbackKey: key,
                               global: !prop.private && !invitee, text: String(m.name || "ConnorGo game").slice(0, 80), proposal: prop });
@@ -1963,19 +1983,16 @@ export class KGS implements Adapter {
           } catch { return "KGS didn't confirm the game was posted"; }
           finally { this.unexpect(answer); }
         };
-        let failed = await postOnce();
-        const stale = [...this.games].filter(([, g]) => g.state.adjourned && this.meRole(g.summary.players)).map(([cid]) => cid);
-        if (failed && stale.length) {
-          this.hub.platform.log.info(`KGS post: ${failed}; leaving adjourned game channel(s) ${stale.join(", ")} and posting again`);
-          for (const cid of stale) {
-            await this.rememberAdjourned(cid).catch(() => {});       // (kept on Home with Resume)
-            this.watching.delete(cid); this.games.delete(cid);
-            await this.post({ type: "UNJOIN_REQUEST", channelId: cid }).catch(() => {});
+        const failed = await postOnce();
+        if (failed) {
+          // an adjourned game of ours still open on KGS: most likely what KGS won't post past — said, and left alone
+          const held = [...this.games].filter(([, g]) => g.state.adjourned && this.meRole(g.summary.players) && this.phase(g) !== "finished");
+          if (held.length && !/refused|didn't post/.test(failed)) {
+            this.hub.platform.log.info(`KGS post: ${failed} while adjourned game(s) ${held.map(([c]) => c).join(", ")} are open — not leaving them`);
+            throw new Error(KGS_POST_BLOCKED);
           }
-          this.refreshOverview();
-          failed = await postOnce();
+          throw new Error(failed);
         }
-        if (failed) throw new Error(failed);
         if (this.myChallenge && invitee) {
           if (prop.private) await this.post({ type: "CHANNEL_ADD_ACCESS", channelId: this.myChallenge, name: invitee });
           const r = prop.rules, kind = prop.gameType === "ranked" ? "ranked" : "free";

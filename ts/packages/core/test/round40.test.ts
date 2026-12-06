@@ -15,7 +15,7 @@ function kgs(f = fakePlatform([]), archive: any[] = [], onPost: (k: KGS, msg: an
   const hub = new Hub(f.platform);
   const k = new KGS(hub);
   hub.adapters.set("kgs", k);
-  k.resumeWaitMs = 80; (k as any).roomId = 3;
+  k.resumeWaitMs = 80; k.loadWaitMs = 80; (k as any).roomId = 3;
   k.presenceQuietMs = 0;                                             // (the join has settled: round 42 waits for that)
   const sent: any[] = [];
   (k as any).post = async (msg: any) => { if (msg.type !== "WAKE_UP") sent.push(msg); onPost(k, msg); };

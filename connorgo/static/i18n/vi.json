@@ -2520,5 +2520,6 @@
 "KGS didn't post the game": "KGS không đăng ván",
 "KGS no longer has this game, so it can't be resumed — you can remove it from Home": "KGS không còn ván này nên không thể tiếp tục — bạn có thể gỡ nó khỏi trang chủ",
 "The game is stopped: undo and extra time come back when it runs again": "Ván đang dừng: xin đi lại và thêm giờ sẽ trở lại khi ván tiếp tục",
-"This game is over on KGS — it's in Completed": "Ván này đã kết thúc trên KGS — nằm trong Đã xong"
+"This game is over on KGS — it's in Completed": "Ván này đã kết thúc trên KGS — nằm trong Đã xong",
+"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS": "KGS không nhận ván mới khi ván tạm hoãn của bạn vẫn đang mở. Hãy tiếp tục hoặc kết thúc ván đó trước (Trang chủ → Đang chơi) — ConnorGo không rời ván, vì rời đi có thể làm ván kết thúc trên KGS"
 }

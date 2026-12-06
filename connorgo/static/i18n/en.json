@@ -1111,6 +1111,7 @@
 "KGS didn't post the game",
 "KGS didn't resume this game. Remove it from Home? It stays in KGS's archive.",
 "KGS didn't send that game — it may have ended or been adjourned",
+"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS",
 "KGS has blocked this account from signing in",
 "KGS has blocked this account from signing in:",
 "KGS has blocked this account from signing in: {0}",

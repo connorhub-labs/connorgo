@@ -2520,5 +2520,6 @@
 "KGS didn't post the game": "KGS 没有发布这盘对局",
 "KGS no longer has this game, so it can't be resumed — you can remove it from Home": "KGS 已经没有这盘棋了，无法续下 — 你可以把它从主页移除",
 "The game is stopped: undo and extra time come back when it runs again": "对局已停止：悔棋和加时在继续后恢复",
-"This game is over on KGS — it's in Completed": "这盘棋在 KGS 上已结束 — 在已完成中"
+"This game is over on KGS — it's in Completed": "这盘棋在 KGS 上已结束 — 在已完成中",
+"KGS didn't take the new game while your adjourned game is still open. Resume or finish that game first (Home → Active) — ConnorGo doesn't leave it, as leaving can end it on KGS": "你的封盘对局仍在打开，KGS 没有接受新对局。请先续下或结束那盘棋（主页 → 进行中）— 离开可能会让它在 KGS 上结束，所以 ConnorGo 不会离开它"
 }
