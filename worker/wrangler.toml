@@ -3,7 +3,7 @@ main = "report.js"
 compatibility_date = "2026-11-01"
 
 [vars]
-REPORTS_REPO = "connorhub-labs/connorgo-reports"
+REPORTS_REPO = "connorhub-labs/gobana-reports"
 
 # The daily limits live in one Durable Object (free plan: SQLite-backed). It replaced the KV namespace RATE.
 [[durable_objects.bindings]]
@@ -15,5 +15,5 @@ tag = "v1"
 new_sqlite_classes = ["Limiter"]
 
 # Secrets (never in this file):
-#   wrangler secret put GITHUB_TOKEN   fine-grained token, Issues read/write on connorhub-labs/connorgo-reports only
+#   wrangler secret put GITHUB_TOKEN   fine-grained token on connorhub-labs/gobana-reports only: Issues read/write + Contents read/write
 #   wrangler secret put SALT           any random string (used to hash sender IPs for rate limits)
