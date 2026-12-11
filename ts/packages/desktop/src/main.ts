@@ -5,7 +5,7 @@ import type { Server } from "node:http";
 import { startCore, update as upd, type Hub } from "@gobana/core";
 import { nodePlatform, fileLogger } from "./platform-node";
 import { makeServer } from "./server";
-import { diagnostics } from "./diag-node";
+import { diagnostics, tail } from "./diag-node";
 import { autostart } from "./autostart";
 import { HOME, PORT, findStatic, version } from "./paths";
 import { RAW, howInstalled } from "./updater";
@@ -48,6 +48,7 @@ export async function main() {
     await autostart("status", (m) => { state = m; });
     return diagnostics(state);
   };
+  platform.recentLog = async (maxBytes) => tail(join(HOME, "gobana.log"), Infinity, maxBytes);
   const hub = await startCore(platform);
   [hub.update.can_update, hub.update.why_not] = howInstalled();
   const server = makeServer({ hub, staticDir: findStatic(), port: PORT });

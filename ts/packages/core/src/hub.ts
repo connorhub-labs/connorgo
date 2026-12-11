@@ -402,12 +402,7 @@ export class Hub {
       } else if (op === "connection_log") {
         // what Gobana itself sent and got for one game (from its game log), secrets taken out; an adapter that keeps
         // its own in-memory log of a game's frames (PlayOK's tables) answers first
-        const limit = Math.max(1, Math.min(1000, Number(req.limit) || 200));
-        const ad = this.adapters.get(req.server) as Json;
-        const mem = ad?.framesFor?.(req.game_id) as Json[] | null | undefined;
-        res = { frames: mem ? mem.slice(-limit) : (await this.gamelog.frames?.(req.server, req.game_id, limit)) ?? [] };
-        // (asked without a game: say which one the frames are from, when the adapter picked it)
-        if ((req.game_id === undefined || req.game_id === null) && mem && ad?.lastTable) res.game_id = String(ad.lastTable());
+        res = await this.connectionLog(req.server, req.game_id, Number(req.limit) || 200);
       } else if (op === "history_game") {
         const a = this.adapters.get(req.server);
         // a row Gobana logged names its file: open exactly that game (another game may have had the same id)
@@ -505,6 +500,19 @@ export class Hub {
       return p;
     };
     return Promise.all([...this.adapters].map(([n, a]) => one(n, a)));
+  }
+
+  /** A game's Connection log (the page's Log button, and the Report button's log): what Gobana itself sent and got
+   *  for it (from its game log), secrets taken out; an adapter that keeps its own in-memory log of a game's frames
+   *  (PlayOK's tables) answers first. */
+  async connectionLog(server: Json, gameId: Json, limit = 200): Promise<{ frames: Json[]; game_id?: string }> {
+    limit = Math.max(1, Math.min(1000, limit || 200));
+    const ad = this.adapters.get(server) as Json;
+    const mem = ad?.framesFor?.(gameId) as Json[] | null | undefined;
+    const res: { frames: Json[]; game_id?: string } = { frames: mem ? mem.slice(-limit) : (await this.gamelog.frames?.(server, gameId, limit)) ?? [] };
+    // (asked without a game: say which one the frames are from, when the adapter picked it)
+    if ((gameId === undefined || gameId === null) && mem && ad?.lastTable) res.game_id = String(ad.lastTable());
+    return res;
   }
 
   async mergedHistory(): Promise<Json> {

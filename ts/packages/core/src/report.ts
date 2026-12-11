@@ -11,7 +11,18 @@ import { errText, isObj, type Json } from "./util";
 export const REPORT_URL = "https://connorgo-report.cmconnor.workers.dev/report";
 // the relay (worker/report.js) and its reports repo keep the old name: it requires this marker and source "connorgo"
 export const MARKER = "## ConnorGo diagnostics";
-export const PAYLOAD_MAX = 36000;       // bytes; the relay refuses requests over 40,000
+export const PAYLOAD_MAX = 36000;       // bytes: Me > Report a problem, and the old relay (it refuses over 40,000)
+
+/** THE SWITCH. While Gobana is in testing (true): every Log button becomes a Report button, and a Report button sits in
+ *  the top bar on every screen. Report sends a screenshot of the whole page, what the person wrote and the page's log.
+ *  false brings the Log buttons back exactly as before. The page reads it from /api/report/status. */
+export const TESTING_REPORTS = true;
+
+// what the Report button sends (the new relay's limits)
+export const REQUEST_MAX = 6_000_000;   // bytes: the whole request
+export const LOG_MAX = 1_000_000;       // bytes of log (the newest lines are kept)
+export const SHOT_MAX = 3_000_000;      // bytes of screenshot, decoded
+export const BODY_MAX = 30000;          // characters of body (the relays' limit)
 
 /** What a platform knows about the device for a report. Every field optional. */
 export interface DiagInfo {
@@ -155,7 +166,7 @@ export function buildReport(what: string, diagnostics: string, ctx: RedactContex
 }
 
 // ---------- the page's endpoints ----------
-export async function reportStatus(hub: Hub) { return { status: 200, body: { servers: reportServers(hub) } }; }
+export async function reportStatus(hub: Hub) { return { status: 200, body: { servers: reportServers(hub), testing: TESTING_REPORTS } }; }
 
 export async function reportPreview(hub: Hub, body: Json) {
   const what = String((isObj(body) && body.what) || "").slice(0, 4000);
@@ -187,4 +198,173 @@ export async function reportSend(hub: Hub, data: Json) {
   if (!out.ok) return { status: 200, body: { ok: false, error: out.error || "the report service refused it" } };
   hub.platform.log.info("problem report sent");
   return { status: 200, body: { ok: true, url: out.url ?? null } };
+}
+
+// ---------- the Report button (while TESTING_REPORTS is on) ----------
+// One tap on any screen: a screenshot of the whole page, what the person writes, and the log for that page (a game's
+// Connection log, or the app log lines about the page's server), with the diagnostics. Everything except the
+// screenshot goes through redact() here, on the device, before it is shown or sent.
+
+const bytes = (s: string) => enc.encode(s).length;
+
+/** The newest lines of `text` that fit in `max` bytes (a single line longer than that keeps its end). */
+export function capLog(text: string, max = LOG_MAX): string {
+  if (bytes(text) <= max) return text;
+  const lines = text.split("\n"), out: string[] = [];
+  let n = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const b = bytes(lines[i]) + 1;
+    if (n + b > max) {
+      if (!out.length) {                       // one huge line: keep as much of its end as fits
+        const chars = [...lines[i]];
+        let k = chars.length, size = 0;
+        while (k > 0 && size + bytes(chars[k - 1]) <= max) size += bytes(chars[--k]);
+        out.push(chars.slice(k).join(""));
+      }
+      break;
+    }
+    out.push(lines[i]); n += b;
+  }
+  return out.reverse().join("\n");
+}
+
+/** A screenshot as the relay takes it: a JPEG or PNG data URL up to SHOT_MAX bytes once decoded, else null. */
+export function checkShot(s: unknown): string | null {
+  if (typeof s !== "string") return null;
+  const m = /^data:image\/(?:jpeg|png);base64,([A-Za-z0-9+/]*={0,2})$/.exec(s);
+  if (!m) return null;
+  const decoded = Math.floor(m[1].length * 3 / 4) - (m[1].endsWith("==") ? 2 : m[1].endsWith("=") ? 1 : 0);
+  return decoded > 0 && decoded <= SHOT_MAX ? s : null;
+}
+
+export interface PageReportInput {
+  what: string;            // what the person wrote
+  page: string;            // short page name: game, home, play, watch, study, players, me, ...
+  info: string;            // the page, tab, server, game, visible error (markdown lines)
+  diagnostics: string;     // summary(hub)
+  log: string;             // the page's log
+  screenshot?: string | null;
+  version: string;
+  ctx: RedactContext;
+}
+export interface PageReport {
+  source: "gobana"; version: string; title: string; body: string; page: string; log: string; screenshot?: string;
+}
+
+/** The request the Report button sends (the relay contract): redacted, every part within its cap, the whole under
+ *  REQUEST_MAX (the screenshot goes first, then older log lines). */
+export function buildPageReport(i: PageReportInput): PageReport {
+  const what = [...redact((i.what || "").trim(), i.ctx)].slice(0, 4000).join("");
+  const title = [...(what ? what.split(/\r?\n/)[0] : "Problem report")].slice(0, 100).join("");
+  const info = [...redact((i.info || "").trim(), i.ctx)].slice(0, 2000).join("");
+  let body = [...`### What happened\n\n${what || "(no description)"}\n\n### Page\n\n${info || "(unknown)"}\n\n${i.diagnostics}`].slice(0, BODY_MAX).join("");
+  if (!body.includes(MARKER)) body = [...body].slice(0, BODY_MAX - MARKER.length - 2).join("") + "\n\n" + MARKER;
+  const page = String(i.page || "").replace(/[^\w .-]/g, "").slice(0, 40) || "unknown";
+  // cut to size first (redacting a huge log is slow), then redact, then cut again ("<saved login>" is longer)
+  const log = capLog(redact(capLog(i.log || "", LOG_MAX), i.ctx), LOG_MAX);
+  const out: PageReport = { source: "gobana", version: i.version, title, body, page, log };
+  const shot = checkShot(i.screenshot);
+  if (shot) out.screenshot = shot;
+  if (bytes(JSON.stringify(out)) > REQUEST_MAX) delete out.screenshot;
+  const over = bytes(JSON.stringify(out)) - REQUEST_MAX;
+  if (over > 0) out.log = capLog(out.log, Math.max(0, bytes(out.log) - over - 1000));
+  return out;
+}
+
+/** The same report in the old relay's format (title and body only, under PAYLOAD_MAX): the fallback until the relay
+ *  that takes screenshots and logs is deployed. */
+export function legacyPayload(r: PageReport): string {
+  let body = r.body;
+  const note = "\n\n(trimmed to fit)";
+  while (bytes(payload(r.title, body, r.version)) > PAYLOAD_MAX && body.length > 200) {
+    body = [...body].slice(0, Math.floor([...body].length * 0.9)).join("");
+    if (!body.endsWith(note)) body = body.trimEnd() + note;
+  }
+  if (!body.includes(MARKER)) body = [...body].slice(0, 2000).join("") + "\n\n" + MARKER;
+  return payload(r.title, body, r.version);
+}
+
+export type SendResult = { ok: true; id: number | null; url: string | null; note?: string } | { ok: false; error: string };
+// i18n: shown on the page (translated there)
+export const OLD_RELAY_NOTE = "sent without the screenshot and the log: the report service doesn't take them yet";
+// i18n: shown on the page (translated there)
+export const LIMIT_TEXT = "today's limit of reports is reached; try again tomorrow";
+
+/** POST a report to the relay. The old relay refuses anything over 40,000 bytes ("report too large", 413) and any
+ *  source but "connorgo" (400): then the report goes once more in the old format, without the screenshot and log. */
+export async function sendPageReport(hub: Hub, r: PageReport): Promise<SendResult> {
+  const post = async (body: string) => {
+    const res = await hub.platform.http.request({ method: "POST", url: REPORT_URL, body, timeoutMs: 90000,
+      headers: { "Content-Type": "application/json", "User-Agent": `Gobana/${hub.platform.version}` } });
+    let out: Json = null;
+    try { out = JSON.parse(res.text); } catch { /* not JSON */ }
+    return { status: res.status, out: isObj(out) ? out : null };
+  };
+  const done = (out: Json, note?: string): SendResult => {
+    const url = typeof out.url === "string" ? out.url : null;
+    const m = url ? /\/(\d+)\/?$/.exec(url) : null;
+    const id = typeof out.id === "number" || (typeof out.id === "string" && /^\d+$/.test(out.id)) ? Number(out.id) : m ? Number(m[1]) : null;
+    hub.platform.log.info(`problem report sent${note ? " (old format)" : ""}`);
+    return note ? { ok: true, id, url, note } : { ok: true, id, url };
+  };
+  const why = (status: number, out: Json | null) =>
+    status === 429 ? LIMIT_TEXT
+      : (out && typeof out.error === "string" && out.error) || `the report service answered ${status}`;
+  try {
+    const a = await post(JSON.stringify(r));
+    if (a.status < 400 && a.out?.ok) return done(a.out);
+    const oldRelay = a.status === 413 || (a.status === 400 && /not a ConnorGo report/i.test(String(a.out?.error || "")));
+    if (!oldRelay) return { ok: false, error: a.status < 400 ? (a.out?.error || "the report service refused it") : why(a.status, a.out) };
+    const b = await post(legacyPayload(r));
+    if (b.status < 400 && b.out?.ok) return done(b.out, OLD_RELAY_NOTE);
+    return { ok: false, error: b.status < 400 ? (b.out?.error || "the report service refused it") : why(b.status, b.out) };
+  } catch (e) {
+    return { ok: false, error: `couldn't reach the report service (${errText(e).slice(0, 80)})` };
+  }
+}
+
+const frameLine = (f: Json) =>
+  `${String(f?.iso || "").replace("T", " ").slice(0, 19)} ${f?.dir === "out" ? "→" : f?.dir === "in" ? "←" : "•"} ${JSON.stringify(f?.data)}`;
+
+/** The log for the page the person is on: a game's Connection log, then the app log lines about the page's servers
+ *  (all of the app log for a page about no server, e.g. Me). */
+export async function pageLog(hub: Hub, servers: string[], gameId?: string | null): Promise<string> {
+  const out: string[] = [];
+  if (servers[0] && gameId) {
+    const { frames } = await hub.connectionLog(servers[0], gameId, 1000);
+    out.push(`# Connection log: ${servers[0]} game ${gameId} (${frames.length} frames; → sent by Gobana, ← from the server, • asked of Gobana)`,
+             ...(frames.length ? frames.map(frameLine) : ["(nothing logged for this game)"]), "");
+  }
+  let lines: string[] = [];
+  try { lines = (await hub.platform.recentLog?.(LOG_MAX)) ?? []; } catch { /* the diagnostics' lines below */ }
+  if (!lines.length) lines = ((await hub.platform.diagnostics?.().catch(() => ({}))) as DiagInfo | undefined)?.logTail ?? [];
+  if (servers.length) {
+    const words = servers.flatMap((k) => [k, CATALOG[k]?.label || ""]).filter((w) => w.length >= 2).map((w) => w.toLowerCase());
+    const about = lines.filter((l) => { const s = l.toLowerCase(); return words.some((w) => s.includes(w)); });
+    out.push(`# App log: the lines about ${servers.join(", ")} (${about.length} of ${lines.length})`, ...(about.length ? about : ["(none)"]),
+             "", "# App log: the last 100 lines", ...(lines.length ? lines.slice(-100) : ["(no log yet)"]));
+  } else {
+    out.push(`# App log (${lines.length} lines)`, ...(lines.length ? lines : ["(no log yet)"]));
+  }
+  return out.join("\n");
+}
+
+/** The page's Report button: {what, page, info, servers, game_id, screenshot, send}. Without `send` it answers exactly
+ *  what would go, but the screenshot (for "See everything"); with it, sends: {ok, id, url[, note]} or {ok:false, error}. */
+export async function reportPage(hub: Hub, data: Json) {
+  if (!isObj(data)) return { status: 400, body: { ok: false, error: "bad request" } };
+  if (!TESTING_REPORTS) return { status: 404, body: { ok: false, error: "the Report button is off" } };
+  const what = String(data.what || "").slice(0, 4000);
+  if (data.send && !what.trim()) return { status: 400, body: { ok: false, error: "say what's wrong first" } };
+  const servers: string[] = (Array.isArray(data.servers) ? data.servers : [data.servers])
+    .filter((k: Json) => typeof k === "string" && k && k !== "all").slice(0, 12);
+  const gameId = data.game_id === undefined || data.game_id === null || data.game_id === "" ? null : String(data.game_id).slice(0, 80);
+  const d: DiagInfo = (await hub.platform.diagnostics?.().catch(() => ({}))) ?? {};
+  const rep = buildPageReport({
+    what, page: String(data.page || ""), info: String(data.info || ""), diagnostics: await summary(hub),
+    log: await pageLog(hub, servers, gameId), screenshot: data.send ? data.screenshot : null,
+    version: hub.platform.version, ctx: { secrets: await savedSecrets(hub), home: d.home, user: d.user },
+  });
+  if (!data.send) return { status: 200, body: { ok: true, title: rep.title, body: rep.body, page: rep.page, log: rep.log } };
+  return { status: 200, body: await sendPageReport(hub, rep) };
 }

@@ -85,6 +85,8 @@ function pageKeys(out) {
       // tables that are already per language (marked "no-i18n" in the comment above them)
       for (let q = p; q; q = q.parent) {
         if (ts.isVariableStatement(q)) { if (/no-i18n/.test(js.slice(q.getFullStart(), q.getStart()))) return false; break; }
+        // and functions that write English for the developers, not the person (marked "no-i18n" the same way)
+        if (ts.isFunctionDeclaration(q) && /no-i18n/.test(js.slice(q.getFullStart(), q.getStart()))) return false;
         if (ts.isFunctionLike(q) || ts.isSourceFile(q)) break;
       }
       // trT("{0} left", …): the page looks the key up itself, so it's a key exactly as written ("(B)", "{0} cap")

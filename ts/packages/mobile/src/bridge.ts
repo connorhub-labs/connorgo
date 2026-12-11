@@ -30,6 +30,7 @@ async function apiRoute(hub: Hub, path: string, method: string, body: unknown): 
   if (path === "/api/report/status") return reply(await report.reportStatus(hub));
   if (path === "/api/report/preview" && post) return reply(await report.reportPreview(hub, body));
   if (path === "/api/report/send" && post) return reply(await report.reportSend(hub, body));
+  if (path === "/api/report/page" && post) return reply(await report.reportPage(hub, body as any));
   if (path === "/api/copy/receive" && post) return reply(await copy.receive(hub, (body as any)?.code, (body as any)?.passphrase));
   if (path === "/api/qr" && post) {
     const text = typeof (body as any)?.text === "string" ? (body as any).text : "";

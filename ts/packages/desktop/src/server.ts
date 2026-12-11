@@ -129,6 +129,13 @@ export function makeServer(o: ServerOptions): Server {
       const b = await body();
       return b === undefined ? json(res, 400, { ok: false, error: "bad request" }) : reply(await report.reportSend(hub, b));
     }
+    if (path === "/api/report/page" && post) {        // the Report button: carries a screenshot, so a bigger limit
+      let b: unknown;
+      try { b = await readBody(req, report.REQUEST_MAX + 1_000_000); } catch (e) {
+        return json(res, (e as Error).message === "too large" ? 413 : 400, { ok: false, error: (e as Error).message === "too large" ? "report too large" : "bad request" });
+      }
+      return reply(await report.reportPage(hub, b as any));
+    }
     return send(res, 404, "not found");
   }
 
