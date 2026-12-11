@@ -187,5 +187,6 @@ export function capacitorPlatform(version: string, log: ReturnType<typeof memory
     diagnostics: async (): Promise<report.DiagInfo> => ({
       os: `${Capacitor.getPlatform()} (${navigator.userAgent.slice(0, 120)})`, runtime: "App (Capacitor)", logTail: log.lines.slice(-40),
     }),
+    recentLog: async () => log.lines.slice(),     // the last 400 lines (the Report button)
   };
 }

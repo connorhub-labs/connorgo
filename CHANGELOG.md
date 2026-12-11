@@ -7,6 +7,11 @@ install sees it within a day.
 
 ## 1.0.0
 
+- **While Gobana is in testing, there's a Report button on every screen** (in the top bar, on cards, and in a game in
+  place of Log). It takes a picture of the whole screen, asks what's wrong, and sends both with that screen's log (a
+  game's connection log, or the app log lines about the server you're looking at) and the usual diagnostics, with names,
+  emails, IP addresses and passwords removed. You can leave the picture out and see everything before it's sent; it
+  says when the report is sending, sent (with its number) or failed (Try again keeps your text).
 - **Players → People has an Add contact button**: open the profile file someone sent you, scan their code, paste
   their message, add a friend by username, or meet them in a Wi-Fi lobby or club. The Android app also accepts
   profile cards shared to it (Share → ConnorGo). Every install now has its own id from the first launch, so profiles

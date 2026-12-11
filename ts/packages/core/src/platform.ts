@@ -117,6 +117,9 @@ export interface Platform {
   deviceName?: string;
   /** Device details for problem reports (report.ts): OS, log tail, home folder (redacted), ... */
   diagnostics?(): Promise<import("./report").DiagInfo>;
+  /** The app's own log, newest last, at most about `maxBytes` (the Report button sends the lines about the page's
+   *  server). Without it a report has only the diagnostics' last lines. */
+  recentLog?(maxBytes: number): Promise<string[]>;
   /** Wi-Fi lobbies and games between Gobana devices on the same network. */
   lan?: Lan;
   /** Gobana's own version, sent to the Go servers as the client version. */

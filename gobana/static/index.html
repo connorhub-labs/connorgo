@@ -171,6 +171,7 @@ body.ingame #idlebar{display:none}
 <header>
   <h1><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="8" cy="11" r="6.5" fill="#0e1013" stroke="#5c6672"/><circle cx="14" cy="11" r="6.5" fill="#f1f1ec"/></svg>Gobana</h1>
   <span id="srv" class="pill">connecting…</span>
+  <button class="b" id="hrep" hidden title="Report a problem with this screen: sends a screenshot of it, what you write and its log">Report</button>
 </header>
 <nav id="tabs" aria-label="Main">
   <button data-t="games" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
@@ -197,6 +198,7 @@ body.ingame #idlebar{display:none}
       <button class="b" id="snd" title="Game sounds on/off" style="margin-left:6px">🔊</button>
       <button class="b" id="grev" style="margin-left:6px">Review</button>
       <button class="b" id="glog" style="margin-left:6px" title="Connection log: what Gobana sent to the server and got back for this game">Log</button>
+      <button class="b" id="grep" hidden style="margin-left:6px" title="Report a problem with this game: sends a screenshot, what you write and this game's connection log">Report</button>
       <span id="goff" role="status" hidden></span>
       <!-- the game's details and links: beside the buttons when there's room, otherwise on their own full-width line below -->
       <div class="sub" id="ginfo" style="text-align:right;flex:1 1 15em;min-width:0"></div>
@@ -1841,6 +1843,125 @@ async function connLog(k,id){
   el.querySelector("#clx").onclick=()=>el.remove();
   const pre=el.querySelector("#clpre"); if(pre) pre.scrollTop=pre.scrollHeight;
   el.querySelector("#clcopy").onclick=async()=>{ try{ await navigator.clipboard.writeText(text); toast("Copied ✓","ok",1500); }catch(e){ toast(tr("Couldn't copy")+": "+(e.message||e),"bad",5000); } };
+}
+/* ---------- the Report button (while Gobana is in testing) ----------
+   The switch is TESTING_REPORTS in ts/packages/core/src/report.ts; the page learns it from /api/report/status. On:
+   the game's Log button becomes Report, and Report sits in the top bar and on every card. Off (or a Gobana that
+   doesn't know it): the Log button as before. Report takes a screenshot of the whole page first, then asks what's
+   wrong; the core adds the page's log and the diagnostics, redacted, and sends it to the report relay. */
+var REPORT_ON=false;                         // (var: sheet() reads it, and may run before this line)
+function setReportMode(on){
+  REPORT_ON=!!on;
+  const l=$("#glog"), g=$("#grep"), h=$("#hrep");
+  if(l) l.hidden=REPORT_ON; if(g) g.hidden=!REPORT_ON; if(h) h.hidden=!REPORT_ON;
+}
+$("#grep").onclick=()=>openReport(); $("#hrep").onclick=()=>openReport();
+const PAGE_NAMES={games:"home",play:"play",bots:"bots",watch:"watch",review:"study",local:"wifi-clubs",players:"players",profile:"me"};
+/** Where the person is, for the report: the page, its tab, server and game, an open card, a message on screen.
+ *  no-i18n: written for the developers, in English. */
+function reportContext(){
+  const g=S.game, t=$("#toast"), lines=[], cards=[...document.querySelectorAll("body > [role=dialog]")].filter(e=>!/^rep/.test(e.id)).map(e=>e.getAttribute("aria-label")||e.id);
+  const page=g?"game":(PAGE_NAMES[S.tab]||String(S.tab||"unknown"));
+  const ctx={page,servers:[],game_id:null};
+  lines.push(`- Page: ${page}`+(g?` (opened from ${PAGE_NAMES[S.tab]||S.tab})`:"")+(S.tab==="games"&&!g&&S.gtab?` · tab: ${S.gtab}`:"")+(S.tab==="watch"&&!g?` · ${W.kind} · ${W.list}`:""));
+  if(g){ ctx.servers=[g.server]; ctx.game_id=g.id;
+    lines.push(`- Game: ${LABEL[g.server]||g.server} ${g.id} · move ${(g.moves||[]).length}${S.view!=null?` (looking at move ${S.view})`:""} · ${g.phase||(g.loading?"loading":g.failed?"didn't open":"?")} · ${g.me?"playing "+g.me:"watching"}${g.width?` · ${g.width}×${g.height}`:""}`); }
+  else if(["play","bots","watch"].includes(S.tab)&&S.srv){ if(S.srv!=="all") ctx.servers=[S.srv]; lines.push(`- Server: ${S.srv==="all"?"all servers":(LABEL[S.srv]||S.srv)}`); }
+  if(cards.length) lines.push(`- Open card: ${cards.join(", ")}`);
+  if(t&&t.style.display==="block"&&t.textContent) lines.push(`- On screen: ${t.className==="bad"?"error ":""}"${t.textContent.slice(0,300)}"`);
+  lines.push(`- Screen: ${innerWidth}×${innerHeight} (scrolled ${Math.round(scrollY)} of ${document.documentElement.scrollHeight}) · language: ${I18N.lang}`);
+  ctx.info=lines.join("\n"); return ctx;
+}
+function loadShotLib(){
+  if(window.htmlToImage) return Promise.resolve();
+  return new Promise((ok,no)=>{ const s=document.createElement("script"); s.src="/static/html-to-image.js";
+    s.onload=()=>ok(); s.onerror=()=>no(new Error(tr("couldn't load the screenshot tool"))); document.head.appendChild(s); });
+}
+const shotSize=u=>Math.floor((u.length-u.indexOf(",")-1)*3/4);
+/** A JPEG of the whole page, top to bottom (not only the part on screen), at most 1600 px wide, aiming under 1.5 MB
+ *  and never over 3 MB. The board (canvas or SVG) is in it; a card's Report button, the bottom tab bar and Gobana's
+ *  own toast aren't. */
+async function takeShot(){
+  await loadShotLib();
+  const root=document.body, de=document.documentElement;
+  const w=Math.max(root.scrollWidth,de.clientWidth), h=Math.max(root.scrollHeight,de.scrollHeight,innerHeight);
+  // ≤1600 px wide and ≤12 million pixels (phones refuse bigger canvases), never above the screen's own sharpness
+  const ratio=Math.max(0.2,Math.min(devicePixelRatio||1,1600/w,Math.sqrt(12e6/(w*h))));
+  const bg=getComputedStyle(root).backgroundColor;
+  const work=window.htmlToImage.toCanvas(root,{width:w,height:h,pixelRatio:ratio,backgroundColor:bg&&bg!=="rgba(0, 0, 0, 0)"?bg:"#14171b",
+    skipFonts:true,cacheBust:false,imagePlaceholder:"data:image/gif;base64,R0lGODlhAQABAAAAACw=",
+    style:{margin:"0",minHeight:h+"px"},
+    // the bottom tab bar is fixed to the screen, so in a full-page picture it would sit over the middle of the page
+    // (the report names the page and tab instead)
+    filter:n=>!(n.id==="toast"||n.id==="turnchip"||n.id==="tabs"||(n.classList&&n.classList.contains("noshot")))});
+  let cv=await Promise.race([work,new Promise((_,no)=>setTimeout(()=>no(new Error(tr("the screenshot took too long"))),25000))]);
+  let url=cv.toDataURL("image/jpeg",0.8);
+  if(shotSize(url)>1.5e6) url=cv.toDataURL("image/jpeg",0.65);
+  for(let i=0;i<6&&shotSize(url)>3e6;i++){          // still too big: make it smaller
+    const c=document.createElement("canvas"); c.width=Math.max(1,Math.round(cv.width*0.75)); c.height=Math.max(1,Math.round(cv.height*0.75));
+    c.getContext("2d").drawImage(cv,0,0,c.width,c.height); cv=c; url=cv.toDataURL("image/jpeg",0.7); }
+  if(!/^data:image\/jpeg;base64,/.test(url)||shotSize(url)>3e6) throw new Error(tr("the screenshot didn't work on this device"));
+  return url;
+}
+/** "See everything": exactly what goes to the report service, as text.
+ *  no-i18n: it is the report itself, which is in English. */
+function reportText(r,withShot){
+  return `# ${r.title}\n\n${r.body}\n\n---------- log (page: ${r.page}) ----------\n${r.log}\n\n---------- screenshot ----------\n`+(withShot?"(the picture above, as a JPEG)":"(none)");
+}
+let REP_BUSY=false;
+async function openReport(){
+  if(REP_BUSY) return; REP_BUSY=true;
+  const ctx=reportContext();            // before anything on screen changes
+  let shot=null, shotErr="";
+  toast(tr("Taking a screenshot…"),"wait",0);
+  try{ shot=await takeShot(); }catch(e){ shotErr=String(e&&e.message||e).slice(0,160); }
+  $("#toast").style.display="none"; REP_BUSY=false;
+  reportDialog(ctx,shot,shotErr);
+}
+function reportDialog(ctx,shot,shotErr){
+  const el=sheet("repdlg","Report a problem",`<div class="row" style="gap:8px"><b class="grow">Report a problem</b><button class="b" id="repx">Close</button></div>
+    <div class="sub" style="margin:2px 0 8px">With this screen: <span data-noi18n>${esc(ctx.page)}</span></div>
+    <label for="repwhat"><b>What's wrong?</b></label>
+    <textarea id="repwhat" rows="4" maxlength="4000" required placeholder="What happened? What did you expect?" style="width:100%;box-sizing:border-box;font:inherit;padding:8px;margin-top:4px;border-radius:8px;border:1px solid var(--line,#ccc);background:transparent;color:inherit"></textarea>
+    ${shot?`<div class="row" style="gap:10px;margin:8px 0;align-items:center"><img id="repthumb" src="${shot}" alt="Screenshot of this screen" title="Tap to see it full size" style="width:72px;max-height:120px;object-fit:cover;object-position:top;border:1px solid var(--line);border-radius:6px;cursor:zoom-in">
+      <div class="grow"><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="repshoton" checked> <span>Include the screenshot</span></label><div class="sub">Tap it to see it full size.</div></div></div>`
+      :`<div class="sub" style="margin:8px 0"><span>No screenshot.</span>${shotErr?` <span data-noi18n>(${esc(shotErr)})</span>`:""}</div>`}
+    <div class="sub">Also attached: this screen's log and the usual diagnostics (versions, which servers are connected), with names, emails, IP addresses and passwords removed.</div>
+    <details id="repall" style="margin-top:6px"><summary style="cursor:pointer">See everything</summary><pre id="repbody" data-noi18n style="max-height:40vh;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:11px;padding:8px;border-radius:8px;border:1px solid var(--line,#ccc);margin:6px 0 0"></pre></details>
+    <div class="actions"><button class="b pri" id="repsend">Send report</button></div>
+    <div id="represult" role="status" aria-live="polite" style="margin-top:6px"></div>`);
+  const what=el.querySelector("#repwhat"), send=el.querySelector("#repsend"), res=el.querySelector("#represult"), all=el.querySelector("#repall"), pre=el.querySelector("#repbody");
+  el.querySelector("#repx").onclick=()=>el.remove();
+  setTimeout(()=>what.focus(),0);
+  const thumb=el.querySelector("#repthumb");
+  if(thumb) thumb.onclick=()=>{ const f=sheet("repfull","Screenshot",`<div class="row"><b class="grow">Screenshot</b><button class="b" id="repfx">Close</button></div><img src="${shot}" alt="Screenshot of this screen" style="width:100%;margin-top:8px;border:1px solid var(--line);border-radius:6px">`);
+    f.querySelector("#repfx").onclick=()=>f.remove(); };
+  const shotOn=()=>!!(shot&&el.querySelector("#repshoton")?.checked);
+  const req=extra=>JSON.stringify({what:what.value,page:ctx.page,info:ctx.info,servers:ctx.servers,game_id:ctx.game_id,...extra});
+  let seq=0, timer=null;
+  const showAll=async()=>{ if(!all.open) return; const n=++seq; pre.textContent=tr("Loading…");
+    try{ const r=await (await fetch("/api/report/page",{method:"POST",headers:{"Content-Type":"application/json"},body:req({})})).json();
+      if(n!==seq) return; if(!r.ok) throw new Error(r.error||"failed");
+      pre.textContent=reportText(r,shotOn()); }
+    catch(x){ if(n===seq) pre.textContent=tr("Couldn't build the report")+": "+x.message; } };
+  all.addEventListener("toggle",showAll);
+  what.oninput=()=>{ if(res.dataset.state==="bad") { res.textContent=""; res.dataset.state=""; } if(all.open){ clearTimeout(timer); timer=setTimeout(showAll,700); } };
+  el.querySelector("#repshoton")?.addEventListener("change",showAll);
+  const say=(state,html)=>{ res.dataset.state=state; res.className=state==="bad"?"bad":""; res.style.color=state==="bad"?"var(--bad)":state==="ok"?"var(--accent)":""; res.innerHTML=html; };
+  send.onclick=async()=>{
+    if(!what.value.trim()){ say("bad",esc(tr("Say what's wrong first."))); what.focus(); return; }
+    send.disabled=true; send.textContent=tr("Sending…"); what.readOnly=true; say("wait",esc(tr("Sending…"))); toast(tr("Sending the report…"),"wait",0);
+    try{
+      const r=await (await fetch("/api/report/page",{method:"POST",headers:{"Content-Type":"application/json"},body:req({send:true,screenshot:shotOn()?shot:null})})).json();
+      if(!r.ok) throw new Error(r.error||tr("the report service refused it"));
+      const num=r.id!=null?"#"+r.id:"";
+      say("ok",esc(num?trT("Sent ✓ Report {0}. Thank you!",num):tr("Sent ✓ Thank you!"))+(r.note?`<div class="sub">${esc(tr("Note"))}: ${esc(tr(r.note))}</div>`:""));
+      send.textContent=tr("Sent ✓"); toast(num?trT("Report {0} sent ✓",num):tr("Report sent ✓"),"ok",5000);
+    }catch(x){
+      say("bad",esc(trT("Failed: {0}",tr(x.message||String(x)))));
+      send.disabled=false; send.textContent=tr("Try again"); what.readOnly=false; toast(trT("Report not sent: {0}",tr(x.message||String(x))),"bad",9000);
+    }
+  };
 }
 function boardState(g,upto){
   // sizes and coordinates come from the Go server: keep them to real board sizes and whole numbers
@@ -3684,6 +3805,10 @@ function sheet(id,label,html){
   el.style.cssText="position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center";
   el.innerHTML=`<div class="card" style="width:100%;max-width:520px;max-height:88vh;overflow:auto;margin:0 0 calc(env(safe-area-inset-bottom) + 8px);border-radius:14px 14px 0 0">${html}</div>`;
   el.addEventListener("click",e=>{ if(e.target===el) el.remove(); });
+  if(typeof REPORT_ON!=="undefined"&&REPORT_ON&&!/^rep/.test(id)){             // testing: Report reaches this card too (the top bar is under it)
+    const r=document.createElement("button"); r.className="b noshot"; r.textContent=tr("Report"); r.title=tr("Report a problem with this screen");
+    r.style.cssText="position:absolute;top:calc(env(safe-area-inset-top) + 8px);right:calc(env(safe-area-inset-right) + 10px)";
+    r.onclick=e=>{ e.stopPropagation(); openReport(); }; el.appendChild(r); }
   document.body.appendChild(el); return el;
 }
 /* In-page questions instead of the browser's confirm() / prompt() / alert(): those stop all of the page's scripts
@@ -4051,6 +4176,7 @@ function renderPlayers(){
 setInterval(()=>{ if(S.game && !S.game.loading && S.game.phase==="play") renderPlayers(); },1000);
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden && S.tab==="games" && !S.game) for(const [k] of LOGINS) if(srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games.get(k)?.length)) call("games",{server:k}).catch(()=>{}); });
 i18nStart(); connect(); showTab("games");
+fetch("/api/report/status",{cache:"no-store"}).then(r=>r.json()).then(d=>setReportMode(d&&d.testing===true)).catch(()=>{});   // the testing switch
 { const o=location.hash.match(/^#ogs-oauth=(\w+)/); if(o){ history.replaceState(null,"",location.pathname);
     setTimeout(()=>{ toast({ok:"Connected to OGS ✓ — signing in…",denied:"OGS sign-in was cancelled",expired:"That OGS sign-in took too long — try again",failed:"OGS didn't accept the sign-in — check the Client ID and Redirect URI"}[o[1]]||"OGS: "+o[1], o[1]==="ok"?"ok":"bad", 8000); showTab("profile"); },400); } }
 { const h=location.hash.match(/^#(ogs|kgs|igs|dgs|playgo|fox|tygem|playok|littlegolem)\/([0-9a-z-]+)$/i);
