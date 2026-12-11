@@ -507,7 +507,7 @@
    "losses": "3",
    "rank": "5 kyu"
   }
- ],
+ ],
  "game_form": [
   [
    {
@@ -815,406 +815,51 @@
   ]
  ],
  "overview_row": [
-  [
-   {
-    "id": 5,
-    "size": 19,
-    "my_id": 11,
-    "move_uid": 11,
-    "status": "PASS",
-    "move_count": 80,
-    "black_user": {
-     "id": 11,
-     "handle": "chris"
-    },
-    "white_user": {
-     "id": 12,
-     "handle": "bob",
-     "rating": "4k (+3%)"
-    }
-   },
-   {
-    "server": "dgs",
-    "id": 5,
-    "size": "19x19",
-    "opponent": "bob",
-    "opponent_rank": "4k",
-    "color": "black",
-    "my_turn": true,
-    "phase": "play",
-    "speed": "correspondence",
-    "moves": 80
-   }
-  ],
-  [
-   {
-    "id": 6,
-    "size": 9,
-    "my_id": 11,
-    "move_uid": 12,
-    "status": "PLAY",
-    "move_count": 3,
-    "black_user": {
-     "id": 12,
-     "handle": "bob",
-     "rating": "4k"
-    },
-    "white_user": {
-     "id": 11,
-     "handle": "chris"
-    }
-   },
-   {
-    "server": "dgs",
-    "id": 6,
-    "size": "9x9",
-    "opponent": "bob",
-    "opponent_rank": "4k",
-    "color": "white",
-    "my_turn": false,
-    "phase": "play",
-    "speed": "correspondence",
-    "moves": 3
-   }
-  ],
-  [
-   {
-    "id": 7,
-    "size": 13,
-    "my_id": 11,
-    "move_uid": 11,
-    "status": "SCORE2",
-    "black_user": {
-     "id": 13,
-     "handle": "ann",
-     "rating": ""
-    },
-    "white_user": {
-     "id": 11,
-     "handle": "chris"
-    }
-   },
-   {
-    "server": "dgs",
-    "id": 7,
-    "size": "13x13",
-    "opponent": "ann",
-    "opponent_rank": "",
-    "color": "white",
-    "my_turn": false,
-    "phase": "stone removal",
-    "speed": "correspondence",
-    "moves": 0
-   }
-  ]
+  [{"id": 5, "size": 19, "my_id": 11, "move_uid": 11, "status": "PASS", "move_count": 80, "black_user": {"id": 11, "handle": "chris"}, "white_user": {"id": 12, "handle": "bob", "rating": "4k (+3%)"}},
+   {"server": "dgs", "id": 5, "size": "19x19", "opponent": "bob", "opponent_rank": "4k", "color": "black", "my_turn": true, "phase": "play", "speed": "correspondence", "moves": 80}],
+  [{"id": 6, "size": 9, "my_id": 11, "move_uid": 12, "status": "PLAY", "move_count": 3, "black_user": {"id": 12, "handle": "bob", "rating": "4k"}, "white_user": {"id": 11, "handle": "chris"}},
+   {"server": "dgs", "id": 6, "size": "9x9", "opponent": "bob", "opponent_rank": "4k", "color": "white", "my_turn": false, "phase": "play", "speed": "correspondence", "moves": 3}],
+  [{"id": 7, "size": 13, "my_id": 11, "move_uid": 11, "status": "SCORE2", "black_user": {"id": 13, "handle": "ann", "rating": ""}, "white_user": {"id": 11, "handle": "chris"}},
+   {"server": "dgs", "id": 7, "size": "13x13", "opponent": "ann", "opponent_rank": "", "color": "white", "my_turn": false, "phase": "stone removal", "speed": "correspondence", "moves": 0}]
  ],
  "finished_rows": [
   [
-   {
-    "id": 90,
-    "size": 19,
-    "score": "B+12.5",
-    "time_lastmove": "2026-11-30 10:00:00",
-    "move_count": 201,
-    "rated": 1,
-    "black_user": {
-     "id": 11,
-     "handle": "chris",
-     "rating": "5k"
-    },
-    "white_user": {
-     "id": 12,
-     "handle": "bob",
-     "rating": "4k (+3%)"
-    }
-   },
-   {
-    "id": 91,
-    "size": 9,
-    "score": "B+R",
-    "time_lastmove": "2026-11-29 09:00:00",
-    "move_count": 40,
-    "rated": 0,
-    "black_user": {
-     "id": 13,
-     "handle": "ann"
-    },
-    "white_user": {
-     "id": 11,
-     "handle": "chris"
-    }
-   },
-   {
-    "id": 92,
-    "size": 13,
-    "score": 0,
-    "time_lastmove": "2026-11-28 08:00:00",
-    "black_user": {
-     "id": 11,
-     "handle": "chris"
-    },
-    "white_user": {
-     "id": 14,
-     "handle": "dan",
-     "rating": "1d"
-    }
-   },
-   {
-    "id": 93,
-    "size": 19,
-    "score": "VOID",
-    "time_lastmove": "2026-11-27 07:00:00",
-    "black_user": {
-     "id": 12,
-     "handle": "bob"
-    },
-    "white_user": {
-     "id": 11,
-     "handle": "chris"
-    }
-   },
-   {
-    "id": 94,
-    "size": 19,
-    "score": "W+T",
-    "black_user": {
-     "id": 20
-    },
-    "white_user": {
-     "id": 21
-    }
-   }
+   {"id": 90, "size": 19, "score": "B+12.5", "time_lastmove": "2026-11-30 10:00:00", "move_count": 201, "rated": 1, "black_user": {"id": 11, "handle": "chris", "rating": "5k"}, "white_user": {"id": 12, "handle": "bob", "rating": "4k (+3%)"}},
+   {"id": 91, "size": 9, "score": "B+R", "time_lastmove": "2026-11-29 09:00:00", "move_count": 40, "rated": 0, "black_user": {"id": 13, "handle": "ann"}, "white_user": {"id": 11, "handle": "chris"}},
+   {"id": 92, "size": 13, "score": 0, "time_lastmove": "2026-11-28 08:00:00", "black_user": {"id": 11, "handle": "chris"}, "white_user": {"id": 14, "handle": "dan", "rating": "1d"}},
+   {"id": 93, "size": 19, "score": "VOID", "time_lastmove": "2026-11-27 07:00:00", "black_user": {"id": 12, "handle": "bob"}, "white_user": {"id": 11, "handle": "chris"}},
+   {"id": 94, "size": 19, "score": "W+T", "black_user": {"id": 20}, "white_user": {"id": 21}}
   ],
   11,
   [
-   {
-    "server": "dgs",
-    "id": 90,
-    "ended": "2026-11-30 10:00:00",
-    "t": null,
-    "color": "black",
-    "opponent": "bob",
-    "opponent_rank": "4k",
-    "result": "won",
-    "outcome": "B+12.5",
-    "size": "19x19",
-    "moves": 201,
-    "ranked": true,
-    "speed": "correspondence",
-    "name": null,
-    "utc": true
-   },
-   {
-    "server": "dgs",
-    "id": 91,
-    "ended": "2026-11-29 09:00:00",
-    "t": null,
-    "color": "white",
-    "opponent": "ann",
-    "opponent_rank": "",
-    "result": "lost",
-    "outcome": "B+Resign",
-    "size": "9x9",
-    "moves": 40,
-    "ranked": false,
-    "speed": "correspondence",
-    "name": null,
-    "utc": true
-   },
-   {
-    "server": "dgs",
-    "id": 92,
-    "ended": "2026-11-28 08:00:00",
-    "t": null,
-    "color": "black",
-    "opponent": "dan",
-    "opponent_rank": "1d",
-    "result": "draw",
-    "outcome": "0",
-    "size": "13x13",
-    "moves": null,
-    "ranked": false,
-    "speed": "correspondence",
-    "name": null,
-    "utc": true
-   },
-   {
-    "server": "dgs",
-    "id": 93,
-    "ended": "2026-11-27 07:00:00",
-    "t": null,
-    "color": "white",
-    "opponent": "bob",
-    "opponent_rank": "",
-    "result": "",
-    "outcome": "VOID",
-    "size": "19x19",
-    "moves": null,
-    "ranked": false,
-    "speed": "correspondence",
-    "name": null,
-    "utc": true
-   }
+   {"server": "dgs", "id": 90, "ended": "2026-11-30 10:00:00", "t": null, "color": "black", "opponent": "bob", "opponent_rank": "4k", "result": "won", "outcome": "B+12.5", "size": "19x19", "moves": 201, "ranked": true, "speed": "correspondence", "name": null, "utc": true},
+   {"server": "dgs", "id": 91, "ended": "2026-11-29 09:00:00", "t": null, "color": "white", "opponent": "ann", "opponent_rank": "", "result": "lost", "outcome": "B+Resign", "size": "9x9", "moves": 40, "ranked": false, "speed": "correspondence", "name": null, "utc": true},
+   {"server": "dgs", "id": 92, "ended": "2026-11-28 08:00:00", "t": null, "color": "black", "opponent": "dan", "opponent_rank": "1d", "result": "draw", "outcome": "0", "size": "13x13", "moves": null, "ranked": false, "speed": "correspondence", "name": null, "utc": true},
+   {"server": "dgs", "id": 93, "ended": "2026-11-27 07:00:00", "t": null, "color": "white", "opponent": "bob", "opponent_rank": "", "result": "", "outcome": "VOID", "size": "19x19", "moves": null, "ranked": false, "speed": "correspondence", "name": null, "utc": true}
   ]
  ],
  "player_card": [
   [
-   {
-    "id": 11,
-    "handle": "chris",
-    "name": "Chris C.",
-    "country": "us",
-    "rating": "5k (+46%)",
-    "rank": "4k <b>EGF</b>",
-    "last_access": "2026-12-01 08:15:00",
-    "games_won": "10",
-    "games_lost": 3,
-    "vacation_on": "2d 7h"
-   },
+   {"id": 11, "handle": "chris", "name": "Chris C.", "country": "us", "rating": "5k (+46%)", "rank": "4k <b>EGF</b>", "last_access": "2026-12-01 08:15:00", "games_won": "10", "games_lost": 3, "vacation_on": "2d 7h"},
    [
-    {
-     "id": 90,
-     "size": 19,
-     "score": "B+12.5",
-     "time_lastmove": "2026-11-30 10:00:00",
-     "move_count": 201,
-     "rated": 1,
-     "black_user": {
-      "id": 11,
-      "handle": "chris",
-      "rating": "5k"
-     },
-     "white_user": {
-      "id": 12,
-      "handle": "bob",
-      "rating": "4k (+3%)"
-     }
-    },
-    {
-     "id": 91,
-     "size": 9,
-     "score": "B+R",
-     "time_lastmove": "2026-11-29 09:00:00",
-     "move_count": 40,
-     "rated": 0,
-     "black_user": {
-      "id": 13,
-      "handle": "ann"
-     },
-     "white_user": {
-      "id": 11,
-      "handle": "chris"
-     }
-    },
-    {
-     "id": 92,
-     "size": 13,
-     "score": 0,
-     "time_lastmove": "2026-11-28 08:00:00",
-     "black_user": {
-      "id": 11,
-      "handle": "chris"
-     },
-     "white_user": {
-      "id": 14,
-      "handle": "dan",
-      "rating": "1d"
-     }
-    },
-    {
-     "id": 93,
-     "size": 19,
-     "score": "VOID",
-     "time_lastmove": "2026-11-27 07:00:00",
-     "black_user": {
-      "id": 12,
-      "handle": "bob"
-     },
-     "white_user": {
-      "id": 11,
-      "handle": "chris"
-     }
-    },
-    {
-     "id": 94,
-     "size": 19,
-     "score": "W+T",
-     "black_user": {
-      "id": 20
-     },
-     "white_user": {
-      "id": 21
-     }
-    }
+    {"id": 90, "size": 19, "score": "B+12.5", "time_lastmove": "2026-11-30 10:00:00", "move_count": 201, "rated": 1, "black_user": {"id": 11, "handle": "chris", "rating": "5k"}, "white_user": {"id": 12, "handle": "bob", "rating": "4k (+3%)"}},
+    {"id": 91, "size": 9, "score": "B+R", "time_lastmove": "2026-11-29 09:00:00", "move_count": 40, "rated": 0, "black_user": {"id": 13, "handle": "ann"}, "white_user": {"id": 11, "handle": "chris"}},
+    {"id": 92, "size": 13, "score": 0, "time_lastmove": "2026-11-28 08:00:00", "black_user": {"id": 11, "handle": "chris"}, "white_user": {"id": 14, "handle": "dan", "rating": "1d"}},
+    {"id": 93, "size": 19, "score": "VOID", "time_lastmove": "2026-11-27 07:00:00", "black_user": {"id": 12, "handle": "bob"}, "white_user": {"id": 11, "handle": "chris"}},
+    {"id": 94, "size": 19, "score": "W+T", "black_user": {"id": 20}, "white_user": {"id": 21}}
    ],
-   {
-    "name": "chris",
-    "id": 11,
-    "online": null,
-    "profile_url": "https://www.dragongoserver.net/userinfo.php?uid=11",
-    "rank": "5k",
-    "country": "us",
-    "about": "Chris C.",
-    "last_seen": "2026-12-01 08:15:00",
-    "wins": 10,
-    "losses": 3,
-    "vacation": "2d 7h",
+   {"name": "chris", "id": 11, "online": null, "profile_url": "https://www.dragongoserver.net/userinfo.php?uid=11", "rank": "5k", "country": "us", "about": "Chris C.", "last_seen": "2026-12-01 08:15:00", "wins": 10, "losses": 3, "vacation": "2d 7h",
     "recent": [
-     {
-      "opponent": "bob",
-      "opponent_rank": "4k",
-      "color": "B",
-      "result": "won",
-      "ended": "2026-11-30 10:00:00",
-      "game_id": 90,
-      "size": "19x19"
-     },
-     {
-      "opponent": "ann",
-      "opponent_rank": "",
-      "color": "W",
-      "result": "lost",
-      "ended": "2026-11-29 09:00:00",
-      "game_id": 91,
-      "size": "9x9"
-     },
-     {
-      "opponent": "dan",
-      "opponent_rank": "1d",
-      "color": "B",
-      "result": "draw",
-      "ended": "2026-11-28 08:00:00",
-      "game_id": 92,
-      "size": "13x13"
-     },
-     {
-      "opponent": "bob",
-      "opponent_rank": "",
-      "color": "W",
-      "result": "",
-      "ended": "2026-11-27 07:00:00",
-      "game_id": 93,
-      "size": "19x19"
-     }
-    ]
-   }
+     {"opponent": "bob", "opponent_rank": "4k", "color": "B", "result": "won", "ended": "2026-11-30 10:00:00", "game_id": 90, "size": "19x19"},
+     {"opponent": "ann", "opponent_rank": "", "color": "W", "result": "lost", "ended": "2026-11-29 09:00:00", "game_id": 91, "size": "9x9"},
+     {"opponent": "dan", "opponent_rank": "1d", "color": "B", "result": "draw", "ended": "2026-11-28 08:00:00", "game_id": 92, "size": "13x13"},
+     {"opponent": "bob", "opponent_rank": "", "color": "W", "result": "", "ended": "2026-11-27 07:00:00", "game_id": 93, "size": "19x19"}
+    ]}
   ],
   [
-   {
-    "id": 12,
-    "handle": "bob",
-    "name": "bob",
-    "rating": "",
-    "rank": "",
-    "games_won": "x"
-   },
+   {"id": 12, "handle": "bob", "name": "bob", "rating": "", "rank": "", "games_won": "x"},
    null,
-   {
-    "name": "bob",
-    "id": 12,
-    "online": null,
-    "profile_url": "https://www.dragongoserver.net/userinfo.php?uid=12"
-   }
+   {"name": "bob", "id": 12, "online": null, "profile_url": "https://www.dragongoserver.net/userinfo.php?uid=12"}
   ]
  ]
 }

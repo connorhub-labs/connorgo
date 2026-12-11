@@ -617,8 +617,7 @@
      "me": "black",
      "url": "",
      "can_mark": true,
-     "done_id": 0,
-     "accepted": false
+     "done_id": 0
     }
    },
    {
@@ -832,8 +831,7 @@
      "me": "black",
      "url": "",
      "can_mark": true,
-     "done_id": 3,
-     "accepted": false
+     "done_id": 3
     }
    },
    {
@@ -942,8 +940,7 @@
      "me": "black",
      "url": "",
      "can_mark": true,
-     "done_id": 3,
-     "accepted": false
+     "done_id": 3
     }
    }
   ],
@@ -1033,8 +1030,7 @@
      "me": "black",
      "url": "",
      "can_mark": true,
-     "done_id": 3,
-     "accepted": false
+     "done_id": 3
     }
    },
    {
