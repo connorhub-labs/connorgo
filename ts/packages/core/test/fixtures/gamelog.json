@@ -497,7 +497,8 @@ null
 "winner": null,
 "size": "19x19",
 "moves": 2,
-"name": null
+"name": null,
+"log": "20261211-ogs-11.jsonl"
 },
 {
 "server": "kgs",
@@ -512,7 +513,8 @@ null
 "winner": "white",
 "size": "9x9",
 "moves": 2,
-"name": null
+"name": null,
+"log": "20261211-kgs-8.jsonl"
 }
 ],
 "snap": {
