@@ -2752,5 +2752,11 @@
 "That offer isn't yours": "Lời mời đó không phải của bạn",
 "Unrated": "Không tính điểm",
 "Withdrawing your offer": "Đang rút lời mời của bạn",
-"Your offer": "Lời mời của bạn"
+"Your offer": "Lời mời của bạn",
+"{0} automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "Ghép trận tự động của {0} không chọn được cỡ bàn khác. Muốn 9×9 hoặc 13×13, hãy đăng ván chờ ở trên.",
+"{0} automatch only plays 19×19 games, not {1}. Search for a 19×19 game anyway? For {1}, post an open game instead.": "Ghép trận tự động của {0} chỉ chơi bàn 19×19, không có {1}. Vẫn tìm ván 19×19? Muốn {1}, hãy đăng ván chờ.",
+"automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "ghép trận tự động không chọn được cỡ bàn khác. Muốn 9×9 hoặc 13×13, hãy đăng ván chờ ở trên.",
+"Board: 19×19 only": "Bàn: chỉ 19×19",
+"KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game": "Ghép trận tự động của KGS chỉ chơi 19×19: muốn 9×9 hoặc 13×13, hãy đăng ván chờ",
+"Search for 19×19": "Tìm ván 19×19"
 }

@@ -350,7 +350,9 @@ export class KGS implements Adapter {
     if (this.user) {
       // what the page can offer for starting games here
       st.play_caps = { handicap: true, komi: true, rules: KGS_RULES, private: true, invite: true, choose: true,
-                       custom_time: true, automatch: true, rematch: true, ranked_19_only: true };
+                       custom_time: true, automatch: true, rematch: true, ranked_19_only: true,
+                       // KGS's AUTOMATCH_CREATE has no board size: automatch games are 19×19 (gobana-reports#29)
+                       automatch_sizes: [19] };
       st.automatch = Boolean(this.automatch);
       st.my_seek = this.myChallenge ? { challenge_id: this.myChallenge, invitee: this.invitee, choose: !this.autoAccept,
                                         answers: [...this.answers.values()].map((x) => ({ name: x.name, rank: x.rank })) } : null;
@@ -2061,6 +2063,9 @@ export class KGS implements Adapter {
         if (!kyu || Number(kyu[1]) < 1 || Number(kyu[1]) > 30)
           throw new Error("Automatch needs a rank from 30k to 1k");
         if (!prefs.blitzOk && !prefs.fastOk && !prefs.mediumOk) throw new Error("Pick at least one speed");
+        // KGS can't be asked for a size (gobana-reports#29): another size is refused here, not turned into 19×19
+        if (m.size != null && pyInt(m.size, 19) !== 19)
+          throw new Error("KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game");
         // a search already running is replaced (the page's Update search, gobana-reports#15): cancelled first
         const was = !!this.automatch;
         if (this.automatch) await this.post({ type: "AUTOMATCH_CANCEL" }).catch(() => {});

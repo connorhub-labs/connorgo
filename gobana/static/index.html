@@ -1820,6 +1820,7 @@ function automatchHTML(k){
   const rk=saved.rank||"20k";
   return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
     <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near the rank you give. The game opens here when it starts; keep this page open.</div>
+    ${amOnly19(k)?`<div class="sub" style="margin-bottom:8px"><b>Board: 19×19 only</b> · <span>${esc(LABEL[k])} automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.</span></div>`:""}
     <div class="grid2"><label class="f">Your rank<select id="am_rank">${[...Array(30)].map((_,i)=>(30-i)+"k").map(r=>`<option value="${r}"${r===rk?" selected":""}>${esc(rankShow(r))}</option>`).join("")}</select></label>
     <label class="f">Most handicap<select id="am_hc">${[0,1,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}"${n===(saved.max_handicap??3)?" selected":""}>${n}</option>`).join("")}</select></label></div>
     <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">
@@ -1840,11 +1841,22 @@ function amChanged(k,now){
   let ran=null; try{ ran=JSON.parse(localStorage.getItem("cg_am_"+k)||"null"); }catch(e){}
   return !ran||JSON.stringify(now)!==JSON.stringify(ran);
 }
+/** A server whose automatch only plays 19×19 (KGS: its automatch request has no board size, gobana-reports#29) */
+const amOnly19=k=>{ const z=playCaps(k)?.automatch_sizes; return Array.isArray(z)&&z.length===1&&+z[0]===19; };
+/** Before searching there: if the board picked on this page (Post an open game) is another size, say so first and
+    search only if the person still wants a 19×19 game. */
+async function amSizeOk(k){
+  if(!amOnly19(k)) return true;
+  const z=+($("#s_size")?.value||19); if(z===19) return true;
+  const zs=z+"×"+z;
+  return await askConfirm(trT("{0} automatch only plays 19×19 games, not {1}. Search for a 19×19 game anyway? For {1}, post an open game instead.",LABEL[k],zs),"Search for 19×19");
+}
 function wireAutomatch(k){
   const b=$("#am_go"), card=$("#amcard"), upd=$("#am_upd"); if(!b) return;
   const on=()=>!!S.status?.servers?.[k]?.automatch;
-  b.onclick=()=>{
+  b.onclick=async()=>{
     if(on()) return submit("Stopping automatch","automatch_stop",{},"Automatch stopped ✓").catch(()=>{});
+    if(!await amSizeOk(k)) return;
     const o=amVals(k);
     try{ localStorage.setItem("cg_am_"+k,JSON.stringify(o)); }catch(e){}
     submit("Starting automatch","automatch_start",o,`Searching ✓ — the game opens here when ${LABEL[k]} finds someone`).catch(()=>{});
@@ -1854,6 +1866,7 @@ function wireAutomatch(k){
   const check=()=>{ if(!upd.disabled) upd.hidden=!(on()&&amChanged(k,amVals(k))); };
   card.addEventListener("change",check); check();
   upd.onclick=async()=>{
+    if(!await amSizeOk(k)) return;
     const o=amVals(k), was=upd.textContent, old=localStorage.getItem("cg_am_"+k);
     upd.disabled=true; upd.textContent=tr("Updating…");
     // saved first: the server's "searching" message redraws this card before the answer comes

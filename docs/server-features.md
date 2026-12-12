@@ -189,7 +189,9 @@ KGS: undo ask/allow/decline, chat both ways (KGS delivers players' chat as the m
 add time, dead-stone disagreement, timeout, reconnect, handicap/komi/rules/private/custom time, invite a player
 (private game + channel access + a private message; KGS drops the connection if a seat is named at creation),
 choose or decline who answers, rematch, automatch on/off (no match attempted, to avoid pairing a stranger with a
-test account). Not built: teaching games.
+test account). KGS automatch is 19×19 only: AUTOMATCH_CREATE / AUTOMATCH_PREFS have no board-size field, so the page
+says so on the card and asks before searching when the Post form's board is another size (gobana-reports#29).
+Not built: teaching games.
 
 OGS: undo ask/allow/withdraw (declining = letting play go on, plus a chat note: OGS has no reject), game chat both
 ways with history on connect (malkovich notes shown only to their writer and watchers), pause/resume with pauses

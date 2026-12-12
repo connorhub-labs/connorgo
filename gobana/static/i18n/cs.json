@@ -2752,5 +2752,11 @@
 "That offer isn't yours": "Ta nabídka není tvoje",
 "Unrated": "Bez ratingu",
 "Withdrawing your offer": "Stahuji tvou nabídku",
-"Your offer": "Tvoje nabídka"
+"Your offer": "Tvoje nabídka",
+"{0} automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "Automatické párování na {0} nejde požádat o jinou velikost. Pro 9×9 nebo 13×13 zveřejni otevřenou partii výše.",
+"{0} automatch only plays 19×19 games, not {1}. Search for a 19×19 game anyway? For {1}, post an open game instead.": "Automatické párování na {0} hraje jen partie 19×19, ne {1}. Přesto hledat partii 19×19? Pro {1} raději zveřejni otevřenou partii.",
+"automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "automatické párování nejde požádat o jinou velikost. Pro 9×9 nebo 13×13 zveřejni otevřenou partii výše.",
+"Board: 19×19 only": "Deska: jen 19×19",
+"KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game": "Automatické párování na KGS hraje jen 19×19: pro 9×9 nebo 13×13 zveřejni otevřenou partii",
+"Search for 19×19": "Hledat 19×19"
 }

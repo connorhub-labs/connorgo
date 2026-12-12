@@ -2752,5 +2752,11 @@
 "That offer isn't yours": "Cette offre n'est pas la tienne",
 "Unrated": "Non classée",
 "Withdrawing your offer": "Retrait de ton offre",
-"Your offer": "Ton offre"
+"Your offer": "Ton offre",
+"{0} automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "L’appariement auto de {0} ne propose pas d’autre taille. Pour du 9×9 ou du 13×13, publie une partie ouverte plus haut.",
+"{0} automatch only plays 19×19 games, not {1}. Search for a 19×19 game anyway? For {1}, post an open game instead.": "L’appariement auto de {0} ne joue que des parties en 19×19, pas en {1}. Chercher quand même une partie en 19×19 ? Pour du {1}, publie plutôt une partie ouverte.",
+"automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "l’appariement auto ne propose pas d’autre taille. Pour du 9×9 ou du 13×13, publie une partie ouverte plus haut.",
+"Board: 19×19 only": "Goban : 19×19 uniquement",
+"KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game": "L’appariement auto de KGS ne joue qu’en 19×19 : pour du 9×9 ou du 13×13, publie une partie ouverte",
+"Search for 19×19": "Chercher en 19×19"
 }
