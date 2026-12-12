@@ -52,8 +52,8 @@ function page() {
   };
   vm.createContext(ctx);
   vm.runInContext(["offerKey", "isRematchOffer", "invLeft", "oppName", "offerAnswered", "offersToMe", "offerTitle", "offerHTML", "answerOffer",
-                   "bindOffers", "offerForGame", "renderOffer"].map(pagePiece).join("\n")
-                  + "\nthis.api={offersToMe,renderOffer,answerOffer,offerForGame};", ctx);
+                   "bindOffers", "offerForGame", "renderOffer", "homeOffersHTML"].map(pagePiece).join("\n")
+                  + "\nthis.api={offersToMe,renderOffer,homeOffersHTML,answerOffer,offerForGame};", ctx);
   const reply = async (ok: boolean, v: any = null, err = "OGS said 500") => {
     const a = answers.shift()!; if (ok) a.resolve(v); else a.reject(new Error(err));
     for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
@@ -124,7 +124,7 @@ test("#23: an offer from someone else doesn't pop up on the game; a game still b
   assert.equal(boxes["#goffer"].hidden, false);
   boxes["#goffx"].onclick();
   assert.equal(boxes["#goffer"].hidden, true);
-  assert.equal(ctx.api.offersToMe().length, 1, "still offered on Play");
+  assert.equal(ctx.api.offersToMe().length, 1, "still offered on Home and Play");
 });
 
 test("#23: an IGS rematch (a request from the opponent) and a Fox one (rematch:<game>) pop up too", () => {
@@ -138,6 +138,36 @@ test("#23: an IGS rematch (a request from the opponent) and a Fox one (rematch:<
   ctx.S.invites.push({ ev: "invite", server: "fox", from: "狐狸", challenge_id: "rematch:r1", rematch_of: "r1", direct: true, text: "Rematch: 19×19, same settings" });
   ctx.api.renderOffer();
   assert.match(boxes["#goffer"].innerHTML, /狐狸 offers a rematch/);
+});
+
+test("#24/#25: Home lists every offer with Accept and Decline; an IGS request's Decline is cancel_seek, an invitation's decline_invite", async () => {
+  const { ctx, calls, reply } = page();
+  ctx.S.invites.push(ogsRematch, { ev: "invite", server: "tygem", from: "aoeui1", challenge_id: "req:aoeui1", direct: true, text: "19×19 · 7k", _until: Date.now() + 14000 });
+  ctx.S.seeks.set("igs", [{ id: "kato", user: "kato", request: true, size: "19×19" }, { id: "x", user: "x", player: true }]);
+  ctx.S.seeks.set("tygem", [{ id: "req:aoeui1", user: "aoeui1", request: true }]);       // (also an invitation: listed once)
+  const html = ctx.api.homeOffersHTML();
+  assert.equal(ctx.S.homeOffers.length, 3);
+  assert.match(html, /rival offers a rematch/);
+  assert.match(html, /aoeui1 invites you to play/);
+  assert.match(html, /1[34] s left to answer/);
+  assert.match(html, /kato wants to play you/);
+  assert.match(html, /<span class="pill">IGS<\/span>/);
+  assert.equal((html.match(/data-oacc=/g) || []).length, 3);
+  assert.equal((html.match(/data-odec=/g) || []).length, 3);
+  const redraw = () => {};
+  const igs = ctx.S.homeOffers.find((o: any) => o.server === "igs");
+  void ctx.api.answerOffer(igs, false, redraw);
+  assert.deepEqual(plain([calls.at(-1).label, calls.at(-1).op, calls.at(-1).args]), ["Declining", "cancel_seek", { server: "igs", challenge_id: "kato" }]);
+  assert.equal(ctx.S.offerSt.get("igs|kato").st, "dec");
+  await reply(true);
+  assert.equal(ctx.S.offerSt.get("igs|kato").st, "decd");
+  const tg = ctx.S.homeOffers.find((o: any) => o.server === "tygem");
+  void ctx.api.answerOffer(tg, true, redraw);
+  assert.deepEqual(plain([calls.at(-1).op, calls.at(-1).args]), ["accept_seek", { server: "tygem", challenge_id: "req:aoeui1", direct: true }]);
+  // the offer ran out on the server meanwhile: it goes instead of offering a retry
+  await reply(false, null, "That request has expired");
+  assert.equal(ctx.S.offerSt.has("tygem|req:aoeui1"), false);
+  assert.ok(!ctx.api.offersToMe().some((o: any) => o.server === "tygem"));
 });
 
 test("the hub hands open invitations to a page that connects later, quietly; answered, withdrawn or run-out ones aren't", async () => {

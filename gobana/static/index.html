@@ -751,13 +751,13 @@ function onEvent(m){
       if(S.offerDone.has(offerKey(m.server,m.challenge_id))) break;          // answered already (sent again on reconnecting)
       { const known=(S.invites||[]).some(i=>i.server===m.server&&i.challenge_id===m.challenge_id);
       S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&(i.challenge_id===m.challenge_id||(m.from&&i.from===m.from)))).concat([m]);
-      renderInvites(); renderOffer();
+      renderInvites(); redrawHome(); renderOffer();
       // (the opponent of the finished game on screen: it pops up there, so the toast says what it is, not "see Play")
       const here=S.game&&offerForGame(S.game)?.key===offerKey(m.server,m.challenge_id);
       if(!m.replay&&!known) play("start");                                // (replay: one still open when this page connected)
       if(!m.silent&&!known){ toast(here?trT("{0} offers a rematch",m.from):`${m.from} invites you to a game on ${LABEL[m.server]} — see Play`,"wait",10000); } }
       break;
-    case "invite_gone": S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&i.challenge_id===m.challenge_id)); renderInvites(); renderOffer(); break;
+    case "invite_gone": S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&i.challenge_id===m.challenge_id)); renderInvites(); redrawHome(); renderOffer(); break;
     case "automatch": { const sv=Object.entries(S.status?.servers||{}).find(([k])=>k===m.server)?.[1]; if(sv) sv.automatch=m.on;
       if(S.tab==="play"&&S.srv===m.server&&!S.game&&$("#amcard")){ $("#amcard").outerHTML=automatchHTML(m.server); wireAutomatch(m.server); } } break;
     case "history_stale": markHistStale(); break;   // games that ended while Gobana was closed went to Completed
@@ -1333,9 +1333,9 @@ function renderGames(){
       <div class="sub">${esc(LABEL[g.server])}${g.size?" · "+esc(g.size):""} · <span>Adjourned</span>${g.moves!=null?` · ${esc(trT("move {0}",g.moves))}`:""}${g.started&&!isNaN(Date.parse(g.started))?` · ${esc(new Date(g.started).toLocaleString(I18N.lang==="en"?[]:I18N.lang,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))}`:""}</div></div>
       <button class="b pri" data-adj="${esc(g.timestamp)}" data-s="${g.server}">Resume</button></div>`;
   const mine=gs.filter(g=>g.my_turn), theirs=gs.filter(g=>!g.my_turn&&!g.adjourned);
-  // someone wants to play you (an IGS / Tygem request): on Home too, with a way straight to it
-  for(const [k,list] of S.seeks||[]) for(const s of list||[]) if(s.request&&!s.mine&&LABEL[k])
-    h+=`<div class="card row"><div class="grow"><b>${esc(trT("{0} wants to play you",s.user))}</b> <span class="pill">${esc(LABEL[k])}</span><div class="sub">${esc(s.size||"")}</div></div><button class="b pri" data-reqgo="${esc(k)}">Answer</button></div>`;
+  // game offers to you (invitations, rematch offers, IGS / Tygem requests): answered right here (gobana-reports#24/#25)
+  const offers=homeOffersHTML();
+  if(offers) h+=`<div class="sect">${esc(tr("Offers to you"))} · ${S.homeOffers.length}</div>`+offers;
   for(const k of Object.keys(S.status?.servers||{})) if(S.status.servers[k].elsewhere && LABEL[k] && CAT.get(k)?.mode!=="hidden") h+=awayCard(k);
   for(const k of Object.keys(S.status?.servers||{})) if(LABEL[k]) h+=quotaCard(k);
   if(!gs.length) h+=`<div class="empty">No active games yet.</div>`;
@@ -1353,7 +1353,7 @@ function renderGames(){
     const r=await Promise.allSettled(LOGINS.filter(([k])=>srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games.get(k)?.length)).map(([k])=>call("games",{server:k})));
     const bad=r.filter(x=>x.status==="rejected"); bad.length?toast("Some servers didn't answer: "+bad.map(b=>b.reason.message).join("; "),"bad",6000):toast("Games refreshed ✓","ok"); };
   el.querySelectorAll("[data-g]").forEach(c=>c.onclick=()=>openGame(c.dataset.s, c.dataset.g));
-  el.querySelectorAll("[data-reqgo]").forEach(b=>b.onclick=()=>{ S.srv=b.dataset.reqgo; S.playMode="people"; showTab("play"); });
+  bindOffers(el,S.homeOffers||[],redrawHome);
   el.querySelectorAll("[data-adj]").forEach(b=>b.onclick=async()=>{ if(b.disabled) return; b.disabled=true; b.textContent="Resuming…";
     // the outcome, said: opened (waiting for the opponent, if they're not back), or why not — and a game the server
     // can't resume can be taken off Home
@@ -1662,13 +1662,14 @@ function inviteCards(box,list,k){
   box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=()=>{ const i=list[+b.dataset.ign]; busy(b,true); i._busy=true;
     submit("Declining","decline_invite",{server:i.server||S.srv,challenge_id:i.challenge_id},"Declined ✓").catch(()=>{}).finally(()=>drop(i)); });
 }
-/* Game offers to you answered outside Play: the rematch pop-up on a finished game's screen (gobana-reports#23). An offer is an invitation (S.invites: OGS / KGS / Fox / PlayGo /
+/* Game offers to you, wherever they're answered outside Play: Home's Active list (gobana-reports#24/#25) and the
+   rematch pop-up on a finished game's screen (#23). An offer is an invitation (S.invites: OGS / KGS / Fox / PlayGo /
    DGS / Little Golem / PlayOK / Tygem) or a request in a server's player list (S.seeks: IGS, Tygem). Accept and
    Decline say what's happening on the card itself (sending / done / failed) as well as in the toast, and an offer
    that was answered isn't offered again. */
 const offerKey=(server,id)=>server+"|"+id;
 S.offerSt=new Map();                 // key -> {st:"acc"|"dec" (sending), "accd"|"decd" (done), "fail", err}
-S.offerHidden=new Set();             // rematch pop-ups closed with Not now (the offer stays on Play)
+S.offerHidden=new Set();             // rematch pop-ups closed with Not now (the offer stays on Home and Play)
 S.offerDone=new Set((()=>{ try{ return JSON.parse(localStorage.getItem("cg_offdone")||"[]"); }catch(e){ return []; } })());
 function offerAnswered(key){ S.offerDone.add(key); try{ localStorage.setItem("cg_offdone",JSON.stringify([...S.offerDone].slice(-60))); }catch(e){} }
 const isRematchOffer=i=>!!i&&(i.rematch_of!=null||/^rematch:/.test(String(i.challenge_id)));
@@ -1726,7 +1727,7 @@ function bindOffers(box,list,redraw){
   box.querySelectorAll("[data-odec]").forEach(b=>b.onclick=()=>answerOffer(list[+b.dataset.odec],false,redraw));
 }
 /* A finished game's screen: the opponent's rematch offer (or any game offer from them) pops up over the board with
-   Accept and Decline (gobana-reports#23). Not now closes it; the offer stays on Play. */
+   Accept and Decline (gobana-reports#23). Not now closes it; the offer stays on Home and Play. */
 function offerForGame(g){
   if(!g||g.phase!=="finished"||!g.me) return null;
   const opp=oppName(g).toLowerCase();
@@ -1743,11 +1744,17 @@ function renderOffer(){
   bindOffers(el,[o],renderOffer);
   $("#goffx").onclick=()=>{ S.offerHidden.add(o.key); renderOffer(); };
 }
+/** Home's Active tab: every offer to you, with Accept and Decline right there */
+function homeOffersHTML(){
+  const list=offersToMe(); S.homeOffers=list;
+  return list.map((o,n)=>`<div class="card offer" data-okey="${esc(o.key)}">${offerHTML(o,n,true)}</div>`).join("");
+}
+function redrawHome(){ if(S.tab==="games"&&!S.game&&S.gtab!=="done") renderGames(); }
 /* the countdown on time-limited invitation cards; an invitation whose time is up goes (the server answers it) */
 setInterval(()=>{
   const timed=(S.invites||[]).filter(i=>i._until); if(!timed.length) return;
   document.querySelectorAll("[data-oleft]").forEach(el=>{ const i=timed.find(x=>offerKey(x.server,x.challenge_id)===el.dataset.oleft); if(i) el.textContent=trT("{0} s left to answer",invLeft(i)); });
-  if(timed.some(i=>i._until<=Date.now()&&!i._busy)){ renderInvites(); renderOffer(); return; }
+  if(timed.some(i=>i._until<=Date.now()&&!i._busy)){ renderInvites(); redrawHome(); renderOffer(); return; }
   const boxed=(S.invites||[]).filter(i=>i._until||i.anywhere);     // (the cards' order in the top box)
   document.querySelectorAll("#tinvites [data-left]").forEach(el=>{ const i=boxed[+el.dataset.left]; if(i&&i._until) el.textContent=trT("{0} s left to answer",invLeft(i)); });
 },1000);

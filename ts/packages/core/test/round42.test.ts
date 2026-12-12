@@ -105,7 +105,8 @@ test("the page: requests for you at the top of Play and on Home; the adjourned r
   const p = page();
   assert.ok(p.includes('el.innerHTML=`<div id="tinvites"></div><div id="reqtop"></div>`+activeCard()'));
   assert.ok(p.includes('top.innerHTML=reqs.length?`<div class="sect">${esc(tr("Requests for you"))}</div>`+reqs.map(row).join(""):""'));
-  assert.ok(p.includes('trT("{0} wants to play you",s.user)'));
-  assert.ok(p.includes('data-reqgo="${esc(k)}">Answer</button>'));
+  // (Home answers them in place now, with Accept and Decline: gobana-reports#24/#25, offers.test.ts)
+  assert.ok(p.includes('o.seek?trT("{0} wants to play you",o.from)'));
+  assert.ok(p.includes("const offers=homeOffersHTML();"));
   assert.ok(p.includes('${g.moves!=null?` · ${esc(trT("move {0}",g.moves))}`:""}'));
 });
