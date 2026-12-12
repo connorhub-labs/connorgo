@@ -2587,5 +2587,17 @@
 "Variation “{0}” from move {1}": "变化图“{0}”（从第{1}手起）",
 "Variation from move {0}": "变化图（从第{0}手起）",
 "Back to the problem": "返回题目",
-"Show solution": "查看答案"
+"Show solution": "查看答案",
+"Bug": "报错",
+"Bug report {0} sent ✓": "错误报告 {0} 已发送 ✓",
+"Bug report not sent: {0}": "错误报告未发送：{0}",
+"Bug report sent ✓": "错误报告已发送 ✓",
+"For something wrong with Gobana itself. It goes to Gobana's developers, not to the server or the other player.": "用于 Gobana 本身的问题。报告发给 Gobana 的开发者，不会发给服务器或对手。",
+"Report a bug": "报告错误",
+"Report a bug in Gobana": "报告 Gobana 的错误",
+"Report a bug in Gobana with this game: sends a screenshot, what you write and this game's connection log to Gobana's developers": "报告 Gobana 在这盘棋中的错误：把截图、你写的内容和这盘棋的连接日志发给 Gobana 的开发者",
+"Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "报告 Gobana 的错误：把这个画面的截图、你写的内容和它的日志发给 Gobana 的开发者",
+"Send bug report": "发送错误报告",
+"Sending the bug report…": "正在发送错误报告…",
+"Sent ✓ Bug report {0}. Thank you!": "已发送 ✓ 错误报告 {0}。谢谢！"
 }

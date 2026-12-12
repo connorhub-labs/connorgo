@@ -82,6 +82,7 @@ svg{display:block;width:100%;height:100%}
 .sd{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#555;vertical-align:1px}
 .sd.ok{background:#5fd3a1}.sd.guest{background:#e0a84f}.sd.off{background:#a05050}
 #srv{white-space:normal;text-align:right;max-width:60vw}
+#hrep,#grep{white-space:nowrap;flex:none}   /* 🐞 Bug stays on one line; the server line beside it wraps instead */
 /* ---- 2026-11 redesign: four bottom tabs (Home, Play, Watch, Me) ---- */
 html,body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 [hidden]{display:none!important}
@@ -172,7 +173,7 @@ body.ingame #idlebar{display:none}
 <header>
   <h1><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="8" cy="11" r="6.5" fill="#0e1013" stroke="#5c6672"/><circle cx="14" cy="11" r="6.5" fill="#f1f1ec"/></svg>Gobana</h1>
   <span id="srv" class="pill">connecting…</span>
-  <button class="b" id="hrep" hidden title="Report a problem with this screen: sends a screenshot of it, what you write and its log">Report</button>
+  <button class="b" id="hrep" hidden aria-label="Report a bug in Gobana" title="Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers"><span aria-hidden="true">🐞</span> Bug</button>
 </header>
 <nav id="tabs" aria-label="Main">
   <button data-t="games" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
@@ -199,7 +200,7 @@ body.ingame #idlebar{display:none}
       <button class="b" id="snd" title="Game sounds on/off" style="margin-left:6px">🔊</button>
       <button class="b" id="grev" style="margin-left:6px">Review</button>
       <button class="b" id="glog" style="margin-left:6px" title="Connection log: what Gobana sent to the server and got back for this game">Log</button>
-      <button class="b" id="grep" hidden style="margin-left:6px" title="Report a problem with this game: sends a screenshot, what you write and this game's connection log">Report</button>
+      <button class="b" id="grep" hidden style="margin-left:6px" aria-label="Report a bug in Gobana" title="Report a bug in Gobana with this game: sends a screenshot, what you write and this game's connection log to Gobana's developers"><span aria-hidden="true">🐞</span> Bug</button>
       <span id="goff" role="status" hidden></span>
       <!-- the game's details and links: beside the buttons when there's room, otherwise on their own full-width line below -->
       <div class="sub" id="ginfo" style="text-align:right;flex:1 1 15em;min-width:0"></div>
@@ -1938,7 +1939,8 @@ async function openReport(){
   reportDialog(ctx,shot,shotErr);
 }
 function reportDialog(ctx,shot,shotErr){
-  const el=sheet("repdlg","Report a problem",`<div class="row" style="gap:8px"><b class="grow">Report a problem</b><button class="b" id="repx">Close</button></div>
+  const el=sheet("repdlg","Report a bug in Gobana",`<div class="row" style="gap:8px"><b class="grow"><span aria-hidden="true">🐞</span> Report a bug in Gobana</b><button class="b" id="repx">Close</button></div>
+    <div class="sub" style="margin:2px 0 4px">For something wrong with Gobana itself. It goes to Gobana's developers, not to the server or the other player.</div>
     <div class="sub" style="margin:2px 0 8px">With this screen: <span data-noi18n>${esc(ctx.page)}</span></div>
     <label for="repwhat"><b>What's wrong?</b></label>
     <textarea id="repwhat" rows="4" maxlength="4000" required placeholder="What happened? What did you expect?" style="width:100%;box-sizing:border-box;font:inherit;padding:8px;margin-top:4px;border-radius:8px;border:1px solid var(--line,#ccc);background:transparent;color:inherit"></textarea>
@@ -1947,7 +1949,7 @@ function reportDialog(ctx,shot,shotErr){
       :`<div class="sub" style="margin:8px 0"><span>No screenshot.</span>${shotErr?` <span data-noi18n>(${esc(shotErr)})</span>`:""}</div>`}
     <div class="sub">Also attached: this screen's log and the usual diagnostics (versions, which servers are connected), with names, emails, IP addresses and passwords removed.</div>
     <details id="repall" style="margin-top:6px"><summary style="cursor:pointer">See everything</summary><pre id="repbody" data-noi18n style="max-height:40vh;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:11px;padding:8px;border-radius:8px;border:1px solid var(--line,#ccc);margin:6px 0 0"></pre></details>
-    <div class="actions"><button class="b pri" id="repsend">Send report</button></div>
+    <div class="actions"><button class="b pri" id="repsend">Send bug report</button></div>
     <div id="represult" role="status" aria-live="polite" style="margin-top:6px"></div>`);
   const what=el.querySelector("#repwhat"), send=el.querySelector("#repsend"), res=el.querySelector("#represult"), all=el.querySelector("#repall"), pre=el.querySelector("#repbody");
   el.querySelector("#repx").onclick=()=>el.remove();
@@ -1969,16 +1971,16 @@ function reportDialog(ctx,shot,shotErr){
   const say=(state,html)=>{ res.dataset.state=state; res.className=state==="bad"?"bad":""; res.style.color=state==="bad"?"var(--bad)":state==="ok"?"var(--accent)":""; res.innerHTML=html; };
   send.onclick=async()=>{
     if(!what.value.trim()){ say("bad",esc(tr("Say what's wrong first."))); what.focus(); return; }
-    send.disabled=true; send.textContent=tr("Sending…"); what.readOnly=true; say("wait",esc(tr("Sending…"))); toast(tr("Sending the report…"),"wait",0);
+    send.disabled=true; send.textContent=tr("Sending…"); what.readOnly=true; say("wait",esc(tr("Sending…"))); toast(tr("Sending the bug report…"),"wait",0);
     try{
       const r=await (await fetch("/api/report/page",{method:"POST",headers:{"Content-Type":"application/json"},body:req({send:true,screenshot:shotOn()?shot:null})})).json();
       if(!r.ok) throw new Error(r.error||tr("the report service refused it"));
       const num=r.id!=null?"#"+r.id:"";
-      say("ok",esc(num?trT("Sent ✓ Report {0}. Thank you!",num):tr("Sent ✓ Thank you!"))+(r.note?`<div class="sub">${esc(tr("Note"))}: ${esc(tr(r.note))}</div>`:""));
-      send.textContent=tr("Sent ✓"); toast(num?trT("Report {0} sent ✓",num):tr("Report sent ✓"),"ok",5000);
+      say("ok",esc(num?trT("Sent ✓ Bug report {0}. Thank you!",num):tr("Sent ✓ Thank you!"))+(r.note?`<div class="sub">${esc(tr("Note"))}: ${esc(tr(r.note))}</div>`:""));
+      send.textContent=tr("Sent ✓"); toast(num?trT("Bug report {0} sent ✓",num):tr("Bug report sent ✓"),"ok",5000);
     }catch(x){
       say("bad",esc(trT("Failed: {0}",tr(x.message||String(x)))));
-      send.disabled=false; send.textContent=tr("Try again"); what.readOnly=false; toast(trT("Report not sent: {0}",tr(x.message||String(x))),"bad",9000);
+      send.disabled=false; send.textContent=tr("Try again"); what.readOnly=false; toast(trT("Bug report not sent: {0}",tr(x.message||String(x))),"bad",9000);
     }
   };
 }
@@ -3901,7 +3903,7 @@ function sheet(id,label,html){
   el.innerHTML=`<div class="card" style="width:100%;max-width:520px;max-height:88vh;overflow:auto;margin:0 0 calc(env(safe-area-inset-bottom) + 8px);border-radius:14px 14px 0 0">${html}</div>`;
   el.addEventListener("click",e=>{ if(e.target===el) el.remove(); });
   if(typeof REPORT_ON!=="undefined"&&REPORT_ON&&!/^rep/.test(id)){             // testing: Report reaches this card too (the top bar is under it)
-    const r=document.createElement("button"); r.className="b noshot"; r.textContent=tr("Report"); r.title=tr("Report a problem with this screen");
+    const r=document.createElement("button"); r.className="b noshot"; r.innerHTML=`<span aria-hidden="true">🐞</span> ${esc(tr("Report a bug"))}`; r.title=tr("Report a bug in Gobana");
     r.style.cssText="position:absolute;top:calc(env(safe-area-inset-top) + 8px);right:calc(env(safe-area-inset-right) + 10px)";
     r.onclick=e=>{ e.stopPropagation(); openReport(); }; el.appendChild(r); }
   document.body.appendChild(el); return el;

@@ -2587,5 +2587,17 @@
 "Variation “{0}” from move {1}": "ทางแปร “{0}” จากตาที่ {1}",
 "Variation from move {0}": "ทางแปรจากตาที่ {0}",
 "Back to the problem": "กลับไปที่โจทย์",
-"Show solution": "ดูเฉลย"
+"Show solution": "ดูเฉลย",
+"Bug": "แจ้งบั๊ก",
+"Bug report {0} sent ✓": "ส่งรายงานบั๊ก {0} แล้ว ✓",
+"Bug report not sent: {0}": "ยังไม่ได้ส่งรายงานบั๊ก: {0}",
+"Bug report sent ✓": "ส่งรายงานบั๊กแล้ว ✓",
+"For something wrong with Gobana itself. It goes to Gobana's developers, not to the server or the other player.": "สำหรับปัญหาของ Gobana เอง รายงานจะไปถึงผู้พัฒนา Gobana ไม่ใช่เซิร์ฟเวอร์หรือคู่แข่ง",
+"Report a bug": "แจ้งบั๊ก",
+"Report a bug in Gobana": "แจ้งบั๊กของ Gobana",
+"Report a bug in Gobana with this game: sends a screenshot, what you write and this game's connection log to Gobana's developers": "แจ้งบั๊กของ Gobana พร้อมเกมนี้: ส่งภาพหน้าจอ สิ่งที่คุณเขียน และบันทึกการเชื่อมต่อของเกมนี้ไปยังผู้พัฒนา Gobana",
+"Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "แจ้งบั๊กของ Gobana: ส่งภาพหน้าจอนี้ สิ่งที่คุณเขียน และบันทึกของหน้าจอไปยังผู้พัฒนา Gobana",
+"Send bug report": "ส่งรายงานบั๊ก",
+"Sending the bug report…": "กำลังส่งรายงานบั๊ก…",
+"Sent ✓ Bug report {0}. Thank you!": "ส่งแล้ว ✓ รายงานบั๊ก {0} ขอบคุณ!"
 }

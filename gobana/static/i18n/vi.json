@@ -2587,5 +2587,17 @@
 "Variation “{0}” from move {1}": "Biến “{0}” từ nước {1}",
 "Variation from move {0}": "Biến từ nước {0}",
 "Back to the problem": "Quay lại bài tập",
-"Show solution": "Xem lời giải"
+"Show solution": "Xem lời giải",
+"Bug": "Báo lỗi",
+"Bug report {0} sent ✓": "Đã gửi báo lỗi {0} ✓",
+"Bug report not sent: {0}": "Chưa gửi được báo lỗi: {0}",
+"Bug report sent ✓": "Đã gửi báo lỗi ✓",
+"For something wrong with Gobana itself. It goes to Gobana's developers, not to the server or the other player.": "Dành cho lỗi của chính Gobana. Báo lỗi đến nhà phát triển Gobana, không đến máy chủ hay đối thủ.",
+"Report a bug": "Báo lỗi",
+"Report a bug in Gobana": "Báo lỗi Gobana",
+"Report a bug in Gobana with this game: sends a screenshot, what you write and this game's connection log to Gobana's developers": "Báo lỗi Gobana kèm ván này: gửi ảnh chụp màn hình, nội dung bạn viết và nhật ký kết nối của ván này cho nhà phát triển Gobana",
+"Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "Báo lỗi Gobana: gửi ảnh chụp màn hình này, nội dung bạn viết và nhật ký của màn hình cho nhà phát triển Gobana",
+"Send bug report": "Gửi báo lỗi",
+"Sending the bug report…": "Đang gửi báo lỗi…",
+"Sent ✓ Bug report {0}. Thank you!": "Đã gửi ✓ Báo lỗi {0}. Cảm ơn bạn!"
 }

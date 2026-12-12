@@ -2587,5 +2587,17 @@
 "Variation “{0}” from move {1}": "Variante «{0}» desde la jugada {1}",
 "Variation from move {0}": "Variante desde la jugada {0}",
 "Back to the problem": "Volver al problema",
-"Show solution": "Ver la solución"
+"Show solution": "Ver la solución",
+"Bug": "Fallo",
+"Bug report {0} sent ✓": "Informe de fallo {0} enviado ✓",
+"Bug report not sent: {0}": "Informe de fallo no enviado: {0}",
+"Bug report sent ✓": "Informe de fallo enviado ✓",
+"For something wrong with Gobana itself. It goes to Gobana's developers, not to the server or the other player.": "Para fallos de Gobana en sí. Va a los desarrolladores de Gobana, no al servidor ni al otro jugador.",
+"Report a bug": "Informar de un fallo",
+"Report a bug in Gobana": "Informar de un fallo en Gobana",
+"Report a bug in Gobana with this game: sends a screenshot, what you write and this game's connection log to Gobana's developers": "Informar de un fallo en Gobana con esta partida: envía a los desarrolladores de Gobana una captura, lo que escribas y el registro de conexión de esta partida",
+"Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "Informar de un fallo en Gobana: envía a los desarrolladores de Gobana una captura de esta pantalla, lo que escribas y su registro",
+"Send bug report": "Enviar informe de fallo",
+"Sending the bug report…": "Enviando el informe de fallo…",
+"Sent ✓ Bug report {0}. Thank you!": "Enviado ✓ Informe de fallo {0}. ¡Gracias!"
 }

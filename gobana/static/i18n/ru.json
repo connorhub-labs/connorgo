@@ -2587,5 +2587,17 @@
 "Variation “{0}” from move {1}": "Вариант «{0}» с хода {1}",
 "Variation from move {0}": "Вариант с хода {0}",
 "Back to the problem": "Назад к задаче",
-"Show solution": "Показать решение"
+"Show solution": "Показать решение",
+"Bug": "Ошибка",
+"Bug report {0} sent ✓": "Отчёт об ошибке {0} отправлен ✓",
+"Bug report not sent: {0}": "Отчёт об ошибке не отправлен: {0}",
+"Bug report sent ✓": "Отчёт об ошибке отправлен ✓",
+"For something wrong with Gobana itself. It goes to Gobana's developers, not to the server or the other player.": "Для ошибок в самой Gobana. Отчёт получат разработчики Gobana, а не сервер и не соперник.",
+"Report a bug": "Сообщить об ошибке",
+"Report a bug in Gobana": "Сообщить об ошибке в Gobana",
+"Report a bug in Gobana with this game: sends a screenshot, what you write and this game's connection log to Gobana's developers": "Сообщить об ошибке в Gobana с этой партией: разработчики Gobana получат снимок экрана, твой текст и журнал соединения этой партии",
+"Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "Сообщить об ошибке в Gobana: разработчики Gobana получат снимок этого экрана, твой текст и его журнал",
+"Send bug report": "Отправить отчёт об ошибке",
+"Sending the bug report…": "Отправляем отчёт об ошибке…",
+"Sent ✓ Bug report {0}. Thank you!": "Отправлено ✓ Отчёт об ошибке {0}. Спасибо!"
 }

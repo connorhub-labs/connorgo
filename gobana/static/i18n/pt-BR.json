@@ -2587,5 +2587,17 @@
 "Variation “{0}” from move {1}": "Variação “{0}” a partir da jogada {1}",
 "Variation from move {0}": "Variação a partir da jogada {0}",
 "Back to the problem": "Voltar ao problema",
-"Show solution": "Ver a solução"
+"Show solution": "Ver a solução",
+"Bug": "Erro",
+"Bug report {0} sent ✓": "Relato de erro {0} enviado ✓",
+"Bug report not sent: {0}": "Relato de erro não enviado: {0}",
+"Bug report sent ✓": "Relato de erro enviado ✓",
+"For something wrong with Gobana itself. It goes to Gobana's developers, not to the server or the other player.": "Para problemas do próprio Gobana. Vai para os desenvolvedores do Gobana, não para o servidor nem para o outro jogador.",
+"Report a bug": "Relatar um erro",
+"Report a bug in Gobana": "Relatar um erro no Gobana",
+"Report a bug in Gobana with this game: sends a screenshot, what you write and this game's connection log to Gobana's developers": "Relatar um erro no Gobana com esta partida: envia aos desenvolvedores do Gobana uma captura de tela, o que você escrever e o registro de conexão desta partida",
+"Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "Relatar um erro no Gobana: envia aos desenvolvedores do Gobana uma captura desta tela, o que você escrever e o registro dela",
+"Send bug report": "Enviar relato de erro",
+"Sending the bug report…": "Enviando o relato de erro…",
+"Sent ✓ Bug report {0}. Thank you!": "Enviado ✓ Relato de erro {0}. Obrigado!"
 }

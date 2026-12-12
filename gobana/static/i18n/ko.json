@@ -2587,5 +2587,17 @@
 "Variation “{0}” from move {1}": "변화도 “{0}” ({1}수부터)",
 "Variation from move {0}": "변화도 ({0}수부터)",
 "Back to the problem": "문제로 돌아가기",
-"Show solution": "정답 보기"
+"Show solution": "정답 보기",
+"Bug": "버그",
+"Bug report {0} sent ✓": "버그 신고 {0} 전송됨 ✓",
+"Bug report not sent: {0}": "버그 신고를 보내지 못했습니다: {0}",
+"Bug report sent ✓": "버그 신고 전송됨 ✓",
+"For something wrong with Gobana itself. It goes to Gobana's developers, not to the server or the other player.": "Gobana 자체의 문제용입니다. 서버나 상대가 아니라 Gobana 개발자에게 갑니다.",
+"Report a bug": "버그 신고",
+"Report a bug in Gobana": "Gobana 버그 신고",
+"Report a bug in Gobana with this game: sends a screenshot, what you write and this game's connection log to Gobana's developers": "이 대국으로 Gobana 버그 신고: 스크린샷, 작성한 내용, 이 대국의 연결 로그를 Gobana 개발자에게 보냅니다",
+"Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "Gobana 버그 신고: 이 화면의 스크린샷, 작성한 내용, 화면의 로그를 Gobana 개발자에게 보냅니다",
+"Send bug report": "버그 신고 보내기",
+"Sending the bug report…": "버그 신고 보내는 중…",
+"Sent ✓ Bug report {0}. Thank you!": "전송됨 ✓ 버그 신고 {0}. 감사합니다!"
 }

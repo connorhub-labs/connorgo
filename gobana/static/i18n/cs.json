@@ -2587,5 +2587,17 @@
 "Variation “{0}” from move {1}": "Varianta „{0}“ od tahu {1}",
 "Variation from move {0}": "Varianta od tahu {0}",
 "Back to the problem": "Zpět k úloze",
-"Show solution": "Ukázat řešení"
+"Show solution": "Ukázat řešení",
+"Bug": "Chyba",
+"Bug report {0} sent ✓": "Hlášení chyby {0} odesláno ✓",
+"Bug report not sent: {0}": "Hlášení chyby neodesláno: {0}",
+"Bug report sent ✓": "Hlášení chyby odesláno ✓",
+"For something wrong with Gobana itself. It goes to Gobana's developers, not to the server or the other player.": "Pro chyby v samotné aplikaci Gobana. Jde vývojářům aplikace Gobana, ne serveru ani soupeři.",
+"Report a bug": "Nahlásit chybu",
+"Report a bug in Gobana": "Nahlásit chybu v aplikaci Gobana",
+"Report a bug in Gobana with this game: sends a screenshot, what you write and this game's connection log to Gobana's developers": "Nahlásit chybu v aplikaci Gobana s touto partií: vývojářům aplikace Gobana odešle snímek obrazovky, co napíšeš, a záznam spojení této partie",
+"Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "Nahlásit chybu v aplikaci Gobana: vývojářům aplikace Gobana odešle snímek této obrazovky, co napíšeš, a její záznam",
+"Send bug report": "Odeslat hlášení chyby",
+"Sending the bug report…": "Odesílám hlášení chyby…",
+"Sent ✓ Bug report {0}. Thank you!": "Odesláno ✓ Hlášení chyby {0}. Děkujeme!"
 }

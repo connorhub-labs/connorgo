@@ -158,8 +158,8 @@ function fn(name: string): string {
 test("the switch: Report buttons while on, the Log button exactly as before while off", () => {
   // as the page starts (and on a Gobana that doesn't know the switch): Log shows, the Report buttons are hidden
   assert.match(PAGE, /<button class="b" id="glog" style="margin-left:6px" title="Connection log[^"]*">Log<\/button>/);
-  assert.match(PAGE, /<button class="b" id="grep" hidden [^>]*>Report<\/button>/);
-  assert.match(PAGE, /<button class="b" id="hrep" hidden [^>]*>Report<\/button>/);
+  assert.match(PAGE, /<button class="b" id="grep" hidden [^>]*aria-label="Report a bug in Gobana"[^>]*><span aria-hidden="true">🐞<\/span> Bug<\/button>/);
+  assert.match(PAGE, /<button class="b" id="hrep" hidden [^>]*aria-label="Report a bug in Gobana"[^>]*><span aria-hidden="true">🐞<\/span> Bug<\/button>/);
   assert.ok(/<header>[\s\S]*id="hrep"[\s\S]*<\/header>/.test(PAGE), "Report is in the top bar");
   assert.match(PAGE, /fetch\("\/api\/report\/status"[^\n]*setReportMode\(d&&d\.testing===true\)/);
   const els: Record<string, { hidden: boolean }> = { glog: { hidden: false }, grep: { hidden: true }, hrep: { hidden: true } };
@@ -170,6 +170,23 @@ test("the switch: Report buttons while on, the Log button exactly as before whil
   assert.deepEqual([els.glog.hidden, els.grep.hidden, els.hrep.hidden, sb.on()], [true, false, false, true]);
   sb.setReportMode(false);
   assert.deepEqual([els.glog.hidden, els.grep.hidden, els.hrep.hidden, sb.on()], [false, true, true, false]);
+});
+
+test("it reads as a bug report about Gobana, not reporting a player or a game (gobana-reports#14)", () => {
+  // the card's button and the dialog say "bug", and the dialog says where it goes
+  assert.ok(PAGE.includes('r.innerHTML=`<span aria-hidden="true">🐞</span> ${esc(tr("Report a bug"))}`; r.title=tr("Report a bug in Gobana");'));
+  assert.ok(PAGE.includes('sheet("repdlg","Report a bug in Gobana",'));
+  assert.ok(PAGE.includes("It goes to Gobana's developers, not to the server or the other player."));
+  assert.ok(PAGE.includes('id="repsend">Send bug report</button>'));
+  for (const s of ['tr("Report")', ">Report</button>", '"Report a problem with this screen', "Sent ✓ Report {0}", '"Report {0} sent ✓"', '"Report not sent: {0}"'])
+    assert.ok(!PAGE.includes(s), `no bare "Report": ${s}`);
+  // the player card's own links stay "Report on OGS" (reporting a player there), a different thing
+  assert.ok(PAGE.includes('trT("Report on {0}",LABEL[k]||k)'));
+  // and every language has the new words
+  for (const lang of ["de", "fr", "ru", "pl", "pt-BR", "ja", "zh-Hans"]) {
+    const t = JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "..", "..", "gobana", "static", "i18n", `${lang}.json`), "utf8"));
+    for (const k of ["Bug", "Report a bug", "Report a bug in Gobana", "Send bug report"]) assert.ok(t[k], `${lang}: ${k}`);
+  }
 });
 
 test("the screenshot tool is bundled with the page (no CDN)", () => {

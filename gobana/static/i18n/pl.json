@@ -2587,5 +2587,17 @@
 "Variation “{0}” from move {1}": "Wariant „{0}” od ruchu {1}",
 "Variation from move {0}": "Wariant od ruchu {0}",
 "Back to the problem": "Wróć do zadania",
-"Show solution": "Pokaż rozwiązanie"
+"Show solution": "Pokaż rozwiązanie",
+"Bug": "Błąd",
+"Bug report {0} sent ✓": "Zgłoszenie błędu {0} wysłane ✓",
+"Bug report not sent: {0}": "Zgłoszenie błędu niewysłane: {0}",
+"Bug report sent ✓": "Zgłoszenie błędu wysłane ✓",
+"For something wrong with Gobana itself. It goes to Gobana's developers, not to the server or the other player.": "Na problemy z samą aplikacją Gobana. Trafia do twórców aplikacji Gobana, nie do serwera ani przeciwnika.",
+"Report a bug": "Zgłoś błąd",
+"Report a bug in Gobana": "Zgłoś błąd w aplikacji Gobana",
+"Report a bug in Gobana with this game: sends a screenshot, what you write and this game's connection log to Gobana's developers": "Zgłoś błąd w aplikacji Gobana z tą partią: wysyła twórcom aplikacji Gobana zrzut ekranu, to, co napiszesz, i dziennik połączenia tej partii",
+"Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "Zgłoś błąd w aplikacji Gobana: wysyła twórcom aplikacji Gobana zrzut tego ekranu, to, co napiszesz, i jego dziennik",
+"Send bug report": "Wyślij zgłoszenie błędu",
+"Sending the bug report…": "Wysyłanie zgłoszenia błędu…",
+"Sent ✓ Bug report {0}. Thank you!": "Wysłano ✓ Zgłoszenie błędu {0}. Dziękujemy!"
 }
