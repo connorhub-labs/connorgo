@@ -69,3 +69,32 @@ test("gobana-reports#19: the source is a link to the puzzle on OGS, and to its c
   assert.doesNotMatch(ctx.f(), /puzzle-collection/);
   assert.ok(page.includes('href="https://online-go.com/joseki/${esc(encodeURIComponent(n.node_id??id))}"'), "Joseki: the position on OGS");
 });
+
+test("gobana-reports#27: the collection list counts problems, not their answers (collection_summary, kept per puzzle_count)", () => {
+  const grab = (name: string) => {
+    const m = new RegExp(`^(?:const ${name}=.*|function ${name}\\([^)]*\\)\\{[\\s\\S]*?\\r?\\n\\})$`, "m").exec(page);
+    assert.ok(m, name + " is in the page");
+    return m[0];
+  };
+  const store: Record<string, string> = {};
+  const ctx: any = {
+    localStorage: { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; } },
+    trT: (k: string, ...v: unknown[]) => k.replace(/\{(\d+)\}/g, (_, i) => String(v[+i] ?? "")),
+    rankShow: (r: string) => r, PZ: {},
+  };
+  vm.createContext(ctx);
+  vm.runInContext(["pzSplit", "pzStore", "pzSave", "pzRank", "pzCounts", "pzCountKeep", "pzN", "pzSubText"].map(grab).join("\n")
+    + "\nthis.keep=pzCountKeep; this.sub=pzSubText; this.st=pzStore; this.save=pzSave;", ctx);
+  const c = { id: 242, puzzle_count: 4, min_rank: 5, max_rank: 21, rating: 4.58, owner: { username: "mark5000" } };
+  assert.equal(ctx.sub(c), "… problems · 25k–9k · ★ 4.6 · by mark5000", "not counted yet: no number from OGS's count");
+  ctx.save({ solved: { 2625: 1, 2626: 1 } });   // an answer marked solved by an older version
+  assert.equal(ctx.keep(c, [{ id: 2625, name: "Exercise 001" }, { id: 2626, name: "Exercise 001 - solution" },
+    { id: 2627, name: "Exercise 002" }, { id: 2628, name: "Exercise 002 - solution" }]), 2);
+  assert.equal(ctx.sub(c), "2 problems · 25k–9k · ★ 4.6 · by mark5000");
+  assert.deepEqual(Object.keys(ctx.st().solved), ["2625"], "the answer is no longer counted as solved");
+  assert.equal(ctx.sub({ ...c, puzzle_count: 6 }), "… problems · 25k–9k · ★ 4.6 · by mark5000", "the collection changed: counted again");
+  ctx.PZ.countFail = { 242: 1 };
+  assert.equal(ctx.sub({ ...c, puzzle_count: 6 }), "≤6 problems · 25k–9k · ★ 4.6 · by mark5000", "OGS couldn't be asked");
+  assert.ok(!page.includes("${esc(c.puzzle_count)} problems"), "OGS's puzzle_count isn't shown as the problem count");
+  assert.ok(page.includes("pzCountAll(list.slice(0,60));"));
+});

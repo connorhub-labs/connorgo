@@ -3241,7 +3241,8 @@ async function renderProblems(el,head){
       <button class="b pri" id="pzdaily">Today's problem</button></div>
       <div class="seg" role="radiogroup" aria-label="Level" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px">${[["all","All"],["beginner","Beginner"],["intermediate","Middle"],["advanced","Strong"]].map(([k,l])=>`<button data-pzl="${k}" role="radio" aria-checked="${PZ.level===k}" class="${PZ.level===k?"on":""}">${l}</button>`).join("")}</div>
       <div class="sub" style="margin-top:6px">Collections made by OGS players, best rated first. Problems are played on Gobana; nothing is sent to OGS.</div></div>
-    ${list.slice(0,60).map(c=>`<div class="card game" data-pzc="${c.id}" style="cursor:pointer"><b>${esc(c.name)}</b><div class="sub">${esc(c.puzzle_count)} problems · ${esc(rankShow(pzRank(c.min_rank)))}${c.max_rank!==c.min_rank?"–"+esc(rankShow(pzRank(c.max_rank))):""} · ★ ${Number(c.rating||0).toFixed(1)} · by ${esc(c.owner?.username||"")}</div></div>`).join("")||`<div class="empty">No collections at this level.</div>`}`;
+    ${list.slice(0,60).map(c=>`<div class="card game" data-pzc="${c.id}" style="cursor:pointer"><b>${esc(c.name)}</b>${pzCountHtml(c)}</div>`).join("")||`<div class="empty">No collections at this level.</div>`}`;
+  pzCountAll(list.slice(0,60));
   el.querySelectorAll("[data-pzl]").forEach(b=>b.onclick=()=>{ PZ.level=b.dataset.pzl; renderStudy(); });
   el.querySelectorAll("[data-pzc]").forEach(b=>b.onclick=()=>pzOpenCollection(+b.dataset.pzc));
   $("#pzdaily").onclick=()=>{ const pool=list.length?list:PZ.list, day=Math.floor(Date.now()/864e5), c=pool[day%pool.length]; pzOpenCollection(c.id,day); };
@@ -3279,10 +3280,39 @@ function pzSplit(rows){
   }
   return {ids:probs.map(p=>p.id),sol};
 }
+/* How many problems a collection really has (gobana-reports#27): OGS's puzzle_count counts the answers listed as puzzles
+   of their own too, so each collection on the list is counted once from its names (collection_summary, one request) and
+   kept, with the puzzle_count it was counted at; it's counted again when that changes. Until then "…", and if OGS can't
+   be asked, "≤" its own count. Answers found this way are also taken out of the solved list (an older version could
+   mark one solved). */
+const pzCounts=()=>{ try{ return JSON.parse(localStorage.getItem("cg_pzn")||"{}"); }catch(e){ return {}; } };
+function pzCountKeep(c,rows){
+  const {ids,sol}=pzSplit(rows), all=pzCounts(); all[c.id]=[c.puzzle_count,ids.length];
+  try{ localStorage.setItem("cg_pzn",JSON.stringify(all)); }catch(e){}
+  const sols=new Set(rows.map(r=>r.id).filter(id=>!ids.includes(id))), s=pzStore();
+  if(s.solved&&Object.keys(s.solved).some(k=>sols.has(+k))){ for(const k of Object.keys(s.solved)) if(sols.has(+k)) delete s.solved[k]; pzSave(s); }
+  return ids.length;
+}
+function pzN(c){ const k=pzCounts()[c.id]; return k&&k[0]===c.puzzle_count?k[1]:null; }
+function pzSubText(c){
+  const n=pzN(c);
+  return trT("{0} problems · {1}{2} · ★ {3} · by {4}",n!=null?String(n):PZ.countFail?.[c.id]?"≤"+c.puzzle_count:"…",rankShow(pzRank(c.min_rank)),
+    c.max_rank!==c.min_rank?"–"+rankShow(pzRank(c.max_rank)):"",Number(c.rating||0).toFixed(1),c.owner?.username||"");
+}
+const pzCountHtml=c=>`<div class="sub" data-pzn="${esc(c.id)}" data-noi18n>${esc(pzSubText(c))}</div>`;
+async function pzCountAll(cols){
+  const todo=cols.filter(c=>pzN(c)==null&&c.starting_puzzle?.id!=null&&!PZ.countFail?.[c.id]), seq=PZ.countSeq=(PZ.countSeq||0)+1;
+  const show=c=>{ const d=document.querySelector(`[data-pzn="${CSS.escape(String(c.id))}"]`); if(d) d.textContent=pzSubText(c); };
+  const one=async c=>{ try{ const rows=await ogsGet(`/api/v1/puzzles/${encodeURIComponent(c.starting_puzzle.id)}/collection_summary`);
+      if(Array.isArray(rows)) pzCountKeep(c,rows); else (PZ.countFail=PZ.countFail||{})[c.id]=1; }
+    catch(e){ (PZ.countFail=PZ.countFail||{})[c.id]=1; } show(c); };
+  for(let i=0;i<todo.length;i+=3){ if(PZ.countSeq!==seq) return; await Promise.all(todo.slice(i,i+3).map(one)); }
+}
 async function pzOpenCollection(cid,seed){
   toast("Opening the collection…","wait",0);
   try{ const rows=[]; for(let page=1;page<=5;page++){ const d=await ogsGet(`/api/v1/puzzles/?collection=${cid}&page_size=100${page>1?"&page="+page:""}`); rows.push(...(d.results||[])); if(!d.next) break; }
     const {ids,sol}=pzSplit(rows); if(!ids.length) throw new Error("it's empty");
+    const lc=(PZ.list||[]).find(c=>c.id===cid); if(lc&&rows.length===lc.puzzle_count) pzCountKeep(lc,rows);
     PZ.coll={id:cid,ids,sol,name:(PZ.list||[]).find(c=>c.id===cid)?.name||"Problems"};
     const s=pzStore(), next=seed!=null?ids[seed%ids.length]:(ids.find(i=>!(s.solved||{})[i])??ids[0]); await pzOpen(next); toast("","ok",1); }
   catch(e){ toast("Couldn't open it: "+(e.message||e),"bad",6000); }
