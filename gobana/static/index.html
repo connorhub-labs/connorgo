@@ -1409,7 +1409,13 @@ function renderPlay(){
       <label class="f">Your colour<select id="fi_color"><option value="automatic">Random</option><option value="black">Black</option><option value="white">White</option></select></label>
       <label class="f">Handicap<select id="fi_hc">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?`${n} stones`:"None"}</option>`).join("")}</select></label></div>
       <div class="actions"><button class="b pri" id="finv">Send challenge</button></div></div>`;
-  else if(k==="littlegolem") top=`<div id="invites"></div><div class="card"><b>Invite a player on Little Golem</b><div class="sub" style="margin-bottom:8px">Turn-based: each move has days, not minutes. Little Golem counts the game itself after two passes, with every stone on the board counted as alive, so capture dead stones before you pass.</div>
+  // gobana-reports#20: three ways to a game without knowing anyone there — the Waiting Room first (on Little Golem's
+  // website: its own app has no API for it), then the ladders and championships, then inviting someone by name
+  else if(k==="littlegolem") top=`<div class="sub" style="margin:0 2px 8px">Three ways to start a game here: take or post an open offer in the Waiting Room, join a ladder or championship, or invite a player by name.</div>
+      <div class="card" id="lgwr"><b>Waiting Room</b><div class="sub" style="margin-bottom:8px">Open offers for rated games: accept one, or post your own (board size, colour) and the game starts when someone accepts it. The Waiting Room is on Little Golem's website; the games you start there show here on Home and play here like any other.</div>
+      <div class="actions"><a class="b pri" href="https://www.littlegolem.net/web/waiting-room" target="_blank" rel="noopener" style="text-decoration:none">Open the Waiting Room ↗</a></div></div>
+      <div class="card" id="lgtour"><b>Ladders and championships</b><div class="sub" id="lgtourb">Loading…</div></div>
+      <div id="invites"></div><div class="card"><b>Invite a player on Little Golem</b><div class="sub" style="margin-bottom:8px">Turn-based: each move has days, not minutes. Little Golem counts the game itself after two passes, with every stone on the board counted as alive, so capture dead stones before you pass.</div>
       <div class="grid2"><label class="f">Their Little Golem name<input id="lg_opp" autocomplete="off" autocapitalize="off"></label>
       <label class="f">Board<select id="lg_size">${[19,13,9].map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
       <label class="f">Your colour<select id="lg_color"><option value="black">Black (you move first)</option><option value="white">White</option></select></label>
@@ -1446,6 +1452,7 @@ function renderPlay(){
       submit(v.opponent?`Inviting ${v.opponent}`:"Posting offer","create_seek",v,
         v.opponent?`Invitation sent ✓ — the game appears on Home once ${v.opponent} accepts`:"Offer posted ✓ — it's in the waiting room until someone joins")
         .then(()=>pullSeeks(false)).catch(()=>{}).finally(()=>{ btn.disabled=false; }); }; }
+  if($("#lgtourb")) loadLgTournaments(false);
   if($("#lginv")) $("#lginv").onclick=()=>{ const opp=$("#lg_opp").value.trim(); if(!opp){ toast("Enter their Little Golem name","bad",4000); return; }
       submit(`Inviting ${opp}`,"create_seek",{opponent:opp,size:+$("#lg_size").value,color:$("#lg_color").value,rated:$("#lg_rated").checked,message:$("#lg_msg").value.trim()},
         `Invitation sent ✓ — the game appears on Home once ${opp} accepts`).catch(()=>{}); };
@@ -1511,6 +1518,33 @@ function renderAnswers(){
 function partsText(t){
   t=String(t||""); const all=tr(t); if(all!==t||I18N.lang==="en") return all;
   return listJoin(t.split(", ").map(p=>{ const v=tr(p); return v!==p?v:tTime(p); }));
+}
+/* Little Golem's Go ladders and championships on Play (gobana-reports#20): how many play, who leads, whether you're in.
+   A ladder can be joined or left here (the one call Little Golem's own app makes; it starts ladder games right away);
+   a championship's sign-up is on its website, like the Waiting Room. */
+const LG_STATE={"In progress":"in progress","Finished":"finished","Not started":"not started"};
+async function loadLgTournaments(fresh){
+  if(!$("#lgtourb")) return;
+  try{ drawLgTournaments(await call("lg_tournaments",{server:"littlegolem",fresh:!!fresh})); }
+  catch(e){ const el=$("#lgtourb"); if(el) el.innerHTML=`${esc(trT("Couldn't load Little Golem's ladders and championships: {0}",tr(e.message)))}<div class="actions"><a class="b" href="https://www.littlegolem.net/web/tournaments" target="_blank" rel="noopener" style="text-decoration:none">${esc(tr("Tournaments on Little Golem ↗"))}</a></div>`; }
+}
+function drawLgTournaments(d){
+  const el=$("#lgtourb"); if(!el||!d) return;
+  const out=(url,label)=>`<a class="b" href="${esc(url)}" target="_blank" rel="noopener" style="text-decoration:none">${esc(label)}</a>`;
+  const rows=(d.rows||[]).map(r=>{ const c=r.championship, l=r.ladder, sz=`${r.size}×${r.size}`;
+    const lad=l?`<div class="row srow"><div class="grow"><b>${esc(trT("{0} ladder",sz))}</b><div class="sub">${esc([l.players!=null?trT("{0} players",l.players):"",l.leader?trT("top: {0}",l.leader):""].filter(Boolean).join(" · "))}${l.registered?` · <b>${esc(tr("you're on it"))}</b>`:""}</div></div>
+      <div class="row" style="gap:6px">${d.signed_in?`<button class="b${l.registered?"":" pri"}" data-lglad="${r.size}" data-join="${l.registered?0:1}">${esc(tr(l.registered?"Leave":"Join"))}</button>`:""}${out(l.url,"↗")}</div></div>`:"";
+    const champ=c?`<div class="row srow"><div class="grow"><b>${esc(trT("{0} championship",sz))}</b><div class="sub">${esc([c.season?trT("season {0}",c.season):"",LG_STATE[c.state]?tr(LG_STATE[c.state]):"",c.players!=null?trT("{0} players",c.players):""].filter(Boolean).join(" · "))}${c.registered?` · <b>${esc(tr("you're signed up"))}</b>`:""}</div></div>
+      <div class="row" style="gap:6px">${out(c.url,"↗")}</div></div>`:"";
+    return lad+champ; }).join("");
+  el.innerHTML=`<div style="margin-bottom:6px">A ladder: Little Golem pairs you with players a little above you and starts the games when you join, a few at a time. A championship: leagues, with a new one for each board size about twice a year; you sign up for it on Little Golem's website.</div>${rows}
+    ${d.signed_in?"":`<div style="margin-top:6px">Save a Little Golem login (Me → Manage logins) to join a ladder from here.</div>`}
+    <div class="actions">${out(d.ladders_url,tr("Ladders on Little Golem ↗"))}${out(d.championships_url,tr("Championships on Little Golem ↗"))}</div>`;
+  el.querySelectorAll("[data-lglad]").forEach(b=>b.onclick=()=>{ const size=+b.dataset.lglad, join=b.dataset.join==="1", sz=`${size}×${size}`;
+    el.querySelectorAll("[data-lglad]").forEach(x=>x.disabled=true);
+    submit(join?trT("Joining the {0} ladder",sz):trT("Leaving the {0} ladder",sz),"lg_ladder",{server:"littlegolem",size,join},
+      join?trT("On the {0} ladder ✓ — Little Golem starts your ladder games; they show on Home",sz):trT("Off the {0} ladder ✓ — the ladder games you have still need finishing",sz))
+      .then(drawLgTournaments).catch(()=>{ el.querySelectorAll("[data-lglad]").forEach(x=>x.disabled=false); }); });
 }
 /* Invitations to you. Ones with an answer window (a Tygem request: 14 s; a Tygem host's game settings: 120 s) show at
    the top of Play whichever server is picked there, with a countdown, and go when it runs out; the others show on their

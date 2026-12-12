@@ -121,6 +121,14 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    the SGF after the end. The rest goes through the website: POST /web/session {"action":"login"} with the bearer
    token gives its cookie on a plain 200; /web/game-chat?id=<gid> is the chat as HTML (author 2 is Little Golem,
    which posts "white won by 0.5 points"); POST /web/invitations id=<id>&action=cancel withdraws (Origin checked).
+   Tournaments (gobana-reports#20, Dec 2026): GET /tournaments/overview?personal_only=false (public; with the token
+   each entry's `registered` is the player's) lists active_championships {gtype, variant, season, players, state},
+   championship_calendar {starts_at, state, event_key "ch.go19.DEFAULT…" / "cv.go19.GO9…"} and ladders {players,
+   leader, registered}. The app joins or leaves one with POST /trn/register {gtype, register, trntyp "ld"|"ch"|"cv"|"sl",
+   variant}; Gobana does that for the Go ladders only (joining starts ladder games at once) and links championships to
+   the website (/web/results?gtid=go19&type=…&variant=…, sign-up on /web/tournaments). The Waiting Room (open offers
+   for rated games) is website-only: /web/waiting-room needs the website sign-in and the app's API has nothing for it
+   (its "lobby" is the separate real-time Live service), so Gobana links to it; its forms haven't been recorded yet.
    PlayOK (Dec 2026), from its game page's script (go.js) and tested between two Gobana copies: sign in with
    POST /en/login.phtml?js=1 (username, pw), which answers {"ksession"}; the room hello carries it instead of the
    guest "+|ap|ge". Games happen at tables: [71] opens one (we're its operator, [73] puts us there), [82, t, value]

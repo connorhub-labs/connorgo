@@ -99,6 +99,44 @@ export function lgChat(html: string, me: string | undefined): Json[] {
   return out;
 }
 
+/** how long the tournaments overview is kept (ms) */
+const TOURNEY_MS = 10 * 60_000;
+
+/**
+ * Little Golem's tournaments overview (GET /tournaments/overview) -> Go's championship and ladder for each board size
+ * Gobana plays, with the signed-in player's sign-up, and where on the website to see them or sign up:
+ *   active_championships [{gtype, variant, season, players, started_at, state "In progress"|"Finished"|…, registered}]
+ *   championship_calendar [{gtype, variant, starts_at, players, registered, state, event_key "ch.go19.DEFAULT.2026.annual"}]
+ *   ladders [{gtype, variant, players, leader {plid, real_name}, registered}]
+ * A championship's sign-up stays on the website (its dates and states vary); a ladder can be joined or left here.
+ */
+export function lgTournaments(d: Json, signedIn: boolean): Json {
+  const of = (k: string) => (isObj(d) && Array.isArray(d[k]) ? d[k] : []).filter((x: Json) => isObj(x) && x.gtype === "go19");
+  const active = of("active_championships"), cal = of("championship_calendar"), ladders = of("ladders");
+  const rows = [19, 13, 9].map((size) => {
+    const variant = SIZE_VARIANT[size];
+    const a = active.find((x: Json) => x.variant === variant), c = cal.find((x: Json) => x.variant === variant);
+    const l = ladders.find((x: Json) => x.variant === variant);
+    const type = String(c?.event_key ?? "").split(".")[0] || (variant === "DEFAULT" ? "ch" : "cv");
+    const num = (v: Json) => (Number.isFinite(Number(v)) ? Number(v) : null);
+    return {
+      size,
+      championship: a || c ? {
+        season: num(a?.season), state: String(a?.state ?? ""), players: num(a?.players ?? c?.players),
+        next_start: num(c?.starts_at) || null, next_state: String(c?.state ?? ""),
+        registered: Boolean(a?.registered || c?.registered),
+        url: `${LG_WEB}/web/results?gtid=go19&type=${encodeURIComponent(type)}&variant=${variant}`,
+      } : null,
+      ladder: l ? {
+        players: num(l.players), registered: Boolean(l.registered), leader: isObj(l.leader) ? String(l.leader.real_name ?? "") || null : null,
+        url: `${LG_WEB}/web/ladder/go19/${variant}`,
+      } : null,
+    };
+  });
+  return { signed_in: signedIn, rows, waiting_room_url: `${LG_WEB}/web/waiting-room`,
+           championships_url: `${LG_WEB}/web/tournaments`, ladders_url: `${LG_WEB}/web/tournaments?tab=ladder` };
+}
+
 /** "white won by 0.5 points" -> {winner: "white", margin: "0.5 points"} */
 export function lgCount(text: string): { winner: string; margin: string } | null {
   const m = /\b(white|black) won by ([\d.]+) points?/i.exec(text);
@@ -578,8 +616,41 @@ export class LittleGolem implements Adapter {
     return out;
   }
 
+  private tourneyCache: [number, Json] | null = null;
+  /**
+   * Go's championships and ladders on Little Golem (9×9, 13×13, 19×19), from the overview its app shows
+   * (GET /tournaments/overview: active_championships, championship_calendar, ladders, each with `registered` for the
+   * signed-in player). Kept TOURNEY_MS: it changes over days, and Little Golem limits requests.
+   */
+  async tournaments(fresh = false): Promise<Json> {
+    const now = Date.now();
+    if (!fresh && this.tourneyCache && now - this.tourneyCache[0] < TOURNEY_MS) return this.tourneyCache[1];
+    const path = "/tournaments/overview?personal_only=false";
+    const signedIn = Boolean(this.token) || await this.login();     // no saved login: the public overview
+    const d = signedIn ? await this.call("GET", path) : await this.pub(path);
+    const res = lgTournaments(d, signedIn);
+    this.tourneyCache = [now, res];
+    return res;
+  }
+
   async act(op: string, m: Json): Promise<Json> {
     switch (op) {
+      case "lg_tournaments": return await this.tournaments(m.fresh === true);
+      case "lg_ladder": {
+        // join or leave a Go ladder: the one call Little Golem's own app makes (POST /trn/register); joining starts
+        // ladder games right away
+        const variant = SIZE_VARIANT[Number(m.size)];
+        if (!variant) throw new Error("Little Golem's Go ladders are 9×9, 13×13 and 19×19");
+        if (!this.token && !(await this.login())) throw new Error(this.error || "Save a Little Golem login first (Me → Manage logins)");
+        const join = m.join !== false;
+        await this.call("POST", "/trn/register", { gtype: "go19", register: join, trntyp: "ld", variant });
+        const t = await this.tournaments(true);
+        const row = (t.rows as Json[]).find((r) => r.size === Number(m.size));
+        if (row?.ladder && row.ladder.registered !== join)
+          throw new Error(join ? "Little Golem didn't add you to the ladder — try on its website" : "Little Golem still has you on the ladder — try on its website");
+        if (join) await this.refresh().catch(() => {});   // the ladder games it started
+        return t;
+      }
       case "player_info": return await this.playerInfo(m);
       case "games": await this.refresh().catch(() => {}); return this.overview;
       case "seeks": return this.seeksMsg().seeks;
