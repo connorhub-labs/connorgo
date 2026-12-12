@@ -36,14 +36,20 @@ export interface ConnorNetPlugin {
   udpOpen(o: { port: number }): Promise<{ id: string }>;
   udpSend(o: { id: string; text: string; host: string; port: number }): Promise<void>;
   udpClose(o: { id: string }): Promise<void>;
-  /** Android: a "your move" notification. Rejects with code NO_PERMISSION (and asks) if notifications are off. */
-  notify(o: { id: number; title: string; text: string }): Promise<void>;
+  /** Android: a "your move" notification; open ("server/gameid") is the game a tap opens (takeOpen). Rejects with code
+   *  NO_PERMISSION (and asks) if notifications are off. */
+  notify(o: { id: number; title: string; text: string; open?: string }): Promise<void>;
+  /** Android: may Gobana post notifications? ask: show Android's question if not (Android 13+). */
+  notifyPermission(o: { ask?: boolean }): Promise<{ granted: boolean }>;
+  /** Android: the game ("server/gameid") of a tapped "your move" notification, once; an "openGame" event says one was
+   *  tapped while the app was running. */
+  takeOpen(): Promise<{ open?: string }>;
   /** Android: take back the "your move" notification with this id. */
   cancelNotify(o: { id: number }): Promise<void>;
   /** Android: what another app shared to Gobana (once): {text, file?}, {error}, or {} if nothing. A "shared" event
    *  says something new arrived while the app was open. */
   takeShared(): Promise<{ text?: string; file?: boolean; error?: string }>;
-  addListener(ev: "shared", fn: () => void): Promise<PluginListenerHandle>;
+  addListener(ev: "shared" | "openGame", fn: () => void): Promise<PluginListenerHandle>;
   addListener(ev: "ws" | "tcp", fn: (e: NetEvent) => void): Promise<PluginListenerHandle>;
   addListener(ev: "lan", fn: (e: LanEvent) => void): Promise<PluginListenerHandle>;
 }

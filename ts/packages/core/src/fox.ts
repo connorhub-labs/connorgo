@@ -670,12 +670,15 @@ export class Fox implements Adapter {
       if (live) {
         await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, x: pn(d, 1), y: pn(d, 2) });
         await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.clock(gid) });
+        // whose move it is in my games changed: Home (and the "your move" notification) hear it (gobana-reports#31)
+        if (this.mine.has(gid)) await this.pushOverview();
       }
     } else if (t === 206) {                    // pass
       const d = pd(data);
       g.moves.push([-1, -1]);
       if (d.has(1)) this.setClock(g, d.get(1));
       if (live) await this.hub.broadcast({ ev: "move", server: this.name, game_id: gid, x: -1, y: -1 });
+      if (live && this.mine.has(gid)) await this.pushOverview();
     } else if (t === 213) {                    // undo
       const d = pd(data);
       // step = how many moves come off (a game against a person: 2, your move and the reply to it)

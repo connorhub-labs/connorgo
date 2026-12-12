@@ -17,7 +17,8 @@ const page = () => readFileSync([4, 5].map((n) => join(__dirname, ...Array(n).fi
 test("the page: 'Your move on PlayOK vs X · Open' for a game other than the one on screen, once a minute, opening it", () => {
   const p = page();
   assert.ok(p.includes('<button id="turnchip" type="button" hidden></button>'));
-  assert.ok(p.includes("if(!document.hidden&&S.game&&!S.game.archived) turnChip(k,g);"), "only with another game on screen");
+  assert.ok(p.includes("const chip=!document.hidden&&S.game&&!S.game.archived;\n    if(chip) turnChip(k,g);") ||
+    p.includes("const chip=!document.hidden&&S.game&&!S.game.archived;\r\n    if(chip) turnChip(k,g);"), "only with another game on screen");
   assert.ok(p.includes("if(!TURN.ready.has(k)||viewing) continue;"), "not for the game on screen");
   assert.ok(p.includes('trT("Your move on {0} vs {1}",LABEL[k]||k,opp)'));
   assert.ok(p.includes("if(t-(TURN.chipAt.get(key)||0)<60000) return;"), "rate-limited per game");

@@ -96,3 +96,25 @@ test("the page: Update search while searching, once a setting differs from the r
   assert.ok(PAGE.includes('const check=()=>{ if(!upd.disabled) upd.hidden=!(on()&&amChanged(k,amVals(k))); };'));
   assert.ok(PAGE.includes('submit("Updating the search","automatch_start",o,`Search updated ✓'), "sending / done / failed");
 });
+
+test("gobana-reports#29: KGS automatch is 19x19 only; the page says so before searching, and the server refuses another size", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const k = new KGS(hub);
+  k.user = { id: "chris", username: "chris", rank: "5k" };
+  k.connected = true;
+  const posted: any[] = [];
+  (k as any).post = async (msg: any) => { if (msg.type !== "WAKE_UP") posted.push(msg); };
+  hub.clients.add(fakeClient());
+  assert.deepEqual((k.status() as any).play_caps.automatch_sizes, [19], "the page learns KGS automatch has no other size");
+  await assert.rejects(k.act("automatch_start", { rank: "5k", speeds: ["fast"], size: 9 }), /only plays 19×19/);
+  assert.equal(posted.length, 0, "nothing was asked for: no 19x19 game instead of the 9x9 one");
+  await k.act("automatch_start", { rank: "5k", speeds: ["fast"], size: 19 });
+  assert.deepEqual(posted.map((m) => m.type), ["AUTOMATCH_CREATE"]);
+  assert.ok(!("size" in posted[0]) && !("boardSize" in posted[0]), "AUTOMATCH_CREATE has no size field to fill in");
+  const PAGE = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "gobana", "static", "index.html"), "utf8").replace(/\r\n/g, "\n");
+  assert.ok(PAGE.includes('${amOnly19(k)?`<div class="sub" style="margin-bottom:8px"><b>Board: 19×19 only</b>'), "the card says 19x19 only");
+  assert.ok(PAGE.includes('if(on()) return submit("Stopping automatch","automatch_stop",{},"Automatch stopped ✓").catch(()=>{});\n    if(!await amSizeOk(k)) return;'),
+    "Start automatch asks first when the board picked above isn't 19x19");
+  assert.ok(PAGE.includes("upd.onclick=async()=>{\n    if(!await amSizeOk(k)) return;"), "so does Update search");
+  assert.ok(PAGE.includes('const z=+($("#s_size")?.value||19); if(z===19) return true;'));
+});

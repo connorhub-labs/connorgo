@@ -618,6 +618,9 @@ class Fox:
             if live:
                 await self.hub.broadcast({"ev": "move", "server": self.name, "game_id": gid, "x": d.get(1, 0), "y": d.get(2, 0)})
                 await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": gid, "clock": self.clock(gid)})
+                # whose move it is in my games changed: Home (and the "your move" notification) hear it
+                if gid in self.mine:
+                    await self.push_overview()
         elif t == 206:                          # pass
             d = pd(data)
             g["moves"].append([-1, -1])
@@ -625,6 +628,8 @@ class Fox:
                 self.set_clock(g, d[1])
             if live:
                 await self.hub.broadcast({"ev": "move", "server": self.name, "game_id": gid, "x": -1, "y": -1})
+                if gid in self.mine:
+                    await self.push_overview()
         elif t == 213:                          # undo
             d = pd(data)
             # step = how many moves come off (a game against a person: 2, your move and the reply to it)

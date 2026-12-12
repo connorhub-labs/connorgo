@@ -664,6 +664,10 @@ export class IGS implements Adapter {
           await this.hub.broadcast({ ev: "clock", server: this.name, game_id: gid, clock: this.clock(gid) });
         }
         this.refreshOverview();
+      } else if (isNew && this.mine.has(gid)) {
+        // my game, not open on the page: whose move it is still changes Home (and the "your move" notification,
+        // gobana-reports#31); IGS keeps sending a player's moves after the page closes the game
+        this.refreshOverview();
       }
       return;
     }

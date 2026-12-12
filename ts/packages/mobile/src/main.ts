@@ -23,10 +23,23 @@ declare const __GOBANA_VERSION__: string;
 // game screen → SGF: the share sheet (save to Files or Drive, send, open in a Go app)
 (window as any).GobanaSaveFile = (name: string, text: string, b64?: string, mime?: string): Promise<{ uri: string }> => ConnorNet.saveFile({ name, text, b64, mime });
 (window as any).GobanaSpeak = (text: string): void => { ConnorNet.speak({ text }).catch(() => {}); };
-// Correspondence games: "your move" notifications
-(window as any).GobanaNotify = (id: number, title: string, text: string): Promise<void> => ConnorNet.notify({ id, title, text });
+// "Your move" notifications: the opponent moved in a game that isn't on screen; open = "server/gameid", opened on a tap
+(window as any).GobanaNotify = (id: number, title: string, text: string, open?: string): Promise<void> => ConnorNet.notify({ id, title, text, open });
 // ...and taking one back once it's no longer our move there (opened, played, or the game ended)
 (window as any).GobanaNotifyCancel = (id: number): Promise<void> => ConnorNet.cancelNotify({ id });
+// may it post them? (ask: Android's own question, Android 13+)
+(window as any).GobanaNotifyPermission = (ask?: boolean): Promise<{ granted: boolean }> => ConnorNet.notifyPermission({ ask: !!ask });
+// a tapped notification: the page opens that game (gobana-reports#31); at a cold start the page may not be ready yet
+async function takeOpen(): Promise<void> {
+  try {
+    const r = await ConnorNet.takeOpen();
+    if (!r || !r.open) return;
+    const w = window as any;
+    if (typeof w.GobanaOpenGame === "function") w.GobanaOpenGame(r.open); else w.__cgOpen = r.open;
+  } catch { /* not on this platform */ }
+}
+void ConnorNet.addListener("openGame", () => void takeOpen()).catch(() => {});
+void takeOpen();
 (window as any).GobanaShareText = (text: string, subject?: string): Promise<void> => ConnorNet.shareText({ text, subject });
 (window as any).GobanaShareFile = (name: string, text: string, mime?: string, b64?: string): Promise<void> => ConnorNet.shareFile({ name, text, mime, b64 });
 

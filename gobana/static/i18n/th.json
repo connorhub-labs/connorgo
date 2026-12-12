@@ -2752,5 +2752,12 @@
 "That offer isn't yours": "ประกาศนั้นไม่ใช่ของคุณ",
 "Unrated": "ไม่คิดเรตติ้ง",
 "Withdrawing your offer": "กำลังถอนประกาศของคุณ",
-"Your offer": "ประกาศของคุณ"
+"Your offer": "ประกาศของคุณ",
+"{0} automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "การจับคู่อัตโนมัติของ {0} เลือกขนาดกระดานอื่นไม่ได้ ถ้าต้องการ 9×9 หรือ 13×13 ให้โพสต์เกมเปิดรับด้านบน",
+"{0} automatch only plays 19×19 games, not {1}. Search for a 19×19 game anyway? For {1}, post an open game instead.": "การจับคู่อัตโนมัติของ {0} เล่นได้แค่ 19×19 ไม่ใช่ {1} จะหาเกม 19×19 ต่อไหม? ถ้าต้องการ {1} ให้โพสต์เกมเปิดรับแทน",
+"automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "การจับคู่อัตโนมัติเลือกขนาดกระดานอื่นไม่ได้ ถ้าต้องการ 9×9 หรือ 13×13 ให้โพสต์เกมเปิดรับด้านบน",
+"Board: 19×19 only": "กระดาน: 19×19 เท่านั้น",
+"KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game": "การจับคู่อัตโนมัติของ KGS เล่นได้แค่ 19×19: ถ้าต้องการ 9×9 หรือ 13×13 ให้โพสต์เกมเปิดรับ",
+"Search for 19×19": "หาเกม 19×19",
+"Notifications are off for Gobana: allow them in Android's settings to hear when it's your move": "การแจ้งเตือนของ Gobana ปิดอยู่: อนุญาตในการตั้งค่า Android เพื่อให้รู้ว่าถึงตาคุณเมื่อไร"
 }

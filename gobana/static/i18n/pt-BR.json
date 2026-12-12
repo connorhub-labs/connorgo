@@ -2752,5 +2752,12 @@
 "That offer isn't yours": "Essa oferta não é sua",
 "Unrated": "Não ranqueada",
 "Withdrawing your offer": "Retirando sua oferta",
-"Your offer": "Sua oferta"
+"Your offer": "Sua oferta",
+"{0} automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "O pareamento automático do {0} não aceita outro tamanho. Para 9×9 ou 13×13, publique uma partida aberta acima.",
+"{0} automatch only plays 19×19 games, not {1}. Search for a 19×19 game anyway? For {1}, post an open game instead.": "O pareamento automático do {0} só joga partidas 19×19, não {1}. Procurar uma partida 19×19 mesmo assim? Para {1}, publique uma partida aberta.",
+"automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "o pareamento automático não aceita outro tamanho. Para 9×9 ou 13×13, publique uma partida aberta acima.",
+"Board: 19×19 only": "Tabuleiro: só 19×19",
+"KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game": "O pareamento automático do KGS só joga 19×19: para 9×9 ou 13×13, publique uma partida aberta",
+"Search for 19×19": "Procurar 19×19",
+"Notifications are off for Gobana: allow them in Android's settings to hear when it's your move": "As notificações do Gobana estão desativadas: permita-as nas configurações do Android para saber quando é sua vez"
 }

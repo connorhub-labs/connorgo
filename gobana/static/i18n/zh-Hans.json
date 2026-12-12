@@ -2752,5 +2752,12 @@
 "That offer isn't yours": "这个约战不是你的",
 "Unrated": "不计分",
 "Withdrawing your offer": "正在撤回你的约战",
-"Your offer": "你的约战"
+"Your offer": "你的约战",
+"{0} automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "{0}的自动匹配不能选其他棋盘大小。想下9×9或13×13，请在上面发布公开约战。",
+"{0} automatch only plays 19×19 games, not {1}. Search for a 19×19 game anyway? For {1}, post an open game instead.": "{0}的自动匹配只下19×19，不能下{1}。仍然匹配19×19的对局吗？想下{1}，请发布公开约战。",
+"automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "自动匹配不能选其他棋盘大小。想下9×9或13×13，请在上面发布公开约战。",
+"Board: 19×19 only": "棋盘：仅19×19",
+"KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game": "KGS的自动匹配只下19×19：想下9×9或13×13，请发布公开约战",
+"Search for 19×19": "匹配19×19",
+"Notifications are off for Gobana: allow them in Android's settings to hear when it's your move": "Gobana 的通知已关闭：请在 Android 设置中允许通知，轮到你下时才能提醒你"
 }

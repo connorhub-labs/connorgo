@@ -76,3 +76,16 @@ test("Problems: Back a move takes back your move and the reply with it; a reply 
   assert.ok(PAGE.includes("setTimeout(()=>{ if(PZ.seq!==seq||!PZ.rv) return;"));
   assert.ok(PAGE.includes("PZ.hist=[]; PZ.seq=(PZ.seq||0)+1;"), "a new problem starts with nothing to take back");
 });
+
+test("gobana-reports#30: the logo and name in the header go Home from every screen", () => {
+  assert.match(PAGE, /<header>\s*<h1><button type="button" id="hhome" title="Home"><svg[^>]*>[\s\S]*?<\/svg>Gobana<\/button><\/h1>/, "the logo is a button");
+  assert.ok(PAGE.includes('$("#hhome").onclick=goHome;'));
+  const calls: string[] = [];
+  const ctx: any = { showTab: (t: string) => calls.push("tab:" + t), window: { scrollTo: (x: number, y: number) => calls.push(`top:${x},${y}`) } };
+  vm.createContext(ctx);
+  vm.runInContext(fnSrc("goHome") + "this.f=goHome;", ctx);
+  ctx.f();
+  assert.deepEqual(calls, ["tab:games", "top:0,0"]);
+  assert.ok(fnSrc("showTab").includes("closeGame(true)"), "an open game closes on the way (the header is there in a game too)");
+  assert.ok(/#hhome\{[^}]*min-height:44px/.test(PAGE), "a big enough target to tap");
+});

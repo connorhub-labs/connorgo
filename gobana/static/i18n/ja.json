@@ -2752,5 +2752,12 @@
 "That offer isn't yours": "その募集はあなたのものではありません",
 "Unrated": "レートなし",
 "Withdrawing your offer": "募集を取り下げています",
-"Your offer": "あなたの募集"
+"Your offer": "あなたの募集",
+"{0} automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "{0}の自動マッチングでは盤の大きさを選べません。9×9や13×13なら、上で対局募集を投稿してください。",
+"{0} automatch only plays 19×19 games, not {1}. Search for a 19×19 game anyway? For {1}, post an open game instead.": "{0}の自動マッチングは19×19だけで、{1}はできません。それでも19×19の対局を探しますか？ {1}なら対局募集を投稿してください。",
+"automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "自動マッチングでは盤の大きさを選べません。9×9や13×13なら、上で対局募集を投稿してください。",
+"Board: 19×19 only": "盤：19×19のみ",
+"KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game": "KGSの自動マッチングは19×19だけです。9×9や13×13なら対局募集を投稿してください",
+"Search for 19×19": "19×19で探す",
+"Notifications are off for Gobana: allow them in Android's settings to hear when it's your move": "Gobanaの通知がオフです。手番を知らせるには、Androidの設定で通知を許可してください"
 }

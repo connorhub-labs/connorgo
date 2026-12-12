@@ -117,6 +117,9 @@ header{padding:12px 16px;background:var(--bg);border-bottom:0}
 /* clear of the status bar / notch on iPhone (0 everywhere else; the Android app pads the WebView itself) */
 header{padding-top:calc(12px + env(safe-area-inset-top));padding-left:calc(16px + env(safe-area-inset-left));padding-right:calc(16px + env(safe-area-inset-right))}
 header h1{font-size:19px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+/* the logo and name: a way Home from every screen (gobana-reports#30) */
+#hhome{all:unset;display:inline-flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;border-radius:10px;-webkit-tap-highlight-color:transparent}
+#hhome:focus-visible{outline:2px solid #7fd0bd;outline-offset:2px}
 #srv{font-size:12px;padding:6px 11px;border:1px solid var(--line);background:var(--panel);color:#c3cad3}
 #srv.ok{background:var(--panel);color:#c3cad3}
 nav#tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(6,1fr);background:#1a1e24;border-top:1px solid #2a3039;border-bottom:0;padding:4px 6px calc(6px + env(safe-area-inset-bottom))}
@@ -190,7 +193,7 @@ body.ingame #idlebar{display:none}
 </head>
 <body>
 <header>
-  <h1><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="8" cy="11" r="6.5" fill="#0e1013" stroke="#5c6672"/><circle cx="14" cy="11" r="6.5" fill="#f1f1ec"/></svg>Gobana</h1>
+  <h1><button type="button" id="hhome" title="Home"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="8" cy="11" r="6.5" fill="#0e1013" stroke="#5c6672"/><circle cx="14" cy="11" r="6.5" fill="#f1f1ec"/></svg>Gobana</button></h1>
   <span id="srv" class="pill">connecting…</span>
   <button class="b" id="hrep" hidden aria-label="Report a bug in Gobana" title="Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers"><span aria-hidden="true">🐞</span> Bug</button>
 </header>
@@ -874,6 +877,9 @@ function srvNote(k, need){
 
 /* ---------- tabs ---------- */
 $("#tabs").onclick=e=>{const b=e.target.closest("button"); const t=b&&b.dataset.t; if(!t) return; showTab(t==="play"&&S.playMode==="bots"?"bots":t==="play"&&S.playMode==="local"?"local":t)};
+/** The logo and name in the header go Home from any screen: a game closes (as Back does), Home opens at the top */
+function goHome(){ showTab("games"); window.scrollTo(0,0); }
+$("#hhome").onclick=goHome;
 $("#playseg").onclick=e=>{const b=e.target.closest("button"); if(!b) return; S.playMode=b.dataset.pm; try{localStorage.setItem("cg_pm",S.playMode)}catch(x){} showTab(S.playMode==="bots"?"bots":S.playMode==="local"?"local":"play")};
 function showTab(t){
   S.tab=t; closeGame(true); if(t==="profile"&&!RK.live) rkSoon();
@@ -1820,6 +1826,7 @@ function automatchHTML(k){
   const rk=saved.rank||"20k";
   return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
     <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near the rank you give. The game opens here when it starts; keep this page open.</div>
+    ${amOnly19(k)?`<div class="sub" style="margin-bottom:8px"><b>Board: 19×19 only</b> · <span>${esc(LABEL[k])} automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.</span></div>`:""}
     <div class="grid2"><label class="f">Your rank<select id="am_rank">${[...Array(30)].map((_,i)=>(30-i)+"k").map(r=>`<option value="${r}"${r===rk?" selected":""}>${esc(rankShow(r))}</option>`).join("")}</select></label>
     <label class="f">Most handicap<select id="am_hc">${[0,1,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}"${n===(saved.max_handicap??3)?" selected":""}>${n}</option>`).join("")}</select></label></div>
     <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">
@@ -1840,11 +1847,22 @@ function amChanged(k,now){
   let ran=null; try{ ran=JSON.parse(localStorage.getItem("cg_am_"+k)||"null"); }catch(e){}
   return !ran||JSON.stringify(now)!==JSON.stringify(ran);
 }
+/** A server whose automatch only plays 19×19 (KGS: its automatch request has no board size, gobana-reports#29) */
+const amOnly19=k=>{ const z=playCaps(k)?.automatch_sizes; return Array.isArray(z)&&z.length===1&&+z[0]===19; };
+/** Before searching there: if the board picked on this page (Post an open game) is another size, say so first and
+    search only if the person still wants a 19×19 game. */
+async function amSizeOk(k){
+  if(!amOnly19(k)) return true;
+  const z=+($("#s_size")?.value||19); if(z===19) return true;
+  const zs=z+"×"+z;
+  return await askConfirm(trT("{0} automatch only plays 19×19 games, not {1}. Search for a 19×19 game anyway? For {1}, post an open game instead.",LABEL[k],zs),"Search for 19×19");
+}
 function wireAutomatch(k){
   const b=$("#am_go"), card=$("#amcard"), upd=$("#am_upd"); if(!b) return;
   const on=()=>!!S.status?.servers?.[k]?.automatch;
-  b.onclick=()=>{
+  b.onclick=async()=>{
     if(on()) return submit("Stopping automatch","automatch_stop",{},"Automatch stopped ✓").catch(()=>{});
+    if(!await amSizeOk(k)) return;
     const o=amVals(k);
     try{ localStorage.setItem("cg_am_"+k,JSON.stringify(o)); }catch(e){}
     submit("Starting automatch","automatch_start",o,`Searching ✓ — the game opens here when ${LABEL[k]} finds someone`).catch(()=>{});
@@ -1854,6 +1872,7 @@ function wireAutomatch(k){
   const check=()=>{ if(!upd.disabled) upd.hidden=!(on()&&amChanged(k,amVals(k))); };
   card.addEventListener("change",check); check();
   upd.onclick=async()=>{
+    if(!await amSizeOk(k)) return;
     const o=amVals(k), was=upd.textContent, old=localStorage.getItem("cg_am_"+k);
     upd.disabled=true; upd.textContent=tr("Updating…");
     // saved first: the server's "searching" message redraws this card before the answer comes
@@ -3241,7 +3260,8 @@ async function renderProblems(el,head){
       <button class="b pri" id="pzdaily">Today's problem</button></div>
       <div class="seg" role="radiogroup" aria-label="Level" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px">${[["all","All"],["beginner","Beginner"],["intermediate","Middle"],["advanced","Strong"]].map(([k,l])=>`<button data-pzl="${k}" role="radio" aria-checked="${PZ.level===k}" class="${PZ.level===k?"on":""}">${l}</button>`).join("")}</div>
       <div class="sub" style="margin-top:6px">Collections made by OGS players, best rated first. Problems are played on Gobana; nothing is sent to OGS.</div></div>
-    ${list.slice(0,60).map(c=>`<div class="card game" data-pzc="${c.id}" style="cursor:pointer"><b>${esc(c.name)}</b><div class="sub">${esc(c.puzzle_count)} problems · ${esc(rankShow(pzRank(c.min_rank)))}${c.max_rank!==c.min_rank?"–"+esc(rankShow(pzRank(c.max_rank))):""} · ★ ${Number(c.rating||0).toFixed(1)} · by ${esc(c.owner?.username||"")}</div></div>`).join("")||`<div class="empty">No collections at this level.</div>`}`;
+    ${list.slice(0,60).map(c=>`<div class="card game" data-pzc="${c.id}" style="cursor:pointer"><b>${esc(c.name)}</b>${pzCountHtml(c)}</div>`).join("")||`<div class="empty">No collections at this level.</div>`}`;
+  pzCountAll(list.slice(0,60));
   el.querySelectorAll("[data-pzl]").forEach(b=>b.onclick=()=>{ PZ.level=b.dataset.pzl; renderStudy(); });
   el.querySelectorAll("[data-pzc]").forEach(b=>b.onclick=()=>pzOpenCollection(+b.dataset.pzc));
   $("#pzdaily").onclick=()=>{ const pool=list.length?list:PZ.list, day=Math.floor(Date.now()/864e5), c=pool[day%pool.length]; pzOpenCollection(c.id,day); };
@@ -3279,10 +3299,39 @@ function pzSplit(rows){
   }
   return {ids:probs.map(p=>p.id),sol};
 }
+/* How many problems a collection really has (gobana-reports#27): OGS's puzzle_count counts the answers listed as puzzles
+   of their own too, so each collection on the list is counted once from its names (collection_summary, one request) and
+   kept, with the puzzle_count it was counted at; it's counted again when that changes. Until then "…", and if OGS can't
+   be asked, "≤" its own count. Answers found this way are also taken out of the solved list (an older version could
+   mark one solved). */
+const pzCounts=()=>{ try{ return JSON.parse(localStorage.getItem("cg_pzn")||"{}"); }catch(e){ return {}; } };
+function pzCountKeep(c,rows){
+  const {ids,sol}=pzSplit(rows), all=pzCounts(); all[c.id]=[c.puzzle_count,ids.length];
+  try{ localStorage.setItem("cg_pzn",JSON.stringify(all)); }catch(e){}
+  const sols=new Set(rows.map(r=>r.id).filter(id=>!ids.includes(id))), s=pzStore();
+  if(s.solved&&Object.keys(s.solved).some(k=>sols.has(+k))){ for(const k of Object.keys(s.solved)) if(sols.has(+k)) delete s.solved[k]; pzSave(s); }
+  return ids.length;
+}
+function pzN(c){ const k=pzCounts()[c.id]; return k&&k[0]===c.puzzle_count?k[1]:null; }
+function pzSubText(c){
+  const n=pzN(c);
+  return trT("{0} problems · {1}{2} · ★ {3} · by {4}",n!=null?String(n):PZ.countFail?.[c.id]?"≤"+c.puzzle_count:"…",rankShow(pzRank(c.min_rank)),
+    c.max_rank!==c.min_rank?"–"+rankShow(pzRank(c.max_rank)):"",Number(c.rating||0).toFixed(1),c.owner?.username||"");
+}
+const pzCountHtml=c=>`<div class="sub" data-pzn="${esc(c.id)}" data-noi18n>${esc(pzSubText(c))}</div>`;
+async function pzCountAll(cols){
+  const todo=cols.filter(c=>pzN(c)==null&&c.starting_puzzle?.id!=null&&!PZ.countFail?.[c.id]), seq=PZ.countSeq=(PZ.countSeq||0)+1;
+  const show=c=>{ const d=document.querySelector(`[data-pzn="${CSS.escape(String(c.id))}"]`); if(d) d.textContent=pzSubText(c); };
+  const one=async c=>{ try{ const rows=await ogsGet(`/api/v1/puzzles/${encodeURIComponent(c.starting_puzzle.id)}/collection_summary`);
+      if(Array.isArray(rows)) pzCountKeep(c,rows); else (PZ.countFail=PZ.countFail||{})[c.id]=1; }
+    catch(e){ (PZ.countFail=PZ.countFail||{})[c.id]=1; } show(c); };
+  for(let i=0;i<todo.length;i+=3){ if(PZ.countSeq!==seq) return; await Promise.all(todo.slice(i,i+3).map(one)); }
+}
 async function pzOpenCollection(cid,seed){
   toast("Opening the collection…","wait",0);
   try{ const rows=[]; for(let page=1;page<=5;page++){ const d=await ogsGet(`/api/v1/puzzles/?collection=${cid}&page_size=100${page>1?"&page="+page:""}`); rows.push(...(d.results||[])); if(!d.next) break; }
     const {ids,sol}=pzSplit(rows); if(!ids.length) throw new Error("it's empty");
+    const lc=(PZ.list||[]).find(c=>c.id===cid); if(lc&&rows.length===lc.puzzle_count) pzCountKeep(lc,rows);
     PZ.coll={id:cid,ids,sol,name:(PZ.list||[]).find(c=>c.id===cid)?.name||"Problems"};
     const s=pzStore(), next=seed!=null?ids[seed%ids.length]:(ids.find(i=>!(s.solved||{})[i])??ids[0]); await pzOpen(next); toast("","ok",1); }
   catch(e){ toast("Couldn't open it: "+(e.message||e),"bad",6000); }
@@ -3407,13 +3456,14 @@ async function renderJoseki(el,head){
 }
 
 /* ---------- pro game records: the well-known collections, opened on their own sites ---------- */
+// Checked 2026-12-11 (gobana-reports#28): every one answers over https and opens in the browser (none is framed). Left
+// out: Go4Go (its site answers 500, "Can't connect to local MySQL server"), GoBase (gobase.org now forwards to an
+// archive of its articles, no games) and GoKifu (https refused; plain http only, which Chrome blocks or warns about, and
+// no new games since July 2026).
 const PRO_LIBS=[
-  ["Go4Go","https://go4go.net/go/games","Over 120,000 pro games, updated weekly. Most can be viewed free online; downloads have a daily limit, and a yearly subscription gets the whole collection."],
-  ["GoBase","https://gobase.org/","Pro games, players and tournament results, with current tournaments followed closely. Study downloads are welcome in reasonable amounts."],
-  ["Games of Go on Download (GoGoD)","https://gogodonline.co.uk","The big curated collection (over 120,000 games, back to the 1600s), sold as a download."],
-  ["Andries Brouwer's database","https://homepages.cwi.nl/~aeb/go/games","Tens of thousands of Japanese pro games as one SGF download, plus famous sets like AlphaGo vs Lee Sedol."],
+  ["Games of Go on Download (GoGoD)","https://gogodonline.co.uk/","The big curated collection (over 120,000 games, back to the 1600s), sold as a download."],
+  ["Andries Brouwer's database","https://homepages.cwi.nl/~aeb/go/games/","Tens of thousands of Japanese pro games as one SGF download, plus famous sets like AlphaGo vs Lee Sedol."],
   ["Waltheri's pattern search","https://ps.waltheri.net/","Search pro games by position: play a few moves and see the pro games that reached it."],
-  ["GoKifu","https://gokifu.com/","Recent pro games from the big tournaments, viewable online with SGF downloads."],
 ];
 function libraryHtml(){
   return `<div class="card" style="padding:10px 12px"><b>Pro games</b><div class="sub">These collections live on their own sites (Gobana doesn't copy them). Download a game's SGF there, then open it here to replay or study it.</div>
@@ -3445,23 +3495,46 @@ function turnWatch(){
     const viewing=!document.hidden&&S.game&&S.game.server===k&&String(S.game.id)===id;
     if(!TURN.ready.has(k)||viewing) continue;
     // on screen with another game open: a chip that opens this one (round 31: only the page title said so)
-    if(!document.hidden&&S.game&&!S.game.archived) turnChip(k,g);
-    if(LOOK.notify!==false&&(document.hidden||g?.speed==="correspondence")) turnNotify(k,g); }
+    const chip=!document.hidden&&S.game&&!S.game.archived;
+    if(chip) turnChip(k,g);
+    // the opponent moved in a game that isn't the one on screen: a notification, live games too and with Gobana on
+    // screen (gobana-reports#31; it used to be correspondence games only, or with Gobana in the background)
+    if(LOOK.notify!==false) turnNotify(k,g,chip); }
   // no longer our move there (we played, here or elsewhere, or the game ended or left Home): its alert goes
   for(const key of TURN.shown.keys()) if(!now.has(key)){ const i=key.indexOf(":"); turnClear(key.slice(0,i),key.slice(i+1)); }
   TURN.seen=now; for(const k of S.games.keys()) if(S.gamesLoaded?.has(k)) TURN.ready.add(k);
+  turnAskOnce();
 }
 /* one alert per game (the same id each time), so it can be taken back */
 TURN.shown=new Map();
 function turnId(key){ let h=0; for(const ch of key) h=(h*31+ch.charCodeAt(0))|0; return 1000+Math.abs(h)%8000; }
-function turnNotify(k,g){
-  const opp=g?.opponent?.name||g?.opponent||"", title=`Your move on ${LABEL[k]||k}`, text=opp?`against ${typeof opp==="string"?opp:""}`:(g?.name||"");
+function turnNotify(k,g,chip){
+  const opp=g?.opponent?.name||g?.opponent||"", title=trT("Your move on {0}",LABEL[k]||k), text=opp?trT("against {0}",typeof opp==="string"?opp:""):(g?.name||"");
   const key=k+":"+(g?.id??""), id=turnId(key);
   try{
-    if(window.GobanaNotify){ window.GobanaNotify(id,title,text).catch(()=>{}); TURN.shown.set(key,{id}); return; }
+    // the app: Android's notification; a tap opens this game (GobanaOpenGame). Turned off in Android: say so once.
+    if(window.GobanaNotify){ window.GobanaNotify(id,title,text,g?k+"/"+g.id:undefined).then(()=>TURN.shown.set(key,{id}),e=>{
+        if(e&&e.code==="NO_PERMISSION"&&!TURN.toldOff&&!document.hidden){ TURN.toldOff=true; toast("Notifications are off for Gobana: allow them in Android's settings to hear when it's your move","wait",8000); } });
+      return; }
     if("Notification" in window&&Notification.permission==="granted"&&document.hidden){ const n=new Notification(title,{body:text,tag:key}); n.onclick=()=>{ window.focus(); if(g) openGame(k,g.id); n.close(); }; TURN.shown.set(key,{id,n}); return; }
-    if(!document.hidden) toast(`${title}${text?" "+text:""}`,"wait",5000);
+    if(!document.hidden&&!chip) toast(`${title}${text?" "+text:""}`,"wait",5000);
   }catch(e){}
+}
+/** A tapped "your move" notification (the app): open that game ("server/gameid") once the server is there */
+window.GobanaOpenGame=key=>{
+  const m=/^([a-z]+)\/(.+)$/i.exec(String(key||"")); if(!m) return;
+  const go=(n=0)=>{ if(S.status?.servers?.[m[1]]){ const g=(S.games.get(m[1])||[]).find(x=>String(x.id)===m[2]); openGame(m[1],g?g.id:m[2]); } else if(n<20) setTimeout(()=>go(n+1),500); };
+  go();
+};
+if(window.__cgOpen){ const k=window.__cgOpen; window.__cgOpen=null; setTimeout(()=>window.GobanaOpenGame(k),700); }
+/** The app, alerts on: ask Android once for permission to post them, when there's a game of yours to hear about */
+function turnAskOnce(){
+  if(TURN.asked||LOOK.notify===false||!window.GobanaNotifyPermission||document.hidden) return;
+  if(![...S.games.values()].some(gs=>(gs||[]).some(g=>g.phase!=="finished"))) return;
+  TURN.asked=true;
+  let done=false; try{ done=localStorage.getItem("cg_notask")==="1"; }catch(e){}
+  if(done) return;
+  window.GobanaNotifyPermission(true).then(()=>{ try{ localStorage.setItem("cg_notask","1"); }catch(e){} },()=>{});
 }
 /* "Your move on PlayOK vs X · Open": in the app, for a game other than the one on screen. One per game a minute;
    a live game's stays 15 s, a correspondence game's is quieter and shorter. Tapping it opens that game. */

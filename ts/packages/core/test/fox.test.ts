@@ -15,6 +15,30 @@ const noElapsed = (x: any): any => Array.isArray(x) ? x.map(noElapsed)
   : x && typeof x === "object" ? Object.fromEntries(Object.entries(x)
       .filter(([k]) => k !== "elapsed" && !("can_mark" in x && TS_ONLY.has(k))).map(([k, v]) => [k, noElapsed(v)])) : x;
 
+test("gobana-reports#31: a move in one of my Fox games sends Home's list again (whose move it is), not in others", async () => {
+  const hub = new Hub(fakePlatform([]).platform);
+  const f = new Fox(hub);
+  const page = fakeClient();
+  hub.clients.add(page);
+  const mineId = "7-1-200-0", other = "7-1-201-0";
+  for (const gid of [mineId, other]) {
+    f.games.set(gid, f.newState(gid));
+    await f.applyOp(gid, new Map<number, any>([[2, 107], [3, unhex(fx.start)]]));
+  }
+  f.mine.set(mineId, [30500, 12]);
+  const move = (gid: string, x: number, colour: number) =>
+    f.applyOp(gid, new Map<number, any>([[2, 203], [3, cat(fInt(1, x), fInt(2, 3), fInt(3, colour))]]), true);
+  const lists = () => page.got.filter((e: any) => e.ev === "games");
+  page.got.length = 0;
+  await move(other, 3, 1);
+  assert.equal(lists().length, 0, "a game I only watch: no list");
+  await move(mineId, 3, 1);
+  await move(mineId, 15, 2);
+  const turns = lists().map((e: any) => e.games.find((g: any) => g.id === mineId)?.my_turn);
+  assert.equal(turns.length, 2, "each move in my game: the list again");
+  assert.notEqual(turns[0], turns[1], "my_turn follows the moves");
+});
+
 test("Fox bytes on the wire match Python: MD5, Adler-32, varints, frames, gateway packets", () => {
   for (const [s, h] of fx.md5) assert.equal(md5(s), h);
   for (const [h, a] of fx.adler) assert.equal(adler32(unhex(h)), a);

@@ -2752,5 +2752,12 @@
 "That offer isn't yours": "Ця пропозиція не твоя",
 "Unrated": "Без рейтингу",
 "Withdrawing your offer": "Відкликаю твою пропозицію",
-"Your offer": "Твоя пропозиція"
+"Your offer": "Твоя пропозиція",
+"{0} automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "В автопідборі {0} не можна вибрати інший розмір. Для 9×9 чи 13×13 опублікуй відкриту партію вище.",
+"{0} automatch only plays 19×19 games, not {1}. Search for a 19×19 game anyway? For {1}, post an open game instead.": "Автопідбір {0} грає лише партії 19×19, не {1}. Однаково шукати партію 19×19? Для {1} краще опублікуй відкриту партію.",
+"automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "в автопідборі не можна вибрати інший розмір. Для 9×9 чи 13×13 опублікуй відкриту партію вище.",
+"Board: 19×19 only": "Дошка: лише 19×19",
+"KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game": "Автопідбір KGS грає лише 19×19: для 9×9 чи 13×13 опублікуй відкриту партію",
+"Search for 19×19": "Шукати 19×19",
+"Notifications are off for Gobana: allow them in Android's settings to hear when it's your move": "Сповіщення Gobana вимкнені: дозволь їх у налаштуваннях Android, щоб знати, коли твій хід"
 }
