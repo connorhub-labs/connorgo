@@ -2601,5 +2601,8 @@
 "Sending the bug report…": "Надсилання звіту про помилку…",
 "Sent ✓ Bug report {0}. Thank you!": "Надіслано ✓ Звіт про помилку {0}. Дякуємо!",
 "↶ Back a move": "↶ Хід назад",
-"Press back again to exit": "Натисніть «Назад» ще раз, щоб вийти"
+"Press back again to exit": "Натисніть «Назад» ще раз, щоб вийти",
+"From OGS (online-go.com):": "З OGS (online-go.com):",
+"puzzle {0}": "задача {0}",
+"joseki position {0}": "позиція джосекі {0}"
 }

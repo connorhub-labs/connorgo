@@ -2965,7 +2965,8 @@ async function pzOpenCollection(cid,seed){
 async function pzOpen(id,of){   // of: the problem this is the solution of (Show solution)
   const d=await ogsGet(`/api/v1/puzzles/${id}`), p=d.puzzle||{};
   const W=+p.width||19, H=+p.height||19, pts=s=>{ const o=[]; for(let i=0;i+1<String(s||"").length;i+=2) o.push([s.charCodeAt(i)-97,s.charCodeAt(i+1)-97]); return o.filter(([x,y])=>x>=0&&y>=0&&x<W&&y<H); };
-  PZ.puz={id,of:of??null,name:d.name||p.name||"Problem",desc:p.puzzle_description||"",rank:d.rank,type:p.puzzle_type||"",first:p.initial_player==="white"?2:1};
+  const pc=d.collection&&typeof d.collection==="object"?{id:d.collection.id,name:d.collection.name}:null;   // for the source link
+  PZ.puz={id,of:of??null,name:d.name||p.name||"Problem",desc:p.puzzle_description||"",rank:d.rank,type:p.puzzle_type||"",first:p.initial_player==="white"?2:1,coll:pc};
   PZ.rv=newReview({W,H,initial:{black:pts(p.initial_state?.black),white:pts(p.initial_state?.white)},firstColor:PZ.puz.first});
   PZ.tree=p.move_tree||{}; PZ.node=PZ.tree; PZ.state=""; PZ.msg=""; PZ.hist=[]; PZ.seq=(PZ.seq||0)+1;
   pzApplyMarks();
@@ -3012,6 +3013,13 @@ function pzUndo(){
 }
 function pzWin(text){ PZ.state="right"; PZ.msg=text||"Correct!"; if(PZ.puz.of!=null) return renderStudy();   // (a solution played through isn't a problem solved)
   const first=pzSolved(PZ.puz.id); renderStudy(); toast(first?`Solved ✓ · ${pzStreak()} day streak`:"Solved again ✓","ok",3000); }
+/** Where the problem comes from, as links to it on its site (gobana-reports#19): the puzzle and its collection on OGS. */
+function pzSource(){
+  const a=(url,text)=>`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:var(--accent)">${text}</a>`;
+  const id=PZ.puz.id, c=PZ.coll&&PZ.coll.ids.includes(PZ.puz.of??id)?PZ.coll:PZ.puz.coll;
+  return `<span>From OGS (online-go.com):</span> ${a(`https://online-go.com/puzzle/${encodeURIComponent(id)}`,`<span>${esc(trT("puzzle {0}",id))}</span>`)}`+
+    (c&&c.id!=null?` · ${a(`https://online-go.com/puzzle-collection/${encodeURIComponent(c.id)}`,`<span data-noi18n>${esc(c.name||"")}</span>`)}`:"");
+}
 function renderPuzzle(el,head){
   const rv=PZ.rv, pos=rvPos(rv), cr=PZ.crop, ids=PZ.coll?.ids||[], of=PZ.puz.of, i=ids.indexOf(of??PZ.puz.id), toPlay=rvToPlay(rv,pos.node||rv.root);
   const solId=of==null?PZ.coll?.sol?.[PZ.puz.id]:null;
@@ -3025,7 +3033,7 @@ function renderPuzzle(el,head){
     <div class="actions" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr))"><button class="b" id="pzundo"${PZ.hist?.length?"":" disabled"}>↶ Back a move</button><button class="b" id="pzretryp">Try again</button></div>
     <div class="actions" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:8px"><button class="b" id="pzprev"${i<=0?" disabled":""}>◀ Previous</button><button class="b pri" id="pznext"${i<0||i>=ids.length-1?" disabled":""}>Next ▶</button><button class="b" id="rvpic">Picture</button></div>
     ${solId!=null?`<div class="actions"><button class="b" id="pzsol">Show solution</button></div>`:of!=null?`<div class="actions"><button class="b" id="pzback">Back to the problem</button></div>`:""}
-    <div class="sub">From OGS (online-go.com), puzzle ${esc(PZ.puz.id)}.</div>`;
+    <div class="sub">${pzSource()}</div>`;
   $("#pzlist").onclick=()=>{ PZ.puz=null; renderStudy(); };
   $("#pzsol")?.addEventListener("click",()=>pzOpen(solId,PZ.puz.id).catch(e=>toast(e.message,"bad")));
   $("#pzback")?.addEventListener("click",()=>pzOpen(of).catch(e=>toast(e.message,"bad")));
@@ -3060,7 +3068,8 @@ async function renderJoseki(el,head){
       <div class="sub" style="margin-top:6px">${Object.entries(J_COL).map(([k,v])=>`<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><span style="width:10px;height:10px;border-radius:50%;background:${v};display:inline-block"></span>${k[0]+k.slice(1).toLowerCase()}</span>`).join("")}</div></div>
     <div id="rvboard">${svg}</div>
     <div class="card" style="padding:10px 12px"><b>${JS.path.length?`Move ${JS.path.length} · ${esc((n.category||"").toLowerCase())}`:"Empty corner"}</b>${desc?`<div class="sub" style="white-space:pre-line;max-height:10em;overflow:auto">${esc(desc.slice(0,1500))}</div>`:""}
-      ${n.joseki_source?.description?`<div class="sub">Source: ${esc(n.joseki_source.description)}</div>`:""}</div>
+      ${n.joseki_source?.description?`<div class="sub">Source: ${esc(n.joseki_source.description)}</div>`:""}
+      <div class="sub"><span>From OGS (online-go.com):</span> <a href="https://online-go.com/joseki/${esc(encodeURIComponent(n.node_id??id))}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(trT("joseki position {0}",n.node_id??id))}</a></div></div>
     <div class="actions"><button class="b" id="jback"${JS.path.length?"":" disabled"}>◀ Back</button><button class="b" id="jreset">Start over</button>${passes.length?`<button class="b" data-jn="${esc(passes[0].node_id)}" data-jp="pass">Tenuki (play elsewhere)</button>`:""}<button class="b" id="jstudy">Open in Review</button></div>`;
   $("#jback").onclick=()=>{ JS.path.pop(); renderStudy(); };
   $("#jreset").onclick=()=>{ JS.path=[]; renderStudy(); };

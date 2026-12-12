@@ -2601,5 +2601,8 @@
 "Sending the bug report…": "正在发送错误报告…",
 "Sent ✓ Bug report {0}. Thank you!": "已发送 ✓ 错误报告 {0}。谢谢！",
 "↶ Back a move": "↶ 退一步",
-"Press back again to exit": "再按一次返回键退出"
+"Press back again to exit": "再按一次返回键退出",
+"From OGS (online-go.com):": "来自 OGS（online-go.com）：",
+"puzzle {0}": "题目 {0}",
+"joseki position {0}": "定式局面 {0}"
 }

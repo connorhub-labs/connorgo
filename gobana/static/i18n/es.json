@@ -2601,5 +2601,8 @@
 "Sending the bug report…": "Enviando el informe de fallo…",
 "Sent ✓ Bug report {0}. Thank you!": "Enviado ✓ Informe de fallo {0}. ¡Gracias!",
 "↶ Back a move": "↶ Deshacer jugada",
-"Press back again to exit": "Pulsa atrás otra vez para salir"
+"Press back again to exit": "Pulsa atrás otra vez para salir",
+"From OGS (online-go.com):": "De OGS (online-go.com):",
+"puzzle {0}": "problema {0}",
+"joseki position {0}": "posición de joseki {0}"
 }

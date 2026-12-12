@@ -2601,5 +2601,8 @@
 "Sending the bug report…": "Fehlerbericht wird gesendet…",
 "Sent ✓ Bug report {0}. Thank you!": "Gesendet ✓ Fehlerbericht {0}. Danke!",
 "↶ Back a move": "↶ Zug zurück",
-"Press back again to exit": "Zum Beenden noch einmal Zurück drücken"
+"Press back again to exit": "Zum Beenden noch einmal Zurück drücken",
+"From OGS (online-go.com):": "Von OGS (online-go.com):",
+"puzzle {0}": "Aufgabe {0}",
+"joseki position {0}": "Joseki-Stellung {0}"
 }

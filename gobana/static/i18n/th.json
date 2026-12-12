@@ -2601,5 +2601,8 @@
 "Sending the bug report…": "กำลังส่งรายงานบั๊ก…",
 "Sent ✓ Bug report {0}. Thank you!": "ส่งแล้ว ✓ รายงานบั๊ก {0} ขอบคุณ!",
 "↶ Back a move": "↶ ย้อนหนึ่งตา",
-"Press back again to exit": "กดย้อนกลับอีกครั้งเพื่อออก"
+"Press back again to exit": "กดย้อนกลับอีกครั้งเพื่อออก",
+"From OGS (online-go.com):": "จาก OGS (online-go.com):",
+"puzzle {0}": "โจทย์ {0}",
+"joseki position {0}": "ตำแหน่งโจเซกิ {0}"
 }

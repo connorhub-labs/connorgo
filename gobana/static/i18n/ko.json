@@ -2601,5 +2601,8 @@
 "Sending the bug report…": "버그 신고 보내는 중…",
 "Sent ✓ Bug report {0}. Thank you!": "전송됨 ✓ 버그 신고 {0}. 감사합니다!",
 "↶ Back a move": "↶ 한 수 무르기",
-"Press back again to exit": "한 번 더 누르면 종료됩니다"
+"Press back again to exit": "한 번 더 누르면 종료됩니다",
+"From OGS (online-go.com):": "OGS (online-go.com) 출처:",
+"puzzle {0}": "문제 {0}",
+"joseki position {0}": "정석 국면 {0}"
 }

@@ -49,3 +49,23 @@ test("the problem screen: N of M and Previous/Next go over problems; Show soluti
   assert.ok(page.includes('id="pzsol">Show solution</button>') && page.includes('id="pzback">Back to the problem</button>'));
   assert.ok(page.includes("if(PZ.puz.of!=null) return renderStudy();"), "playing through a solution doesn't count as solving");
 });
+
+test("gobana-reports#19: the source is a link to the puzzle on OGS, and to its collection", () => {
+  const m = /^function pzSource\(\)\{[\s\S]*?\r?\n\}/m.exec(page);
+  assert.ok(m, "pzSource is in the page");
+  const ctx: any = { esc: (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
+    trT: (k: string, v: unknown) => k.replace("{0}", String(v)), PZ: {} };
+  vm.createContext(ctx);
+  vm.runInContext(m[0] + "\nthis.f=pzSource;", ctx);
+  ctx.PZ.coll = { id: 242, ids: [2625, 2627], name: "Exercises for Beginners" };
+  ctx.PZ.puz = { id: 2626, of: 2625, coll: null };
+  const html: string = ctx.f();
+  assert.match(html, /<a href="https:\/\/online-go\.com\/puzzle\/2626" target="_blank" rel="noopener"[^>]*><span>puzzle 2626<\/span><\/a>/);
+  assert.match(html, /<a href="https:\/\/online-go\.com\/puzzle-collection\/242" target="_blank"[^>]*><span data-noi18n>Exercises for Beginners<\/span><\/a>/);
+  // opened on its own (Today's problem): the collection the puzzle names
+  ctx.PZ.coll = null; ctx.PZ.puz = { id: 9, of: null, coll: { id: 7, name: "A <b>" } };
+  assert.match(ctx.f(), /puzzle-collection\/7"[^>]*><span data-noi18n>A &lt;b><\/span>/);
+  ctx.PZ.puz = { id: 9, of: null, coll: null };
+  assert.doesNotMatch(ctx.f(), /puzzle-collection/);
+  assert.ok(page.includes('href="https://online-go.com/joseki/${esc(encodeURIComponent(n.node_id??id))}"'), "Joseki: the position on OGS");
+});

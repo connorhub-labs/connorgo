@@ -2601,5 +2601,8 @@
 "Sending the bug report…": "Odesílám hlášení chyby…",
 "Sent ✓ Bug report {0}. Thank you!": "Odesláno ✓ Hlášení chyby {0}. Děkujeme!",
 "↶ Back a move": "↶ Vrátit tah",
-"Press back again to exit": "Pro ukončení stiskněte Zpět ještě jednou"
+"Press back again to exit": "Pro ukončení stiskněte Zpět ještě jednou",
+"From OGS (online-go.com):": "Z OGS (online-go.com):",
+"puzzle {0}": "úloha {0}",
+"joseki position {0}": "pozice joseki {0}"
 }

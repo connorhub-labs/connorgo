@@ -2601,5 +2601,8 @@
 "Sending the bug report…": "Đang gửi báo lỗi…",
 "Sent ✓ Bug report {0}. Thank you!": "Đã gửi ✓ Báo lỗi {0}. Cảm ơn bạn!",
 "↶ Back a move": "↶ Lùi một nước",
-"Press back again to exit": "Nhấn quay lại lần nữa để thoát"
+"Press back again to exit": "Nhấn quay lại lần nữa để thoát",
+"From OGS (online-go.com):": "Từ OGS (online-go.com):",
+"puzzle {0}": "bài tập {0}",
+"joseki position {0}": "thế định thức {0}"
 }

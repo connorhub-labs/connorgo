@@ -2601,5 +2601,8 @@
 "Sending the bug report…": "バグ報告を送信中…",
 "Sent ✓ Bug report {0}. Thank you!": "送信しました ✓ バグ報告 {0}。ありがとうございます！",
 "↶ Back a move": "↶ 一手戻す",
-"Press back again to exit": "もう一度戻るを押すと終了します"
+"Press back again to exit": "もう一度戻るを押すと終了します",
+"From OGS (online-go.com):": "OGS（online-go.com）より：",
+"puzzle {0}": "問題{0}",
+"joseki position {0}": "定石の局面{0}"
 }
