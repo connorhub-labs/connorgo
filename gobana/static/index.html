@@ -229,6 +229,21 @@ body.ingame #idlebar{display:none}
 <button id="turnchip" type="button" hidden></button>
 <script>
 "use strict";
+/* ---------- the page's own errors (gobana-reports#17): the last few uncaught errors and unhandled promise rejections,
+   kept so a bug report can include them ("Page errors" in its log; the core redacts the log). */
+var PAGE_ERRS=[];
+/** no-i18n: for the developers. */
+function pageErr(e){
+  // no-i18n
+  const rej=e.type==="unhandledrejection", x=rej?e.reason:e.error, kind=rej?"unhandled rejection":"error";
+  const msg=(x&&x.message)||(rej?String(x):e.message), stack=(x&&x.stack)||(rej?"":`${e.filename||""}:${e.lineno||0}:${e.colno||0}`);
+  const at=new Date().toISOString().replace("T"," ").slice(0,19);
+  const where=String(stack||"").split("\n").slice(0,4).map(s=>s.trim()).filter(Boolean).join(" | ").replace(location.origin,"");
+  const line=`${at} ${kind}: ${String(msg||"?").slice(0,300)}${where?" @ "+where.slice(0,400):""}`;
+  if(PAGE_ERRS.length&&PAGE_ERRS[PAGE_ERRS.length-1].slice(20)===line.slice(20)) return;   // the same error again (e.g. every second)
+  PAGE_ERRS.push(line); if(PAGE_ERRS.length>20) PAGE_ERRS.shift();
+}
+window.addEventListener("error",pageErr); window.addEventListener("unhandledrejection",pageErr);
 /* ---------- languages: the page is written in English and translated as it appears on screen ----------
    Each language is /static/i18n/<lang>.json: {English piece: translation}, a piece being the text of one text node
    with {0}, {1}… where the code puts a value in ("{0} games on {1}"). ts/tools/i18n-extract.js lists every piece
@@ -1964,7 +1979,7 @@ function reportDialog(ctx,shot,shotErr){
   if(thumb) thumb.onclick=()=>{ const f=sheet("repfull","Screenshot",`<div class="row"><b class="grow">Screenshot</b><button class="b" id="repfx">Close</button></div><img src="${shot}" alt="Screenshot of this screen" style="width:100%;margin-top:8px;border:1px solid var(--line);border-radius:6px">`);
     f.querySelector("#repfx").onclick=()=>f.remove(); };
   const shotOn=()=>!!(shot&&el.querySelector("#repshoton")?.checked);
-  const req=extra=>JSON.stringify({what:what.value,page:ctx.page,info:ctx.info,servers:ctx.servers,game_id:ctx.game_id,...extra});
+  const req=extra=>JSON.stringify({what:what.value,page:ctx.page,info:ctx.info,servers:ctx.servers,game_id:ctx.game_id,page_errors:PAGE_ERRS.slice(),...extra});
   let seq=0, timer=null;
   const showAll=async()=>{ if(!all.open) return; const n=++seq; pre.textContent=tr("Loading…");
     try{ const r=await (await fetch("/api/report/page",{method:"POST",headers:{"Content-Type":"application/json"},body:req({})})).json();
@@ -4040,7 +4055,9 @@ function renderReviewInner(head){
   const rv=RV.cur==="__new"?null:(rvNow()||RV.list[RV.list.length-1]||null); if(rv) RV.cur=rv.id;
   const chips=(head||"")+`<div class="rvtabs">${RV.list.map(r=>`<span class="rvtab${r===rv?" on":""}"><button data-rv="${r.id}">${esc(rvTitle(r))}${r.src&&r.src.live?' <span class="sd ok"></span>':""}</button><button data-rvx="${r.id}" aria-label="Close ${esc(rvTitle(r))}">×</button></span>`).join("")}
     <button class="b" id="rvnew">+ New</button></div>`;
-  if(rv&&rv.local){ rvLiveSub(null); renderLocalGame(el,chips,rv); return; }
+  // a game on this device: its own board and buttons, and the tabs above it work as on any review (gobana-reports#17:
+  // they were never bound here, so tapping another tab, × or + New did nothing)
+  if(rv&&rv.local){ rvLiveSub(null); renderLocalGame(el,chips,rv); rvBind(null); return; }
   if(!rv){ rvLiveSub(null);
     el.innerHTML=chips+`<div class="card"><b>Review</b><div class="sub" style="margin:6px 0 10px">Study a game: try other moves (each becomes a variation), mark points, write notes and get a score estimate. Open any game and tap <b>Review</b>, or start here.</div>
       <div class="actions"><button class="b pri" id="rvopen">Open an SGF file</button>${[19,13,9].map(n=>`<button class="b" data-rvb="${n}">Empty ${n}×${n}</button>`).join("")}</div></div><input type="file" id="rvfile" accept=".sgf,application/x-go-sgf,text/plain" hidden>`;
