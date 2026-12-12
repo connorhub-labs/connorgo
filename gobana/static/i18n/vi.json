@@ -2611,5 +2611,9 @@
 "White wins": "Trắng thắng",
 "You won": "Bạn thắng",
 "You lost": "Bạn thua",
-"Counted here: tap stones to mark them dead or alive.": "Đếm tại đây: chạm vào quân để đánh dấu chết hoặc sống."
+"Counted here: tap stones to mark them dead or alive.": "Đếm tại đây: chạm vào quân để đánh dấu chết hoặc sống.",
+"Update search": "Cập nhật tìm kiếm",
+"Updating the search": "Đang cập nhật tìm kiếm",
+"Search updated ✓ — the game opens here when": "Đã cập nhật tìm kiếm ✓ — ván sẽ mở tại đây khi",
+"Search updated ✓ — the game opens here when {0} finds someone": "Đã cập nhật tìm kiếm ✓ — ván sẽ mở tại đây khi {0} tìm được người"
 }

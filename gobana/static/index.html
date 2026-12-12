@@ -1546,6 +1546,8 @@ setInterval(()=>{
   const boxed=(S.invites||[]).filter(i=>i._until||i.anywhere);     // (the cards' order in the top box)
   document.querySelectorAll("#tinvites [data-left]").forEach(el=>{ const i=boxed[+el.dataset.left]; if(i&&i._until) el.textContent=trT("{0} s left to answer",invLeft(i)); });
 },1000);
+/* while searching: Update search, shown once a setting is changed (wireAutomatch) */
+const amUpd=on=>on?`<button class="b pri" id="am_upd" hidden>Update search</button>`:"";
 function automatchHTML(k){
   const on=!!S.status?.servers?.[k]?.automatch;
   let saved={}; try{ saved=JSON.parse(localStorage.getItem("cg_am_"+k)||"{}"); }catch(e){}
@@ -1555,13 +1557,13 @@ function automatchHTML(k){
     <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">${[["blitz","Blitz"],["rapid","Rapid"],["live","Live"],["correspondence","Correspondence"]].map(([v,l])=>`<label class="sub"><input type="checkbox" class="am_sp" value="${v}" ${(saved.speeds||["rapid"]).includes(v)?"checked":""}> ${l}</label>`).join("")}</div>
     <div class="grid2" style="margin-top:6px"><label class="f">Opponent within<select id="am_rr">${[1,2,3,5,9].map(n=>`<option value="${n}"${n===(saved.rank_range??3)?" selected":""}>±${n} ranks</option>`).join("")}</select></label>
     <label class="f">Handicap<select id="am_hc"><option value="1">Allowed</option><option value="0"${saved.handicap===false?" selected":""}>Even games only</option></select></label></div>
-    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`;
+    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button>${amUpd(on)}</div></div>`;
   if(k==="igs"){ const cf=S.status?.servers?.igs?.seek_configs||[], min=s=>Math.round(s/60);
     return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
     <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near your rank. The game opens here when it starts; keep this page open.</div>
     <div class="grid2"><label class="f">Time<select id="am_cf">${cf.map(c=>`<option value="${c.id}"${c.id===saved.config?" selected":""}>${esc(c.stones>0?trT("{0} min + {1} stones / {2} min",min(c.main),c.stones,min(c.period)):trT("{0} min",min(c.main)))}</option>`).join("")}</select></label>
     <label class="f">Opponent within<select id="am_rr">${[1,2,5,9].map(n=>`<option value="${n}"${n===(saved.rank_range??2)?" selected":""}>±${n} ranks</option>`).join("")}</select></label></div>
-    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`; }
+    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button>${amUpd(on)}</div></div>`; }
   const rk=saved.rank||"20k";
   return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
     <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near the rank you give. The game opens here when it starts; keep this page open.</div>
@@ -1572,18 +1574,42 @@ function automatchHTML(k){
     <label class="sub"><input type="checkbox" id="am_rk" ${saved.ranked!==false?"checked":""}> Ranked OK</label>
     <label class="sub"><input type="checkbox" id="am_fr" ${saved.free!==false?"checked":""}> Free OK</label>
     <label class="sub"><input type="checkbox" id="am_bot" ${saved.robots?"checked":""}> Bots OK</label></div>
-    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`;
+    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button>${amUpd(on)}</div></div>`;
+}
+/** The automatch card's settings, as the server's automatch_start takes them. */
+function amVals(k){
+  const sp=[...document.querySelectorAll(".am_sp:checked")].map(x=>x.value);
+  return k==="igs" ? {config:+$("#am_cf").value,rank_range:+$("#am_rr").value} : k==="ogs" ? {sizes:[...document.querySelectorAll(".am_sz:checked")].map(x=>x.value),speeds:sp,rank_range:+$("#am_rr").value,handicap:$("#am_hc").value==="1"}
+    : {rank:$("#am_rank").value,max_handicap:+$("#am_hc").value,speeds:sp,ranked:$("#am_rk").checked,free:$("#am_fr").checked,robots:$("#am_bot").checked};
+}
+/** Has the person changed the settings of the search that's running? (gobana-reports#15) */
+function amChanged(k,now){
+  let ran=null; try{ ran=JSON.parse(localStorage.getItem("cg_am_"+k)||"null"); }catch(e){}
+  return !ran||JSON.stringify(now)!==JSON.stringify(ran);
 }
 function wireAutomatch(k){
-  const b=$("#am_go"); if(!b) return;
+  const b=$("#am_go"), card=$("#amcard"), upd=$("#am_upd"); if(!b) return;
+  const on=()=>!!S.status?.servers?.[k]?.automatch;
   b.onclick=()=>{
-    const on=!!S.status?.servers?.[k]?.automatch;
-    if(on) return submit("Stopping automatch","automatch_stop",{},"Automatch stopped ✓").catch(()=>{});
-    const sp=[...document.querySelectorAll(".am_sp:checked")].map(x=>x.value);
-    const o = k==="igs" ? {config:+$("#am_cf").value,rank_range:+$("#am_rr").value} : k==="ogs" ? {sizes:[...document.querySelectorAll(".am_sz:checked")].map(x=>x.value),speeds:sp,rank_range:+$("#am_rr").value,handicap:$("#am_hc").value==="1"}
-      : {rank:$("#am_rank").value,max_handicap:+$("#am_hc").value,speeds:sp,ranked:$("#am_rk").checked,free:$("#am_fr").checked,robots:$("#am_bot").checked};
+    if(on()) return submit("Stopping automatch","automatch_stop",{},"Automatch stopped ✓").catch(()=>{});
+    const o=amVals(k);
     try{ localStorage.setItem("cg_am_"+k,JSON.stringify(o)); }catch(e){}
     submit("Starting automatch","automatch_start",o,`Searching ✓ — the game opens here when ${LABEL[k]} finds someone`).catch(()=>{});
+  };
+  if(!upd||!card) return;
+  // searching, and a setting changed: Update search replaces the running search with one with the new settings
+  const check=()=>{ if(!upd.disabled) upd.hidden=!(on()&&amChanged(k,amVals(k))); };
+  card.addEventListener("change",check); check();
+  upd.onclick=async()=>{
+    const o=amVals(k), was=upd.textContent, old=localStorage.getItem("cg_am_"+k);
+    upd.disabled=true; upd.textContent=tr("Updating…");
+    // saved first: the server's "searching" message redraws this card before the answer comes
+    try{ localStorage.setItem("cg_am_"+k,JSON.stringify(o)); }catch(e){}
+    try{ await submit("Updating the search","automatch_start",o,`Search updated ✓ — the game opens here when ${LABEL[k]} finds someone`); }
+    // (submit said why.) Still searching the old way: the button stays, to try again. The old search ended: the card
+    // shows Start automatch with the new settings.
+    catch(e){ try{ if(on()&&old!=null) localStorage.setItem("cg_am_"+k,old); }catch(x){} }
+    upd.disabled=false; upd.textContent=was; check();
   };
 }
 async function pullSeeks(loud){

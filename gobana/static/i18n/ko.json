@@ -2611,5 +2611,9 @@
 "White wins": "백 승",
 "You won": "승리했습니다",
 "You lost": "패배했습니다",
-"Counted here: tap stones to mark them dead or alive.": "여기서 계가했습니다. 돌을 눌러 사석이나 활석으로 표시하세요."
+"Counted here: tap stones to mark them dead or alive.": "여기서 계가했습니다. 돌을 눌러 사석이나 활석으로 표시하세요.",
+"Update search": "검색 조건 변경",
+"Updating the search": "검색 조건 변경 중",
+"Search updated ✓ — the game opens here when": "검색 조건을 바꿨어요 ✓ — 다음의 경우 여기에서 대국이 열려요:",
+"Search updated ✓ — the game opens here when {0} finds someone": "검색 조건을 바꿨어요 ✓ — {0}에서 상대를 찾으면 여기에서 대국이 열려요"
 }

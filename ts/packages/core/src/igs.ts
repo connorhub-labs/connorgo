@@ -1666,11 +1666,15 @@ export class IGS implements Adapter {
         const cfg = this.seekConfigs.find((c) => c.id === pyInt(m.config, -1)) ?? this.seekConfigs[0];
         if (!cfg) throw new Error("IGS didn't send its automatch settings — try again after signing in again");
         const rr = [1, 2, 5, 9].find((n) => n >= pyInt(m.rank_range, 2)) ?? 9;
+        // a search already running is replaced (the page's Update search, gobana-reports#15): cancelled first
+        const was = !!this.seeking;
         if (this.seeking) await this.cmd("seek entry_cancel").catch(() => []);
-        const out = await this.cmd(`seek entry ${cfg.id} 19 ${SEEK_RANGE[rr]}`);
+        this.seeking = null;
+        const off = async () => { if (was) await this.hub.broadcast({ ev: "automatch", server: this.name, on: false }); };
+        const out = await this.cmd(`seek entry ${cfg.id} 19 ${SEEK_RANGE[rr]}`).catch(async (e) => { await off(); throw e; });
         const bad = out.find((l) => /^63 ERROR/.test(l))?.replace(/^63 ERROR\s*/, "") ?? this.errOf(out);
-        if (bad !== null && bad !== undefined) throw new Error(bad.trim() || "IGS refused the automatch");
-        if (out.some((l) => l.startsWith("63 OPPONENT_FOUND"))) return { searching: false };   // paired at once
+        if (bad !== null && bad !== undefined) { await off(); throw new Error(bad.trim() || "IGS refused the automatch"); }
+        if (out.some((l) => l.startsWith("63 OPPONENT_FOUND"))) { await off(); return { searching: false }; }   // paired at once
         this.seeking = { config: cfg.id, rank_range: rr };
         await this.hub.broadcast({ ev: "automatch", server: this.name, on: true, prefs: this.seeking });
         return { searching: true };

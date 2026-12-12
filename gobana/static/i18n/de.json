@@ -2611,5 +2611,9 @@
 "White wins": "Weiß gewinnt",
 "You won": "Du hast gewonnen",
 "You lost": "Du hast verloren",
-"Counted here: tap stones to mark them dead or alive.": "Hier gezählt: Tippe auf Steine, um sie als tot oder lebendig zu markieren."
+"Counted here: tap stones to mark them dead or alive.": "Hier gezählt: Tippe auf Steine, um sie als tot oder lebendig zu markieren.",
+"Update search": "Suche ändern",
+"Updating the search": "Suche wird geändert",
+"Search updated ✓ — the game opens here when": "Suche geändert ✓ — die Partie öffnet sich hier, wenn",
+"Search updated ✓ — the game opens here when {0} finds someone": "Suche geändert ✓ — die Partie öffnet sich hier, wenn {0} jemanden findet"
 }

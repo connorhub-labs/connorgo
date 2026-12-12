@@ -2061,8 +2061,13 @@ export class KGS implements Adapter {
         if (!kyu || Number(kyu[1]) < 1 || Number(kyu[1]) > 30)
           throw new Error("Automatch needs a rank from 30k to 1k");
         if (!prefs.blitzOk && !prefs.fastOk && !prefs.mediumOk) throw new Error("Pick at least one speed");
+        // a search already running is replaced (the page's Update search, gobana-reports#15): cancelled first
+        const was = !!this.automatch;
+        if (this.automatch) await this.post({ type: "AUTOMATCH_CANCEL" }).catch(() => {});
+        this.automatch = null;
         // the KGS docs spell it "estiamtedRank"; send both spellings
-        await this.post({ type: "AUTOMATCH_CREATE", ...prefs, estiamtedRank: prefs.estimatedRank });
+        try { await this.post({ type: "AUTOMATCH_CREATE", ...prefs, estiamtedRank: prefs.estimatedRank }); }
+        catch (e) { if (was) await this.hub.broadcast({ ev: "automatch", server: this.name, on: false, prefs: null }); throw e; }
         this.automatch = prefs;
         await this.hub.broadcast({ ev: "automatch", server: this.name, on: true, prefs });
         return null;

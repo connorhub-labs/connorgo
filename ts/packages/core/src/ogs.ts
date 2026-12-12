@@ -1280,8 +1280,11 @@ export class OGS implements Adapter {
         const sizes = (Array.isArray(m.sizes) && m.sizes.length ? m.sizes : ["19x19"]).filter((x: Json) => ["9x9", "13x13", "19x19"].includes(x));
         const speeds = (Array.isArray(m.speeds) && m.speeds.length ? m.speeds : ["rapid"]).filter((x: Json) => ["blitz", "rapid", "live", "correspondence"].includes(x));
         if (!sizes.length || !speeds.length) throw new Error("Pick at least one board size and speed");
+        // a search already running is replaced (the page's Update search, gobana-reports#15): cancelled first
+        const was = !!this.automatch;
         if (this.automatch) await this.send("automatch/cancel", { uuid: this.automatch.uuid }).catch(() => {});
-        const uuid = `cg-${Date.now()}-${Array.from(globalThis.crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+        this.automatch = null;
+        const uuid =`cg-${Date.now()}-${Array.from(globalThis.crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
         const diff = Math.max(0, Math.min(9, pyInt(m.rank_range, 3)));
         const req = {
           uuid, size_speed_options: sizes.flatMap((size: string) => speeds.map((speed: string) => ({ size, speed, system: "byoyomi" }))),
@@ -1290,7 +1293,8 @@ export class OGS implements Adapter {
           time_control: { condition: "no-preference", value: { system: "byoyomi" } },
           handicap: { condition: m.handicap === false ? "required" : "no-preference", value: m.handicap === false ? "disabled" : "enabled" },
         };
-        await this.send("automatch/find_match", req);
+        try { await this.send("automatch/find_match", req); }
+        catch (e) { if (was) await this.hub.broadcast({ ev: "automatch", server: this.name, on: false }); throw e; }   // the old one is gone
         this.automatch = { uuid, sizes, speeds };
         await this.hub.broadcast({ ev: "automatch", server: this.name, on: true, prefs: this.automatch });
         return null;

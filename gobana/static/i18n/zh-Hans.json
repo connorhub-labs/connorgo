@@ -2611,5 +2611,9 @@
 "White wins": "白方胜",
 "You won": "你赢了",
 "You lost": "你输了",
-"Counted here: tap stones to mark them dead or alive.": "在本机数子：点击棋子可标为死子或活子。"
+"Counted here: tap stones to mark them dead or alive.": "在本机数子：点击棋子可标为死子或活子。",
+"Update search": "更新匹配条件",
+"Updating the search": "正在更新匹配",
+"Search updated ✓ — the game opens here when": "匹配已更新 ✓ — 对局将在此打开，当",
+"Search updated ✓ — the game opens here when {0} finds someone": "匹配已更新 ✓——{0} 找到对手后，对局会在此打开"
 }

@@ -2611,5 +2611,9 @@
 "White wins": "Bílý vyhrává",
 "You won": "Tvoje výhra",
 "You lost": "Tvoje prohra",
-"Counted here: tap stones to mark them dead or alive.": "Spočítáno tady: klepnutím na kameny je označíš jako mrtvé nebo živé."
+"Counted here: tap stones to mark them dead or alive.": "Spočítáno tady: klepnutím na kameny je označíš jako mrtvé nebo živé.",
+"Update search": "Upravit hledání",
+"Updating the search": "Upravuji hledání",
+"Search updated ✓ — the game opens here when": "Hledání upraveno ✓ — partie se otevře tady, až",
+"Search updated ✓ — the game opens here when {0} finds someone": "Hledání upraveno ✓ — partie se otevře tady, až {0} někoho najde"
 }

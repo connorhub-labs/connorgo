@@ -2611,5 +2611,9 @@
 "White wins": "白の勝ち",
 "You won": "あなたの勝ち",
 "You lost": "あなたの負け",
-"Counted here: tap stones to mark them dead or alive.": "ここで数えた結果です。石をタップすると死に石・活き石を切り替えられます。"
+"Counted here: tap stones to mark them dead or alive.": "ここで数えた結果です。石をタップすると死に石・活き石を切り替えられます。",
+"Update search": "検索条件を更新",
+"Updating the search": "検索条件を更新中",
+"Search updated ✓ — the game opens here when": "検索条件を更新しました ✓ — 次の場合に対局がここで開きます：",
+"Search updated ✓ — the game opens here when {0} finds someone": "検索条件を更新しました ✓ — {0}で相手が見つかると、ここで対局が開きます"
 }

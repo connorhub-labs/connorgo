@@ -2611,5 +2611,9 @@
 "White wins": "ขาวชนะ",
 "You won": "คุณชนะ",
 "You lost": "คุณแพ้",
-"Counted here: tap stones to mark them dead or alive.": "นับที่นี่: แตะหมากเพื่อทำเครื่องหมายว่าตายหรือเป็น"
+"Counted here: tap stones to mark them dead or alive.": "นับที่นี่: แตะหมากเพื่อทำเครื่องหมายว่าตายหรือเป็น",
+"Update search": "อัปเดตการค้นหา",
+"Updating the search": "กำลังอัปเดตการค้นหา",
+"Search updated ✓ — the game opens here when": "อัปเดตการค้นหาแล้ว ✓ — เกมจะเปิดที่นี่เมื่อ",
+"Search updated ✓ — the game opens here when {0} finds someone": "อัปเดตการค้นหาแล้ว ✓ — เกมจะเปิดที่นี่เมื่อ {0} หาคู่ได้"
 }

@@ -2611,5 +2611,9 @@
 "White wins": "Белые выиграли",
 "You won": "Вы выиграли",
 "You lost": "Вы проиграли",
-"Counted here: tap stones to mark them dead or alive.": "Подсчитано здесь: нажмите на камни, чтобы отметить их мёртвыми или живыми."
+"Counted here: tap stones to mark them dead or alive.": "Подсчитано здесь: нажмите на камни, чтобы отметить их мёртвыми или живыми.",
+"Update search": "Обновить поиск",
+"Updating the search": "Обновление поиска",
+"Search updated ✓ — the game opens here when": "Поиск обновлён ✓ — партия откроется здесь, когда",
+"Search updated ✓ — the game opens here when {0} finds someone": "Поиск обновлён ✓ — партия откроется здесь, когда {0} найдёт соперника"
 }
