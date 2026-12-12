@@ -98,3 +98,12 @@ test("gobana-reports#27: the collection list counts problems, not their answers 
   assert.ok(!page.includes("${esc(c.puzzle_count)} problems"), "OGS's puzzle_count isn't shown as the problem count");
   assert.ok(page.includes("pzCountAll(list.slice(0,60));"));
 });
+
+test("gobana-reports#28: Pro games links are the ones that answered (https, opened in the browser)", () => {
+  const m = /^const PRO_LIBS=\[[\s\S]*?\n\];/m.exec(page);
+  assert.ok(m, "PRO_LIBS is in the page");
+  const libs: string[][] = vm.runInNewContext(m[0].replace(/^const PRO_LIBS=/, "(") .replace(/;$/, ")"));
+  assert.deepEqual(JSON.parse(JSON.stringify(libs.map((l) => l[1]))), ["https://gogodonline.co.uk/", "https://homepages.cwi.nl/~aeb/go/games/", "https://ps.waltheri.net/"]);
+  for (const dead of ["go4go.net", "gobase.org", "gokifu.com"]) assert.ok(!m[0].includes(dead), dead + " is left out");
+  assert.ok(page.includes('PRO_LIBS.map(([n,u,d])=>`<a class="card" href="${esc(u)}" target="_blank" rel="noopener"'), "opened outside the page, not framed");
+});

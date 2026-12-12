@@ -3437,13 +3437,14 @@ async function renderJoseki(el,head){
 }
 
 /* ---------- pro game records: the well-known collections, opened on their own sites ---------- */
+// Checked 2026-12-11 (gobana-reports#28): every one answers over https and opens in the browser (none is framed). Left
+// out: Go4Go (its site answers 500, "Can't connect to local MySQL server"), GoBase (gobase.org now forwards to an
+// archive of its articles, no games) and GoKifu (https refused; plain http only, which Chrome blocks or warns about, and
+// no new games since July 2026).
 const PRO_LIBS=[
-  ["Go4Go","https://go4go.net/go/games","Over 120,000 pro games, updated weekly. Most can be viewed free online; downloads have a daily limit, and a yearly subscription gets the whole collection."],
-  ["GoBase","https://gobase.org/","Pro games, players and tournament results, with current tournaments followed closely. Study downloads are welcome in reasonable amounts."],
-  ["Games of Go on Download (GoGoD)","https://gogodonline.co.uk","The big curated collection (over 120,000 games, back to the 1600s), sold as a download."],
-  ["Andries Brouwer's database","https://homepages.cwi.nl/~aeb/go/games","Tens of thousands of Japanese pro games as one SGF download, plus famous sets like AlphaGo vs Lee Sedol."],
+  ["Games of Go on Download (GoGoD)","https://gogodonline.co.uk/","The big curated collection (over 120,000 games, back to the 1600s), sold as a download."],
+  ["Andries Brouwer's database","https://homepages.cwi.nl/~aeb/go/games/","Tens of thousands of Japanese pro games as one SGF download, plus famous sets like AlphaGo vs Lee Sedol."],
   ["Waltheri's pattern search","https://ps.waltheri.net/","Search pro games by position: play a few moves and see the pro games that reached it."],
-  ["GoKifu","https://gokifu.com/","Recent pro games from the big tournaments, viewable online with SGF downloads."],
 ];
 function libraryHtml(){
   return `<div class="card" style="padding:10px 12px"><b>Pro games</b><div class="sub">These collections live on their own sites (Gobana doesn't copy them). Download a game's SGF there, then open it here to replay or study it.</div>
