@@ -708,7 +708,6 @@
 "Each bot offers a game with set rules. Tap Play to take it — the game starts right away.": "Каждый бот предлагает партию с заданными правилами. Нажми «Играть», чтобы принять, — партия начнётся сразу.",
 "Each move of theirs needs your reply": "На каждый ход соперника нужен твой ответ",
 "Early middle": "Начало тюбана",
-"Early middle game (20–69 moves)": "Начало тюбана (ходы 20–69)",
 "Either": "Любой",
 "either colour": "любой цвет",
 "Either player can resume it.": "Любой из игроков может возобновить партию.",
@@ -729,7 +728,6 @@
 "ended (Fox code": "завершено (код Fox",
 "ended on IGS (Gobana didn't get the result)": "завершена на IGS (Gobana не получил результат)",
 "Endgame": "Ёсэ",
-"Endgame (120+ moves)": "Ёсэ (ход 120 и дальше)",
 "English": "English",
 "Enter a game number": "Введи номер партии",
 "Enter a game number or an OGS game link": "Введи номер партии или ссылку на партию OGS",
@@ -1016,7 +1014,6 @@
 "last seen": "был(а) в сети",
 "last seen {0} (signed out)": "в сети: {0} (выход выполнен)",
 "Late middle": "Поздний тюбан",
-"Late middle game (70–119 moves)": "Поздняя середина партии (ходы 70–119)",
 "Latest": "Последний",
 "Latest move": "Последний ход",
 "Leave": "Выйти",
@@ -1346,7 +1343,6 @@
 "Opened {0} ✓": "Открыто: {0} ✓",
 "Opened on OGS: its AI review is on the game page ✓": "Открыто на OGS: ИИ-разбор — на странице партии ✓",
 "Opening": "Фусэки",
-"Opening (under 20 moves)": "Фусэки (меньше 20 ходов)",
 "Opening {0}…": "Открываем {0}…",
 "Opening a table": "Открываем стол",
 "Opening a table and inviting": "Открываем стол и приглашаем",
@@ -2615,5 +2611,9 @@
 "Update search": "Обновить поиск",
 "Updating the search": "Обновление поиска",
 "Search updated ✓ — the game opens here when": "Поиск обновлён ✓ — партия откроется здесь, когда",
-"Search updated ✓ — the game opens here when {0} finds someone": "Поиск обновлён ✓ — партия откроется здесь, когда {0} найдёт соперника"
+"Search updated ✓ — the game opens here when {0} finds someone": "Поиск обновлён ✓ — партия откроется здесь, когда {0} найдёт соперника",
+"Opening: the first moves, corners and sides": "Дебют: первые ходы, углы и стороны",
+"Early middle game: the first fights": "Ранняя середина игры: первые бои",
+"Late middle game: the big fights": "Поздняя середина игры: большие бои",
+"Endgame: closing the borders": "Ёсе: закрытие границ"
 }

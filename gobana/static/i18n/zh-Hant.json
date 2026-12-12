@@ -708,7 +708,6 @@
 "Each bot offers a game with set rules. Tap Play to take it — the game starts right away.": "每個機器人都提供固定規則的對局。點「對弈」即可應戰 — 對局會立刻開始。",
 "Each move of theirs needs your reply": "對方的每一手都需要你應對",
 "Early middle": "中盤前期",
-"Early middle game (20–69 moves)": "中盤前期（20–69 手）",
 "Either": "皆可",
 "either colour": "黑白皆可",
 "Either player can resume it.": "任一方都可以恢復。",
@@ -729,7 +728,6 @@
 "ended (Fox code": "已結束（野狐圍棋代碼",
 "ended on IGS (Gobana didn't get the result)": "已在 IGS 結束（Gobana 沒有收到結果）",
 "Endgame": "官子",
-"Endgame (120+ moves)": "官子（120 手以上）",
 "English": "English",
 "Enter a game number": "輸入對局編號",
 "Enter a game number or an OGS game link": "輸入對局編號或 OGS 對局連結",
@@ -1016,7 +1014,6 @@
 "last seen": "上次上線",
 "last seen {0} (signed out)": "上次上線 {0}（已登出）",
 "Late middle": "中盤後段",
-"Late middle game (70–119 moves)": "中盤後段（70–119 手）",
 "Latest": "最新",
 "Latest move": "最新一手",
 "Leave": "離開",
@@ -1346,7 +1343,6 @@
 "Opened {0} ✓": "已開啟 {0} ✓",
 "Opened on OGS: its AI review is on the game page ✓": "已在 OGS 上開啟：AI 覆盤就在對局頁面上 ✓",
 "Opening": "佈局",
-"Opening (under 20 moves)": "佈局階段（不到 20 手）",
 "Opening {0}…": "正在開啟 {0}…",
 "Opening a table": "正在開桌",
 "Opening a table and inviting": "正在開桌並邀請",
@@ -2615,5 +2611,9 @@
 "Update search": "更新搜尋條件",
 "Updating the search": "正在更新搜尋",
 "Search updated ✓ — the game opens here when": "搜尋已更新 ✓ — 對局會在這裡開啟，只要",
-"Search updated ✓ — the game opens here when {0} finds someone": "搜尋已更新 ✓ — {0} 找到對手後，對局會在這裡開啟"
+"Search updated ✓ — the game opens here when {0} finds someone": "搜尋已更新 ✓ — {0} 找到對手後，對局會在這裡開啟",
+"Opening: the first moves, corners and sides": "布局：開頭幾手，佔角和邊",
+"Early middle game: the first fights": "中盤前期：最初的戰鬥",
+"Late middle game: the big fights": "中盤後期：大的戰鬥",
+"Endgame: closing the borders": "官子：收束邊界"
 }

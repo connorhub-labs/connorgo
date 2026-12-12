@@ -15,7 +15,7 @@ mode 0600), logins/ogs.oauth.json, gamelogs/, settings.json. Logins only ever go
 network use: the update check (two file downloads from GitHub about once a day, nothing about you) and problem reports
 the person has seen and agreed to send (to the report relay, see diag.py).
 """
-import asyncio, json, logging, math, mimetypes, os, sys, time, pathlib
+import asyncio, json, logging, math, mimetypes, os, re, sys, time, pathlib
 import aiohttp
 from aiohttp import web
 
@@ -1093,18 +1093,36 @@ async def merged_history(hub):
 
 
 # ---------- watching: all servers, filtered by how far the game has got ----------
-PHASES = {"opening": (0, 20), "early": (20, 70), "late": (70, 120), "end": (120, 10 ** 9)}
+# where each phase starts on 19x19 (a pro game there runs about 200-280 moves): opening 0-39, early middle 40-99,
+# late middle 100-149, endgame 150+; other boards scale these by area (phase_cutoffs)
+PHASE_START_19 = {"early": 40, "late": 100, "end": 150}
 WATCH_CAP = 400                         # games fetched per server for a filtered or all-servers list
 _watch_cache = {}
+
+
+def phase_cutoffs(width, height=None):
+    """The move numbers where the early middle game, late middle game and endgame start on a width x height board:
+    the 19x19 ones times the board's area / 361, rounded half up (9x9: 9 / 22 / 34, 13x13: 19 / 47 / 70)."""
+    w = width if isinstance(width, int) and width > 0 else 19
+    h = height if isinstance(height, int) and height > 0 else w
+    return {k: max(1, math.floor(c * w * h / 361 + 0.5)) for k, c in PHASE_START_19.items()}
+
+
+def _board_of(g):
+    m = re.match(r"^(\d+)\s*[x×]\s*(\d+)$", str(g.get("size") or "").strip())
+    w = g.get("width") if isinstance(g.get("width"), int) and g["width"] > 0 else int(m[1]) if m else 19
+    h = g.get("height") if isinstance(g.get("height"), int) and g["height"] > 0 else int(m[2]) if m else w
+    return w, h
 
 
 def phase_of(g):
     if g.get("finished"):
         return "finished"
     n = g.get("moves")
-    if not isinstance(n, int):
+    if not isinstance(n, int) or isinstance(n, bool):
         return None                     # this server's list doesn't say how many moves have been played
-    return next(k for k, (lo, hi) in PHASES.items() if lo <= n < hi)
+    c = phase_cutoffs(*_board_of(g))
+    return "opening" if n < c["early"] else "early" if n < c["late"] else "late" if n < c["end"] else "end"
 
 
 async def fetch_watch(a, m):

@@ -708,7 +708,6 @@
 "Each bot offers a game with set rules. Tap Play to take it — the game starts right away.": "봇마다 정해진 조건으로 대국을 열어 두고 있어요. ‘대국’을 누르면 바로 시작돼요.",
 "Each move of theirs needs your reply": "상대의 모든 수에 응수해야 해요",
 "Early middle": "초중반",
-"Early middle game (20–69 moves)": "초중반 (20–69수)",
 "Either": "상관없음",
 "either colour": "흑백 상관없음",
 "Either player can resume it.": "어느 대국자든 재개할 수 있어요.",
@@ -729,7 +728,6 @@
 "ended (Fox code": "종료됨 (Fox 코드",
 "ended on IGS (Gobana didn't get the result)": "IGS에서 종료됨(Gobana가 결과를 받지 못함)",
 "Endgame": "끝내기",
-"Endgame (120+ moves)": "끝내기 (120수 이상)",
 "English": "English",
 "Enter a game number": "대국 번호를 입력하세요",
 "Enter a game number or an OGS game link": "대국 번호나 OGS 대국 링크를 입력하세요",
@@ -1016,7 +1014,6 @@
 "last seen": "마지막 접속",
 "last seen {0} (signed out)": "마지막 접속 {0} (로그아웃함)",
 "Late middle": "중반 후기",
-"Late middle game (70–119 moves)": "중반 후기 (70–119수)",
 "Latest": "최신",
 "Latest move": "마지막 수",
 "Leave": "나가기",
@@ -1346,7 +1343,6 @@
 "Opened {0} ✓": "{0} 열림 ✓",
 "Opened on OGS: its AI review is on the game page ✓": "OGS에서 열었어요. AI 분석은 대국 페이지에 있어요 ✓",
 "Opening": "초반",
-"Opening (under 20 moves)": "초반 (20수 미만)",
 "Opening {0}…": "{0} 여는 중…",
 "Opening a table": "대국실 만드는 중",
 "Opening a table and inviting": "대국실을 만들고 초대하는 중",
@@ -2615,5 +2611,9 @@
 "Update search": "검색 조건 변경",
 "Updating the search": "검색 조건 변경 중",
 "Search updated ✓ — the game opens here when": "검색 조건을 바꿨어요 ✓ — 다음의 경우 여기에서 대국이 열려요:",
-"Search updated ✓ — the game opens here when {0} finds someone": "검색 조건을 바꿨어요 ✓ — {0}에서 상대를 찾으면 여기에서 대국이 열려요"
+"Search updated ✓ — the game opens here when {0} finds someone": "검색 조건을 바꿨어요 ✓ — {0}에서 상대를 찾으면 여기에서 대국이 열려요",
+"Opening: the first moves, corners and sides": "포석: 첫 수들, 귀와 변",
+"Early middle game: the first fights": "중반 초기: 첫 싸움",
+"Late middle game: the big fights": "중반 후기: 큰 싸움",
+"Endgame: closing the borders": "끝내기: 경계 마무리"
 }

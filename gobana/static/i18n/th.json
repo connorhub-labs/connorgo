@@ -708,7 +708,6 @@
 "Each bot offers a game with set rules. Tap Play to take it — the game starts right away.": "บอทแต่ละตัวเสนอเกมตามกติกาที่กำหนดไว้ แตะเล่นเพื่อรับ — เกมจะเริ่มทันที",
 "Each move of theirs needs your reply": "หมากทุกตาของอีกฝ่ายต้องให้คุณตอบ",
 "Early middle": "ต้นกลางเกม",
-"Early middle game (20–69 moves)": "ช่วงต้นกลางเกม (ตาที่ 20–69)",
 "Either": "แบบใดก็ได้",
 "either colour": "สีใดก็ได้",
 "Either player can resume it.": "ผู้เล่นฝ่ายใดก็ให้เล่นต่อได้",
@@ -729,7 +728,6 @@
 "ended (Fox code": "สิ้นสุดแล้ว (รหัส Fox",
 "ended on IGS (Gobana didn't get the result)": "จบบน IGS แล้ว (Gobana ไม่ได้รับผล)",
 "Endgame": "ท้ายเกม",
-"Endgame (120+ moves)": "ท้ายเกม (ตั้งแต่ตาที่ 120)",
 "English": "English",
 "Enter a game number": "กรอกหมายเลขเกม",
 "Enter a game number or an OGS game link": "กรอกหมายเลขเกมหรือลิงก์เกม OGS",
@@ -1016,7 +1014,6 @@
 "last seen": "เห็นล่าสุด",
 "last seen {0} (signed out)": "เห็นล่าสุด {0} (ออกจากระบบแล้ว)",
 "Late middle": "ปลายช่วงกลางเกม",
-"Late middle game (70–119 moves)": "ปลายช่วงกลางเกม (หมากที่ 70–119)",
 "Latest": "ล่าสุด",
 "Latest move": "หมากล่าสุด",
 "Leave": "ออก",
@@ -1346,7 +1343,6 @@
 "Opened {0} ✓": "เปิด {0} แล้ว ✓",
 "Opened on OGS: its AI review is on the game page ✓": "เปิดบน OGS แล้ว: การวิเคราะห์ด้วย AI อยู่ในหน้าเกม ✓",
 "Opening": "ช่วงเปิดเกม",
-"Opening (under 20 moves)": "ช่วงเปิดเกม (ไม่ถึง 20 ตา)",
 "Opening {0}…": "กำลังเปิด {0}…",
 "Opening a table": "กำลังเปิดโต๊ะ",
 "Opening a table and inviting": "กำลังเปิดโต๊ะและเชิญ",
@@ -2615,5 +2611,9 @@
 "Update search": "อัปเดตการค้นหา",
 "Updating the search": "กำลังอัปเดตการค้นหา",
 "Search updated ✓ — the game opens here when": "อัปเดตการค้นหาแล้ว ✓ — เกมจะเปิดที่นี่เมื่อ",
-"Search updated ✓ — the game opens here when {0} finds someone": "อัปเดตการค้นหาแล้ว ✓ — เกมจะเปิดที่นี่เมื่อ {0} หาคู่ได้"
+"Search updated ✓ — the game opens here when {0} finds someone": "อัปเดตการค้นหาแล้ว ✓ — เกมจะเปิดที่นี่เมื่อ {0} หาคู่ได้",
+"Opening: the first moves, corners and sides": "เปิดเกม: ตาแรก ๆ มุมและด้าน",
+"Early middle game: the first fights": "กลางเกมช่วงต้น: การต่อสู้แรก",
+"Late middle game: the big fights": "กลางเกมช่วงปลาย: การต่อสู้ใหญ่",
+"Endgame: closing the borders": "ปลายเกม: ปิดเขตแดน"
 }

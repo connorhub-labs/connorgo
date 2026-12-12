@@ -708,7 +708,6 @@
 "Each bot offers a game with set rules. Tap Play to take it — the game starts right away.": "Mỗi bot mời một ván với thể lệ định sẵn. Nhấn Chơi để nhận — ván bắt đầu ngay.",
 "Each move of theirs needs your reply": "Nước nào của đối phương cũng buộc bạn phải đáp",
 "Early middle": "Đầu trung bàn",
-"Early middle game (20–69 moves)": "Đầu trung bàn (20–69 nước)",
 "Either": "Bên nào cũng được",
 "either colour": "màu nào cũng được",
 "Either player can resume it.": "Cả hai người chơi đều có thể tiếp tục.",
@@ -729,7 +728,6 @@
 "ended (Fox code": "đã kết thúc (mã Fox",
 "ended on IGS (Gobana didn't get the result)": "đã kết thúc trên IGS (Gobana không nhận được kết quả)",
 "Endgame": "Quan tử",
-"Endgame (120+ moves)": "Quan tử (từ 120 nước)",
 "English": "English",
 "Enter a game number": "Nhập số ván",
 "Enter a game number or an OGS game link": "Nhập số ván hoặc liên kết ván OGS",
@@ -1016,7 +1014,6 @@
 "last seen": "thấy lần cuối",
 "last seen {0} (signed out)": "thấy lần cuối {0} (đã đăng xuất)",
 "Late middle": "Cuối trung bàn",
-"Late middle game (70–119 moves)": "Cuối trung bàn (70–119 nước)",
 "Latest": "Mới nhất",
 "Latest move": "Nước mới nhất",
 "Leave": "Rời đi",
@@ -1346,7 +1343,6 @@
 "Opened {0} ✓": "Đã mở {0} ✓",
 "Opened on OGS: its AI review is on the game page ✓": "Đã mở trên OGS: phân tích AI nằm ở trang ván cờ ✓",
 "Opening": "Khai cuộc",
-"Opening (under 20 moves)": "Khai cuộc (dưới 20 nước)",
 "Opening {0}…": "Đang mở {0}…",
 "Opening a table": "Đang mở bàn",
 "Opening a table and inviting": "Đang mở bàn và mời",
@@ -2615,5 +2611,9 @@
 "Update search": "Cập nhật tìm kiếm",
 "Updating the search": "Đang cập nhật tìm kiếm",
 "Search updated ✓ — the game opens here when": "Đã cập nhật tìm kiếm ✓ — ván sẽ mở tại đây khi",
-"Search updated ✓ — the game opens here when {0} finds someone": "Đã cập nhật tìm kiếm ✓ — ván sẽ mở tại đây khi {0} tìm được người"
+"Search updated ✓ — the game opens here when {0} finds someone": "Đã cập nhật tìm kiếm ✓ — ván sẽ mở tại đây khi {0} tìm được người",
+"Opening: the first moves, corners and sides": "Khai cuộc: những nước đầu, góc và cạnh",
+"Early middle game: the first fights": "Trung cuộc sớm: những trận đánh đầu tiên",
+"Late middle game: the big fights": "Trung cuộc muộn: những trận đánh lớn",
+"Endgame: closing the borders": "Tàn cuộc: khép biên giới"
 }

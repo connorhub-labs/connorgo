@@ -708,7 +708,6 @@
 "Each bot offers a game with set rules. Tap Play to take it — the game starts right away.": "每个机器人提供一盘规则固定的对局。点“对弈”即可接受 — 对局立即开始。",
 "Each move of theirs needs your reply": "对方的每一手都需要你应对",
 "Early middle": "中盘初期",
-"Early middle game (20–69 moves)": "中盘初期（20–69 手）",
 "Either": "均可",
 "either colour": "黑白均可",
 "Either player can resume it.": "任一方都可以继续这盘棋。",
@@ -729,7 +728,6 @@
 "ended (Fox code": "已结束（野狐围棋代码",
 "ended on IGS (Gobana didn't get the result)": "已在 IGS 结束（Gobana 没有收到结果）",
 "Endgame": "官子",
-"Endgame (120+ moves)": "官子（120 手以上）",
 "English": "English",
 "Enter a game number": "请输入对局编号",
 "Enter a game number or an OGS game link": "输入对局编号或 OGS 对局链接",
@@ -1016,7 +1014,6 @@
 "last seen": "上次在线",
 "last seen {0} (signed out)": "上次在线 {0}（已退出登录）",
 "Late middle": "中盘后期",
-"Late middle game (70–119 moves)": "中盘后期（70–119 手）",
 "Latest": "最新",
 "Latest move": "最新一手",
 "Leave": "离开",
@@ -1346,7 +1343,6 @@
 "Opened {0} ✓": "已打开 {0} ✓",
 "Opened on OGS: its AI review is on the game page ✓": "已在 OGS 上打开：AI 复盘在对局页面上 ✓",
 "Opening": "布局",
-"Opening (under 20 moves)": "布局（20 手以内）",
 "Opening {0}…": "正在打开 {0}…",
 "Opening a table": "正在开桌",
 "Opening a table and inviting": "正在开桌并邀请",
@@ -2615,5 +2611,9 @@
 "Update search": "更新匹配条件",
 "Updating the search": "正在更新匹配",
 "Search updated ✓ — the game opens here when": "匹配已更新 ✓ — 对局将在此打开，当",
-"Search updated ✓ — the game opens here when {0} finds someone": "匹配已更新 ✓——{0} 找到对手后，对局会在此打开"
+"Search updated ✓ — the game opens here when {0} finds someone": "匹配已更新 ✓——{0} 找到对手后，对局会在此打开",
+"Opening: the first moves, corners and sides": "布局：开头几手，占角和边",
+"Early middle game: the first fights": "中盘前期：最初的战斗",
+"Late middle game: the big fights": "中盘后期：大的战斗",
+"Endgame: closing the borders": "官子：收束边界"
 }

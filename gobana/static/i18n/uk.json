@@ -708,7 +708,6 @@
 "Each bot offers a game with set rules. Tap Play to take it — the game starts right away.": "Кожен бот пропонує партію з визначеними правилами. Натисни «Грати», щоб прийняти, — партія почнеться одразу.",
 "Each move of theirs needs your reply": "Кожен хід суперника вимагає твоєї відповіді",
 "Early middle": "Ранній чубан",
-"Early middle game (20–69 moves)": "Ранній чубан (ходи 20–69)",
 "Either": "Будь-який",
 "either colour": "будь-який колір",
 "Either player can resume it.": "Будь-який із гравців може продовжити.",
@@ -729,7 +728,6 @@
 "ended (Fox code": "завершено (код Fox",
 "ended on IGS (Gobana didn't get the result)": "завершена на IGS (Gobana не отримав результат)",
 "Endgame": "Йосе",
-"Endgame (120+ moves)": "Йосе (120+ ходів)",
 "English": "English",
 "Enter a game number": "Введи номер партії",
 "Enter a game number or an OGS game link": "Введи номер партії або посилання на партію OGS",
@@ -1016,7 +1014,6 @@
 "last seen": "востаннє в мережі",
 "last seen {0} (signed out)": "востаннє в мережі {0} (виконано вихід)",
 "Late middle": "Пізній мітельшпіль",
-"Late middle game (70–119 moves)": "Пізній мітельшпіль (70–119 ходів)",
 "Latest": "Останній",
 "Latest move": "Останній хід",
 "Leave": "Вийти",
@@ -1346,7 +1343,6 @@
 "Opened {0} ✓": "Відкрито: {0} ✓",
 "Opened on OGS: its AI review is on the game page ✓": "Відкрито на OGS: його ШІ-аналіз — на сторінці партії ✓",
 "Opening": "Відкриття",
-"Opening (under 20 moves)": "Фусекі (менше 20 ходів)",
 "Opening {0}…": "Відкриваємо {0}…",
 "Opening a table": "Відкриваємо стіл",
 "Opening a table and inviting": "Відкриваємо стіл і запрошуємо",
@@ -2615,5 +2611,9 @@
 "Update search": "Оновити пошук",
 "Updating the search": "Оновлення пошуку",
 "Search updated ✓ — the game opens here when": "Пошук оновлено ✓ — партія відкриється тут, коли",
-"Search updated ✓ — the game opens here when {0} finds someone": "Пошук оновлено ✓ — партія відкриється тут, коли {0} знайде суперника"
+"Search updated ✓ — the game opens here when {0} finds someone": "Пошук оновлено ✓ — партія відкриється тут, коли {0} знайде суперника",
+"Opening: the first moves, corners and sides": "Дебют: перші ходи, кути й сторони",
+"Early middle game: the first fights": "Рання середина гри: перші бої",
+"Late middle game: the big fights": "Пізня середина гри: великі бої",
+"Endgame: closing the borders": "Йосе: закриття кордонів"
 }

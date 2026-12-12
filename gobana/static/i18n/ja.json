@@ -708,7 +708,6 @@
 "Each bot offers a game with set rules. Tap Play to take it — the game starts right away.": "各ボットは決まった条件で対局を募集しています。対局をタップすると受けられ、すぐに対局が始まります。",
 "Each move of theirs needs your reply": "相手の一手ごとに応手が必要です",
 "Early middle": "中盤前半",
-"Early middle game (20–69 moves)": "中盤前半（20～69手）",
 "Either": "どちらでも",
 "either colour": "黒白どちらでも",
 "Either player can resume it.": "どちらの対局者も再開できます。",
@@ -729,7 +728,6 @@
 "ended (Fox code": "終了しました（野狐囲碁コード",
 "ended on IGS (Gobana didn't get the result)": "IGS で終局（Gobana に結果が届きませんでした）",
 "Endgame": "ヨセ",
-"Endgame (120+ moves)": "ヨセ（120手以降）",
 "English": "English",
 "Enter a game number": "対局番号を入力してください",
 "Enter a game number or an OGS game link": "対局番号またはOGSの対局リンクを入力してください",
@@ -1016,7 +1014,6 @@
 "last seen": "最終ログイン：",
 "last seen {0} (signed out)": "最終アクセス {0}（ログアウト済み）",
 "Late middle": "中盤後半",
-"Late middle game (70–119 moves)": "中盤後半（70〜119手）",
 "Latest": "最新",
 "Latest move": "最新の手",
 "Leave": "退出",
@@ -1346,7 +1343,6 @@
 "Opened {0} ✓": "{0}を開きました ✓",
 "Opened on OGS: its AI review is on the game page ✓": "OGSで開きました。AI解析は対局ページにあります ✓",
 "Opening": "序盤",
-"Opening (under 20 moves)": "序盤（20手未満）",
 "Opening {0}…": "{0}を開いています…",
 "Opening a table": "卓を開いています",
 "Opening a table and inviting": "卓を開いて招待しています",
@@ -2615,5 +2611,9 @@
 "Update search": "検索条件を更新",
 "Updating the search": "検索条件を更新中",
 "Search updated ✓ — the game opens here when": "検索条件を更新しました ✓ — 次の場合に対局がここで開きます：",
-"Search updated ✓ — the game opens here when {0} finds someone": "検索条件を更新しました ✓ — {0}で相手が見つかると、ここで対局が開きます"
+"Search updated ✓ — the game opens here when {0} finds someone": "検索条件を更新しました ✓ — {0}で相手が見つかると、ここで対局が開きます",
+"Opening: the first moves, corners and sides": "序盤：最初の数手、隅と辺",
+"Early middle game: the first fights": "中盤前半：最初の戦い",
+"Late middle game: the big fights": "中盤後半：大きな戦い",
+"Endgame: closing the borders": "ヨセ：境界を閉じる"
 }

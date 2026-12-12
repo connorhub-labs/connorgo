@@ -708,7 +708,6 @@
 "Each bot offers a game with set rules. Tap Play to take it — the game starts right away.": "Jeder Bot bietet eine Partie mit festen Regeln an. Tippe auf „Spielen“, um sie anzunehmen — die Partie beginnt sofort.",
 "Each move of theirs needs your reply": "Jeder gegnerische Zug verlangt deine Antwort",
 "Early middle": "Frühes Mittelspiel",
-"Early middle game (20–69 moves)": "Frühes Mittelspiel (20–69 Züge)",
 "Either": "Beides",
 "either colour": "beliebige Farbe",
 "Either player can resume it.": "Beide Spieler können sie fortsetzen.",
@@ -729,7 +728,6 @@
 "ended (Fox code": "beendet (Fox-Code",
 "ended on IGS (Gobana didn't get the result)": "auf IGS beendet (Gobana hat das Ergebnis nicht erhalten)",
 "Endgame": "Endspiel",
-"Endgame (120+ moves)": "Endspiel (120+ Züge)",
 "English": "Englisch",
 "Enter a game number": "Gib eine Partienummer ein",
 "Enter a game number or an OGS game link": "Gib eine Partienummer oder einen OGS-Partielink ein",
@@ -1016,7 +1014,6 @@
 "last seen": "zuletzt gesehen",
 "last seen {0} (signed out)": "zuletzt gesehen {0} (abgemeldet)",
 "Late middle": "Spätes Mittelspiel",
-"Late middle game (70–119 moves)": "Spätes Mittelspiel (70–119 Züge)",
 "Latest": "Neueste",
 "Latest move": "Letzter Zug",
 "Leave": "Verlassen",
@@ -1346,7 +1343,6 @@
 "Opened {0} ✓": "{0} geöffnet ✓",
 "Opened on OGS: its AI review is on the game page ✓": "Auf OGS geöffnet: Die KI-Analyse steht auf der Partieseite ✓",
 "Opening": "Eröffnung",
-"Opening (under 20 moves)": "Eröffnung (unter 20 Züge)",
 "Opening {0}…": "{0} wird geöffnet…",
 "Opening a table": "Tisch wird eröffnet",
 "Opening a table and inviting": "Tisch wird eröffnet, Einladung an",
@@ -2615,5 +2611,9 @@
 "Update search": "Suche ändern",
 "Updating the search": "Suche wird geändert",
 "Search updated ✓ — the game opens here when": "Suche geändert ✓ — die Partie öffnet sich hier, wenn",
-"Search updated ✓ — the game opens here when {0} finds someone": "Suche geändert ✓ — die Partie öffnet sich hier, wenn {0} jemanden findet"
+"Search updated ✓ — the game opens here when {0} finds someone": "Suche geändert ✓ — die Partie öffnet sich hier, wenn {0} jemanden findet",
+"Opening: the first moves, corners and sides": "Eröffnung: die ersten Züge, Ecken und Seiten",
+"Early middle game: the first fights": "Frühes Mittelspiel: die ersten Kämpfe",
+"Late middle game: the big fights": "Spätes Mittelspiel: die großen Kämpfe",
+"Endgame: closing the borders": "Endspiel: Grenzen schließen"
 }

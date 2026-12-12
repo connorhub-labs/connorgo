@@ -1784,7 +1784,9 @@ function stageText(st){
     if(p==="finished"||p==="review") return trT(p==="finished"?"Finished":"Review");
     return p; }).join(" · ");
 }
-const PHASE_LABEL={all:"All games",opening:"Opening (under 20 moves)",early:"Early middle game (20–69 moves)",late:"Late middle game (70–119 moves)",end:"Endgame (120+ moves)",finished:"Finished"};
+/* the stages by how far a game has got for its board (on 19×19: under 40 moves, 40–99, 100–149, 150+; smaller boards
+   in proportion to their area: hub phaseCutoffs), so the labels describe the stage rather than quote numbers */
+const PHASE_LABEL={all:"All games",opening:"Opening: the first moves, corners and sides",early:"Early middle game: the first fights",late:"Late middle game: the big fights",end:"Endgame: closing the borders",finished:"Finished"};
 function renderWatch(){
   const el=$("#v-watch"), k=S.srv;
   if(W.srv!==k || !el.querySelector("#wl")){

@@ -708,7 +708,6 @@
 "Each bot offers a game with set rules. Tap Play to take it — the game starts right away.": "Každý bot nabízí partii s danými pravidly. Klepni na Hrát a nabídku přijmeš — partie začne hned.",
 "Each move of theirs needs your reply": "Na každý soupeřův tah je potřeba odpovědět",
 "Early middle": "Raná střední hra",
-"Early middle game (20–69 moves)": "Raná střední hra (20–69 tahů)",
 "Either": "Cokoli",
 "either colour": "libovolná barva",
 "Either player can resume it.": "Obnovit ji může kterýkoli z hráčů.",
@@ -729,7 +728,6 @@
 "ended (Fox code": "skončilo (kód Fox",
 "ended on IGS (Gobana didn't get the result)": "ukončeno na IGS (Gobana výsledek nedostal)",
 "Endgame": "Koncovka",
-"Endgame (120+ moves)": "Koncovka (120+ tahů)",
 "English": "English",
 "Enter a game number": "Zadej číslo partie",
 "Enter a game number or an OGS game link": "Zadej číslo partie nebo odkaz na partii na OGS",
@@ -1016,7 +1014,6 @@
 "last seen": "naposledy online",
 "last seen {0} (signed out)": "naposledy online {0} (po odhlášení)",
 "Late middle": "Pozdní střední hra",
-"Late middle game (70–119 moves)": "Pozdní střední hra (70–119 tahů)",
 "Latest": "Nejnovější",
 "Latest move": "Poslední tah",
 "Leave": "Odejít",
@@ -1346,7 +1343,6 @@
 "Opened {0} ✓": "Otevřeno: {0} ✓",
 "Opened on OGS: its AI review is on the game page ✓": "Otevřeno na OGS: AI rozbor je na stránce partie ✓",
 "Opening": "Zahájení",
-"Opening (under 20 moves)": "Zahájení (méně než 20 tahů)",
 "Opening {0}…": "Otevírání {0}…",
 "Opening a table": "Otevírání stolu",
 "Opening a table and inviting": "Otevírání stolu a zvaní",
@@ -2615,5 +2611,9 @@
 "Update search": "Upravit hledání",
 "Updating the search": "Upravuji hledání",
 "Search updated ✓ — the game opens here when": "Hledání upraveno ✓ — partie se otevře tady, až",
-"Search updated ✓ — the game opens here when {0} finds someone": "Hledání upraveno ✓ — partie se otevře tady, až {0} někoho najde"
+"Search updated ✓ — the game opens here when {0} finds someone": "Hledání upraveno ✓ — partie se otevře tady, až {0} někoho najde",
+"Opening: the first moves, corners and sides": "Zahájení: první tahy, rohy a strany",
+"Early middle game: the first fights": "Rané střední hra: první boje",
+"Late middle game: the big fights": "Pozdní střední hra: velké boje",
+"Endgame: closing the borders": "Koncovka: uzavírání hranic"
 }

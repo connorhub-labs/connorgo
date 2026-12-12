@@ -109,7 +109,9 @@ export function sameGame(row: Json, logged: Json): boolean {
   return at >= from - slack && at <= to + slack;
 }
 
-const PHASES: Record<string, [number, number]> = { opening: [0, 20], early: [20, 70], late: [70, 120], end: [120, 1e9] };
+/** Where each phase starts on 19x19 (a pro game there runs about 200-280 moves): opening 0-39, early middle 40-99,
+ *  late middle 100-149, endgame 150+. Other boards scale these by area (phaseCutoffs). */
+const PHASE_START_19 = { early: 40, late: 100, end: 150 };
 const WATCH_CAP = 400;
 
 /** A rank on one scale across servers: 1k = -1, 1d = 0, 9d = 8, pros above. Ratings (Elo-like numbers) map roughly
@@ -124,11 +126,28 @@ export function strengthOf(rank: unknown): number | null {
   return null;
 }
 
+/** The move numbers where the early middle game, late middle game and endgame start on a width x height board:
+ *  the 19x19 ones times the board's area / 361, rounded (9x9: 9 / 22 / 34, 13x13: 19 / 47 / 70). */
+export function phaseCutoffs(width: number, height = width): { early: number; late: number; end: number } {
+  const w = width > 0 ? width : 19, h = height > 0 ? height : w;
+  const at = (c: number) => Math.max(1, Math.floor(c * w * h / 361 + 0.5));
+  return { early: at(PHASE_START_19.early), late: at(PHASE_START_19.late), end: at(PHASE_START_19.end) };
+}
+
+/** A watch-list game's board, from width/height or its size ("13x13"); 19x19 when it doesn't say. */
+function boardOf(g: Json): [number, number] {
+  const m = /^(\d+)\s*[x×]\s*(\d+)$/.exec(String(g.size ?? "").trim());
+  const w = Number.isInteger(g.width) && g.width > 0 ? g.width : m ? Number(m[1]) : 19;
+  const h = Number.isInteger(g.height) && g.height > 0 ? g.height : m ? Number(m[2]) : w;
+  return [w, h];
+}
+
 export function phaseOf(g: Json): string | null {
   if (g.finished) return "finished";
   const n = g.moves;
   if (!Number.isInteger(n)) return null;
-  return Object.entries(PHASES).find(([, [lo, hi]]) => lo <= n && n < hi)![0];
+  const c = phaseCutoffs(...boardOf(g));
+  return n < c.early ? "opening" : n < c.late ? "early" : n < c.end ? "late" : "end";
 }
 
 /** Servers whose games are all correspondence: their invitations never depend on being Active. */

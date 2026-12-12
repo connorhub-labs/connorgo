@@ -30,6 +30,17 @@ util = {
     "enc": [[a, server.enc(*a)] for a in enc_in],
     "challenge": [[m, server.challenge_body(m)] for m in chal_in],
 }
+# Watch phases: every boundary on square and non-square boards, and the ways a watch-list game gives its size
+phase_in = []
+for wh in [(9, 9), (13, 13), (19, 19), (7, 7), (11, 11), (15, 15), (21, 21), (9, 13), (25, 25)]:
+    c = server.phase_cutoffs(*wh)
+    for n in sorted({0, c["early"] - 1, c["early"], c["late"] - 1, c["late"], c["end"] - 1, c["end"], 400}):
+        phase_in.append({"size": "%dx%d" % wh, "moves": n})
+phase_in += [{"width": 9, "moves": 22}, {"width": 9, "height": 13, "moves": 22}, {"moves": 39}, {"moves": 40},
+             {"size": "", "moves": 150}, {"size": "13×13", "moves": 47}, {"moves": None}, {"finished": True, "moves": 3},
+             {"size": "9x9", "moves": "12"}]
+util["phase"] = [[g, server.phase_of(g)] for g in phase_in]
+util["cutoffs"] = [[wh, server.phase_cutoffs(*wh)] for wh in [[9, 9], [13, 13], [19, 19], [7, 7], [9, 13], [2, 2]]]
 (OUT / "util.json").write_text(json.dumps(util, indent=1))
 
 SGFS = [

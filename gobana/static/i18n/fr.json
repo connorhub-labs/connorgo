@@ -708,7 +708,6 @@
 "Each bot offers a game with set rules. Tap Play to take it — the game starts right away.": "Chaque bot propose une partie avec des règles fixées. Touche Jouer pour l’accepter — la partie commence tout de suite.",
 "Each move of theirs needs your reply": "Chacun de ses coups exige ta réponse",
 "Early middle": "Début du chuban",
-"Early middle game (20–69 moves)": "Début du milieu de partie (20–69 coups)",
 "Either": "Peu importe",
 "either colour": "l’une ou l’autre couleur",
 "Either player can resume it.": "Chacun des deux joueurs peut la reprendre.",
@@ -729,7 +728,6 @@
 "ended (Fox code": "terminé (code Fox",
 "ended on IGS (Gobana didn't get the result)": "terminée sur IGS (Gobana n’a pas reçu le résultat)",
 "Endgame": "Yose",
-"Endgame (120+ moves)": "Yose (120 coups et plus)",
 "English": "English",
 "Enter a game number": "Saisis un numéro de partie",
 "Enter a game number or an OGS game link": "Saisis un numéro de partie ou un lien de partie OGS",
@@ -1016,7 +1014,6 @@
 "last seen": "vu pour la dernière fois",
 "last seen {0} (signed out)": "vu pour la dernière fois {0} (déconnecté)",
 "Late middle": "Fin du chuban",
-"Late middle game (70–119 moves)": "Fin du milieu de partie (70–119 coups)",
 "Latest": "Dernier",
 "Latest move": "Dernier coup",
 "Leave": "Quitter",
@@ -1346,7 +1343,6 @@
 "Opened {0} ✓": "{0} ouvert ✓",
 "Opened on OGS: its AI review is on the game page ✓": "Ouverte sur OGS : son analyse IA est sur la page de la partie ✓",
 "Opening": "Ouverture",
-"Opening (under 20 moves)": "Ouverture (moins de 20 coups)",
 "Opening {0}…": "Ouverture de {0}…",
 "Opening a table": "Ouverture d'une table",
 "Opening a table and inviting": "Ouverture d'une table et invitation de",
@@ -2615,5 +2611,9 @@
 "Update search": "Mettre à jour la recherche",
 "Updating the search": "Mise à jour de la recherche",
 "Search updated ✓ — the game opens here when": "Recherche mise à jour ✓ — la partie s’ouvrira ici quand",
-"Search updated ✓ — the game opens here when {0} finds someone": "Recherche mise à jour ✓ — la partie s’ouvrira ici quand {0} trouvera quelqu'un"
+"Search updated ✓ — the game opens here when {0} finds someone": "Recherche mise à jour ✓ — la partie s’ouvrira ici quand {0} trouvera quelqu'un",
+"Opening: the first moves, corners and sides": "Ouverture : premiers coups, coins et bords",
+"Early middle game: the first fights": "Début du milieu de partie : premiers combats",
+"Late middle game: the big fights": "Fin du milieu de partie : les grands combats",
+"Endgame: closing the borders": "Fin de partie : fermer les frontières"
 }
