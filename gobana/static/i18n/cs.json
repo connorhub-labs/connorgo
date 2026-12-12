@@ -2578,5 +2578,12 @@
 "the screenshot took too long": "snímek obrazovky trval příliš dlouho",
 "today's limit of reports is reached; try again tomorrow": "dnešní limit hlášení je vyčerpán; zkus to zítra",
 "What's wrong?": "Co je špatně?",
-"With this screen:": "S touto obrazovkou:"
+"With this screen:": "S touto obrazovkou:",
+"({0} moves)": "({0} tahů)",
+"(1 move)": "(1 tah)",
+"Review: {0}": "Rozbor: {0}",
+"Variation": "Varianta",
+"Variation “{0}”": "Varianta „{0}“",
+"Variation “{0}” from move {1}": "Varianta „{0}“ od tahu {1}",
+"Variation from move {0}": "Varianta od tahu {0}"
 }

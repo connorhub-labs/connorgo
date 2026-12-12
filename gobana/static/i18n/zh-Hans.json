@@ -2578,5 +2578,12 @@
 "the screenshot took too long": "截图耗时过长",
 "today's limit of reports is reached; try again tomorrow": "今日报告数量已达上限，请明天再试",
 "What's wrong?": "出了什么问题？",
-"With this screen:": "所在页面："
+"With this screen:": "所在页面：",
+"({0} moves)": "（{0}手）",
+"(1 move)": "（1手）",
+"Review: {0}": "复盘：{0}",
+"Variation": "变化图",
+"Variation “{0}”": "变化图“{0}”",
+"Variation “{0}” from move {1}": "变化图“{0}”（从第{1}手起）",
+"Variation from move {0}": "变化图（从第{0}手起）"
 }

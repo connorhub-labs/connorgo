@@ -626,6 +626,24 @@ function idleWarning(m){
 const ready=g=>!!(g&&!g.loading&&!g.failed);
 const isCur=(m,id)=>ready(S.game) && S.game.server===m.server && S.game.id==id;
 /** The same chat line: the same server id, or (lines without one) the same sender and text within a second. */
+// a chat line's text in the reader's language: a bot's greeting comes in several (texts: {en, fr, zh-cn, …}); a shared
+// variation or review (kind + vars) is worded here. Never an object: text is always a string from the core.
+function chatText(l){
+  if(l.texts&&typeof l.texts==="object"){
+    const t=Object.fromEntries(Object.entries(l.texts).filter(([,v])=>typeof v==="string").map(([k,v])=>[k.toLowerCase(),v]));
+    const lang=(I18N.lang||"en").toLowerCase(), base=lang.split("-")[0];
+    const alt={"zh-hans":["zh-cn","zh-sg","zh"],"zh-hant":["zh-tw","zh-hk","zh"],"pt-br":["pt"]}[lang]||[];
+    for(const k of [lang,...alt,base,"en"]) if(t[k]) return t[k];
+    const any=Object.values(t)[0]; if(any) return any;
+  }
+  const v=l.vars||[];
+  if(l.kind==="variation"){
+    const n=v[2]?" "+(v[2]==="1"?tr("(1 move)"):trT("({0} moves)",v[2])):"";
+    return (v[0]&&v[1]?trT("Variation “{0}” from move {1}",v[0],v[1]):v[0]?trT("Variation “{0}”",v[0]):v[1]?trT("Variation from move {0}",v[1]):tr("Variation"))+n;
+  }
+  if(l.kind==="review"&&v[0]) return trT("Review: {0}",v[0]);
+  return typeof l.text==="string"?l.text:"";
+}
 const sameChatLine=(a,b)=>a.id!=null&&b.id!=null?a.id===b.id:(a.user===b.user&&a.text===b.text&&a.t!=null&&b.t!=null&&Math.abs(a.t-b.t)<1000);
 function onEvent(m){
   if(typeof m.ev==="string"&&(m.ev.startsWith("lan")||m.ev==="club")){ try{ lanEv(m); if(S.tab==="players"&&(m.ev==="lan"||m.ev==="club")) renderPlayersTab(); }catch(e){ console.error(e); } return; }
@@ -746,7 +764,7 @@ function onEvent(m){
         let i=m.line.mine?c.findIndex(x=>x.pending&&x.text===m.line.text):-1;
         if(i<0&&m.line.mine) i=c.findIndex(x=>x.pending&&!x.failed&&!x.queued);
         if(i>=0) c[i]=m.line; else c.push(m.line); renderChat(); if(!m.line.mine) play("stone"); }
-      else if(m.line && !m.line.mine) toast(`${LABEL[m.server]} · ${m.line.user}: ${m.line.text}`,"info",6000);
+      else if(m.line && !m.line.mine) toast(`${LABEL[m.server]} · ${m.line.user}: ${chatText(m.line)}`,"info",6000);
       break;
     case "undo": if(isCur(m,m.game_id)){ const was=S.game.undo; S.game.undo=m.undo; renderUndo();
         if(m.undo&&m.undo.state==="asked"&&m.undo.role!==S.game.me) toast(`${m.undo.by||"Your opponent"} asks to undo their last move`,"wait",8000);
@@ -4094,7 +4112,7 @@ function renderChat(){
   box.hidden=!on; if(!on) return;
   const log=$("#gchatlog"), atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-8;
   const lines=g.chat||[];
-  log.innerHTML=lines.length?lines.map(l=>`<div class="cl${l.mine?" mine":""}"><b>${esc(l.user||"")}</b> ${esc(l.text)}${l.pending?`<span class="st">${esc(tr(l.failed?"failed — not sent":l.queued?"goes with your next move":"sending…"))}</span>`:""}</div>`).join("")
+  log.innerHTML=lines.length?lines.map(l=>`<div class="cl${l.mine?" mine":""}"><b>${esc(l.user||"")}</b> ${esc(chatText(l))}${l.pending?`<span class="st">${esc(tr(l.failed?"failed — not sent":l.queued?"goes with your next move":"sending…"))}</span>`:""}</div>`).join("")
     // the log is left alone by the DOM layer (people's messages), so its own lines are translated here
     :`<div class="sub">${esc(tr((g.caps||{}).chat_send_only?`Messages you send go to this game's chat on ${LABEL[g.server]}; your opponent's replies show there, not here.`:g.me?"No messages yet. Say hello, or gg at the end.":"No messages yet."))}</div>`;
   if(atEnd) log.scrollTop=log.scrollHeight;

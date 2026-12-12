@@ -2578,5 +2578,12 @@
 "the screenshot took too long": "จับภาพหน้าจอนานเกินไป",
 "today's limit of reports is reached; try again tomorrow": "ส่งรายงานครบจำนวนของวันนี้แล้ว ลองใหม่พรุ่งนี้",
 "What's wrong?": "มีปัญหาอะไร?",
-"With this screen:": "หน้าจอนี้:"
+"With this screen:": "หน้าจอนี้:",
+"({0} moves)": "({0} ตา)",
+"(1 move)": "(1 ตา)",
+"Review: {0}": "ทบทวน: {0}",
+"Variation": "ทางแปร",
+"Variation “{0}”": "ทางแปร “{0}”",
+"Variation “{0}” from move {1}": "ทางแปร “{0}” จากตาที่ {1}",
+"Variation from move {0}": "ทางแปรจากตาที่ {0}"
 }

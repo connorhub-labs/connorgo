@@ -2578,5 +2578,12 @@
 "the screenshot took too long": "la capture d'écran a pris trop de temps",
 "today's limit of reports is reached; try again tomorrow": "la limite de rapports du jour est atteinte ; réessaie demain",
 "What's wrong?": "Qu'est-ce qui ne va pas ?",
-"With this screen:": "Avec cet écran :"
+"With this screen:": "Avec cet écran :",
+"({0} moves)": "({0} coups)",
+"(1 move)": "(1 coup)",
+"Review: {0}": "Revue : {0}",
+"Variation": "Variante",
+"Variation “{0}”": "Variante « {0} »",
+"Variation “{0}” from move {1}": "Variante « {0} » à partir du coup {1}",
+"Variation from move {0}": "Variante à partir du coup {0}"
 }

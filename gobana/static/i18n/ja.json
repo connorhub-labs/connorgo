@@ -2578,5 +2578,12 @@
 "the screenshot took too long": "スクリーンショットに時間がかかりすぎました",
 "today's limit of reports is reached; try again tomorrow": "今日のレポート上限に達しました。明日もう一度お試しください",
 "What's wrong?": "何が問題ですか？",
-"With this screen:": "対象の画面："
+"With this screen:": "対象の画面：",
+"({0} moves)": "（{0}手）",
+"(1 move)": "（1手）",
+"Review: {0}": "検討: {0}",
+"Variation": "変化図",
+"Variation “{0}”": "変化図「{0}」",
+"Variation “{0}” from move {1}": "変化図「{0}」（{1}手目から）",
+"Variation from move {0}": "変化図（{0}手目から）"
 }

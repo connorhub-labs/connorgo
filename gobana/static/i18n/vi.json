@@ -2578,5 +2578,12 @@
 "the screenshot took too long": "chụp màn hình mất quá lâu",
 "today's limit of reports is reached; try again tomorrow": "đã đạt giới hạn báo cáo hôm nay; hãy thử lại ngày mai",
 "What's wrong?": "Có vấn đề gì?",
-"With this screen:": "Với màn hình này:"
+"With this screen:": "Với màn hình này:",
+"({0} moves)": "({0} nước)",
+"(1 move)": "(1 nước)",
+"Review: {0}": "Xem lại: {0}",
+"Variation": "Biến",
+"Variation “{0}”": "Biến “{0}”",
+"Variation “{0}” from move {1}": "Biến “{0}” từ nước {1}",
+"Variation from move {0}": "Biến từ nước {0}"
 }

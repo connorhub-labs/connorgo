@@ -50,6 +50,36 @@ function ogsInviteSpeed(gm: Json, data: Json): string {
   return perMove >= 3600 ? "correspondence" : "live";
 }
 
+/** A game chat line's body as the page shows it. OGS sends (goban's GameChatLine): a string; {type:"translated", en,
+ *  fr, …} (bots' greetings: also seen without "type"), the page picks the language from `texts`; {type:"analysis",
+ *  name, from, moves} (a variation someone shared); {type:"review", review_id}. `text` is always a plain string (the
+ *  English or first translation, or a description); null for a body with nothing to show. */
+export function ogsChatBody(body: unknown): { text: string; texts?: Record<string, string>; kind?: string; vars?: string[] } | null {
+  if (body === null || body === undefined) return { text: "" };
+  if (typeof body !== "object") return { text: String(body) };
+  if (Array.isArray(body)) return null;
+  const b = body as Json;
+  if (b.type === "analysis") {
+    const name = typeof b.name === "string" ? b.name.trim() : "";
+    const from = Number.isFinite(Number(b.from)) && b.from !== null && b.from !== "" ? String(Number(b.from)) : "";
+    const n = typeof b.moves === "string" ? Math.floor(b.moves.length / 2) : 0;
+    // "Variation “name” from move 12 (5 moves)" — the page words it in the reader's language (kind + vars)
+    const text = `Variation${name ? ` “${name}”` : ""}${from ? ` from move ${from}` : ""}${n ? ` (${n} move${n === 1 ? "" : "s"})` : ""}`;
+    return { text, kind: "variation", vars: [name, from, n ? String(n) : ""] };
+  }
+  if (b.type === "review") {
+    const id = Number(b.review_id);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    const url = `https://online-go.com/review/${id}`, text = `Review: ${url}`;   // (the page words it: kind + vars)
+    return { text, kind: "review", vars: [url] };
+  }
+  const texts: Record<string, string> = {};
+  for (const [k, v] of Object.entries(b)) if (k !== "type" && typeof v === "string" && v.trim()) texts[k] = v;
+  const langs = Object.keys(texts);
+  if (!langs.length) return null;
+  return { text: texts.en ?? texts[langs[0]], texts };
+}
+
 /** Is this game row (a player's active or unfinished games) a live game, not correspondence? Rows carry the speed in
  *  time_control_parameters or time_control (a JSON string or an object), or only the time per move. */
 export function ogsLiveRow(g: Json): boolean {
@@ -643,7 +673,9 @@ export class OGS implements Adapter {
         if (ch === "main" || (ch === "malkovich" && !this.meIn(gid)) || (ch === "malkovich" && mine)) {
           const x = this.ex(gid);
           if (line.chat_id && x.chat.some((l) => l.id === line.chat_id)) return;   // replayed on reconnect
-          const out = { id: line.chat_id ?? null, user: line.username ?? "", text: String(line.body ?? ""), mine,
+          const body = ogsChatBody(line.body);
+          if (!body) { this.hub.platform.log.info(`ogs: chat line ${gid} not shown (body ${JSON.stringify(line.body).slice(0, 200)})`); return; }
+          const out = { id: line.chat_id ?? null, user: line.username ?? "", ...body, mine,
                         t: (line.date ?? Date.now() / 1000) * 1000, channel: ch };
           // (a line without an id, replayed: the same player, text and time)
           if (!line.chat_id && line.date && x.chat.some((l) => l.user === out.user && l.text === out.text && l.t === out.t)) return;

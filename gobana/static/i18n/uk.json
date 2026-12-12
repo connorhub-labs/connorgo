@@ -2578,5 +2578,12 @@
 "the screenshot took too long": "знімок екрана тривав надто довго",
 "today's limit of reports is reached; try again tomorrow": "денний ліміт звітів вичерпано; спробуйте завтра",
 "What's wrong?": "Що не так?",
-"With this screen:": "З цим екраном:"
+"With this screen:": "З цим екраном:",
+"({0} moves)": "(ходів: {0})",
+"(1 move)": "(1 хід)",
+"Review: {0}": "Розбір: {0}",
+"Variation": "Варіант",
+"Variation “{0}”": "Варіант «{0}»",
+"Variation “{0}” from move {1}": "Варіант «{0}» з ходу {1}",
+"Variation from move {0}": "Варіант з ходу {0}"
 }

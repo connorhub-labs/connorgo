@@ -2578,5 +2578,12 @@
 "the screenshot took too long": "스크린샷이 너무 오래 걸렸습니다",
 "today's limit of reports is reached; try again tomorrow": "오늘 보고서 한도에 도달했습니다. 내일 다시 시도하세요",
 "What's wrong?": "무엇이 문제인가요?",
-"With this screen:": "대상 화면:"
+"With this screen:": "대상 화면:",
+"({0} moves)": "({0}수)",
+"(1 move)": "(1수)",
+"Review: {0}": "복기: {0}",
+"Variation": "변화도",
+"Variation “{0}”": "변화도 “{0}”",
+"Variation “{0}” from move {1}": "변화도 “{0}” ({1}수부터)",
+"Variation from move {0}": "변화도 ({0}수부터)"
 }
