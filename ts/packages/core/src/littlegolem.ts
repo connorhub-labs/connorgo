@@ -34,7 +34,7 @@
 import type { Adapter, Hub } from "./hub";
 import { HttpSession, parseJson } from "./session";
 import { resultCode } from "./sgf";
-import { errText, isObj, pyInt, sleep, stripTags, unescapeHtml, type Json } from "./util";
+import { errText, isObj, playerIdArg, pyInt, sleep, stripTags, unescapeHtml, type Json } from "./util";
 
 export const LG_API = "https://api.littlegolem.net";
 export const LG_WEB = "https://www.littlegolem.net";
@@ -539,7 +539,7 @@ export class LittleGolem implements Adapter {
    */
   async playerInfo(m: Json): Promise<Json> {
     const name = String(m.name ?? "").trim();
-    let plid = Number.isInteger(Number(m.id)) && m.id !== null && m.id !== "" ? Number(m.id) : null;
+    let plid = playerIdArg(m);
     let found: Json = null;                    // the newest players entry we have for them: {player: {plid, real_name, country}, rating…}
     const ours = [...this.games.values()].filter((g) => (g.players || []).some((e: Json) => e?.player?.plid === this.user?.id));
     const match = (e: Json) => plid !== null ? e?.player?.plid === plid : String(e?.player?.real_name ?? "").toLowerCase() === name.toLowerCase();

@@ -66,6 +66,15 @@ export const TIME_PRESETS: Record<string, [string, Record<string, Json>]> = {
                                        time_increment: 86400, max_time: 604800 }],
 };
 
+/** The player a player card or friend/block request is about (`player_id`), or null: then the name decides. Never the
+ *  request's `id`, which is the page's request number (gobana-reports#11: OGS showed player 57's card). */
+export function playerIdArg(m: Json): number | null {
+  const v = m?.player_id;
+  if (v === undefined || v === null || v === "" || typeof v === "boolean") return null;
+  const n = Number(v);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
 /** Python int(): whole numbers from numbers or numeric strings, else throws like Python would. */
 export function pyInt(v: unknown, dflt?: number): number {
   if (v === undefined || v === null) {

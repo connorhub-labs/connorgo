@@ -420,22 +420,77 @@ test("OGS player_info: rank, country, about, online, record, current and recent 
     // by id, without a search
     const before = f.requests.filter((q) => q.url.includes("username=")).length;
     ws.push(["user/state", { "55": 0 }]);
-    const r2: any = await ogs.act("player_info", { name: "Bo", id: 55 });
+    const r2: any = await ogs.act("player_info", { name: "Bo", player_id: 55 });
     assert.equal(r2.online, false);
     assert.equal(f.requests.filter((q) => q.url.includes("username=")).length, before);
     // unknown players
     await assert.rejects(ogs.act("player_info", { name: "nobody" }), /There's no OGS player called nobody/);
-    await assert.rejects(ogs.act("player_info", { name: "ghost", id: 404 }), /There's no OGS player called ghost/);
+    await assert.rejects(ogs.act("player_info", { name: "ghost", player_id: 404 }), /There's no OGS player called ghost/);
     // friend and block, as the official client does
-    assert.deepEqual(await ogs.act("player_friend", { name: "Bo", id: 55, on: true }), { ok: true });
-    assert.deepEqual(await ogs.act("player_friend", { name: "Bo", id: 55, on: false }), { ok: true });
+    assert.deepEqual(await ogs.act("player_friend", { name: "Bo", player_id: 55, on: true }), { ok: true });
+    assert.deepEqual(await ogs.act("player_friend", { name: "Bo", player_id: 55, on: false }), { ok: true });
     assert.deepEqual(await ogs.act("player_block", { name: "Bo", on: true }), { ok: true });
     const writes = f.requests.filter((q) => q.method === "POST" && q.url.endsWith("/me/friends") || q.method === "PUT")
       .map((q) => [q.method, q.url.replace(/^.*\/api\/v1/, ""), JSON.parse(q.body!)]);
     assert.deepEqual(writes, [["POST", "/me/friends", { player_id: 55 }], ["POST", "/me/friends", { delete: true, player_id: 55 }],
                               ["PUT", "/players/55/block", { block_chat: 1, block_games: 1 }]]);
-    await assert.rejects(ogs.act("player_block", { name: "chris", id: 7, on: true }), /That's you/);
+    await assert.rejects(ogs.act("player_block", { name: "chris", player_id: 7, on: true }), /That's you/);
   } finally { await ogs.stop(); }
+});
+
+test("OGS player card from a game: the opponent's id from the game data, not the page's request number (gobana-reports#11)", async () => {
+  // game 93229157: AliceWolf (1654319) Black, Chris (2155819) White. The card came up with player 57's old account:
+  // the page's call() puts its request number in `id`, over the player's id.
+  const f = playerServer();
+  const routes = f.platform.http.request.bind(f.platform.http);
+  const json = (r: any, v: unknown) => ({ status: 200, url: r.url, headers: {}, setCookies: [], text: JSON.stringify(v) });
+  (f.platform.http as any).request = async (r: any) => {
+    const u: string = r.url.replace(/^https:\/\/online-go\.com/, "");
+    if (/^\/api\/v1\/players\/(1654319|57)\//.test(u)) f.requests.push(r);
+    if (u === "/api/v1/players/1654319/") return json(r, { id: 1654319, username: "AliceWolf", ranking: 13.5, country: "ua" });
+    if (u.startsWith("/api/v1/players/1654319/")) return json(r, u.includes("/games/") ? { results: [] } : {});
+    if (/^\/api\/v1\/players\/57\//.test(u)) return json(r, { id: 57, username: "someone-else", ranking: 24, country: "us" });
+    return routes(r);
+  };
+  const hub = new Hub(f.platform);
+  const ogs = new OGS(hub);
+  hub.adapters.set("ogs", ogs);
+  await ogs.start();
+  try {
+    await until(() => ogs.connected && ogs.status().signed_in);
+    ogs.user = { id: 2155819, username: "chris", ranking: 20 };
+    await ogs.onMessage(["game/93229157/gamedata", { game_id: 93229157, phase: "play", width: 9, height: 9, moves: [],
+      players: { black: { id: 1654319, username: "AliceWolf" }, white: { id: 2155819, username: "chris" } },
+      clock: { black_player_id: 1654319, white_player_id: 2155819 }, time_control: {} }]);
+    const g = ogs.norm(93229157);
+    assert.equal(g.black.id, 1654319);
+    assert.equal(g.me, "white");
+    // what the page sends when the opponent's name is tapped (call() sets id last: the request number)
+    const page = fakeClient();
+    const card = hub.handle(page, { server: "ogs", name: g.black.name, player_id: g.black.id, id: 57, op: "player_info" });
+    await until(() => f.sockets[0].sent.some((m: any) => m[0] === "user/monitor"));
+    f.sockets[0].push(["user/state", { "1654319": 0 }]);
+    await card;
+    const d = page.got.at(-1).data;
+    assert.equal(page.got.at(-1).re, 57);
+    assert.deepEqual([d.id, d.name, d.rank, d.country, d.profile_url, d.report_url],
+      [1654319, "AliceWolf", "17k", "UA", "https://online-go.com/player/1654319", "https://online-go.com/player/1654319"]);
+    assert.ok(!f.requests.some((q) => /players\/57\//.test(q.url)), "nothing about player 57 was asked");
+    assert.ok(f.requests.some((q) => q.url.includes("/api/v1/players/1654319/games/")), "the card's games are AliceWolf's");
+    // friend / block from the card go to the same player
+    await hub.handle(page, { server: "ogs", name: "AliceWolf", player_id: 1654319, on: true, id: 58, op: "player_friend" });
+    assert.deepEqual(JSON.parse(f.requests.filter((q) => q.url.endsWith("/me/friends")).at(-1)!.body!), { player_id: 1654319 });
+  } finally { await ogs.stop(); }
+});
+
+test("the page sends the player's id as player_id (call() keeps `id` for its request number)", () => {
+  const page = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "gobana", "static", "index.html"), "utf8");
+  assert.ok(/ws\.send\(JSON\.stringify\(Object\.assign\(\{server:S\.srv\},args,\{id,op\}\)\)\)/.test(page), "call() sets id last");
+  assert.ok(page.includes('call("player_info",{server:k,name,player_id:id})'));
+  assert.ok(page.includes("n.onclick=tap?()=>playerInfo(g.server,p.name,p.id):null;"), "a game's player bar passes the game data's id");
+  for (const op of ["player_friend", "player_fan", "player_block"]) assert.ok(page.includes(`"${op}",{server:k,name,player_id:d.id??id,`), op);
+  assert.ok(!/(call|submit)\([^;]*"player_\w+",\{[^}]*[{,]id[:,}]/.test(page), "no player op sends id");
+  assert.ok(/a\.b\{color:var\(--accent\)\}/.test(page), "card links use the accent colour");
 });
 
 test("OGS private-message history loads with the conversation; a declined challenge is told to the challenger", async () => {

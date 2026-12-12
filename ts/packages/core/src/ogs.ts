@@ -4,7 +4,7 @@ import { Liveness } from "./live";
 import type { WebSocketConn } from "./platform";
 import { HttpSession, parseJson } from "./session";
 import { resultCode, toSnapshot } from "./sgf";
-import { challengeBody, decList, enc, errText, isObj, pyInt, rankStr, sleep, tcStr, withTimeout, type Json } from "./util";
+import { challengeBody, decList, enc, errText, isObj, playerIdArg, pyInt, rankStr, sleep, tcStr, withTimeout, type Json } from "./util";
 
 export const OGS_OAUTH = "https://online-go.com/oauth2/";
 
@@ -932,7 +932,7 @@ export class OGS implements Adapter {
    *  left out. Editing and reporting happen on OGS's own player page (profile_url). */
   async playerInfo(m: Json): Promise<Json> {
     const name = String(m.name ?? "").trim();
-    let id = m.id !== undefined && m.id !== null && m.id !== "" ? pyInt(m.id, 0) : 0;
+    let id = playerIdArg(m) ?? 0;
     if (!id) {
       if (!name) throw new Error("Which player?");
       id = await this.playerId(name);
@@ -1172,7 +1172,7 @@ export class OGS implements Adapter {
         // the official client: POST me/friends {player_id} (a friend request) or {delete: true, player_id};
         // PUT players/{id}/block {block_chat, block_games}
         if (!this.user) throw new Error("Sign in to OGS first");
-        const id = m.id !== undefined && m.id !== null && m.id !== "" ? pyInt(m.id) : await this.playerId(String(m.name ?? "").trim());
+        const id = playerIdArg(m) ?? await this.playerId(String(m.name ?? "").trim());
         if (id === Number(this.user.id)) throw new Error("That's you");
         const on = Boolean(m.on);
         if (op === "player_friend") await this.rest("POST", "/api/v1/me/friends", on ? { player_id: id } : { delete: true, player_id: id });

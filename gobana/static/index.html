@@ -31,6 +31,7 @@ main{padding:12px;max-width:760px;margin:0 auto}
 .sub{color:var(--dim);font-size:13px}
 .turn{color:var(--accent);font-weight:600}
 button.b{background:#2c3440;color:var(--text);border:1px solid #3a4452;border-radius:9px;padding:8px 12px;font:inherit}
+a.b{color:var(--accent)}   /* links that sit with the buttons (Open profile on OGS, Report on OGS): the accent, not the browser's dark blue */
 button.b.pri{background:var(--accent);border-color:var(--accent);color:#0c1a17;font-weight:600}
 button.b.danger{background:#4a2626;border-color:#6b3434}
 button.b:disabled{opacity:.45}
@@ -3771,7 +3772,7 @@ async function playerInfo(k,name,id){
   el.querySelector("#pix").onclick=()=>el.remove();
   if(!INFO_SERVERS.has(k)) return;
   let d;
-  try{ d=await call("player_info",{server:k,name,id}); }
+  try{ d=await call("player_info",{server:k,name,player_id:id}); }
   catch(e){ if(!el.isConnected) return; el.querySelector(".sub[style*='margin:10px']").textContent=tr(e.message); return; }
   if(!el.isConnected) return;
   d=d||{};
@@ -3808,11 +3809,11 @@ async function playerInfo(k,name,id){
   el.querySelectorAll("[data-piopen]").forEach(b=>{ if(b.dataset.piopen) b.onclick=()=>{ el.remove(); openGame(k,b.dataset.piopen); }; });
   el.querySelector("#pich")?.addEventListener("click",()=>{ el.remove(); challengeDialog(k,name); });
   el.querySelector("#pipm")?.addEventListener("click",()=>{ el.remove(); pmDialog(k,name); });
-  el.querySelector("#pifriend")?.addEventListener("click",()=>submit(d.friend?"Removing friend":"Adding friend","player_friend",{server:k,name,id:d.id??id,on:!d.friend})
+  el.querySelector("#pifriend")?.addEventListener("click",()=>submit(d.friend?"Removing friend":"Adding friend","player_friend",{server:k,name,player_id:d.id??id,on:!d.friend})
     .then(()=>playerInfo(k,name,id)).catch(()=>{}));
-  el.querySelector("#pifan")?.addEventListener("click",()=>submit(d.fan?"Stop following":"Following","player_fan",{server:k,name,id:d.id??id,on:!d.fan})
+  el.querySelector("#pifan")?.addEventListener("click",()=>submit(d.fan?"Stop following":"Following","player_fan",{server:k,name,player_id:d.id??id,on:!d.fan})
     .then(()=>playerInfo(k,name,id)).catch(()=>{}));
-  el.querySelector("#piblock")?.addEventListener("click",()=>submit(d.blocked?"Unblocking":"Blocking","player_block",{server:k,name,id:d.id??id,on:!d.blocked})
+  el.querySelector("#piblock")?.addEventListener("click",()=>submit(d.blocked?"Unblocking":"Blocking","player_block",{server:k,name,player_id:d.id??id,on:!d.blocked})
     .then(()=>playerInfo(k,name,id)).catch(()=>{}));
 }
 

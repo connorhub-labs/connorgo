@@ -492,7 +492,8 @@ class DGS:
     async def player_info(self, m):
         """A player's card: `user info`, then their last finished games. Two requests at most (the hourly allowance)."""
         name = str(m.get("name") or "").strip()
-        uid = _try_int(m.get("id"))
+        # player_id, never id: that's the page's request number (gobana-reports#11; as dgs.ts)
+        uid = _try_int(m.get("player_id"))
         if not name and uid is None:
             raise RuntimeError("Which DGS player?")
         try:

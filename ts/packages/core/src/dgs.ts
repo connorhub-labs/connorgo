@@ -8,7 +8,7 @@
 import type { Adapter, Hub } from "./hub";
 import { HttpSession, parseJson } from "./session";
 import { nodes, resultCode, toSnapshot } from "./sgf";
-import { errText, isObj, localShort, pyInt, qs, same, Signal, sleep, stripTags, unescapeHtml, type Json } from "./util";
+import { errText, isObj, localShort, playerIdArg, pyInt, qs, same, Signal, sleep, stripTags, unescapeHtml, type Json } from "./util";
 
 export const DGS_BASE = "https://www.dragongoserver.net/";
 
@@ -622,7 +622,7 @@ export class DGS implements Adapter {
 
   /** A player's card: `user info`, then their last finished games. Two requests at most (the hourly allowance). */
   async playerInfo(m: Json): Promise<Json> {
-    const name = String(m.name ?? "").trim(), id = tryInt(m.id);
+    const name = String(m.name ?? "").trim(), id = playerIdArg(m) ?? undefined;
     if (!name && id === undefined) throw new Error("Which DGS player?");
     let u: Json;
     try {
