@@ -2604,5 +2604,12 @@
 "Press back again to exit": "Нажмите «Назад» ещё раз, чтобы выйти",
 "From OGS (online-go.com):": "С OGS (online-go.com):",
 "puzzle {0}": "задача {0}",
-"joseki position {0}": "позиция дзёсэки {0}"
+"joseki position {0}": "позиция дзёсэки {0}",
+"Black ({0}) wins": "Чёрные ({0}) выиграли",
+"Black wins": "Чёрные выиграли",
+"White ({0}) wins": "Белые ({0}) выиграли",
+"White wins": "Белые выиграли",
+"You won": "Вы выиграли",
+"You lost": "Вы проиграли",
+"Counted here: tap stones to mark them dead or alive.": "Подсчитано здесь: нажмите на камни, чтобы отметить их мёртвыми или живыми."
 }

@@ -2604,5 +2604,12 @@
 "Press back again to exit": "再按一次返回键退出",
 "From OGS (online-go.com):": "来自 OGS（online-go.com）：",
 "puzzle {0}": "题目 {0}",
-"joseki position {0}": "定式局面 {0}"
+"joseki position {0}": "定式局面 {0}",
+"Black ({0}) wins": "黑方（{0}）胜",
+"Black wins": "黑方胜",
+"White ({0}) wins": "白方（{0}）胜",
+"White wins": "白方胜",
+"You won": "你赢了",
+"You lost": "你输了",
+"Counted here: tap stones to mark them dead or alive.": "在本机数子：点击棋子可标为死子或活子。"
 }

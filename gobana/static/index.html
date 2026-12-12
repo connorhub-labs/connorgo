@@ -36,6 +36,12 @@ main{padding:12px;max-width:760px;margin:0 auto}
 .srow>.ctl>.sw{flex:none}
 .sub{color:var(--dim);font-size:13px}
 .turn{color:var(--accent);font-weight:600}
+/* a finished game's result over the board (gobana-reports#16): your win in the accent colour, your loss in red */
+.rbanner{border:1px solid var(--line);border-left:6px solid var(--dim);border-radius:10px;padding:8px 12px;margin:0 0 8px;background:var(--panel)}
+.rbanner.won{border-color:var(--accent);background:rgba(95,179,161,.14)}.rbanner.lost{border-color:var(--bad);background:rgba(224,108,108,.12)}
+.rbanner .rbig{font-size:20px;font-weight:700;line-height:1.3}.rbanner.won .rbig{color:var(--accent)}.rbanner.lost .rbig{color:var(--bad)}
+.rbanner .rline{font-size:15px;font-weight:600;margin-top:2px}
+.rstone{display:inline-block;width:.85em;height:.85em;border-radius:50%;vertical-align:-.08em;margin-right:6px;border:1px solid #888}.rstone.black{background:#111}.rstone.white{background:#f4f4f0}
 button.b{background:#2c3440;color:var(--text);border:1px solid #3a4452;border-radius:9px;padding:8px 12px;font:inherit}
 a.b{color:var(--accent)}   /* links that sit with the buttons (Open profile on OGS, Report on OGS): the accent, not the browser's dark blue */
 button.b.pri{background:var(--accent);border-color:var(--accent);color:#0c1a17;font-weight:600}
@@ -211,6 +217,7 @@ body.ingame #idlebar{display:none}
       <!-- the game's details and links: beside the buttons when there's room, otherwise on their own full-width line below -->
       <div class="sub" id="ginfo" style="text-align:right;flex:1 1 15em;min-width:0"></div>
     </div>
+    <div id="gresult" hidden></div>
     <div class="pl" id="ptop"><div class="n"></div><div class="c" data-noi18n></div></div>
     <div id="boardwrap"></div>
     <div class="pl" id="pbtm"><div class="n"></div><div class="c" data-noi18n></div></div>
@@ -1703,11 +1710,30 @@ function renderBots(){
 const W={kind:"live",list:"live",size:"all",hide_bots:true,phase:"all",from:0,data:null,srv:null,st:null,counts:{},lastReal:null};
 try{ if(localStorage.getItem("cg_wkind")==="corr") W.kind=W.list="corr"; }catch(e){}
 const PHASE_SHORT={all:"All games",opening:"Opening",early:"Early middle",late:"Late middle",end:"Endgame",finished:"Finished"};
-/** A server's result text in translatable pieces ("7.5 points", "Resignation"). */
-/** A finished game's result for a toast: "Game over — ann wins · 3.5 points". */
+/** A finished game's result, in the same words on every server and in Study (gobana-reports#16): the colour that won
+ *  and its player, then how — "White (aoeui1) wins by resignation", "Black wins by 6.5 points" (a local game's
+ *  players are only Black and White), "Game over · Cancelled" with no winner. For your own game, mine: "won"/"lost".
+ *  winner: "black"/"white"/null; names: {black,white}; me: the colour you played, if you did. */
+function gameResult(winner,names,outcome,me){
+  const col=winner==="black"||winner==="white"?winner:null;
+  const nm=col?String(names&&names[col]||"").trim():"";
+  const plain=!nm||["Black","White","You"].includes(nm);       // a name that only says the colour (or "You", said above it)
+  const who=!col?"":col==="black"?(plain?tr("Black wins"):trT("Black ({0}) wins",pName(nm))):(plain?tr("White wins"):trT("White ({0}) wins",pName(nm)));
+  const ow=outcome?tr(outcomeWord(outcome)):"";
+  const line=col?who+(ow?" "+ow:""):tr("Game over")+(ow?" · "+capFirst(ow):"");
+  return {line, col, mine:me&&col?(me===col?"won":"lost"):""};
+}
+/** A finished game's result for a toast: "Game over — White (ann) wins by 3.5 points". */
 function resultText(g){
-  const w=g.winner?((g[g.winner]||{}).name||(g.winner==="black"?"Black":"White")):null, ow=g.outcome?tr(outcomeWord(g.outcome)):"";
-  return w ? trT("Game over — {0} wins",w)+(ow?" · "+ow:"") : trT("Game over")+(ow?" · "+capFirst(ow):"");
+  const r=gameResult(g.winner,{black:g.black?.name,white:g.white?.name},g.outcome,g.me);
+  return r.mine?`${tr(r.mine==="won"?"You won":"You lost")} — ${r.line}`:r.col?`${tr("Game over")} — ${r.line}`:r.line;
+}
+/** The result as a banner over the board: big, the winner's stone, and for your own game "You won"/"You lost" in
+ *  the win or loss colour. */
+function resultBanner(r){
+  const stone=r.col?`<span aria-hidden="true" class="rstone ${r.col}"></span>`:"";
+  return `<div class="rbanner ${r.mine||"seen"}" role="status" data-noi18n>${r.mine?`<div class="rbig">${esc(tr(r.mine==="won"?"You won":"You lost"))}</div><div class="rline">${stone}${esc(r.line)}</div>`
+    :`<div class="rbig">${stone}${esc(r.line)}</div>`}</div>`;
 }
 function outcomeWord(o){ o=String(o||"").trim();
   // SGF-style result codes (IGS): "B+Resign", "W+T", "B+12.5", "B+Forfeit"
@@ -1823,14 +1849,14 @@ async function openGame(srv,id){
   document.querySelectorAll("main>section").forEach(s=>s.hidden=true);
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
   $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none"; document.body.classList.add("ingame");
-  $("#boardwrap").innerHTML=`<div class="empty">Loading game…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#ginfo").textContent=LABEL[srv]||"";
+  $("#boardwrap").innerHTML=`<div class="empty">Loading game…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#gresult").hidden=true; $("#ginfo").textContent=LABEL[srv]||"";
   clearPlayers();
   const req=S.game={server:srv,id,loading:true}; history.replaceState(null,"","#"+srv+"/"+id);
   // its server still connecting (the app just started, the network just came back): Gobana waits for it
   if(srvState(srv)[0]==="off") $("#boardwrap").innerHTML=`<div class="empty">${esc(trT("Connecting to {0}…",LABEL[srv]||srv))}</div>`;
   turnClear(srv,id);
   // no game to show: nothing of the last game opened stays on screen, and the view isn't "loading" any more
-  const failed=msg=>{ if(S.game!==req) return; req.loading=false; req.failed=String(msg||"failed"); clearPlayers(); $("#gactions").innerHTML=""; $("#gstatus").textContent=""; toast(trT("Couldn't open the game: {0}",tr(msg)),"bad",7000);
+  const failed=msg=>{ if(S.game!==req) return; req.loading=false; req.failed=String(msg||"failed"); clearPlayers(); $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#gresult").hidden=true; toast(trT("Couldn't open the game: {0}",tr(msg)),"bad",7000);
     $("#boardwrap").innerHTML=`<div class="empty">${esc(trT("Couldn't open this game: {0}",tr(msg)))}<br><br><button class="b" id="gretry">Try again</button> <button class="b" id="gback2">← Back</button></div>`;
     const b=$("#gretry"); if(b) b.onclick=()=>openGame(srv,id); const bk=$("#gback2"); if(bk) bk.onclick=()=>closeGame(false); };
   try{ const g=await call("open",{server:srv,game_id:id});
@@ -1844,7 +1870,7 @@ async function openArchived(srv,id,log){
   document.querySelectorAll("main>section").forEach(s=>s.hidden=true);
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
   $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none"; document.body.classList.add("ingame");
-  $("#boardwrap").innerHTML=`<div class="empty">Loading game record…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#ginfo").textContent=LABEL[srv]||"";
+  $("#boardwrap").innerHTML=`<div class="empty">Loading game record…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#gresult").hidden=true; $("#ginfo").textContent=LABEL[srv]||"";
   clearPlayers();
   const req=S.game={server:srv,id,loading:true,archived:true};
   // (log: the file the Completed row came from — two games can share an id when a server reuses its numbers)
@@ -2187,6 +2213,9 @@ async function playMove(x,y){
 function renderActions(){
   const g=S.game, a=$("#gactions"), stt=$("#gstatus");
   let h="";
+  // a finished game says so over the board, which colour and player won (gobana-reports#16)
+  const gr=$("#gresult"), res=g.phase==="finished"?gameResult(g.winner,{black:g.black?.name,white:g.white?.name},g.outcome,g.me):null;
+  if(gr){ gr.hidden=!res; gr.innerHTML=res?resultBanner(res):""; }
   if(g.phase==="play" && g.setup_handicap && g.me){
     const k=(S.hsel&&S.hsel.gid===g.id)?S.hsel.length:0;
     if(g.me==="black"){
@@ -2239,10 +2268,9 @@ function renderActions(){
         :g.me&&g.agree_by?`<div class="sub" id="agreeleft" data-by="${+g.agree_by}"></div>`:"");
     if(g.me){ h+=`<button class="b pri" id="a-acc" ${g.accepted?"disabled":""}>${g.accepted?"Accepted ✓":"Accept score"}</button>`+(g.server==="ogs"||g.server==="tygem"?`<button class="b" id="a-rej">${g.server==="tygem"?"Don't accept — keep playing":"Resume play"}</button>`:""); }
   } else if(g.phase==="finished"){
-    const w=g.winner? (g.winner==="black"?g.black.name:g.white.name):null;
-    // with no winner the result reads as its own sentence ("Game over. Cancelled"): translate first, then capitalise
-    const ow=g.outcome?(w?outcomeWord(g.outcome):capFirst(tr(outcomeWord(g.outcome)))):"";
-    stt.innerHTML=`<b>Game over.</b> ${w?`<span>${esc(w)} wins</span>`:""} ${ow?`<span>${esc(ow)}</span>`:""}`
+    // (with no winner the result reads as its own sentence: "Game over. Cancelled")
+    const tail=res.col?res.line:g.outcome?capFirst(tr(outcomeWord(g.outcome))):"";
+    stt.innerHTML=`<b>Game over.</b>${tail?` <span data-noi18n>${esc(tail)}</span>`:""}`
       +(g.finish_note&&!g.archived?`<div class="sub">${esc(tr(g.finish_note))}</div>`:"")   // (PlayOK: a Rematch's progress, an empty seat)
       +(!g.finish_note&&!g.archived?rematchLine(g):"");                                    // (the others: sending / sent / failed, and an answer)
     const rmAns=!g.archived&&rematchAnswer(g);
@@ -2529,6 +2557,7 @@ function rvSync(rv,g){
     if(x>=0&&y>=0){ const pos=rvPos(rv,path); if(!pos.b[y]||pos.b[y][x]){ rv.src=Object.assign(rv.src||{},{live:false,moved_on:true}); return false; } }
     const node={m:[x,y],c,ch:[],mk:{},cm:"",main:true}; n.ch.push(node); path.push(n.ch.length-1); n=node; c=3-c; }
   rv.src=Object.assign(rv.src||{}, {n:gm.length, phase:g.phase, outcome:g.outcome||"", winner:g.winner||null, mine:!!g.me,
+    me:g.me==="black"||g.me==="white"?g.me:(rv.src?.me??null),              // your colour, for "You won" (#16)
     live:!rv.src?.archived && !rv.src?.moved_on && g.phase!=="finished"});
   return true;
 }
@@ -2806,14 +2835,22 @@ function localMove(rv,m){
 }
 function localEnd(rv,resigned){
   const L=rv.local; L.over=true;
-  if(resigned){ L.result=`${resigned===1?"White":"Black"} wins by resignation`; }
-  else { const e=localScore(rv); L.result=`${e.lead>0?"Black":"White"} wins by ${Math.abs(e.lead).toFixed(1)} (counted here; tap stones to mark them dead or alive)`; }
+  L.result=localResultText(rv);
   rv.src=Object.assign(rv.src||{},{sgfRE:resigned?(resigned===1?"W+R":"B+R"):""});
   if(L.kind==="net"&&L.gid){ if(resigned&&L.me===resigned) netSend(rv,{t:"end",result:L.result,resigned}); if(resigned&&L.club) reportClubResult(rv,resigned===1?"white":"black");
     // both sides know the result now (a resignation is sent, two passes are on both boards): close the game's connection
     // once the last message is through. A club game keeps it until both results are signed (the core closes it then).
     if(!L.club){ const gid=L.gid; setTimeout(()=>call("lan_game_end",{gid}).catch(()=>{}),2000); } }
 }
+/** A finished game on this device in the words every game uses (#16): who resigned, or the count here. */
+function localResult(rv){
+  const L=rv.local; if(!L||!L.over) return null;
+  let winner, outcome;
+  if(L.resigned){ winner=L.resigned===1?"white":"black"; outcome="resignation"; }
+  else { const e=localScore(rv); winner=e.lead>0?"black":"white"; outcome=(e.lead>0?"B+":"W+")+Math.abs(e.lead).toFixed(1); }
+  return gameResult(winner,{black:rv.black.name,white:rv.white.name},outcome,L.kind==="two"?null:L.me===1?"black":"white");
+}
+function localResultText(rv){ const r=localResult(rv); return !r?"":r.mine?`${tr(r.mine==="won"?"You won":"You lost")} — ${r.line}`:r.line; }
 function localScore(rv){
   const pos=rvPos(rv), b=pos.b.map(r=>r.slice()), caps={...pos.caps}, L=rv.local;
   for(const k of L.dead||[]){ const [x,y]=k.split(",").map(Number); if(!b[y]?.[x]) continue; const col=b[y][x], g=group(b,x,y,rv.W,rv.H); g.st.forEach(([a,d])=>b[d][a]=0); caps[3-col]+=g.st.length; }
@@ -2861,10 +2898,11 @@ function botMove(rv,c){
 function renderLocalGame(el,chips,rv){
   const L=rv.local, pos=rvPos(rv), node=pos.node||rv.root, c=rvToPlay(rv,node);
   const est=L.over&&!L.resigned?localScore(rv):null;
-  const turn=L.over?esc(L.result):L.kind==="two"?`${c===1?"Black":"White"} to play`:c===L.me?`Your move (${c===1?"Black":"White"})`:L.kind==="bot"?"The bot is thinking…":`${esc((L.me===1?rv.white:rv.black).name)}'s move`;
+  const turn=L.over?"":L.kind==="two"?`${c===1?"Black":"White"} to play`:c===L.me?`Your move (${c===1?"Black":"White"})`:L.kind==="bot"?"The bot is thinking…":`${esc((L.me===1?rv.white:rv.black).name)}'s move`;
   el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><b>${esc(pName(rv.black.name))} ${trT("(B)")} – ${esc(pName(rv.white.name))} ${trT("(W)")}</b>
       <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":(L.club?"Club game on Wi-Fi":"Wi-Fi game")+(L.over&&!netLinked(rv)?"":netLinked(rv)?" · connected":" · reconnecting…")} · <span>komi ${esc(rv.komi)}</span> · <span>move ${pos.n}</span> · <span>captures B ${pos.caps[1]} W ${pos.caps[2]}</span></div>
-      <div style="margin-top:6px;font-weight:600">${turn}</div></div>
+      ${L.over?"":`<div style="margin-top:6px;font-weight:600">${turn}</div>`}</div>
+    ${L.over?resultBanner(localResult(rv))+(est?`<div class="sub" style="margin:-4px 2px 8px">Counted here: tap stones to mark them dead or alive.</div>`:""):""}
     <div id="rvboard">${rvBoardSvg(rv,pos,est)}</div>
     ${L.over&&L.club&&!L.reported?`<div class="card" style="padding:10px 12px;border-color:var(--accent)"><b>Who won?</b><div class="sub">For the club ladder: it counts once your opponent's app says the same.</div>
       <div class="actions"><button class="b${est&&est.lead>0?" pri":""}" data-lpres="black">Black won</button><button class="b${est&&est.lead<0?" pri":""}" data-lpres="white">White won</button></div></div>`:L.over&&L.reported?`<div class="sub" style="margin:6px 2px">Reported to the club: ${L.reported==="black"?"Black":"White"} won.</div>`:""}
@@ -2877,7 +2915,7 @@ function renderLocalGame(el,chips,rv){
     const x=Math.round((q.x-30)/30), y=Math.round((q.y-30)/30); if(x<0||y<0||x>=rv.W||y>=rv.H) return;
     if(L.over&&!L.resigned){ if(!pos.b[y][x]) return; const k=x+","+y, g=group(pos.b,x,y,rv.W,rv.H), keys=g.st.map(([a,d])=>a+","+d);
       L.dead=(L.dead||[]).some(d=>keys.includes(d))?L.dead.filter(d=>!keys.includes(d)):(L.dead||[]).concat(k);
-      const e=localScore(rv); L.result=`${e.lead>0?"Black":"White"} wins by ${Math.abs(e.lead).toFixed(1)} (counted here; tap stones to mark them dead or alive)`; rvSave(); return renderReview(); }
+      L.result=localResultText(rv); rvSave(); return renderReview(); }
     if(!mine()) return toast(!linked?"The other phone isn't connected":L.kind==="bot"?"Wait for the bot":"Wait for your friend's move","wait",1500);
     if(localMove(rv,[x,y])){ if(L.kind==="net") netSend(rv,{t:"move",m:[x,y],n:pos.n+1}); renderReview(); if(L.kind==="bot") setTimeout(()=>botTurn(rv),350); } };
   const by=id=>$("#"+id);
@@ -4128,7 +4166,8 @@ function renderReviewInner(head){
   const pos=rvPos(rv), node=pos.node||rv.root, toPlay=node===rv.root?rv.firstColor:(node.c===2?1:2);
   const est=RV.est?estimateScore(pos.b,rv.W,rv.H,pos.caps,rv.komi,rv.rules):null;
   const src=rv.src||{}, mainLen=(()=>{ let n=rv.root,k=0; while(true){ const i=n.ch.findIndex(c=>c.main); if(i<0) return k; n=n.ch[i]; k++; } })();
-  const live=src.moved_on?`The game moved on to something else (a broadcast room's next game?), so this review stopped following it and keeps its own moves`:src.server?(src.live?`<b style="color:var(--accent)">Live</b> · the game is at move ${src.n??mainLen}`:src.phase==="finished"||src.archived?["Game over",src.winner?(src.winner==="black"?"Black won":"White won"):"",src.outcome?esc(outcomeWord(src.outcome)):"",`${src.n??mainLen} moves`].filter(Boolean).join(" · "):`${src.n??mainLen} moves`):
+  const live=src.moved_on?`The game moved on to something else (a broadcast room's next game?), so this review stopped following it and keeps its own moves`:src.server?(src.live?`<b style="color:var(--accent)">Live</b> · the game is at move ${src.n??mainLen}`:src.phase==="finished"||src.archived?(()=>{ const r=gameResult(src.winner,{black:rv.black.name,white:rv.white.name},src.outcome,src.me);   // the game's own words (#16)
+      return [r.mine?`<b style="color:var(--${r.mine==="won"?"accent":"bad"})">${esc(tr(r.mine==="won"?"You won":"You lost"))}</b>`:"",`<span data-noi18n>${esc(r.line)}</span>`,`${src.n??mainLen} moves`].filter(Boolean).join(" · "); })():`${src.n??mainLen} moves`):
     src.file?`From ${esc(src.file)}${src.sgfRE?" · result "+esc(src.sgfRE):""}`:"Your own board";
   const inMain=(()=>{ let n=rv.root; for(const i of rv.path){ n=n.ch[i]; if(!n||!n.main) return false; } return true; })();
   const kids=node.ch.length>1?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><span class="sub">Next:</span>${node.ch.map((c,i)=>`<button class="b" data-rvk="${i}" style="min-height:36px;padding:3px 10px">${String.fromCharCode(65+i)}${c.main?" · game":""}</button>`).join("")}</div>`:"";

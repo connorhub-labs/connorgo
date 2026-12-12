@@ -2604,5 +2604,12 @@
 "Press back again to exit": "Naciśnij Wstecz jeszcze raz, aby wyjść",
 "From OGS (online-go.com):": "Z OGS (online-go.com):",
 "puzzle {0}": "zadanie {0}",
-"joseki position {0}": "pozycja joseki {0}"
+"joseki position {0}": "pozycja joseki {0}",
+"Black ({0}) wins": "Czarny ({0}) wygrywa",
+"Black wins": "Czarny wygrywa",
+"White ({0}) wins": "Biały ({0}) wygrywa",
+"White wins": "Biały wygrywa",
+"You won": "Twoja wygrana",
+"You lost": "Twoja przegrana",
+"Counted here: tap stones to mark them dead or alive.": "Policzone tutaj: stuknij kamienie, aby oznaczyć je jako martwe lub żywe."
 }

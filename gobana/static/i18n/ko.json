@@ -2604,5 +2604,12 @@
 "Press back again to exit": "한 번 더 누르면 종료됩니다",
 "From OGS (online-go.com):": "OGS (online-go.com) 출처:",
 "puzzle {0}": "문제 {0}",
-"joseki position {0}": "정석 국면 {0}"
+"joseki position {0}": "정석 국면 {0}",
+"Black ({0}) wins": "흑({0}) 승",
+"Black wins": "흑 승",
+"White ({0}) wins": "백({0}) 승",
+"White wins": "백 승",
+"You won": "승리했습니다",
+"You lost": "패배했습니다",
+"Counted here: tap stones to mark them dead or alive.": "여기서 계가했습니다. 돌을 눌러 사석이나 활석으로 표시하세요."
 }

@@ -2604,5 +2604,12 @@
 "Press back again to exit": "กดย้อนกลับอีกครั้งเพื่อออก",
 "From OGS (online-go.com):": "จาก OGS (online-go.com):",
 "puzzle {0}": "โจทย์ {0}",
-"joseki position {0}": "ตำแหน่งโจเซกิ {0}"
+"joseki position {0}": "ตำแหน่งโจเซกิ {0}",
+"Black ({0}) wins": "ดำ ({0}) ชนะ",
+"Black wins": "ดำชนะ",
+"White ({0}) wins": "ขาว ({0}) ชนะ",
+"White wins": "ขาวชนะ",
+"You won": "คุณชนะ",
+"You lost": "คุณแพ้",
+"Counted here: tap stones to mark them dead or alive.": "นับที่นี่: แตะหมากเพื่อทำเครื่องหมายว่าตายหรือเป็น"
 }

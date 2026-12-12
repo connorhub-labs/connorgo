@@ -2604,5 +2604,12 @@
 "Press back again to exit": "Pro ukončení stiskněte Zpět ještě jednou",
 "From OGS (online-go.com):": "Z OGS (online-go.com):",
 "puzzle {0}": "úloha {0}",
-"joseki position {0}": "pozice joseki {0}"
+"joseki position {0}": "pozice joseki {0}",
+"Black ({0}) wins": "Černý ({0}) vyhrává",
+"Black wins": "Černý vyhrává",
+"White ({0}) wins": "Bílý ({0}) vyhrává",
+"White wins": "Bílý vyhrává",
+"You won": "Tvoje výhra",
+"You lost": "Tvoje prohra",
+"Counted here: tap stones to mark them dead or alive.": "Spočítáno tady: klepnutím na kameny je označíš jako mrtvé nebo živé."
 }

@@ -2604,5 +2604,12 @@
 "Press back again to exit": "Nhấn quay lại lần nữa để thoát",
 "From OGS (online-go.com):": "Từ OGS (online-go.com):",
 "puzzle {0}": "bài tập {0}",
-"joseki position {0}": "thế định thức {0}"
+"joseki position {0}": "thế định thức {0}",
+"Black ({0}) wins": "Đen ({0}) thắng",
+"Black wins": "Đen thắng",
+"White ({0}) wins": "Trắng ({0}) thắng",
+"White wins": "Trắng thắng",
+"You won": "Bạn thắng",
+"You lost": "Bạn thua",
+"Counted here: tap stones to mark them dead or alive.": "Đếm tại đây: chạm vào quân để đánh dấu chết hoặc sống."
 }

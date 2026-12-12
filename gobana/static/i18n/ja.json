@@ -2604,5 +2604,12 @@
 "Press back again to exit": "もう一度戻るを押すと終了します",
 "From OGS (online-go.com):": "OGS（online-go.com）より：",
 "puzzle {0}": "問題{0}",
-"joseki position {0}": "定石の局面{0}"
+"joseki position {0}": "定石の局面{0}",
+"Black ({0}) wins": "黒（{0}）の勝ち",
+"Black wins": "黒の勝ち",
+"White ({0}) wins": "白（{0}）の勝ち",
+"White wins": "白の勝ち",
+"You won": "あなたの勝ち",
+"You lost": "あなたの負け",
+"Counted here: tap stones to mark them dead or alive.": "ここで数えた結果です。石をタップすると死に石・活き石を切り替えられます。"
 }
