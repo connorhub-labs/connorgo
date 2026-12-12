@@ -25,6 +25,7 @@ export * as ranks from "./ranks";
 export * from "./gamelog";
 export * as report from "./report";
 export * as update from "./update";
+export * as appupdate from "./appupdate";
 export * as copy from "./copy";
 export * as api from "./api";
 

@@ -12,6 +12,7 @@ import type { Platform } from "./platform";
 import { Store } from "./store";
 import { errText, netFailure, plainNetError, rankStr, sleep, withTimeout, type Json } from "./util";
 import { CATALOG, SERVER_ORDER, type Mode } from "./servers";
+import { gameBusy, type AppUpdater } from "./appupdate";
 
 export const PROTOCOL_VERSION = 1;
 /** How long opening a game may take (and how long it waits for its server to connect first). */
@@ -220,6 +221,20 @@ export class Hub {
     return Boolean(a?.overview?.some((g) => (g?.phase === "play" || g?.phase === "stone removal")
       && g?.speed !== "correspondence" && !CORRESPONDENCE_ONLY.has(name)));
   }
+  /** When the person last played a move here (the app's updater doesn't close Gobana right after one). */
+  lastPlayAt = 0;
+  /** The Android app's own updater (appupdate.ts), when this is the app. */
+  appUpdater: AppUpdater | null = null;
+  /** Why closing Gobana now would cut a game short (a live or Wi-Fi game, a search, a move just played), or null. */
+  gameBusy(now = Date.now()): string | null {
+    const names = [...this.adapters.keys()];
+    return gameBusy({
+      live: names.some((n) => this.liveGameOn(n)),
+      lan: Boolean(this.lan?.games && [...this.lan.games.values()].some((g) => !g.ended)),
+      searching: [...this.adapters.values()].some((a) => Boolean((a.status() as Json).automatch)),
+      lastPlayAt: this.lastPlayAt, now,
+    });
+  }
   private watchCache = new Map<string, [number, Json[], Json, Json]>();
 
   /** Wi-Fi lobbies and games (lan.ts), made the first time the page asks. */
@@ -350,7 +365,8 @@ export class Hub {
     for (const [k, v] of Object.entries(EXPERIMENTAL)) experimental[k] = { label: v, on: this.adapters.has(k) };
     // every known server, what it offers and what the person chose (Me > Servers); the page builds its lists from this
     const catalog: Json = SERVER_ORDER.map((k) => ({ key: k, ...CATALOG[k], mode: this.modes[k] ?? "hidden", on: this.adapters.has(k) }));
-    return { ev: "status", version: this.platform.version, protocol: PROTOCOL_VERSION, servers, update: this.update,
+    return { ev: "status", version: this.platform.version, protocol: PROTOCOL_VERSION, servers,
+             update: this.appUpdater ? { ...this.update, app: this.appUpdater.state as unknown as Json } : this.update,
              experimental, catalog, active: this.active, accept: this.accept ? [...this.accept] : null,
              declined: this.declined.slice(0, 10) };
   }
@@ -379,6 +395,7 @@ export class Hub {
     const t0 = Date.now();
     let res: Json = null, err: string | null = null;
     const op = req?.op;
+    if (op === "move" || op === "pass" || op === "lan_game_send") this.lastPlayAt = t0;
     try {
       if (op === "clientlog") {
         this.gamelog.client(req.server, req.game_id, String(req.text ?? "").slice(0, 500), req.extra);
