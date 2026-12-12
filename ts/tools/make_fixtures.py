@@ -769,6 +769,7 @@ async def play_run():
         s = tygem_play.PlaySession(PlayOwnerPy(log))
         s.me = play_person(name, geuk)
         s.ws = type("W", (), {"closed": False})()
+        s.time_every_second = False     # (real-time TIME packets would land anywhere in the recorded log)
 
         async def send(cmd, body=b"", s=s, name=name):
             log.append([name, cmd, body.hex()])
@@ -786,11 +787,28 @@ async def play_run():
     def pkt(cmd, body):
         return struct.pack(">HBB", 4 + len(body), 19, cmd) + body
 
+    server_dead = [(6, 6)]                              # the dead stones Tygem's server finds when asked to count
+
+    def count_rsp(board, dead, req):
+        """a PK_COUNTING_RSP body as Tygem's server sends it, for these dead stones (a dead stone counts once)"""
+        s = board.score(dead, 0, False)
+        out = bytearray(28 + 361)
+        out[0:2] = req[0:2]
+        out[4], out[5] = 2, board.n
+        struct.pack_into(">hhhh", out, 12, s["white_terr"], s["black_terr"], s["black_pris"], s["white_pris"])
+        out[24:28] = req[8:12]
+        for x, y in dead:
+            out[28 + 19 * x + y] = 3 if board.b[y][x] == 1 else 4
+        return bytes(out)
+
     async def route(frm, cmd, body):
         other = "bob" if frm == "alice" else "alice"
         if (frm, cmd) in held:
             return
-        if cmd == 54:                                   # CREATE_REQ -> CREATE_RSP room 77
+        if cmd == 246:                                  # COUNTING_REQ -> COUNTING_RSP (to the asker)
+            g = sides[frm].games[struct.unpack_from(">H", body)[0]]
+            await sides[frm].on_packet(247, pkt(247, count_rsp(g.board, server_dead, body)))
+        elif cmd == 54:                                  # CREATE_REQ -> CREATE_RSP room 77
             await sides[frm].on_packet(55, pkt(55, struct.pack(">HBBI", 77, 1, 0, 0xA1)))
         elif cmd == 56:                                 # JOIN_REQ -> JOIN_RSP (to the joiner) + GAME_WHO event (to the host)
             await sides[frm].on_packet(57, pkt(57, struct.pack(">HBB", 77, 1, 0) + bytes(29) + struct.pack(">I", 0xB2)))
@@ -847,8 +865,8 @@ async def play_run():
     await settle(0.2)
     log.append(["phase", ga.phase, gb.phase])
     step("count")
-    ga.toggle_dead(6, 6)
-    gb.toggle_dead(6, 6)
+    # Tygem's count came with the dead stone already marked on both sides
+    log.append(["marked", ga.removed_sorted(), gb.removed_sorted(), ga.score, gb.score])
     await ga.accept_score()
     await settle(0.1)
     held.add(("bob", 123)); held.add(("bob", 131))   # Bob's agreement doesn't reach Alice: only Bob reports
