@@ -12,9 +12,53 @@ import { resultCode } from "./sgf";
 import { AIGame, gradeRank, LEVELS, type AIOwner } from "./tygem_ai";
 import { Deferred, errText, latin1, pyInt, same, Signal, sleep, withTimeout, type Json } from "./util";
 
-export const WATCH_URL = "ws://150.109.82.29:12420";     // Championship / live room server
-export const EXTRA_WATCH: [string, string, string][] = [["g", "ws://101.33.79.65:12420", "Global"], ["p", "ws://43.131.232.62:12420", "Premium"]];
-export const GLOBAL_URL = "ws://101.33.79.65:12420";     // Global room server: account sessions (profile)
+/* Tygem's room servers, by the web client's server number (SERVER[n] in http://web.tygem.com/app/config.js):
+ * 7 Championship (live; watching), 3 Global (sign-in, playing, profile), 1 Premium. Tygem reaches them through Tencent
+ * Cloud's accelerator names (config.js "domain"); their own addresses (150.109.82.29, 101.33.79.65, 43.131.232.62) stopped
+ * taking connections between 4 and 11 Dec 2026 (gobana-reports#26: "can't reach the server" on every device). The names
+ * are kept, not what they resolve to today. If one stops answering, config.js is read again (refreshServers). */
+export const SERVERS: Record<number, string> = {
+  7: "ga-ntc4g2qy-intl.tencentcloudga014.cn", 3: "ga-ph1bmfwk-intl.tencentcloudga024.cn", 1: "ga-4ijrhheu-intl.tencentcloudga010.cn" };
+export const SERVER_PORT = 12420;
+export const CONFIG_URL = "http://web.tygem.com/app/config.js";
+export const roomUrl = (n: number) => `ws://${SERVERS[n]}:${SERVER_PORT}`;
+export const LIVE = 7, GLOBAL = 3, PREMIUM = 1;
+export const EXTRA_WATCH: [string, number, string][] = [["g", GLOBAL, "Global"], ["p", PREMIUM, "Premium"]];
+
+/** config.js's room servers: n -> its accelerator name (or its address when it has none). Read as text, never run;
+ *  commented-out lines and anything that isn't a plain host name are left out. */
+export function serversFromConfig(text: string): Record<number, string> {
+  const out: Record<number, string> = {};
+  for (const line of String(text).split(/\r?\n/)) {
+    const m = /^\s*SERVER\[(\d+)\]\s*=\s*(\{.*\})\s*;?/.exec(line);
+    if (!m) continue;
+    let o: Json;
+    try { o = JSON.parse(m[2]); } catch { continue; }
+    const host = String(o?.domain || o?.ip || "").trim();
+    if (/^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,98}[A-Za-z0-9])?$/.test(host) && host.includes(".")) out[Number(m[1])] = host;
+  }
+  return out;
+}
+
+let configReadAt = 0;
+/** A room server didn't answer: read Tygem's config.js again (at most every 30 minutes) and take any new names for
+ *  the servers Gobana uses. True when one changed. */
+export async function refreshServers(hub: Hub, now = Date.now()): Promise<boolean> {
+  if (now - configReadAt < 30 * 60_000) return false;
+  configReadAt = now;
+  try {
+    const r = await hub.platform.http.request({ method: "GET", url: CONFIG_URL, timeoutMs: 15000 });
+    if (r.status !== 200) return false;
+    const got = serversFromConfig(r.text);
+    let changed = false;
+    for (const n of [LIVE, GLOBAL, PREMIUM]) if (got[n] && got[n] !== SERVERS[n]) {
+      hub.platform.log.info(`Tygem server ${n}: ${SERVERS[n]} -> ${got[n]} (from config.js)`);
+      SERVERS[n] = got[n]; changed = true;
+    }
+    return changed;
+  } catch (e) { hub.platform.log.info(`Tygem config.js: ${errText(e)}`); return false; }
+}
+export const resetConfigRead = () => { configReadAt = 0; };
 export const ORIGIN = { Origin: "http://localhost" };
 const VER = 19;
 export const PK = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, GAMES_REQ: 17, GAMES_RSP: 18,
@@ -268,7 +312,9 @@ export class Tygem implements Adapter {
   acctOk: boolean | null = null;
   acctError: string | null = null;
   play: TygemPlay;
-  url = WATCH_URL;
+  /** the room server this one watches (SERVERS: its current name) */
+  server = LIVE;
+  get url(): string { return roomUrl(this.server); }
   tag = "";
   roomLabel = "Championship";
   lobbies = new Map<string, TygemLobby>();
@@ -290,12 +336,22 @@ export class Tygem implements Adapter {
   private onlineTimer: ReturnType<typeof setInterval> | null = null;
 
   /** Sign the games session in if the person takes games on Tygem and it isn't on. */
-  async goOnline() {
+  async goOnline(force = false) {
     if (!this.play.keepOnline() || this.play.online || this.play.running) return;
-    try { await this.play.ensure(); } catch (e) { this.hub.platform.log.info(`Tygem: couldn't go online for games: ${errText(e)}`); }
+    // after failures, less and less often (1, 2, 4, 8, then every 15 minutes) instead of every minute for ever
+    // (gobana-reports#26: a phone tried every half minute while Tygem couldn't be reached); a person's action tries now
+    if (!force && Date.now() < this.onlineNext) return;
+    try { await this.play.ensure(); this.onlineFails = 0; this.onlineNext = 0; }
+    catch (e) {
+      this.onlineFails++;
+      this.onlineNext = Date.now() + Math.min(60_000 * 2 ** (this.onlineFails - 1), 15 * 60_000);
+      this.hub.platform.log.info(`Tygem: couldn't go online for games (${this.onlineFails}× in a row; next try in ${Math.round((this.onlineNext - Date.now()) / 60000)} min): ${errText(e)}`);
+    }
   }
+  onlineFails = 0;
+  onlineNext = 0;
 
-  async setAvailable(on: boolean) { if (on) await this.goOnline(); }
+  async setAvailable(on: boolean) { if (on) await this.goOnline(true); }
 
   gid(room: number): string | number { return this.tag ? `${this.tag}${room}` : room; }
 
@@ -322,8 +378,8 @@ export class Tygem implements Adapter {
       this.onlineTimer = setInterval(() => void this.goOnline(), 60000);
       (this.onlineTimer as { unref?: () => void }).unref?.();
     }
-    if (!this.tag) for (const [tag, url, label] of EXTRA_WATCH) {
-      const lob = new TygemLobby(this.hub, tag, url, label);
+    if (!this.tag) for (const [tag, server, label] of EXTRA_WATCH) {
+      const lob = new TygemLobby(this.hub, tag, server, label);
       this.lobbies.set(tag, lob);
       await lob.start();
     }
@@ -341,6 +397,7 @@ export class Tygem implements Adapter {
   async relogin() {
     this.cred = await this.hub.loginFor(this.name);
     this.acctOk = null; this.acctError = null;
+    this.onlineFails = 0; this.onlineNext = 0;
     this.kick.set();
     this.ws?.close();
   }
@@ -355,11 +412,11 @@ export class Tygem implements Adapter {
     let backoff = 5;
     while (!this.stopped) {
       this.kick.clear();
-      let refresher: ReturnType<typeof setInterval> | null = null;
+      let refresher: ReturnType<typeof setInterval> | null = null, upAt = 0;
       try {
         const ws = await this.hub.platform.ws.connect(this.url, { ...ORIGIN });
         if (!ws.onBinary || !ws.sendBinary) throw new Error("this device can't send binary WebSocket messages");
-        this.ws = ws; this.key = 0;
+        this.ws = ws; this.key = 0; upAt = Date.now();
         const split = new PacketSplitter();
         let queue: Promise<void> = Promise.resolve();
         const closed = new Promise<string>((resolve) => ws.onClose(resolve));
@@ -376,8 +433,10 @@ export class Tygem implements Adapter {
         await closed;
         await queue;
       } catch (e) {
-        this.hub.platform.log.warn(`Tygem connection: ${errText(e)}`);
+        this.hub.platform.log.warn(`Tygem connection (${this.url}): ${errText(e)}`);
         this.error = `connection: ${errText(e)}`.slice(0, 200);
+        // the server may have moved: Tygem's own config says where to (then try there straight away)
+        if (await refreshServers(this.hub)) backoff = 1;
       } finally {
         if (refresher) clearInterval(refresher);
       }
@@ -387,6 +446,7 @@ export class Tygem implements Adapter {
       this.joinWait.clear();
       await this.hub.broadcast(this.hub.status());
       if (this.stopped) break;
+      if (upAt && Date.now() - upAt > 60_000) backoff = 5;     // (it was up a while: a drop, not a server that's gone)
       if (await this.kick.wait(backoff * 1000)) backoff = 5;
       else backoff = Math.min(backoff * 2, 300);
     }
@@ -562,7 +622,7 @@ export class Tygem implements Adapter {
     const cred = await this.hub.loginFor(this.name);
     if (!cred) throw new Error("no Tygem login saved");
     let key = 0;
-    const ws = await withTimeout(this.hub.platform.ws.connect(GLOBAL_URL, { ...ORIGIN }), 10000, "Tygem didn't answer");
+    const ws = await withTimeout(this.hub.platform.ws.connect(roomUrl(GLOBAL), { ...ORIGIN }), 10000, "Tygem didn't answer");
     if (!ws.onBinary || !ws.sendBinary) throw new Error("this device can't send binary WebSocket messages");
     const send = (cmd: number, body: Uint8Array = new Uint8Array()) => ws.sendBinary!(addCrc(cat(be([4 + body.length, 2], [VER, 1], [cmd, 1]), body), key));
     try {
@@ -707,6 +767,8 @@ export class Tygem implements Adapter {
     return {
       hub: this.hub, name: this.name,
       readCred: () => this.hub.loginFor(this.name),
+      playUrl: () => roomUrl(GLOBAL),
+      refreshServers: () => refreshServers(this.hub),
       setAccount: (ok, error) => { this.acctOk = ok; this.acctError = error; },
       seeksMsg: () => this.seeksMsg(),
       refreshOverview: () => this.refreshOverview(),
@@ -936,8 +998,8 @@ export class Tygem implements Adapter {
 
 /** Another Tygem room server, only for watching its games (guest session, no playing). */
 export class TygemLobby extends Tygem {
-  constructor(hub: Hub, tag: string, url: string, label: string) {
+  constructor(hub: Hub, tag: string, server: number, label: string) {
     super(hub);
-    this.url = url; this.tag = tag; this.roomLabel = label;
+    this.server = server; this.tag = tag; this.roomLabel = label;
   }
 }

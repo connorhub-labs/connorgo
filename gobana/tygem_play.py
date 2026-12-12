@@ -21,7 +21,13 @@ import aiohttp
 import tygem_ai
 
 log = logging.getLogger("goclient.tygem")
-PLAY_URL = "ws://101.33.79.65:12420"
+PLAY_URL = "ws://ga-ph1bmfwk-intl.tencentcloudga024.cn:12420"   # Global (tygem.SERVERS[3]; was 101.33.79.65)
+
+
+def _play_url():
+    """the Global room server's address now (it follows Tygem's config.js: tygem.refresh_servers)"""
+    import tygem
+    return tygem.room_url(tygem.GLOBAL)
 P = {"PING": 77, "PONG": 78, "LOGIN_REQ": 165, "LOGIN_RSP": 152, "SINFO": 88, "WHO_REQ": 20, "WHO_RSP": 21,
      "WHO_EVENT": 22, "USER_WHO_REQ": 29, "USER_WHO_RSP": 30, "INVITE_REQ": 67, "INVITE_RSP": 68, "CREATE_REQ": 54,
      "CREATE_RSP": 55, "JOIN_REQ": 56, "JOIN_RSP": 57, "UNJOIN_REQ": 61, "MATCH_REQ": 69, "MATCH_RSP": 70,
@@ -745,7 +751,7 @@ class PlaySession:
             if not cred:
                 raise RuntimeError("Save your Tygem login first (Me → Manage logins)")
             async with aiohttp.ClientSession() as s:
-                async with s.ws_connect(PLAY_URL, headers={"Origin": "http://localhost"}, heartbeat=None, timeout=10) as ws:
+                async with s.ws_connect(_play_url(), headers={"Origin": "http://localhost"}, heartbeat=None, timeout=10) as ws:
                     self.ws, self.key = ws, 0
                     await self.send(P["LOGIN_REQ"], login_body(cred[0], cred[1]))
                     idle = asyncio.create_task(self.idle_loop())

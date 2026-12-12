@@ -11,7 +11,7 @@ import { addCrc, be, loginBody, PacketSplitter, parseMatch, pongValue, RESULTS, 
 import { Board } from "./tygem_ai";
 import { Deferred, errText, Mutex, sleep, withTimeout, type Json } from "./util";
 
-export const PLAY_URL = "ws://101.33.79.65:12420";
+export const PLAY_URL = "ws://ga-ph1bmfwk-intl.tencentcloudga024.cn:12420";   // Global (tygem.ts SERVERS[3]; was 101.33.79.65)
 const P = { PING: 77, PONG: 78, LOGIN_REQ: 165, LOGIN_RSP: 152, SINFO: 88, WHO_REQ: 20, WHO_RSP: 21, WHO_EVENT: 22,
   USER_WHO_REQ: 29, USER_WHO_RSP: 30, INVITE_REQ: 67, INVITE_RSP: 68, CREATE_REQ: 54, CREATE_RSP: 55, JOIN_REQ: 56,
   JOIN_RSP: 57, UNJOIN_REQ: 61, MATCH_REQ: 69, MATCH_RSP: 70, MATCH_IND: 113, MOVE: 104, MOVE_EX: 124, PASS: 105,
@@ -236,6 +236,13 @@ export class Clock {
   }
 }
 
+/** A working server's domain[64] from WORKINGINFO: the text up to the first 0, if it's a plain host name. */
+export function workerDomain(b: Uint8Array): string {
+  const end = b.indexOf(0);
+  const s = String.fromCharCode(...b.slice(0, end < 0 ? b.length : end)).trim();
+  return /^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,62}[A-Za-z0-9])?$/.test(s) && s.includes(".") ? s : "";
+}
+
 /** What the play session needs from the Tygem adapter. */
 export interface PlayOwner {
   hub: Hub;
@@ -246,6 +253,10 @@ export interface PlayOwner {
   refreshOverview(): Promise<void>;
   normHuman(g: HumanGame): Json;
   notice(text: string): Promise<void>;
+  /** the Global room server's address now (tygem.ts SERVERS: it follows Tygem's config.js); PLAY_URL without one */
+  playUrl?(): string;
+  /** it didn't answer: read Tygem's config.js again; true when the address changed */
+  refreshServers?(): Promise<boolean>;
 }
 
 /** Tygem's handicap points (the Tygem client's own table for 19×19: 2 = top right and bottom left, then the other
@@ -1194,7 +1205,7 @@ export class PlaySession {
     const cred = await this.o.readCred();
     try {
       if (!cred) throw new Error("Save your Tygem login first (Me → Manage logins)");
-      const ws = await withTimeout(this.o.hub.platform.ws.connect(PLAY_URL, { Origin: "http://localhost" }), 10000, "Tygem didn't answer");
+      const ws = await withTimeout(this.o.hub.platform.ws.connect(this.o.playUrl?.() ?? PLAY_URL, { Origin: "http://localhost" }), 10000, "Tygem didn't answer");
       if (!ws.onBinary || !ws.sendBinary) throw new Error("this device can't send binary WebSocket messages");
       this.ws = ws; this.key = 0;
       const split = new PacketSplitter();
@@ -1219,6 +1230,7 @@ export class PlaySession {
     } catch (e) {
       this.error = errText(e);
       this.log(`Tygem play session: ${this.error}`);
+      if (!this.ws) await this.o.refreshServers?.().catch(() => false);   // (never connected: the server may have moved)
     } finally {
       if (this.idleTimer) clearInterval(this.idleTimer);
       this.ws = null; this.me = null; this.running = false;
@@ -1501,7 +1513,10 @@ export class PlaySession {
         const n = d[8];
         for (let i = 0, p = 12; i < n && p + 12 <= d.length; i++, p += 76) {
           const port = u16(d, p + 2) + 100, ip = `${d[p + 4]}.${d[p + 5]}.${d[p + 6]}.${d[p + 7]}`;
-          this.workers.set(d[p], `ws://${ip}:${port}`);
+          // with the domain flag, the server's accelerator name (as the room servers' own: their addresses no longer
+          // take connections — gobana-reports#26); otherwise its address
+          const dom = d[p + 8] && p + 76 <= d.length ? workerDomain(d.slice(p + 12, p + 76)) : "";
+          this.workers.set(d[p], `ws://${dom || ip}:${port}`);
         }
         this.log(`Tygem working servers: ${[...this.workers].map(([k, v]) => `${k}=${v}`).join(", ")}`);
       }
