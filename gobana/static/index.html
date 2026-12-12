@@ -28,6 +28,12 @@ main{padding:12px;max-width:760px;margin:0 auto}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
 .row{display:flex;align-items:center;gap:10px}
 .grow{flex:1;min-width:0}
+/* a settings row (Me): the text keeps at least 10em; when the controls don't fit beside it they go below it, full width */
+.srow{flex-wrap:wrap;gap:8px 10px}
+.srow>.grow{flex:999 1 10em;min-width:min(10em,100%)}
+.srow>.ctl{flex:1 1 auto;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;max-width:100%}
+.srow>.ctl>select,.srow>.ctl>button.b{flex:1 1 auto;min-width:0;max-width:100%}
+.srow>.ctl>.sw{flex:none}
 .sub{color:var(--dim);font-size:13px}
 .turn{color:var(--accent);font-weight:600}
 button.b{background:#2c3440;color:var(--text);border:1px solid #3a4452;border-radius:9px;padding:8px 12px;font:inherit}
@@ -880,7 +886,7 @@ function proCard(cat){
     const on=c.mode!=="hidden", playing=c.mode==="play";
     const btn=playing?`<span class="sub">On (you also play on ${esc(c.label)})</span>`
       :`<button class="b${on?"":" pri"}" data-smode="${k}" data-m="${on?"hidden":"watch"}" style="min-height:34px">${on?"Turn off":"Turn on"}</button>`;
-    return `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line);gap:10px"><div class="grow"><b>${esc(c.label)}</b><div class="sub">${what}</div></div>${btn}</div>`; };
+    return `<div class="row srow" style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="grow"><b>${esc(c.label)}</b><div class="sub">${what}</div></div><div class="ctl">${btn}</div></div>`; };
   const rows=row("yike","Top Chinese and Korean pro games as they're played, often with commentary")+row("fox","Fox's featured pro broadcasts");
   return rows?`<div class="sect">Pro broadcasts</div><div class="card"><div class="sub" style="margin-bottom:4px">Watch only: you can't play here, and no account is used. They show in Watch → Live.</div>${rows}</div>`:"";
 }
@@ -925,7 +931,7 @@ function updDot(){
 }
 function updateCard(){
   const u=S.status?.update; if(!u) return "";
-  let h=`<div class="sect">Updates</div><div class="card" id="upd"><div class="row"><div class="grow"><b>Gobana ${esc(u.current)}</b>`;
+  let h=`<div class="sect">Updates</div><div class="card" id="upd"><div class="row srow"><div class="grow"><b>Gobana ${esc(u.current)}</b>`;
   if(u.available){
     h+=`<div class="sub">Version <b>${esc(u.latest)}</b> is available.</div></div></div>`;
     if(u.notes&&u.notes.length) h+=`<ul class="sub" style="margin:6px 0 0 18px;padding:0">${u.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>`;
@@ -934,10 +940,10 @@ function updateCard(){
       :`<div class="sub" style="margin-top:6px">One-click update isn't available here: ${esc(u.why_not)}.</div>`;
   } else {
     h+=`<div class="sub">${u.error?esc(u.error):u.checked?"Up to date":"Not checked yet"}</div></div>
-      <button class="b" id="uChk">Check now</button></div>`;
+      <div class="ctl"><button class="b" id="uChk">Check now</button></div></div>`;
   }
-  h+=`<div class="row" style="margin-top:10px"><div class="grow sub">Check for updates once a day</div>
-    <button class="sw${S.updChecks!==false?" on":""}" id="uAuto" role="switch" aria-checked="${S.updChecks!==false}" aria-label="Check for updates"></button></div></div>`;
+  h+=`<div class="row srow" style="margin-top:10px"><div class="grow sub">Check for updates once a day</div>
+    <div class="ctl"><button class="sw${S.updChecks!==false?" on":""}" id="uAuto" role="switch" aria-checked="${S.updChecks!==false}" aria-label="Check for updates"></button></div></div></div>`;
   return h;
 }
 function bindUpdate(){
@@ -971,10 +977,10 @@ function bindUpdate(){
   };
 }
 function meExtras(){
-  return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
-      <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div>
-      <div class="row" style="margin-top:12px"><div class="grow"><b>AI analysis</b><div class="sub">Where "Analyze with AI" sends a game: ${esc(aiLabel(aiPref()))}</div></div>
-      <button class="b" id="maich">Change</button></div>${lookCard()}${notifyRow()}</div>
+  return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row srow"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
+      <div class="ctl"><button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div></div>
+      <div class="row srow" style="margin-top:12px"><div class="grow"><b>AI analysis</b><div class="sub">Where "Analyze with AI" sends a game: ${esc(aiLabel(aiPref()))}</div></div>
+      <div class="ctl"><button class="b" id="maich">Change</button></div></div>${lookCard()}${notifyRow()}</div>
     ${profileCard()}${friendsCard()}<div class="sect">Another device</div>${copyCard()}
     `+reportCard();
 }
@@ -2634,15 +2640,15 @@ function setLook(k,v){ LOOK[k]=v; try{ localStorage.setItem("cg_look",JSON.strin
 applyLook();
 function lookCard(){
   let cur="auto"; try{ cur=localStorage.getItem("cg_lang")||"auto"; }catch(e){}
-  return `<div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><div class="grow"><b>Language</b><div class="sub">Automatic follows your phone or browser</div></div>
-    <select id="lklang" aria-label="Language" data-noi18n><option value="auto"${cur==="auto"?" selected":""}>Automatic · ${esc((LANGS.find(([k])=>k===langPick())||LANGS[0])[1])}</option>${LANGS.map(([k,l])=>`<option value="${k}"${cur===k?" selected":""}>${esc(l)}</option>`).join("")}</select></div>
-    <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><div class="grow"><b>Board</b><div class="sub">How boards look everywhere</div></div>
-    <select id="lkboard" aria-label="Board colour">${Object.entries(BOARDS).map(([k,[l]])=>`<option value="${k}"${LOOK.board===k?" selected":""}>${l}</option>`).join("")}</select>
-    <select id="lkstones" aria-label="Stones"><option value="shell"${LOOK.stones!=="flat"?" selected":""}>Shell and slate</option><option value="flat"${LOOK.stones==="flat"?" selected":""}>Flat stones</option></select></div>
-    <div class="row" style="margin-top:12px"><div class="grow"><b>Coordinates</b><div class="sub">Letters and numbers round the board</div></div>
-    <button class="sw${LOOK.coords?" on":""}" id="lkcoords" role="switch" aria-checked="${LOOK.coords}" aria-label="Coordinates"></button></div>
-    <div class="row" style="margin-top:12px"><div class="grow"><b>Voice countdown</b><div class="sub">Says the last 10 seconds of your byo-yomi out loud</div></div>
-    <button class="sw${LOOK.voice?" on":""}" id="lkvoice" role="switch" aria-checked="${LOOK.voice}" aria-label="Voice countdown"></button></div>`;
+  return `<div class="row srow" style="margin-top:12px"><div class="grow"><b>Language</b><div class="sub">Automatic follows your phone or browser</div></div>
+    <div class="ctl"><select id="lklang" aria-label="Language" data-noi18n><option value="auto"${cur==="auto"?" selected":""}>Automatic · ${esc((LANGS.find(([k])=>k===langPick())||LANGS[0])[1])}</option>${LANGS.map(([k,l])=>`<option value="${k}"${cur===k?" selected":""}>${esc(l)}</option>`).join("")}</select></div></div>
+    <div class="row srow" style="margin-top:12px"><div class="grow"><b>Board</b><div class="sub">How boards look everywhere</div></div>
+    <div class="ctl"><select id="lkboard" aria-label="Board colour">${Object.entries(BOARDS).map(([k,[l]])=>`<option value="${k}"${LOOK.board===k?" selected":""}>${l}</option>`).join("")}</select>
+    <select id="lkstones" aria-label="Stones"><option value="shell"${LOOK.stones!=="flat"?" selected":""}>Shell and slate</option><option value="flat"${LOOK.stones==="flat"?" selected":""}>Flat stones</option></select></div></div>
+    <div class="row srow" style="margin-top:12px"><div class="grow"><b>Coordinates</b><div class="sub">Letters and numbers round the board</div></div>
+    <div class="ctl"><button class="sw${LOOK.coords?" on":""}" id="lkcoords" role="switch" aria-checked="${LOOK.coords}" aria-label="Coordinates"></button></div></div>
+    <div class="row srow" style="margin-top:12px"><div class="grow"><b>Voice countdown</b><div class="sub">Says the last 10 seconds of your byo-yomi out loud</div></div>
+    <div class="ctl"><button class="sw${LOOK.voice?" on":""}" id="lkvoice" role="switch" aria-checked="${LOOK.voice}" aria-label="Voice countdown"></button></div></div>`;
 }
 function bindLook(){
   const b=$("#lkboard"); if(!b) return;
@@ -3089,8 +3095,8 @@ function turnClear(k,gid){
   try{ if(s.n) s.n.close(); else if(window.GobanaNotifyCancel) window.GobanaNotifyCancel(s.id).catch(()=>{}); }catch(e){}
 }
 function notifyRow(){
-  return `<div class="row" style="margin-top:12px"><div class="grow"><b>"Your move" alerts</b><div class="sub">A notification when it's your turn in a game you don't have open${window.GobanaNotify?" (works while Gobana is open or keeping your games connected)":""}</div></div>
-    <button class="sw${LOOK.notify!==false?" on":""}" id="lknotify" role="switch" aria-checked="${LOOK.notify!==false}" aria-label="Your move alerts"></button></div>`;
+  return `<div class="row srow" style="margin-top:12px"><div class="grow"><b>"Your move" alerts</b><div class="sub">A notification when it's your turn in a game you don't have open${window.GobanaNotify?" (works while Gobana is open or keeping your games connected)":""}</div></div>
+    <div class="ctl"><button class="sw${LOOK.notify!==false?" on":""}" id="lknotify" role="switch" aria-checked="${LOOK.notify!==false}" aria-label="Your move alerts"></button></div></div>`;
 }
 function bindNotify(){
   const b=$("#lknotify"); if(!b) return;
