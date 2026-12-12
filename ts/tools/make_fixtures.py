@@ -933,7 +933,8 @@ def gamelog_run():
     for p in sorted(pathlib.Path(d).glob("*.jsonl")):
         name = "actions" if p.name.startswith("actions-") else p.name.split("-", 1)[1]
         files[name] = [{k: v for k, v in json.loads(l).items() if k not in ("t", "iso")} for l in p.read_text().splitlines()]
-    hist = [{k: v for k, v in h.items() if k not in ("started", "ended", "t")} for h in g.history()]
+    # (log: the file name starts with today's date, so it isn't kept; gamelog.test.ts leaves it out too)
+    hist = [{k: v for k, v in h.items() if k not in ("started", "ended", "t", "log")} for h in g.history()]
     return {"script": GL_SCRIPT, "files": files, "history": sorted(hist, key=lambda h: str(h["id"])),
             "snap": g.snapshot("ogs", 11), "mine": sorted(f"{a}|{b}" for a, b in g.mine)}
 

@@ -9,7 +9,7 @@ import { fakePlatform, fakeClient, until } from "./fake";
 const fx = JSON.parse(readFileSync(join(__dirname, "..", "..", "test", "fixtures", "kgs.json"), "utf8"));
 const tick = () => new Promise((r) => setImmediate(r));
 /** Features only the TypeScript version has (the Python version is being replaced): left out of the comparison. */
-const TS_ONLY = new Set(["caps", "chat", "undo", "accepted"]);   // (accepted: newer than the Python fixtures)
+const TS_ONLY = new Set(["caps", "chat", "undo"]);
 const pyView = (x: any): any => Array.isArray(x) ? x.map(pyView)
   : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([k]) => !TS_ONLY.has(k)).map(([k, v]) => [k, pyView(v)])) : x;
 
