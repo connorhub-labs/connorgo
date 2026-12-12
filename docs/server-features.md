@@ -126,9 +126,18 @@ watch), BadukPop (correspondence and live, AI review, Pro tier), GoQuest (fast 9
    championship_calendar {starts_at, state, event_key "ch.go19.DEFAULT…" / "cv.go19.GO9…"} and ladders {players,
    leader, registered}. The app joins or leaves one with POST /trn/register {gtype, register, trntyp "ld"|"ch"|"cv"|"sl",
    variant}; Gobana does that for the Go ladders only (joining starts ladder games at once) and links championships to
-   the website (/web/results?gtid=go19&type=…&variant=…, sign-up on /web/tournaments). The Waiting Room (open offers
-   for rated games) is website-only: /web/waiting-room needs the website sign-in and the app's API has nothing for it
-   (its "lobby" is the separate real-time Live service), so Gobana links to it; its forms haven't been recorded yet.
+   the website (/web/results?gtid=go19&type=…&variant=…, sign-up on /web/tournaments). The Waiting Room (recorded
+   2026-12-11 with a test account: one 19×19 offer posted and withdrawn) is the "Daily offers" table on
+   /web/lobby?tab=daily (/web/waiting-room is now a 404), drawn by /web/learning-live.js from a JSON API under
+   /web/api/ that takes the same website cookie (no bearer header): GET daily/lobby -> {player, rows: [{offerId, game,
+   variant, id (the offering plid; == player for ours), name, rating, rated, ratingRange (on some rows; 10000 = no limit),
+   randomSetup, boardSetup, canAccept}]} for every game; POST daily/register {game "go19", variant, register: true, games
+   (1/2/5/10/20/50), ratingRange (10000/100/200/400), rated} -> 204 posts; POST daily/register {game, variant, register:
+   false, offerId} -> 204 withdraws ours (409 "Reload the lobby and cancel the specific offer." without the id); POST
+   daily/accept {game, variant, offerId} -> {id: <game>}. 401 = the cookie lapsed, 404 = the service is off. Daily offers
+   have no time setting. Gobana lists the Go 9×9 / 13×13 / 19×19 rows on Play with Accept / Withdraw and a post form,
+   and reads the lobby again after each call to confirm. GET live/catalogue lists every game's variants (Go: DEFAULT,
+   GO13, GO9, TOROID, TOROID17, HEX169, HAHN, SUNJANG, GO37, GO27).
    PlayOK (Dec 2026), from its game page's script (go.js) and tested between two Gobana copies: sign in with
    POST /en/login.phtml?js=1 (username, pw), which answers {"ksession"}; the room hello carries it instead of the
    guest "+|ap|ge". Games happen at tables: [71] opens one (we're its operator, [73] puts us there), [82, t, value]

@@ -1501,8 +1501,9 @@ function renderPlay(){
   // gobana-reports#20: three ways to a game without knowing anyone there — the Waiting Room first (on Little Golem's
   // website: its own app has no API for it), then the ladders and championships, then inviting someone by name
   else if(k==="littlegolem") top=`<div class="sub" style="margin:0 2px 8px">Three ways to start a game here: take or post an open offer in the Waiting Room, join a ladder or championship, or invite a player by name.</div>
-      <div class="card" id="lgwr"><b>Waiting Room</b><div class="sub" style="margin-bottom:8px">Open offers for rated games: accept one, or post your own (board size, colour) and the game starts when someone accepts it. The Waiting Room is on Little Golem's website; the games you start there show here on Home and play here like any other.</div>
-      <div class="actions"><a class="b pri" href="https://www.littlegolem.net/web/waiting-room" target="_blank" rel="noopener" style="text-decoration:none">Open the Waiting Room ↗</a></div></div>
+      <div class="card" id="lgwr"><b>Waiting Room</b><div class="sub" style="margin-bottom:8px">Open Go offers on Little Golem: accept one and the game starts, or post your own and it starts when someone accepts it. Each move has days, as in every Little Golem game; the games show on Home.</div>
+      <div id="lgwrb" class="sub">Loading…</div><div class="sub" id="lgwrs" style="margin-top:6px"></div>
+      <div class="actions"><a class="b" href="https://www.littlegolem.net/web/lobby?tab=daily" target="_blank" rel="noopener" style="text-decoration:none">Open the Waiting Room ↗</a></div></div>
       <div class="card" id="lgtour"><b>Ladders and championships</b><div class="sub" id="lgtourb">Loading…</div></div>
       <div id="invites"></div><div class="card"><b>Invite a player on Little Golem</b><div class="sub" style="margin-bottom:8px">Turn-based: each move has days, not minutes. Little Golem counts the game itself after two passes, with every stone on the board counted as alive, so capture dead stones before you pass.</div>
       <div class="grid2"><label class="f">Their Little Golem name<input id="lg_opp" autocomplete="off" autocapitalize="off"></label>
@@ -1542,6 +1543,7 @@ function renderPlay(){
         v.opponent?`Invitation sent ✓ — the game appears on Home once ${v.opponent} accepts`:"Offer posted ✓ — it's in the waiting room until someone joins")
         .then(()=>pullSeeks(false)).catch(()=>{}).finally(()=>{ btn.disabled=false; }); }; }
   if($("#lgtourb")) loadLgTournaments(false);
+  if($("#lgwrb")) loadLgLobby();
   if($("#lginv")) $("#lginv").onclick=()=>{ const opp=$("#lg_opp").value.trim(); if(!opp){ toast("Enter their Little Golem name","bad",4000); return; }
       submit(`Inviting ${opp}`,"create_seek",{opponent:opp,size:+$("#lg_size").value,color:$("#lg_color").value,rated:$("#lg_rated").checked,message:$("#lg_msg").value.trim()},
         `Invitation sent ✓ — the game appears on Home once ${opp} accepts`).catch(()=>{}); };
@@ -1634,6 +1636,45 @@ function drawLgTournaments(d){
     submit(join?trT("Joining the {0} ladder",sz):trT("Leaving the {0} ladder",sz),"lg_ladder",{server:"littlegolem",size,join},
       join?trT("On the {0} ladder ✓ — Little Golem starts your ladder games; they show on Home",sz):trT("Off the {0} ladder ✓ — the ladder games you have still need finishing",sz))
       .then(drawLgTournaments).catch(()=>{ el.querySelectorAll("[data-lglad]").forEach(x=>x.disabled=false); }); });
+}
+/* Little Golem's Waiting Room in the app (gobana-reports#20): the open Go offers from the website's lobby, with Accept,
+   Withdraw for your own, and posting one (board, how many games, rating difference, rated). Daily offers have no time
+   setting: Little Golem gives each move days. Each press shows sending / done / failed on the card and in the toast;
+   the adapter reads the lobby again after it, and a change Little Golem didn't make is a failure. */
+const LGO={size:19,games:1,range:10000,rated:1};
+async function loadLgLobby(){
+  if(!$("#lgwrb")) return;
+  try{ drawLgLobby(await call("lg_lobby",{server:"littlegolem"})); }
+  catch(e){ const el=$("#lgwrb"); if(el) el.innerHTML=esc(/login/i.test(e.message)?tr("Save a Little Golem login (Me → Manage logins) to see and answer the offers here."):trT("Couldn't load the Waiting Room: {0}",tr(e.message))); }
+}
+function drawLgLobby(d){
+  const el=$("#lgwrb"); if(!el||!d) return;
+  const sz=s=>`${s}×${s}`;
+  const line=o=>[sz(o.size),o.rating!=null?String(o.rating):"",tr(o.rated?"Rated":"Unrated"),o.rating_range?trT("rating ±{0}",o.rating_range):"",!o.mine&&!o.can_accept?tr("not open to you"):""].filter(Boolean).join(" · ");
+  const rows=(d.offers||[]).map(o=>`<div class="row srow" style="margin-top:6px"><div class="grow"><b>${esc(o.mine?tr("Your offer"):o.name)}</b><div class="sub">${esc(line(o))}</div></div>
+    ${o.mine?`<button class="b" data-lgwd="${o.offer_id}">${esc(tr("Withdraw"))}</button>`:o.can_accept?`<button class="b pri" data-lgacc="${o.offer_id}">${esc(tr("Accept"))}</button>`:""}</div>`).join("");
+  const opt=(v,t,cur)=>`<option value="${v}"${String(v)===String(cur)?" selected":""}>${esc(t)}</option>`;
+  el.innerHTML=`${rows||`<div>${esc(tr("No open Go offers right now. Post one below."))}</div>`}
+    <div class="grid2" style="margin-top:8px"><label class="f">Board<select id="lgo_size">${[19,13,9].map(s=>opt(s,sz(s),LGO.size)).join("")}</select></label>
+    <label class="f">Games<select id="lgo_games">${(d.games||[1]).map(n=>opt(n,String(n),LGO.games)).join("")}</select></label>
+    <label class="f">Rating difference<select id="lgo_range">${(d.ranges||[10000]).map(n=>opt(n,n>=10000?tr("No limit"):"±"+n,LGO.range)).join("")}</select></label>
+    <label class="f">Rating<select id="lgo_rated">${opt(1,tr("Rated"),LGO.rated)}${opt(0,tr("Unrated"),LGO.rated)}</select></label></div>
+    <div class="actions"><button class="b pri" id="lgopost">Post offer</button><button class="b" id="lgwrref">Refresh</button></div>`;
+  const keep=()=>{ LGO.size=+$("#lgo_size").value; LGO.games=+$("#lgo_games").value; LGO.range=+$("#lgo_range").value; LGO.rated=+$("#lgo_rated").value; };
+  el.querySelectorAll("select").forEach(s=>s.onchange=keep);
+  const status=t=>{ const s=$("#lgwrs"); if(s) s.textContent=t; };
+  // one press at a time: every button waits, the pressed one says Sending…; then the list as Little Golem now has it
+  const press=(b,label,op,args,ok)=>{ const all=el.querySelectorAll("button"), text=b.textContent;
+    all.forEach(x=>x.disabled=true); b.textContent=tr("Sending…"); status(label+"…");
+    return submit(label,op,{server:"littlegolem",...args},ok).then(r=>{ status(ok); drawLgLobby(r); return r; })
+      .catch(e=>{ status(trT("{0} failed: {1}",label,tr(e.message))); all.forEach(x=>x.disabled=false); b.textContent=text; }); };
+  $("#lgwrref").onclick=()=>{ status(""); el.querySelectorAll("button").forEach(x=>x.disabled=true); loadLgLobby(); };
+  $("#lgopost").onclick=function(){ keep(); press(this,trT("Posting a {0} offer",sz(LGO.size)),"lg_offer",{size:LGO.size,games:LGO.games,rating_range:LGO.range,rated:!!LGO.rated},
+    tr("Offer posted ✓ — it's in the Waiting Room until someone accepts it")); };
+  el.querySelectorAll("[data-lgwd]").forEach(b=>b.onclick=()=>press(b,tr("Withdrawing your offer"),"lg_withdraw",{offer_id:+b.dataset.lgwd},tr("Offer withdrawn ✓")));
+  el.querySelectorAll("[data-lgacc]").forEach(b=>b.onclick=()=>{ const o=(d.offers||[]).find(x=>x.offer_id===+b.dataset.lgacc)||{};
+    press(b,trT("Accepting {0}'s offer",o.name||""),"lg_accept",{offer_id:o.offer_id},tr("Game started ✓ — it opens in a moment"))
+      .then(r=>{ if(r&&r.game_id&&typeof openGame==="function") openGame("littlegolem",r.game_id); }); });
 }
 /* Invitations to you. Ones with an answer window (a Tygem request: 14 s; a Tygem host's game settings: 120 s) show at
    the top of Play whichever server is picked there, with a countdown, and go when it runs out; the others show on their

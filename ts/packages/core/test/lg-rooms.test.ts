@@ -24,7 +24,7 @@ test("Little Golem tournaments: Go's ladder and championship for each size, from
   assert.equal(r19.championship.url, "https://www.littlegolem.net/web/results?gtid=go19&type=ch&variant=DEFAULT");
   assert.deepEqual([r9.championship.season, r9.championship.state, r9.championship.players], [63, "In progress", 58]);
   assert.equal(r13.championship.url, "https://www.littlegolem.net/web/results?gtid=go19&type=cv&variant=GO13");
-  assert.equal(t.waiting_room_url, "https://www.littlegolem.net/web/waiting-room");
+  assert.equal(t.waiting_room_url, "https://www.littlegolem.net/web/lobby?tab=daily");   // /web/waiting-room is gone (404)
   // the other games in the overview (chess, …) and Go's other variants (toroidal, 37×37) aren't listed
   assert.equal(t.rows.length, 3);
   assert.deepEqual(lgTournaments(null, false).rows.map((r: any) => [r.ladder, r.championship]), [[null, null], [null, null], [null, null]]);
@@ -111,7 +111,7 @@ test("Play on Little Golem: the line on the three ways, the Waiting Room first, 
   assert.ok(at("Three ways to start a game here") < at('id="lgwr"'));
   assert.ok(at('id="lgwr"') < at('id="lgtour"'));
   assert.ok(at('id="lgtour"') < at('id="lginv"'));
-  assert.match(block, /href="https:\/\/www\.littlegolem\.net\/web\/waiting-room" target="_blank" rel="noopener"/);
+  assert.match(block, /href="https:\/\/www\.littlegolem\.net\/web\/lobby\?tab=daily" target="_blank" rel="noopener"/);
 });
 
 test("Play on Little Golem: the ladders and championships card (Join / Leave only when signed in; submissions show sending, done, failed)", async () => {
