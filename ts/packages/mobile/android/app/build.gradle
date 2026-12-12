@@ -7,12 +7,15 @@ android {
         applicationId "com.gobana.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // set by the build: -PgobanaVersion=1.2.3 (versionCode 1002003)
+        // set by the build: -PgobanaVersion=1.2.3 and, in CI, -PgobanaCode=<100000000 + the workflow's run number>, so
+        // every CI build (test or release) has a higher versionCode than the one before and the app's updater
+        // (Me → Updates) can tell which is newer (docs/android-updates.md). Without gobanaCode: 1.2.3 → 1002003.
         def v = (project.findProperty("gobanaVersion") ?: "0.0.1").toString()
         def p = v.tokenize(".-").take(3).collect { it.isInteger() ? it.toInteger() : 0 }
         while (p.size() < 3) p << 0
-        versionCode p[0] * 1000000 + p[1] * 1000 + p[2]
-        versionName v
+        def code = (project.findProperty("gobanaCode") ?: "").toString()
+        versionCode code.isInteger() ? code.toInteger() : p[0] * 1000000 + p[1] * 1000 + p[2]
+        versionName (project.findProperty("gobanaVersionName") ?: v).toString()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

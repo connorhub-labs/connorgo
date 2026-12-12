@@ -82,8 +82,11 @@ Gobana starts now and when you log in, and appears in your app menu. On a Raspbe
 5. Open Gobana and add your server logins under **Me → Manage logins**.
 
 Everything runs on the phone; no computer is needed. A game keeps its connection when you switch to another app.
-When **Me → Updates** shows a new version, download Gobana.apk again from the same link and install it: it updates in
-place and keeps your logins. To remove it, uninstall it like any app (this deletes the logins saved in it).
+The app updates itself: it checks for a new version at start and every few hours, downloads it, and installs it while
+Gobana is in the background, never during a game. The first time, Android asks you to allow Gobana to install apps
+and to confirm the update; after that, on Android 12 and newer, updates install without asking. **Me → Updates**
+shows what it's doing and has **Check now** and an **Update automatically** switch. It keeps your logins. To remove
+it, uninstall it like any app (this deletes the logins saved in it).
 
 ### iPhone and iPad
 
