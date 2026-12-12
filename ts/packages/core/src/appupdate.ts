@@ -310,7 +310,7 @@ export class AppUpdater {
         const same = this.state.offer && this.state.offer.versionCode === offer.versionCode && this.state.offer.sha256 === offer.sha256;
         this.state.offer = offer;
         if (same &&["ready", "needs_user", "needs_permission"].includes(this.state.status)) { this.d.changed(); void this.maybeInstall(); return; }
-        if (this.state.auto || manual) { this.set({ status: "available" }); await this.download(); }
+        if (this.state.auto || manual) { this.set({ status: "available" }); void this.download(); }
         else this.set({ status: "available" });
       } catch (e) {
         this.state.checked = Math.floor(this.now() / 1000);
@@ -457,11 +457,14 @@ export class AppUpdater {
   async installNow(): Promise<void> {
     this.set({ banner: false });
     if (this.file && this.state.offer && this.fileFor === this.state.offer.versionCode) { await this.maybeInstall(true); return; }
-    if (this.state.offer && isNewer(this.state.offer, this.state.installed.code)) { this.asked = true; await this.download(); await this.maybeInstall(true); return; }
+    if (this.state.offer && isNewer(this.state.offer, this.state.installed.code)) { void this.download().then(() => this.maybeInstall(true)); return; }
     await this.check(true);
   }
 
   allowInstalls() { return this.d.native.allowInstalls(); }
+
+  /** Resolves once a download under way has finished (tests). */
+  whenIdle(): Promise<void> { return this.downloading ?? Promise.resolve(); }
 
   /** The page showed "Updated to X" (or the ready card): not again. */
   seen(what: unknown) {

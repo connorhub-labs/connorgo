@@ -7,6 +7,9 @@ import { CapacitorBarcodeScanner, CapacitorBarcodeScannerTypeHint } from "@capac
 import { appStorage, capacitorPlatform, fileLog, memoryLogger } from "./platform-capacitor";
 import { installBridge } from "./bridge";
 import { ConnorNet } from "./connornet";
+import { Capacitor } from "@capacitor/core";
+import { appupdate } from "@gobana/core";
+import { androidUpdateNative } from "./appupdate-native";
 
 declare const __GOBANA_VERSION__: string;
 (window as any).GOBANA_APP = true;          // the page shows the app's own parts (Scan code, the offline copy code)
@@ -47,6 +50,26 @@ const hubReady: Promise<Hub> = startCore(capacitorPlatform(__GOBANA_VERSION__, l
 installBridge(hubReady);
 hubReady.then(() => log.info(`Gobana ${__GOBANA_VERSION__} app started`), (e) => log.error("Gobana didn't start", e));
 
+// Android: the app updates itself (Me → Updates; core/src/appupdate.ts). iPhone/iPad apps come from the App Store.
+let onScreen = true;
+if (Capacitor.getPlatform() === "android") {
+  (window as any).GOBANA_APP_UPDATES = true;
+  void hubReady.then(async (hub) => {
+    let soon: ReturnType<typeof setTimeout> | null = null;
+    const u = new appupdate.AppUpdater({
+      http: hub.platform.http, log, native: androidUpdateNative(),
+      settings: () => hub.store.settings(), saveSettings: (s) => hub.store.saveSettings(s),
+      busy: () => hub.gameBusy(), foreground: () => onScreen,
+      // the page hears about it (download progress at most twice a second)
+      changed: () => { soon ??= setTimeout(() => { soon = null; void hub.broadcast(hub.status()); }, 500); },
+      tr: (k, ...v) => { const f = (window as any).GobanaTr; return typeof f === "function" ? f(k, ...v) : k.replace(/\{(\d+)\}/g, (_, i) => v[+i] ?? ""); },
+      userAgent: `Gobana/${__GOBANA_VERSION__}`,
+    });
+    hub.appUpdater = u;
+    await u.start();
+  }).catch((e) => log.error("app updates didn't start", e));
+}
+
 // OGS sign-in: the page opens OGS in the system browser; OGS sends the person back to com.gobana.app://oauth/...
 const realOpen = window.open.bind(window);
 window.open = ((url?: string | URL, target?: string, features?: string) => {
@@ -84,6 +107,8 @@ window.addEventListener("online", () => void reconnectOffline());
 let kept = false;
 App.addListener("appStateChange", ({ isActive }) => {
   if (isActive) void reconnectOffline();
+  onScreen = isActive;
+  void hubReady.then((hub) => hub.appUpdater?.appState(isActive)).catch(() => {});
   if (kept === !isActive) return;
   kept = !isActive;
   void ConnorNet.keepAlive({ on: kept, text: "Keeping your Go games connected" }).catch(() => {});

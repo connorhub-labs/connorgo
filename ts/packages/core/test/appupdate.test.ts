@@ -133,7 +133,7 @@ function rig(o: { http?: (url: string) => Reply; hash?: string; busy?: string | 
 
 test("a newer Testing build downloads and installs in the background when no game is going", async () => {
   const r = rig();
-  await r.u.start(); await r.u.check(); r.u.stop();
+  await r.u.start(); await r.u.check(); await r.u.whenIdle(); r.u.stop();
   assert.deepEqual(r.calls.filter((c) => !c.startsWith("discard")), [
     "download Gobana-100000057.apk", "install /data/Gobana-100000057.apk | Gobana updated to 1.0.0-test.57"]);
   assert.equal(r.u.state.status, "installing");
@@ -142,7 +142,7 @@ test("a newer Testing build downloads and installs in the background when no gam
 
 test("the sha256 doesn't match: the file is thrown away, nothing is installed, the current version stays", async () => {
   const r = rig({ hash: SHA2 });
-  await r.u.start(); await r.u.check(); r.u.stop();
+  await r.u.start(); await r.u.check(); await r.u.whenIdle(); r.u.stop();
   assert.ok(!r.calls.some((c) => c.startsWith("install")));
   assert.equal(r.calls.at(-1), "discard");
   assert.equal(r.u.state.status, "failed");
@@ -151,7 +151,7 @@ test("the sha256 doesn't match: the file is thrown away, nothing is installed, t
 
 test("a game in progress (or Gobana on screen) makes a ready update wait; Install now still waits for the game", async () => {
   const r = rig({ busy: APP_TEXT.liveGame });
-  await r.u.start(); await r.u.check();
+  await r.u.start(); await r.u.check(); await r.u.whenIdle();
   assert.equal(r.u.state.status, "ready");
   assert.equal(r.u.state.waiting, APP_TEXT.liveGame);
   await r.u.installNow();
@@ -166,7 +166,7 @@ test("a game in progress (or Gobana on screen) makes a ready update wait; Instal
 
 test("Android wants the person to confirm: asked once a day, a notification in the background, a card on screen", async () => {
   const r = rig();
-  await r.u.start(); await r.u.check();
+  await r.u.start(); await r.u.check(); await r.u.whenIdle();
   r.result({ status: "needs_user" });
   await new Promise((x) => setImmediate(x)); await new Promise((x) => setImmediate(x));
   assert.equal(r.u.state.status, "needs_user");
@@ -187,7 +187,7 @@ test("Android wants the person to confirm: asked once a day, a notification in t
 
 test("install refused (signed with another key): says why and keeps the current version", async () => {
   const r = rig();
-  await r.u.start(); await r.u.check(); r.u.stop();
+  await r.u.start(); await r.u.check(); await r.u.whenIdle(); r.u.stop();
   r.result({ status: "failed", code: 1, message: "INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package signatures do not match" });
   assert.equal(r.u.state.status, "failed");
   assert.equal(r.u.state.error, APP_TEXT.wrongKey);
@@ -195,21 +195,21 @@ test("install refused (signed with another key): says why and keeps the current 
 
 test("Install unknown apps not allowed yet: says so instead of trying", async () => {
   const r = rig({ canInstall: false });
-  await r.u.start(); await r.u.check(); r.u.stop();
+  await r.u.start(); await r.u.check(); await r.u.whenIdle(); r.u.stop();
   assert.equal(r.u.state.status, "needs_permission");
   assert.ok(!r.calls.some((c) => c.startsWith("install")));
 });
 
 test("up to date, Testing unreachable, Update automatically off", async () => {
   let r = rig({ code: 100000057 });
-  await r.u.start(); await r.u.check(); r.u.stop();
+  await r.u.start(); await r.u.check(); await r.u.whenIdle(); r.u.stop();
   assert.equal(r.u.state.status, "up_to_date");
   r = rig({ http: () => undefined });
-  await r.u.start(); await r.u.check(); r.u.stop();
+  await r.u.start(); await r.u.check(); await r.u.whenIdle(); r.u.stop();
   assert.equal(r.u.state.status, "failed");
   assert.equal(r.u.state.error, APP_TEXT.testingUnreachable);
   r = rig({ settings: { app_auto: false } });
-  await r.u.start(); await r.u.check(); r.u.stop();
+  await r.u.start(); await r.u.check(); await r.u.whenIdle(); r.u.stop();
   assert.equal(r.u.state.status, "available");
   assert.ok(!r.calls.some((c) => c.startsWith("download")));
 });
@@ -223,7 +223,7 @@ test("Stable reads the release's Gobana.apk.json; the channel is a setting", asy
     if (u.startsWith(TESTING_URL)) return { text: JSON.stringify({ ...manifest, versionCode: 100000070 }) };
     return undefined;
   } });
-  await r.u.start(); await r.u.check();
+  await r.u.start(); await r.u.check(); await r.u.whenIdle();
   assert.deepEqual({ ...r.u.state.offer }, { channel: "stable", version: "1.1.0", versionCode: 100000060, url: base + "Gobana.apk", sha256: SHA, notes: ["Faster"] });
   await r.u.setChannel("testing");
   r.u.stop();

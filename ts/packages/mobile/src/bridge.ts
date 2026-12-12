@@ -27,7 +27,25 @@ async function apiRoute(hub: Hub, path: string, method: string, body: unknown): 
                                                     why_not: "update the app from the App Store or Google Play (or the new APK)" });
   if (path === "/api/update/check" && post) { await upd.checkUpdate(hub); return jsonResponse({ ...hub.update, ok: !hub.update.error }); }
   if (path === "/api/update/run" && post) return jsonResponse({ ok: false, error: "update the app from its store" });
-  if (path === "/api/report/status") return reply(await report.reportStatus(hub));
+  // Android: the app's own updates (Me → Updates)
+  if (path.startsWith("/api/app-update/") && post) {
+    const u = hub.appUpdater;
+    if (!u) return jsonResponse({ ok: false, error: "the app updates itself only on Android" }, 404);
+    const b = (body ?? {}) as Record<string, unknown>;
+    try {
+      const what = path.slice("/api/app-update/".length);
+      if (what === "check") await u.check(true);
+      else if (what === "install") await u.installNow();
+      else if (what === "allow") await u.allowInstalls();
+      else if (what === "seen") u.seen(b.what);
+      else if (what === "settings") {
+        if ("channel" in b) await u.setChannel(b.channel);
+        if ("auto" in b) await u.setAuto(Boolean(b.auto));
+      } else return jsonResponse({ ok: false, error: "not available in the app" }, 404);
+      return jsonResponse({ ok: true, app: u.state });
+    } catch (e) { return jsonResponse({ ok: false, error: (e as Error).message || String(e) }); }
+  }
+  if (path === "/api/report/status")return reply(await report.reportStatus(hub));
   if (path === "/api/report/preview" && post) return reply(await report.reportPreview(hub, body));
   if (path === "/api/report/send" && post) return reply(await report.reportSend(hub, body));
   if (path === "/api/report/page" && post) return reply(await report.reportPage(hub, body as any));
