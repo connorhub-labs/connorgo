@@ -2615,5 +2615,7 @@
 "Opening: the first moves, corners and sides": "เปิดเกม: ตาแรก ๆ มุมและด้าน",
 "Early middle game: the first fights": "กลางเกมช่วงต้น: การต่อสู้แรก",
 "Late middle game: the big fights": "กลางเกมช่วงปลาย: การต่อสู้ใหญ่",
-"Endgame: closing the borders": "ปลายเกม: ปิดเขตแดน"
+"Endgame: closing the borders": "ปลายเกม: ปิดเขตแดน",
+"No {0} pro games are live right now.": "ตอนนี้ไม่มีเกมมืออาชีพที่กำลังแข่งบน {0}",
+"Recently finished on {0}": "เพิ่งจบบน {0}"
 }

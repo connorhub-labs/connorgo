@@ -1836,7 +1836,9 @@ async function loadWatch(fresh){
 function drawWatch(){
   const d=W.data; if(!d) return; const k=W.srv, all=k==="all", ph=W.phase!=="all";
   const n=all?d.total.toLocaleString():d.total, L=LABEL[k];
-  const head=all?`${n} live games across all live servers`:k==="ogs"&&!ph?(W.list==="live"?`${n} live games on ${L}`:`${n} correspondence games on ${L}`):`${n} games on ${L}`;
+  // Yike lists its recently finished broadcasts apart (d.recent): the count is of the live ones (gobana-reports#22)
+  const apart=!all&&Array.isArray(d.recent);
+  const head=all?`${n} live games across all live servers`:(k==="ogs"||apart)&&!ph?(W.list==="live"?`${n} live games on ${L}`:`${n} correspondence games on ${L}`):`${n} games on ${L}`;
   const order=k==="dgs"?["with a move in the last day","newest move first"]:k==="littlegolem"?["strongest players first","a move every few days"]:k==="fox"?["featured broadcasts first"]:["strongest players first"];
   $("#wcount").textContent=[head,ph?PHASE_LABEL[W.phase]:"",...order].filter(Boolean).join(" · ");
   const cs=d.counts||{};
@@ -1851,11 +1853,15 @@ function drawWatch(){
     $("#wsrvs").innerHTML=`${esc(tr("Room"))} <select id="wroom">${d.rooms.map(r=>`<option value="${esc(r.id)}"${r.current?" selected":""}>${esc(r.id)} ${esc(r.name||"")}${r.full?" ("+esc(tr("full"))+")":r.count!=null?` (${r.count})`:""}</option>`).join("")}</select>`;
     $("#wroom").onchange=e=>{W.room=e.target.value; W.from=0; loadWatch(true)};
   }
-  if(!d.games.length){ $("#wl").innerHTML=`<div class="empty">No games match.</div>`; $("#wmore").innerHTML=""; return; }
-  $("#wl").innerHTML=friendsFirst(d.games,k).map(g=>`<div class="card" data-w="${esc(g.id)}" data-ws="${esc(g.server||k)}">
+  const card=g=>`<div class="card" data-w="${esc(g.id)}" data-ws="${esc(g.server||k)}">
       <div class="row"><div class="grow"><span class="dot k"></span>${fstar(g.server||k,g.black.name)}<b>${esc(g.black.name)}</b> <span class="sub">${esc(rankShow(g.black.rank))}</span></div><div class="sub">${all?`<span class="pill">${esc(LABEL[g.server]||g.server)}</span> `:""}${esc(g.size)}</div></div>
       <div class="row"><div class="grow"><span class="dot w"></span>${fstar(g.server||k,g.white.name)}<b>${esc(g.white.name)}</b> <span class="sub">${esc(rankShow(g.white.rank))}</span></div><div class="sub">${g.finished?"Finished":g.moves!=null?`move ${esc(g.moves)}`:""}</div></div>
-      <div class="sub">${[...new Set([esc(stageText(g.stage)),g.ranked?"Ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean))].join(" · ")}</div></div>`).join("");
+      <div class="sub">${[...new Set([esc(stageText(g.stage)),g.ranked?"Ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean))].join(" · ")}</div></div>`;
+  // the recently finished ones, under their own heading below the live ones (not with a stage filter: "Finished" has them)
+  const recent=apart&&!ph&&d.recent.length?`<div class="sect" id="wrecent">${esc(trT("Recently finished on {0}",srvName(L)))}</div>`+d.recent.map(card).join(""):"";
+  if(!d.games.length){ $("#wl").innerHTML=(apart&&!ph?`<div class="empty">${esc(trT("No {0} pro games are live right now.",srvName(L)))}</div>`:`<div class="empty">No games match.</div>`)+recent; $("#wmore").innerHTML="";
+    $("#wl").querySelectorAll("[data-w]").forEach(c=>c.onclick=()=>openGame(c.dataset.ws,c.dataset.w)); return; }
+  $("#wl").innerHTML=friendsFirst(d.games,k).map(card).join("")+recent;
   $("#wl").querySelectorAll("[data-w]").forEach(c=>c.onclick=()=>openGame(c.dataset.ws,c.dataset.w));
   $("#wmore").innerHTML = d.games.length<d.total ? `<div class="actions"><button class="b" id="wm">Show more</button></div>` : "";
   if($("#wm")) $("#wm").onclick=e=>{ if(W.loadingMore) return; W.loadingMore=true; e.target.disabled=true; e.target.textContent="Loading…";

@@ -1126,19 +1126,22 @@ def phase_of(g):
 
 
 async def fetch_watch(a, m):
-    games, total, frm = [], None, 0
+    """A server's watch list: (how many games it has going, the games fetched, its recently finished ones when it
+    lists those apart, as Yike's adapter in the TypeScript version does)."""
+    games, total, frm, recent = [], None, 0, []
     while len(games) < WATCH_CAP:
         r = await asyncio.wait_for(a.act("watchlist", dict(m, **{"from": frm, "limit": 100})), 20) or {}
         got = r.get("games") or []
         if total is None:
             total = r.get("total", len(got))
+            recent = r.get("recent") if isinstance(r.get("recent"), list) else []
         if not got:
             break
         games += got
         frm += len(got)
         if total is not None and frm >= total:
             break
-    return (total if total is not None and total >= 0 else len(games)), games
+    return (total if total is not None and total >= 0 else len(games)), games, recent
 
 
 async def watch_filtered(hub, req):
@@ -1161,9 +1164,10 @@ async def watch_filtered(hub, req):
             if isinstance(r, BaseException):
                 errors[k] = str(r) or r.__class__.__name__
                 continue
-            total, games = r
+            total, games, recent = r
             keep = []
-            for g in games:
+            # a server that lists its finished games apart from the live ones offers them under "Finished" only
+            for g in (games + recent if phase == "finished" else games):
                 g = dict(g, server=k)
                 ph = phase_of(g)
                 if phase == "all" or ph == phase:

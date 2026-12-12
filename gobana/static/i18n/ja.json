@@ -2615,5 +2615,7 @@
 "Opening: the first moves, corners and sides": "序盤：最初の数手、隅と辺",
 "Early middle game: the first fights": "中盤前半：最初の戦い",
 "Late middle game: the big fights": "中盤後半：大きな戦い",
-"Endgame: closing the borders": "ヨセ：境界を閉じる"
+"Endgame: closing the borders": "ヨセ：境界を閉じる",
+"No {0} pro games are live right now.": "{0}で今対局中のプロの碁はありません。",
+"Recently finished on {0}": "{0}で最近終わった対局"
 }

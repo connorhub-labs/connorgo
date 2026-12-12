@@ -568,18 +568,20 @@ export class Hub {
     return { games: out, errors, from_server: [...fromServer].sort() };
   }
 
-  private async fetchWatch(a: Adapter, m: Json): Promise<[number, Json[]]> {
-    let games: Json[] = [], total: number | null = null, frm = 0;
+  /** A server's watch list: [how many games it has going, the games fetched, its recently finished ones when it lists
+   *  those apart (Yike)]. */
+  private async fetchWatch(a: Adapter, m: Json): Promise<[number, Json[], Json[]]> {
+    let games: Json[] = [], total: number | null = null, frm = 0, recent: Json[] = [];
     while (games.length < WATCH_CAP) {
       const r = (await withTimeout(a.act("watchlist", { ...m, from: frm, limit: 100 }), 20000)) || {};
       const got: Json[] = r.games || [];
-      if (total === null) total = r.total ?? got.length;
+      if (total === null) { total = r.total ?? got.length; recent = Array.isArray(r.recent) ? r.recent : []; }
       if (!got.length) break;
       games = games.concat(got);
       frm += got.length;
       if (total !== null && frm >= total) break;
     }
-    return [total !== null && total >= 0 ? total : games.length, games];
+    return [total !== null && total >= 0 ? total : games.length, games, recent];
   }
 
   /** Watch list across all servers and/or filtered by how far the games have got. */
@@ -601,8 +603,10 @@ export class Hub {
       names.forEach((k, i) => {
         const r = res[i];
         if (r.status === "rejected") { errors[k] = errText(r.reason); return; }
-        const [total, games] = r.value;
-        const keep = games.map((g) => ({ ...g, server: k })).filter((g) => phase === "all" || phaseOf(g) === phase);
+        const [total, games, recent] = r.value;
+        // a server that lists its finished games apart from the live ones (Yike) offers them under "Finished" only
+        const keep = (phase === "finished" ? games.concat(recent) : games).map((g) => ({ ...g, server: k }))
+          .filter((g) => phase === "all" || phaseOf(g) === phase);
         per[k] = keep;
         counts[k] = { total, fetched: games.length, match: keep.length,
                       moves_known: games.some((g) => Number.isInteger(g.moves)) || !games.length };

@@ -21,6 +21,8 @@ const APP_KEY = "3396jtzhK57XhJom", APP_SECRET = "hfdSXRKm0DQyLmNXmNCNkZpjy2o5q1
 const POLL_MS = 10000;
 /** how many of the games Yike's list calls live are checked against the game itself on each list */
 const LIVE_CHECKS = 12;
+/** finished broadcasts offered apart from the live ones ("Recently finished"), newest first */
+const RECENT = 30;
 
 async function sha1(text: string): Promise<string> {
   const d = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(text));
@@ -94,15 +96,24 @@ export class Yike implements Adapter {
     return out;
   }
 
+  /** The broadcasts going on now (games, total: what the Live tab and the "Yike pros" count show) and, apart, the
+   *  ones that finished recently (recent, up to RECENT): Yike's list has both, live ones first (gobana-reports#22: a
+   *  morning with nothing live showed 30 finished games as "30 games on Yike"). */
   watchlist = async (m: Json): Promise<Json> => {
-    if (Number(m.from ?? 0) > 0) return { total: 0, games: [] };
+    if (Number(m.from ?? 0) > 0) return { total: 0, games: [], recent: [] };
     const want = String(m.size ?? "all");
-    if (want !== "all" && want !== "19x19") return { total: 0, games: [] };
+    if (want !== "all" && want !== "19x19") return { total: 0, games: [], recent: [] };
     const games: Json[] = [];
-    for (const g of await this.list()) {
+    const list = await this.list();
+    const by = { live: 0, scheduled: 0, finished: 0, other: 0 };
+    for (const g of list) {
       const st = Number(g.Status), n = Number(g.HandsCount) || 0;
+      if (st === FINISHED && n > 0) by.finished++;
+      else if (n > 0) by.live++;
+      else if (st === 1 || st === 2) by.scheduled++;
+      else by.other++;
       if (n === 0) continue;                              // not started yet, or not a Go game (Yike lists quizzes too)
-      if (st === FINISHED && games.filter((x) => x.finished).length >= 30) continue;
+      if (st === FINISHED && games.filter((x) => x.finished).length >= RECENT) continue;
       games.push({
         id: String(g.Id), size: "19x19", moves: n, finished: st === FINISHED,
         black: { name: g.BlackName || null, rank: g.BlackCounty || "" },
@@ -113,8 +124,8 @@ export class Yike implements Adapter {
     }
     // Yike's list can lag well behind its games (round 32: "move 86, live" for a game that had ended at move 219):
     // the ones it calls live are checked against the game itself (a few at once, the answer kept 30 s)
-    const live = games.filter((g) => !g.finished).slice(0, LIVE_CHECKS);
-    await Promise.all(live.map(async (g) => {
+    const checks = games.filter((g) => !g.finished).slice(0, LIVE_CHECKS);
+    await Promise.all(checks.map(async (g) => {
       try {
         const d = await this.checked(g.id);
         g.moves = d.moves;
@@ -124,8 +135,11 @@ export class Yike implements Adapter {
         }
       } catch { /* the list's word, then */ }
     }));
-    games.sort((a, b) => Number(a.finished) - Number(b.finished));    // live ones first
-    return { total: games.length, games };
+    const live = games.filter((g) => !g.finished), recent = games.filter((g) => g.finished);
+    // what Yike's list said, so a report about the Live tab shows it
+    this.hub.platform.log.info(`Yike list: ${list.length} entries — ${by.live} live, ${by.scheduled} not started, `
+      + `${by.finished} finished, ${by.other} other; ${live.length} live after checking ${checks.length} of them`);
+    return { total: live.length, games: live, recent: recent.slice(0, RECENT) };
   };
 
   private checks = new Map<string, [number, { snap: Json; moves: number; status: number }]>();

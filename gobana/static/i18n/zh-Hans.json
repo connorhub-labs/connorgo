@@ -2615,5 +2615,7 @@
 "Opening: the first moves, corners and sides": "布局：开头几手，占角和边",
 "Early middle game: the first fights": "中盘前期：最初的战斗",
 "Late middle game: the big fights": "中盘后期：大的战斗",
-"Endgame: closing the borders": "官子：收束边界"
+"Endgame: closing the borders": "官子：收束边界",
+"No {0} pro games are live right now.": "{0}现在没有正在直播的职业对局。",
+"Recently finished on {0}": "{0}最近结束的对局"
 }

@@ -2615,5 +2615,7 @@
 "Opening: the first moves, corners and sides": "Eröffnung: die ersten Züge, Ecken und Seiten",
 "Early middle game: the first fights": "Frühes Mittelspiel: die ersten Kämpfe",
 "Late middle game: the big fights": "Spätes Mittelspiel: die großen Kämpfe",
-"Endgame: closing the borders": "Endspiel: Grenzen schließen"
+"Endgame: closing the borders": "Endspiel: Grenzen schließen",
+"No {0} pro games are live right now.": "Auf {0} läuft gerade keine Profipartie.",
+"Recently finished on {0}": "Kürzlich beendet auf {0}"
 }

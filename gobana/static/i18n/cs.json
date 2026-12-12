@@ -2615,5 +2615,7 @@
 "Opening: the first moves, corners and sides": "Zahájení: první tahy, rohy a strany",
 "Early middle game: the first fights": "Rané střední hra: první boje",
 "Late middle game: the big fights": "Pozdní střední hra: velké boje",
-"Endgame: closing the borders": "Koncovka: uzavírání hranic"
+"Endgame: closing the borders": "Koncovka: uzavírání hranic",
+"No {0} pro games are live right now.": "Na {0} se teď nehraje žádná profesionální partie.",
+"Recently finished on {0}": "Nedávno dohrané na {0}"
 }

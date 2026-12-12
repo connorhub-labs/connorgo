@@ -2615,5 +2615,7 @@
 "Opening: the first moves, corners and sides": "Дебют: первые ходы, углы и стороны",
 "Early middle game: the first fights": "Ранняя середина игры: первые бои",
 "Late middle game: the big fights": "Поздняя середина игры: большие бои",
-"Endgame: closing the borders": "Ёсе: закрытие границ"
+"Endgame: closing the borders": "Ёсе: закрытие границ",
+"No {0} pro games are live right now.": "Сейчас на {0} нет профессиональных партий в прямом эфире.",
+"Recently finished on {0}": "Недавно закончившиеся на {0}"
 }
