@@ -100,7 +100,8 @@ test("Yike: signs requests like its web page, lists broadcasts, opens one from i
   await a.start();
   assert.ok(a.connected);
   const wl = await a.act("watchlist", { size: "all" });
-  assert.deepEqual(wl.games.map((g: any) => [g.id, g.moves, g.finished]), [["7", 2, false], ["6", 211, true]]);
+  assert.deepEqual(wl.games.map((g: any) => [g.id, g.moves, g.finished]), [["7", 2, false]]);
+  assert.deepEqual(wl.recent.map((g: any) => [g.id, g.moves, g.finished]), [["6", 211, true]]);   // apart (gobana-reports#22)
   assert.equal((await a.act("watchlist", { size: "9x9" })).games.length, 0);
   const g = await a.act("open", { game_id: "7" });
   assert.deepEqual(g.moves, [[16, 3], [3, 15]]);

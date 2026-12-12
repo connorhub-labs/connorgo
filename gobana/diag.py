@@ -48,6 +48,13 @@ def _v6(m):
     return m.group(0) if a.is_loopback else "<ip>"
 
 
+_HELD = r"<[A-Za-z][A-Za-z ]{0,29}>"      # a placeholder put in earlier: <saved login>, <user>, <email>, <secret>
+
+
+def _held(value):
+    return re.fullmatch(_HELD, value) is not None
+
+
 def redact(text):
     """Strip things a bug report must not contain: saved logins and tokens, passwords, home folder paths, emails,
     account names, IP addresses, and @mentions (which would ping people on GitHub)."""
@@ -65,8 +72,11 @@ def redact(text):
     text = re.sub(r"(?i)\b(password|passwd|pwd|pass|secret|token|api[_-]?key)\s*[:=]\s*\S+", r"\1=<secret>", text)
     text = re.sub(r"\b(eyJ[\w-]+\.[\w-]+\.[\w-]+|[A-Za-z0-9_\-]{40,})\b", "<token>", text)
     text = re.sub(r"\(user [^)\n]{0,200}\)", "(user <name>)", text)
-    text = re.sub(r"(?i)\b(signed in as|logged in as|connected as|watching as)\s+[^\s,;)]+", r"\1 <name>", text)
-    text = re.sub(r"(?i)\b(username|user|login|uid)\s*[:=]\s*[^\s,;)]+", r"\1=<name>", text)
+    # a value that is already a placeholder ("connected as <saved login>") stays as it is (as report.ts)
+    text = re.sub(r"(?i)\b(signed in as|logged in as|connected as|watching as)\s+(" + _HELD + r"|[^\s,;)]+)",
+                  lambda m: m.group(0) if _held(m.group(2)) else m.group(1) + " <name>", text)
+    text = re.sub(r"(?i)\b(username|user|login|uid)\s*[:=]\s*(" + _HELD + r"|[^\s,;)]+)",
+                  lambda m: m.group(0) if _held(m.group(2)) else m.group(1) + "=<name>", text)
     text = re.sub(r"(?i)\buid\s+\d+", "uid <n>", text)
     text = re.sub(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b",
                   lambda m: m.group(0) if m.group(0).startswith(("127.", "0.")) else "<ip>", text)

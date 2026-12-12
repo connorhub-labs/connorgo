@@ -322,11 +322,21 @@ jobs:
             echo "::warning::no release signing key in this repo's secrets: the APK is signed with a throwaway key, so it can't update an earlier install"
           fi
           chmod +x gradlew
+          # versionCode: 100000000 + this workflow's run number, so each CI build is newer than the one before (the
+          # app's updater compares versionCodes; docs/android-updates.md). Builds outside main are test builds.
+          CODE=$((100000000 + GITHUB_RUN_NUMBER))
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then NAME="$V"; else NAME="$V-test.$GITHUB_RUN_NUMBER"; fi
           # release: what's published; debug: the same app, for the emulator check (it logs and allows run-as)
-          ./gradlew --no-daemon assembleRelease assembleDebug -PgobanaVersion="$V"
+          ./gradlew --no-daemon assembleRelease assembleDebug -PgobanaVersion="$V" -PgobanaCode="$CODE" -PgobanaVersionName="$NAME"
           mkdir -p "$RUNNER_TEMP/out"
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/out/Gobana.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/Gobana-debug.apk"
+          # what the updater needs to know about this APK (the Pi's latest.json and the GitHub release are made from it)
+          SHA="$(sha256sum "$RUNNER_TEMP/out/Gobana.apk" | cut -d' ' -f1)"
+          BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          printf '{"version":"%s","versionCode":%s,"sha256":"%s","commit":"%s","branch":"%s","run":%s}\n' \
+            "$NAME" "$CODE" "$SHA" "$GITHUB_SHA" "$BRANCH" "$GITHUB_RUN_NUMBER" > "$RUNNER_TEMP/out/Gobana.apk.json"
+          cat "$RUNNER_TEMP/out/Gobana.apk.json"
           if [ -n "$CONNORGO_KEYSTORE_B64" ]; then
             # the release key's certificate (a private backup copy is kept off GitHub): updates need it
             APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
@@ -363,6 +373,7 @@ jobs:
           name: android-app
           path: |
             ${{ runner.temp }}/out/Gobana.apk
+            ${{ runner.temp }}/out/Gobana.apk.json
             ${{ runner.temp }}/logcat.txt
 
   ios:
@@ -451,8 +462,13 @@ jobs:
           # copies installed before the rename to Gobana update themselves from connorgo-app.tar.gz: the same archive
           # (it carries a connorgo.js stub and the .connorgo-app marker those copies look for)
           cp dl/ts-app/gobana-app.tar.gz dist/connorgo-app.tar.gz
-          # an APK signed with a throwaway key couldn't update the next one: publish only properly signed ones
-          if [ "$SIGNED_APK" = "true" ]; then cp dl/android-app/Gobana.apk dist/; fi
+          # an APK signed with a throwaway key couldn't update the next one: publish only properly signed ones. With it
+          # Gobana.apk.json (version, versionCode, sha256): the app's Stable channel reads it (Me → Updates)
+          # (the artifact keeps the out/ folder, since logcat.txt is uploaded with it)
+          if [ "$SIGNED_APK" = "true" ]; then
+            APK_DIR="$(dirname "$(find dl/android-app -name Gobana.apk | head -1)")"
+            cp "$APK_DIR/Gobana.apk" "$APK_DIR/Gobana.apk.json" dist/
+          fi
           (cd dist && sha256sum * > SHA256SUMS)
           awk -v v="$V" '$0 ~ "^## "v"$" {on=1; next} /^## / {if (on) exit} on' CHANGELOG.md > notes.md
           cat >> notes.md <<'EOF'

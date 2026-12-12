@@ -10,11 +10,11 @@ The whole game runs on a room server (Gobana uses Global, ws://101.33.79.65:1242
   sender/receiver swapped and dolsel flipped); the host then sends MATCH_IND 113, which starts the game for both.
 - Moves: MOVE_IND_EX 124 (compact stone), MOVE_IND 104 (gibo text, used for "SKI" passes), PASS_IND 105, clocks in
   TIME_IND 125. Resign: LOSE_IND 112, after which the WINNER's client sends DONE_IND 114 with the result. A time loss
-  is also reported by the winner. Counting: both clients count, each confirms its result (STORE_INFO 131 type 170 +
-  USER_IND 123 CHILD_RESULT_RSP), and then DONE_IND.
+  is also reported by the winner. Counting: each client asks the server to count (COUNTING_REQ 246 -> RSP 247), each
+  confirms that count (STORE_INFO 131 type 170 + USER_IND 123 CHILD_RESULT_RSP), and then DONE_IND.
 Tygem allows one session per account: while this session is on, the Tygem app can't sign in with the same account.
 """
-import asyncio, logging, random, struct, time
+import asyncio, logging, math, random, struct, time
 
 import aiohttp
 
@@ -26,7 +26,8 @@ P = {"PING": 77, "PONG": 78, "LOGIN_REQ": 165, "LOGIN_RSP": 152, "SINFO": 88, "W
      "WHO_EVENT": 22, "USER_WHO_REQ": 29, "USER_WHO_RSP": 30, "INVITE_REQ": 67, "INVITE_RSP": 68, "CREATE_REQ": 54,
      "CREATE_RSP": 55, "JOIN_REQ": 56, "JOIN_RSP": 57, "UNJOIN_REQ": 61, "MATCH_REQ": 69, "MATCH_RSP": 70,
      "MATCH_IND": 113, "MOVE": 104, "MOVE_EX": 124, "PASS": 105, "DEAD_REQ": 106, "DEAD_RSP": 107, "LOSE": 112,
-     "DONE": 114, "TIME": 125, "USER_IND": 123, "STORE_INFO": 131, "USERINFO_REQ": 145, "USERINFO_RSP": 146}
+     "DONE": 114, "TIME": 125, "USER_IND": 123, "STORE_INFO": 131, "USERINFO_REQ": 145, "USERINFO_RSP": 146,
+     "COUNTING_REQ": 246, "COUNTING_RSP": 247}
 POS_GAMEJOIN = 2
 POS_FOR_SIZE = {19: 1, 13: 12, 9: 10}
 SIZE_FOR_POS = {v: k for k, v in POS_FOR_SIZE.items()}
@@ -42,10 +43,62 @@ WIN = {"black": 0, "white": 1, "draw": 2, "black_resign": 3, "white_resign": 4, 
 CHILD_WITHDRAW_REQ, CHILD_WITHDRAW_RSP, CHILD_EQUAL_REQ, CHILD_EQUAL_RSP, CHILD_RESULT_RSP = 193, 194, 195, 196, 198
 TYPE_PROCESS = 170
 START_DEADSTONE, WHITE_RESULT, BLACK_RESULT, SHOW_AUTOGEGA = 1, 4, 5, 8
+AGREE_SECONDS = 20                                # the Tygem client's agree box closes after 20 s and then answers no
+COUNT_ACTION = 2                                  # PK_COUNTING_REQ: count a game in a room (from the server's record)
+CB_BLACK_DEAD, CB_WHITE_DEAD = 3, 4               # board codes in PK_COUNTING_RSP (19 × 19, index 19·x + y)
 
 
 def pad(b, n):
     return (b or b"")[:n].ljust(n, b"\0")
+
+
+def round1(x):
+    """to one decimal, halves up (as Math.round in tygem_play.ts)"""
+    return math.floor(x * 10 + 0.5) / 10
+
+
+def tygem_count_score(b_zip, w_zip, b_dead, w_dead, gongje, dum):
+    """Tygem's count as a score: margin = Black's territory + White's dead − White's territory − Black's dead, minus
+    the even-game komi (gongje, tenths) or plus the handicap game's dum, as the Tygem client works it out."""
+    zip10 = 10 * (b_zip + w_dead + dum - (w_zip + b_dead)) - gongje
+    return {"black": b_zip + w_dead + dum, "white": w_zip + b_dead + gongje / 10, "black_terr": b_zip, "white_terr": w_zip,
+            "black_pris": w_dead, "white_pris": b_dead, "komi": gongje / 10 if gongje else -dum, "margin": zip10 / 10,
+            "source": "tygem"}
+
+
+def fmt_result(s):
+    """B+2.5, W+0.5 or a draw"""
+    d = round1(s["black"] - s["white"])
+    return f"B+{d:g}" if d > 0 else f"W+{-d:g}" if d < 0 else "a draw"
+
+
+def estimate_dead(board):
+    """Gobana's own guess at the dead stones, for when Tygem's count doesn't come (as tygem_play.ts): a group is dead
+    when, counting its own colour as open space, its area is walled in by the other colour alone, under half the
+    board, and holds only a few of its stones."""
+    n, b, seen, out = board.n, board.b, set(), []
+    for y in range(n):
+        for x in range(n):
+            c = b[y][x]
+            if not c or (x, y) in seen:
+                continue
+            area, stones, border, st = {(x, y)}, [], set(), [(x, y)]
+            while st:
+                px, py = st.pop()
+                if b[py][px] == c:
+                    stones.append((px, py))
+                for nx, ny in ((px - 1, py), (px + 1, py), (px, py - 1), (px, py + 1)):
+                    if not (0 <= nx < n and 0 <= ny < n):
+                        continue
+                    v = b[ny][nx]
+                    if v and v != c:
+                        border.add(v)
+                    elif (nx, ny) not in area:
+                        area.add((nx, ny)); st.append((nx, ny))
+            seen.update(stones)
+            if len(border) == 1 and len(area) * 2 < n * n and len(stones) <= 6 and len(stones) * 4 <= len(area):
+                out += stones
+    return sorted(out)
 
 
 def enc_time(seconds, periods, in_byo, black):
@@ -157,9 +210,30 @@ class HumanGame:
         self.komi = match.get("komi", 6.5)
         self.result_mine = self.result_partner = None
         self.done_sent = False
+        self.tygem_count = None         # Tygem's count of this position (COUNTING_RSP): the count both players agree to
+        self.tygem_dead = set()         # the dead stones in Tygem's count
+        self.count_asked = 0            # when we asked the server to count (0 = not waiting)
+        self.agree_by = 0               # when the time to agree runs out (0 = not running)
+        self.count_req = 0
+        self.timers = set()
         self.started = time.time()
         self.run_clock()
         self.watch = asyncio.create_task(self.clock_watch())
+
+    def later(self, secs, fn):
+        """Run fn after secs (as tygem_play.ts's later); fn checks the game is still where it was."""
+        async def run():
+            await asyncio.sleep(secs)
+            try:
+                await fn()
+            except Exception as e:
+                log.info("Tygem game %s: %r", self.room, e)
+        t = asyncio.create_task(run())
+        self.timers.add(t)
+        t.add_done_callback(self.timers.discard)
+
+    def removed_sorted(self):
+        return [list(p) for p in sorted(self.removed)]
 
     # ---------- helpers ----------
     def colour_at(self, i):
@@ -304,6 +378,10 @@ class HumanGame:
         await self.s.send(P["DONE"], body)
 
     # ---------- counting ----------
+    # As the Tygem client (and tygem_play.ts): after two passes the host announces counting, EACH client asks the
+    # server to count (PK_COUNTING_REQ), and the server answers with the territory, the dead stones and a board map of
+    # them (PK_COUNTING_RSP). That count, with its dead stones marked, is what both agree to (20 s, then it's a no) and
+    # the only one reported. Only if it doesn't come does Gobana mark its own guess for the person to check.
     async def start_counting(self):
         if self.phase != "play":
             return
@@ -311,10 +389,106 @@ class HumanGame:
         for c in self.clocks.values():
             c.stop()
         self.result_mine = self.result_partner = None
+        self.score, self.tygem_count, self.tygem_dead, self.removed, self.agree_by = None, None, set(), set(), 0
         if self.host:
             await self.process(START_DEADSTONE, 1)
             await self.process(SHOW_AUTOGEGA, 1)
+        await self.ask_tygem_count()
         await self.s.push(self)
+
+    def count_komi(self):
+        """Tygem's komi for its count -> (gongje, dum): an even game has 6.5 (7.5 Chinese) taken from Black's side
+        (gongje, tenths); a handicap game has dum points added to Black's."""
+        if self.m.get("rule", 0) == 0:
+            return (75 if self.m.get("china") else 65), 0
+        return 0, self.m.get("dum", 0)
+
+    async def ask_tygem_count(self):
+        """PK_COUNTING_REQ: room, client mode, module 1, action, board size, rule, komi byte, our board id, an empty
+        board (the server uses its own record), 3 reserved bytes, no SGF."""
+        gongje, dum = self.count_komi()
+        rule = self.m.get("rule", 0)
+        self.count_req = (self.count_req + 1) & 0xFF
+        bid = ((self.room & 0xFFFF) << 8) | self.count_req
+        self.count_asked = time.time()
+        try:
+            await self.s.send(P["COUNTING_REQ"], struct.pack(">HBBBBBBI", self.room, 0, 1, COUNT_ACTION, self.n, rule,
+                                                             gongje if rule == 0 else dum, bid) + bytes(361 + 3 + 4))
+        except Exception as e:
+            log.info("Tygem game %s: count request not sent: %r", self.room, e)
+            await self.count_failed()
+            return
+        asked = self.count_asked
+
+        async def check():
+            if self.phase == "stone removal" and self.count_asked == asked and not self.tygem_count:
+                await self.count_failed()
+        self.later(self.s.count_wait, check)
+
+    async def on_count_rsp(self, d):
+        """PK_COUNTING_RSP: room, error, mode, action, size, rule, komi, Chinese rule, 3 reserved, then (signed 16-bit)
+        White's territory, Black's territory, White's dead, Black's dead, the captures, our board id, and a 19 × 19
+        map (index 19·x + y): 3 = a dead black stone, 4 = a dead white stone. A dead stone counts once."""
+        if self.phase != "stone removal" or self.result_mine or len(d) < 32:
+            return
+        if d[6] != 0:
+            log.info("Tygem game %s: Tygem couldn't count (error %s)", self.room, d[6])
+            await self.count_failed()
+            return
+        w_zip, b_zip, w_dead, b_dead = struct.unpack_from(">hhhh", d, 16)
+        dead, odd = set(), 0
+        if len(d) >= 32 + 361:
+            for x in range(self.n):
+                for y in range(self.n):
+                    code = d[32 + 19 * x + y]
+                    if code not in (CB_BLACK_DEAD, CB_WHITE_DEAD):
+                        continue
+                    if self.board.b[y][x] == (1 if code == CB_BLACK_DEAD else 2):
+                        dead.add((x, y))
+                    else:
+                        odd += 1
+        if odd:
+            log.info("Tygem game %s: %s dead stones in Tygem's count aren't on Gobana's board", self.room, odd)
+        self.tygem_count = tygem_count_score(b_zip, w_zip, b_dead, w_dead, *self.count_komi())
+        self.tygem_dead = set(dead)
+        self.removed = dead
+        self.score = self.tygem_count
+        self.count_asked = 0
+        self.start_agree_time()
+        await self.s.push(self)
+
+    async def count_failed(self):
+        """Tygem's count didn't come: mark what Gobana thinks is dead, for the person to check before accepting."""
+        if self.phase != "stone removal" or self.tygem_count or self.result_mine:
+            return
+        self.count_asked = 0
+        self.removed = set(estimate_dead(self.board))
+        self.score = None
+        self.start_agree_time()
+        await self.s.notice("Tygem didn't send its count, so Gobana marked the stones it thinks are dead. Check them "
+                            "(tap a stone to change it) before you accept: Accept reports the score your marks give")
+        await self.s.push(self)
+
+    def start_agree_time(self):
+        """As long as the Tygem app's agree box: then it's a no, and play continues."""
+        self.agree_by = by = time.time() + AGREE_SECONDS
+
+        async def over():
+            if self.phase != "stone removal" or self.agree_by != by:
+                return
+            if not self.result_mine:
+                await self.reject_score(f"You didn't accept within {AGREE_SECONDS} seconds, so (as in the Tygem app) "
+                                        "that counts as no — play continues")
+            elif not self.result_partner:
+                await self.s.notice(f"{self.opp.nick} hasn't answered the count yet. If they don't agree, play continues")
+        self.later(self.s.agree_wait, over)
+
+    def marks_score(self):
+        """The score the current marks give, Tygem's way (a dead stone counts once)."""
+        return self.board.score(self.removed, self.komi, False)
+
+    def marks_match_tygem(self):
+        return self.removed == self.tygem_dead
 
     async def process(self, progress, result):
         white = self.me == "white"
@@ -342,21 +516,44 @@ class HumanGame:
     async def accept_score(self):
         if self.phase != "stone removal":
             raise RuntimeError("Not counting yet")
-        self.score = self.board.score(self.removed, self.komi)
+        if self.result_mine:
+            return
+        if not self.tygem_count and self.count_asked:
+            raise RuntimeError("Tygem is still counting — wait a moment")
+        if self.tygem_count and not self.marks_match_tygem():
+            # the other player's app agrees to Tygem's count and reports it: Gobana never reports a different one
+            raise RuntimeError("Your marks aren't Tygem's count, and Tygem's count is what both players agree to: tap the "
+                               "stones back to match it, or tap Don't accept to play on. Tygem's count: "
+                               + fmt_result(self.tygem_count))
+        self.score = self.tygem_count or self.marks_score()
         self.result_mine = True
-        await self.process(WHITE_RESULT if self.me == "white" else BLACK_RESULT, 1)
-        await self.s.send(P["USER_IND"], self.cvn(self.opp, response=1, subcmd=CHILD_RESULT_RSP, broad=0))
+        try:
+            await self.process(WHITE_RESULT if self.me == "white" else BLACK_RESULT, 1)
+            await self.s.send(P["USER_IND"], self.cvn(self.opp, response=1, subcmd=CHILD_RESULT_RSP, broad=0))
+        except Exception:
+            self.result_mine = None
+            raise
         await self.check_both()
-        # (no fallback that reports our count alone: a result is only sent once both players agreed. The
-        # TypeScript version also takes Tygem's own count, PK_COUNTING_REQ / RSP, which this copy doesn't have.)
+        # (no fallback that reports our count alone: a result is only sent once both players agreed)
+
+    async def reject_score(self, why="You didn't accept the count — play continues"):
+        if self.phase != "stone removal":
+            raise RuntimeError("Not counting")
+        # as the Tygem client's No: its result progress with 0, then the answer to the other player
+        try:
+            await self.process(WHITE_RESULT if self.me == "white" else BLACK_RESULT, 0)
+        except Exception as e:
+            log.info("Tygem game %s: %r", self.room, e)
+        await self.s.send(P["USER_IND"], self.cvn(self.opp, response=0, subcmd=CHILD_RESULT_RSP, broad=0))
+        await self.back_to_play(why)
 
     async def check_both(self):
-        if self.result_mine and self.result_partner and self.phase == "stone removal":
-            await asyncio.sleep(1.5)          # usually the other client's DONE_IND arrives first; it decides
+        """Both agreed: report the agreed count (only ever after both said yes, and only the count both saw)."""
+        if self.result_mine and self.result_partner and self.phase == "stone removal" and self.score:
+            await asyncio.sleep(self.s.check_both_delay)   # usually the other client's DONE_IND arrives first; it decides
             # look again after the wait: a rejection and a new count may have happened meanwhile
-            if self.phase == "stone removal" and self.result_mine and self.result_partner:
-                s = self.score or self.board.score(self.removed, self.komi)
-                diff = s["black"] - s["white"]
+            if self.phase == "stone removal" and self.result_mine and self.result_partner and self.score:
+                diff = round1(self.score["black"] - self.score["white"])
                 winner = None if diff == 0 else ("black" if diff > 0 else "white")
                 await self.send_done(winner, "score", abs(diff))
 
@@ -369,6 +566,7 @@ class HumanGame:
                 pass
         self.phase = "play"
         self.removed = set()
+        self.score, self.tygem_count, self.tygem_dead, self.count_asked, self.agree_by = None, None, set(), 0, 0
         self.result_mine = self.result_partner = None
         self.run_clock()
         await self.s.notice(why)
@@ -383,7 +581,8 @@ class HumanGame:
                     continue
                 # our own turn: TIME every second while our clock runs, as the Tygem client does (capture
                 # 2026-12-04); the other app sets our clock from it
-                if self.to_move() == self.me and self.clocks[self.me].start and not getattr(self, "sending", False):
+                if (self.to_move() == self.me and self.clocks[self.me].start and not getattr(self, "sending", False)
+                        and self.s.time_every_second):
                     try:
                         await self.send_time()
                     except Exception:
@@ -456,9 +655,17 @@ class HumanGame:
         winner, how = RESULTS.get(response, (None, ""))
         if response in (0, 1):
             how = f"{zipcnt / 10:g} points" if zipcnt else "points"
-            # Tygem's count is the result; drop Gobana's own breakdown if it came out differently
-            if self.score and abs(abs(self.score["black"] - self.score["white"]) - zipcnt / 10) > 0.01:
-                self.score = None
+            # Tygem's count is the result; drop Gobana's own breakdown if it came out differently, and say so (as
+            # tygem_play.ts: the marks that counted were the other player's)
+            if self.score:
+                mine, theirs = self.score["black"] - self.score["white"], (1 if response == 0 else -1) * zipcnt / 10
+                if abs(mine - theirs) > 0.01:
+                    self.score = None
+                    tygem_says = f"{'B' if theirs > 0 else 'W'}+{abs(theirs):g}"
+                    marks_say = f"{'B' if mine > 0 else 'W'}+{abs(mine):g}" if mine else "0"
+                    if self.phase in ("stone removal", "ending"):
+                        await self.s.notice(f"Tygem's count ({tygem_says}) isn't what your marks gave ({marks_say}) — "
+                                            f"the marks made by {self.opp.nick} were counted")
         self.phase, self.winner, self.outcome = "finished", winner, how or ("" if winner else "draw")
         time_loser = ("white" if winner == "black" else "black") if how == "time" and winner else None
         for col, c in self.clocks.items():
@@ -499,6 +706,10 @@ class PlaySession:
         self.last_use = time.time()
         self.error = None
         self.info_wait = None
+        self.check_both_delay = 1.5         # seconds; as tygem_play.ts (tests shorten these)
+        self.count_wait = 10                # how long Tygem's count may take before Gobana marks its own guess
+        self.agree_wait = AGREE_SECONDS + 1  # the agree time, plus a second for the other app's answer
+        self.time_every_second = True       # TIME every second on our turn, as the Tygem client
 
     @property
     def online(self):
@@ -780,16 +991,16 @@ class PlaySession:
                     elif g.phase == "stone removal":
                         # their app leaves counting only once it has BOTH answers: if we haven't answered, our no
                         # goes too, or it stays in counting and ignores every later request to count
+                        why = f"{g.opp.nick} didn't agree with the count — play continues"
                         if not g.result_mine:
-                            try:
-                                await g.process(WHITE_RESULT if g.me == "white" else BLACK_RESULT, 0)
-                                await self.send(P["USER_IND"], g.cvn(g.opp, response=0, subcmd=CHILD_RESULT_RSP, broad=0))
-                            except Exception:
-                                pass
-                        await g.back_to_play(f"{g.opp.nick} didn't agree with the count — play continues")
+                            await g.reject_score(why)
+                        else:
+                            await g.back_to_play(why)
                 elif subcmd in (CHILD_WITHDRAW_REQ, CHILD_EQUAL_REQ):
                     await self.send(P["USER_IND"], g.cvn(g.opp, response=0, subcmd=subcmd + 1, broad=0))
                     await self.notice(f"{g.opp.nick} asked for an {'undo' if subcmd == CHILD_WITHDRAW_REQ else 'draw'} — declined")
+            elif cmd == P["COUNTING_RSP"]:
+                await g.on_count_rsp(d)
             elif cmd == P["STORE_INFO"]:
                 typ = d[6]
                 if typ == TYPE_PROCESS and len(d) >= 20:

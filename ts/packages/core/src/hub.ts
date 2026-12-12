@@ -12,6 +12,7 @@ import type { Platform } from "./platform";
 import { Store } from "./store";
 import { errText, netFailure, plainNetError, rankStr, sleep, withTimeout, type Json } from "./util";
 import { CATALOG, SERVER_ORDER, type Mode } from "./servers";
+import { gameBusy, type AppUpdater } from "./appupdate";
 
 export const PROTOCOL_VERSION = 1;
 /** How long opening a game may take (and how long it waits for its server to connect first). */
@@ -109,7 +110,9 @@ export function sameGame(row: Json, logged: Json): boolean {
   return at >= from - slack && at <= to + slack;
 }
 
-const PHASES: Record<string, [number, number]> = { opening: [0, 20], early: [20, 70], late: [70, 120], end: [120, 1e9] };
+/** Where each phase starts on 19x19 (a pro game there runs about 200-280 moves): opening 0-39, early middle 40-99,
+ *  late middle 100-149, endgame 150+. Other boards scale these by area (phaseCutoffs). */
+const PHASE_START_19 = { early: 40, late: 100, end: 150 };
 const WATCH_CAP = 400;
 
 /** A rank on one scale across servers: 1k = -1, 1d = 0, 9d = 8, pros above. Ratings (Elo-like numbers) map roughly
@@ -124,11 +127,28 @@ export function strengthOf(rank: unknown): number | null {
   return null;
 }
 
+/** The move numbers where the early middle game, late middle game and endgame start on a width x height board:
+ *  the 19x19 ones times the board's area / 361, rounded (9x9: 9 / 22 / 34, 13x13: 19 / 47 / 70). */
+export function phaseCutoffs(width: number, height = width): { early: number; late: number; end: number } {
+  const w = width > 0 ? width : 19, h = height > 0 ? height : w;
+  const at = (c: number) => Math.max(1, Math.floor(c * w * h / 361 + 0.5));
+  return { early: at(PHASE_START_19.early), late: at(PHASE_START_19.late), end: at(PHASE_START_19.end) };
+}
+
+/** A watch-list game's board, from width/height or its size ("13x13"); 19x19 when it doesn't say. */
+function boardOf(g: Json): [number, number] {
+  const m = /^(\d+)\s*[x×]\s*(\d+)$/.exec(String(g.size ?? "").trim());
+  const w = Number.isInteger(g.width) && g.width > 0 ? g.width : m ? Number(m[1]) : 19;
+  const h = Number.isInteger(g.height) && g.height > 0 ? g.height : m ? Number(m[2]) : w;
+  return [w, h];
+}
+
 export function phaseOf(g: Json): string | null {
   if (g.finished) return "finished";
   const n = g.moves;
   if (!Number.isInteger(n)) return null;
-  return Object.entries(PHASES).find(([, [lo, hi]]) => lo <= n && n < hi)![0];
+  const c = phaseCutoffs(...boardOf(g));
+  return n < c.early ? "opening" : n < c.late ? "early" : n < c.end ? "late" : "end";
 }
 
 /** Servers whose games are all correspondence: their invitations never depend on being Active. */
@@ -200,6 +220,20 @@ export class Hub {
     const a = this.adapters.get(name);
     return Boolean(a?.overview?.some((g) => (g?.phase === "play" || g?.phase === "stone removal")
       && g?.speed !== "correspondence" && !CORRESPONDENCE_ONLY.has(name)));
+  }
+  /** When the person last played a move here (the app's updater doesn't close Gobana right after one). */
+  lastPlayAt = 0;
+  /** The Android app's own updater (appupdate.ts), when this is the app. */
+  appUpdater: AppUpdater | null = null;
+  /** Why closing Gobana now would cut a game short (a live or Wi-Fi game, a search, a move just played), or null. */
+  gameBusy(now = Date.now()): string | null {
+    const names = [...this.adapters.keys()];
+    return gameBusy({
+      live: names.some((n) => this.liveGameOn(n)),
+      lan: Boolean(this.lan?.games && [...this.lan.games.values()].some((g) => !g.ended)),
+      searching: [...this.adapters.values()].some((a) => Boolean((a.status() as Json).automatch)),
+      lastPlayAt: this.lastPlayAt, now,
+    });
   }
   private watchCache = new Map<string, [number, Json[], Json, Json]>();
 
@@ -331,7 +365,8 @@ export class Hub {
     for (const [k, v] of Object.entries(EXPERIMENTAL)) experimental[k] = { label: v, on: this.adapters.has(k) };
     // every known server, what it offers and what the person chose (Me > Servers); the page builds its lists from this
     const catalog: Json = SERVER_ORDER.map((k) => ({ key: k, ...CATALOG[k], mode: this.modes[k] ?? "hidden", on: this.adapters.has(k) }));
-    return { ev: "status", version: this.platform.version, protocol: PROTOCOL_VERSION, servers, update: this.update,
+    return { ev: "status", version: this.platform.version, protocol: PROTOCOL_VERSION, servers,
+             update: this.appUpdater ? { ...this.update, app: this.appUpdater.state as unknown as Json } : this.update,
              experimental, catalog, active: this.active, accept: this.accept ? [...this.accept] : null,
              declined: this.declined.slice(0, 10) };
   }
@@ -360,6 +395,7 @@ export class Hub {
     const t0 = Date.now();
     let res: Json = null, err: string | null = null;
     const op = req?.op;
+    if (op === "move" || op === "pass" || op === "lan_game_send") this.lastPlayAt = t0;
     try {
       if (op === "clientlog") {
         this.gamelog.client(req.server, req.game_id, String(req.text ?? "").slice(0, 500), req.extra);
@@ -549,18 +585,20 @@ export class Hub {
     return { games: out, errors, from_server: [...fromServer].sort() };
   }
 
-  private async fetchWatch(a: Adapter, m: Json): Promise<[number, Json[]]> {
-    let games: Json[] = [], total: number | null = null, frm = 0;
+  /** A server's watch list: [how many games it has going, the games fetched, its recently finished ones when it lists
+   *  those apart (Yike)]. */
+  private async fetchWatch(a: Adapter, m: Json): Promise<[number, Json[], Json[]]> {
+    let games: Json[] = [], total: number | null = null, frm = 0, recent: Json[] = [];
     while (games.length < WATCH_CAP) {
       const r = (await withTimeout(a.act("watchlist", { ...m, from: frm, limit: 100 }), 20000)) || {};
       const got: Json[] = r.games || [];
-      if (total === null) total = r.total ?? got.length;
+      if (total === null) { total = r.total ?? got.length; recent = Array.isArray(r.recent) ? r.recent : []; }
       if (!got.length) break;
       games = games.concat(got);
       frm += got.length;
       if (total !== null && frm >= total) break;
     }
-    return [total !== null && total >= 0 ? total : games.length, games];
+    return [total !== null && total >= 0 ? total : games.length, games, recent];
   }
 
   /** Watch list across all servers and/or filtered by how far the games have got. */
@@ -582,8 +620,10 @@ export class Hub {
       names.forEach((k, i) => {
         const r = res[i];
         if (r.status === "rejected") { errors[k] = errText(r.reason); return; }
-        const [total, games] = r.value;
-        const keep = games.map((g) => ({ ...g, server: k })).filter((g) => phase === "all" || phaseOf(g) === phase);
+        const [total, games, recent] = r.value;
+        // a server that lists its finished games apart from the live ones (Yike) offers them under "Finished" only
+        const keep = (phase === "finished" ? games.concat(recent) : games).map((g) => ({ ...g, server: k }))
+          .filter((g) => phase === "all" || phaseOf(g) === phase);
         per[k] = keep;
         counts[k] = { total, fetched: games.length, match: keep.length,
                       moves_known: games.some((g) => Number.isInteger(g.moves)) || !games.length };

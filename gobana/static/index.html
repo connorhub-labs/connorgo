@@ -28,9 +28,22 @@ main{padding:12px;max-width:760px;margin:0 auto}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
 .row{display:flex;align-items:center;gap:10px}
 .grow{flex:1;min-width:0}
+/* a settings row (Me): the text keeps at least 10em; when the controls don't fit beside it they go below it, full width */
+.srow{flex-wrap:wrap;gap:8px 10px}
+.srow>.grow{flex:999 1 10em;min-width:min(10em,100%)}
+.srow>.ctl{flex:1 1 auto;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;max-width:100%}
+.srow>.ctl>select,.srow>.ctl>button.b{flex:1 1 auto;min-width:0;max-width:100%}
+.srow>.ctl>.sw{flex:none}
 .sub{color:var(--dim);font-size:13px}
 .turn{color:var(--accent);font-weight:600}
+/* a finished game's result over the board (gobana-reports#16): your win in the accent colour, your loss in red */
+.rbanner{border:1px solid var(--line);border-left:6px solid var(--dim);border-radius:10px;padding:8px 12px;margin:0 0 8px;background:var(--panel)}
+.rbanner.won{border-color:var(--accent);background:rgba(95,179,161,.14)}.rbanner.lost{border-color:var(--bad);background:rgba(224,108,108,.12)}
+.rbanner .rbig{font-size:20px;font-weight:700;line-height:1.3}.rbanner.won .rbig{color:var(--accent)}.rbanner.lost .rbig{color:var(--bad)}
+.rbanner .rline{font-size:15px;font-weight:600;margin-top:2px}
+.rstone{display:inline-block;width:.85em;height:.85em;border-radius:50%;vertical-align:-.08em;margin-right:6px;border:1px solid #888}.rstone.black{background:#111}.rstone.white{background:#f4f4f0}
 button.b{background:#2c3440;color:var(--text);border:1px solid #3a4452;border-radius:9px;padding:8px 12px;font:inherit}
+a.b{color:var(--accent)}   /* links that sit with the buttons (Open profile on OGS, Report on OGS): the accent, not the browser's dark blue */
 button.b.pri{background:var(--accent);border-color:var(--accent);color:#0c1a17;font-weight:600}
 button.b.danger{background:#4a2626;border-color:#6b3434}
 button.b:disabled{opacity:.45}
@@ -81,6 +94,7 @@ svg{display:block;width:100%;height:100%}
 .sd{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#555;vertical-align:1px}
 .sd.ok{background:#5fd3a1}.sd.guest{background:#e0a84f}.sd.off{background:#a05050}
 #srv{white-space:normal;text-align:right;max-width:60vw}
+#hrep,#grep{white-space:nowrap;flex:none}   /* 🐞 Bug stays on one line; the server line beside it wraps instead */
 /* ---- 2026-11 redesign: four bottom tabs (Home, Play, Watch, Me) ---- */
 html,body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 [hidden]{display:none!important}
@@ -171,7 +185,7 @@ body.ingame #idlebar{display:none}
 <header>
   <h1><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><circle cx="8" cy="11" r="6.5" fill="#0e1013" stroke="#5c6672"/><circle cx="14" cy="11" r="6.5" fill="#f1f1ec"/></svg>Gobana</h1>
   <span id="srv" class="pill">connecting…</span>
-  <button class="b" id="hrep" hidden title="Report a problem with this screen: sends a screenshot of it, what you write and its log">Report</button>
+  <button class="b" id="hrep" hidden aria-label="Report a bug in Gobana" title="Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers"><span aria-hidden="true">🐞</span> Bug</button>
 </header>
 <nav id="tabs" aria-label="Main">
   <button data-t="games" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
@@ -198,11 +212,12 @@ body.ingame #idlebar{display:none}
       <button class="b" id="snd" title="Game sounds on/off" style="margin-left:6px">🔊</button>
       <button class="b" id="grev" style="margin-left:6px">Review</button>
       <button class="b" id="glog" style="margin-left:6px" title="Connection log: what Gobana sent to the server and got back for this game">Log</button>
-      <button class="b" id="grep" hidden style="margin-left:6px" title="Report a problem with this game: sends a screenshot, what you write and this game's connection log">Report</button>
+      <button class="b" id="grep" hidden style="margin-left:6px" aria-label="Report a bug in Gobana" title="Report a bug in Gobana with this game: sends a screenshot, what you write and this game's connection log to Gobana's developers"><span aria-hidden="true">🐞</span> Bug</button>
       <span id="goff" role="status" hidden></span>
       <!-- the game's details and links: beside the buttons when there's room, otherwise on their own full-width line below -->
       <div class="sub" id="ginfo" style="text-align:right;flex:1 1 15em;min-width:0"></div>
     </div>
+    <div id="gresult" hidden></div>
     <div class="pl" id="ptop"><div class="n"></div><div class="c" data-noi18n></div></div>
     <div id="boardwrap"></div>
     <div class="pl" id="pbtm"><div class="n"></div><div class="c" data-noi18n></div></div>
@@ -221,6 +236,21 @@ body.ingame #idlebar{display:none}
 <button id="turnchip" type="button" hidden></button>
 <script>
 "use strict";
+/* ---------- the page's own errors (gobana-reports#17): the last few uncaught errors and unhandled promise rejections,
+   kept so a bug report can include them ("Page errors" in its log; the core redacts the log). */
+var PAGE_ERRS=[];
+/** no-i18n: for the developers. */
+function pageErr(e){
+  // no-i18n
+  const rej=e.type==="unhandledrejection", x=rej?e.reason:e.error, kind=rej?"unhandled rejection":"error";
+  const msg=(x&&x.message)||(rej?String(x):e.message), stack=(x&&x.stack)||(rej?"":`${e.filename||""}:${e.lineno||0}:${e.colno||0}`);
+  const at=new Date().toISOString().replace("T"," ").slice(0,19);
+  const where=String(stack||"").split("\n").slice(0,4).map(s=>s.trim()).filter(Boolean).join(" | ").replace(location.origin,"");
+  const line=`${at} ${kind}: ${String(msg||"?").slice(0,300)}${where?" @ "+where.slice(0,400):""}`;
+  if(PAGE_ERRS.length&&PAGE_ERRS[PAGE_ERRS.length-1].slice(20)===line.slice(20)) return;   // the same error again (e.g. every second)
+  PAGE_ERRS.push(line); if(PAGE_ERRS.length>20) PAGE_ERRS.shift();
+}
+window.addEventListener("error",pageErr); window.addEventListener("unhandledrejection",pageErr);
 /* ---------- languages: the page is written in English and translated as it appears on screen ----------
    Each language is /static/i18n/<lang>.json: {English piece: translation}, a piece being the text of one text node
    with {0}, {1}… where the code puts a value in ("{0} games on {1}"). ts/tools/i18n-extract.js lists every piece
@@ -318,6 +348,7 @@ const listJoin=a=>a.join(/^(ja|zh)/.test(I18N.lang)?"、":", ");
 const srvList=labels=>listJoin(labels.map(srvName));
 /** A catalog piece with values put in, for text the page builds already translated (keys are found by the extractor). */
 function trT(key,...vals){ const v=I18N.lang==="en"?undefined:(I18N.keys.get(key)??trExact(key)); return (v??key).replace(/\{(\d+)\}/g,(_,i)=>vals[+i]??""); }
+window.GobanaTr=trT;                                   // the app's own notifications (written natively) in the same language
 /* Times: units and the byo-yomi word per language, and the shapes servers write ("F: 29d 19h (+ 1d)", "3d +1d",
    "10m + 5x30s", "5 min byo-yomi"). Numbers and units are put together here, so clock and time-setting text never shows
    English units. A main time plus an increment per move is said plainly ("30d, +1d per move"), never "Fischer".
@@ -626,6 +657,24 @@ function idleWarning(m){
 const ready=g=>!!(g&&!g.loading&&!g.failed);
 const isCur=(m,id)=>ready(S.game) && S.game.server===m.server && S.game.id==id;
 /** The same chat line: the same server id, or (lines without one) the same sender and text within a second. */
+// a chat line's text in the reader's language: a bot's greeting comes in several (texts: {en, fr, zh-cn, …}); a shared
+// variation or review (kind + vars) is worded here. Never an object: text is always a string from the core.
+function chatText(l){
+  if(l.texts&&typeof l.texts==="object"){
+    const t=Object.fromEntries(Object.entries(l.texts).filter(([,v])=>typeof v==="string").map(([k,v])=>[k.toLowerCase(),v]));
+    const lang=(I18N.lang||"en").toLowerCase(), base=lang.split("-")[0];
+    const alt={"zh-hans":["zh-cn","zh-sg","zh"],"zh-hant":["zh-tw","zh-hk","zh"],"pt-br":["pt"]}[lang]||[];
+    for(const k of [lang,...alt,base,"en"]) if(t[k]) return t[k];
+    const any=Object.values(t)[0]; if(any) return any;
+  }
+  const v=l.vars||[];
+  if(l.kind==="variation"){
+    const n=v[2]?" "+(v[2]==="1"?tr("(1 move)"):trT("({0} moves)",v[2])):"";
+    return (v[0]&&v[1]?trT("Variation “{0}” from move {1}",v[0],v[1]):v[0]?trT("Variation “{0}”",v[0]):v[1]?trT("Variation from move {0}",v[1]):tr("Variation"))+n;
+  }
+  if(l.kind==="review"&&v[0]) return trT("Review: {0}",v[0]);
+  return typeof l.text==="string"?l.text:"";
+}
 const sameChatLine=(a,b)=>a.id!=null&&b.id!=null?a.id===b.id:(a.user===b.user&&a.text===b.text&&a.t!=null&&b.t!=null&&Math.abs(a.t-b.t)<1000);
 function onEvent(m){
   if(typeof m.ev==="string"&&(m.ev.startsWith("lan")||m.ev==="club")){ try{ lanEv(m); if(S.tab==="players"&&(m.ev==="lan"||m.ev==="club")) renderPlayersTab(); }catch(e){ console.error(e); } return; }
@@ -651,7 +700,7 @@ function onEvent(m){
         const got=v.mailbox.filter(x=>x&&typeof x.from==="string"&&typeof x.id==="string");
         got.forEach(x=>{ try{ onPm({...x,ev:"pm",server:k}); }catch(e){ console.error(e); } }); mailboxDone(k,got.map(x=>x.id)); }
       if(S.tab==="watch"&&!S.game&&W.srv&&W.srv!=="all"&&W.srv===S.srv&&srvState(W.srv)[0]!==W.st){ W.srv=null; renderWatch(); }
-      renderStatus(); updDot(); renderOffline();
+      renderStatus(); updDot(); renderOffline(); appUpdNotices();
       // the open game's server dropped (or came back): say so in the game view at once, not "Waiting for opponent…"
       if(S.game&&!S.game.archived&&S.game.server&&ready(S.game)&&S.game.phase!=="finished"){ const off=srvState(S.game.server)[0]==="off";
         if(off!==!!S.gameOff){ const was=!!S.gameOff; S.gameOff=off;
@@ -746,7 +795,7 @@ function onEvent(m){
         let i=m.line.mine?c.findIndex(x=>x.pending&&x.text===m.line.text):-1;
         if(i<0&&m.line.mine) i=c.findIndex(x=>x.pending&&!x.failed&&!x.queued);
         if(i>=0) c[i]=m.line; else c.push(m.line); renderChat(); if(!m.line.mine) play("stone"); }
-      else if(m.line && !m.line.mine) toast(`${LABEL[m.server]} · ${m.line.user}: ${m.line.text}`,"info",6000);
+      else if(m.line && !m.line.mine) toast(`${LABEL[m.server]} · ${m.line.user}: ${chatText(m.line)}`,"info",6000);
       break;
     case "undo": if(isCur(m,m.game_id)){ const was=S.game.undo; S.game.undo=m.undo; renderUndo();
         if(m.undo&&m.undo.state==="asked"&&m.undo.role!==S.game.me) toast(`${m.undo.by||"Your opponent"} asks to undo their last move`,"wait",8000);
@@ -860,7 +909,7 @@ function proCard(cat){
     const on=c.mode!=="hidden", playing=c.mode==="play";
     const btn=playing?`<span class="sub">On (you also play on ${esc(c.label)})</span>`
       :`<button class="b${on?"":" pri"}" data-smode="${k}" data-m="${on?"hidden":"watch"}" style="min-height:34px">${on?"Turn off":"Turn on"}</button>`;
-    return `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line);gap:10px"><div class="grow"><b>${esc(c.label)}</b><div class="sub">${what}</div></div>${btn}</div>`; };
+    return `<div class="row srow" style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="grow"><b>${esc(c.label)}</b><div class="sub">${what}</div></div><div class="ctl">${btn}</div></div>`; };
   const rows=row("yike","Top Chinese and Korean pro games as they're played, often with commentary")+row("fox","Fox's featured pro broadcasts");
   return rows?`<div class="sect">Pro broadcasts</div><div class="card"><div class="sub" style="margin-bottom:4px">Watch only: you can't play here, and no account is used. They show in Watch → Live.</div>${rows}</div>`:"";
 }
@@ -899,13 +948,14 @@ function serverCard(c){
 }
 function updDot(){
   const b=document.querySelector('nav button[data-t="profile"]'); if(!b) return;
-  const on=!!(S.status&&S.status.update&&S.status.update.available), d=b.querySelector(".udot");
+  const a=S.status?.update?.app, on=!!(S.status&&S.status.update&&(a?APP_DOT.has(a.status):S.status.update.available)), d=b.querySelector(".udot");
   if(on&&!d){ const x=document.createElement("span"); x.className="udot"; x.setAttribute("aria-label","update available"); b.appendChild(x); }
   if(!on&&d) d.remove();
 }
 function updateCard(){
   const u=S.status?.update; if(!u) return "";
-  let h=`<div class="sect">Updates</div><div class="card" id="upd"><div class="row"><div class="grow"><b>Gobana ${esc(u.current)}</b>`;
+  if(u.app&&window.GOBANA_APP_UPDATES) return appCard(u.app);
+  let h=`<div class="sect">Updates</div><div class="card" id="upd"><div class="row srow"><div class="grow"><b>Gobana ${esc(u.current)}</b>`;
   if(u.available){
     h+=`<div class="sub">Version <b>${esc(u.latest)}</b> is available.</div></div></div>`;
     if(u.notes&&u.notes.length) h+=`<ul class="sub" style="margin:6px 0 0 18px;padding:0">${u.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>`;
@@ -914,13 +964,84 @@ function updateCard(){
       :`<div class="sub" style="margin-top:6px">One-click update isn't available here: ${esc(u.why_not)}.</div>`;
   } else {
     h+=`<div class="sub">${u.error?esc(u.error):u.checked?"Up to date":"Not checked yet"}</div></div>
-      <button class="b" id="uChk">Check now</button></div>`;
+      <div class="ctl"><button class="b" id="uChk">Check now</button></div></div>`;
   }
-  h+=`<div class="row" style="margin-top:10px"><div class="grow sub">Check for updates once a day</div>
-    <button class="sw${S.updChecks!==false?" on":""}" id="uAuto" role="switch" aria-checked="${S.updChecks!==false}" aria-label="Check for updates"></button></div></div>`;
+  h+=`<div class="row srow" style="margin-top:10px"><div class="grow sub">Check for updates once a day</div>
+    <div class="ctl"><button class="sw${S.updChecks!==false?" on":""}" id="uAuto" role="switch" aria-checked="${S.updChecks!==false}" aria-label="Check for updates"></button></div></div></div>`;
   return h;
 }
+/* ---------- Android: the app updates itself (core appupdate.ts; the bridge answers /api/app-update/...) ---------- */
+const APP_DOT=new Set(["available","ready","needs_user","needs_permission"]);
+const appWhen=t=>t?new Date(t*1000).toLocaleString([],{dateStyle:"short",timeStyle:"short"}):"";
+function appCard(a){
+  const o=a.offer, v=o?o.version:"", newer=!!o&&o.versionCode>(a.installed?.code||0);
+  let line="", btn="";
+  switch(a.status){
+    case "checking": line=`<div class="sub">Checking for updates…</div>`; break;
+    case "up_to_date": line=`<div class="sub">Up to date</div>`; break;
+    case "available": line=`<div class="sub">Version <b>${esc(v)}</b> is available.</div>`; btn=`<button class="b pri" id="auInst">Download and install</button>`; break;
+    case "downloading": line=`<div class="sub">Downloading ${esc(v)}: ${a.progress??0}%</div><div style="height:4px;background:var(--line);border-radius:2px;margin-top:6px"><div style="height:4px;width:${Math.max(0,Math.min(100,a.progress??0))}%;background:var(--accent);border-radius:2px"></div></div>`; break;
+    case "ready": line=`<div class="sub">Version <b>${esc(v)}</b> is ready to install.</div>`+(a.waiting?`<div class="sub">Waiting: ${esc(a.waiting)}</div>`:""); btn=`<button class="b pri" id="auInst">Install now</button>`; break;
+    case "installing": line=`<div class="sub">Installing ${esc(v)}… Gobana closes for a moment.</div>`; break;
+    case "needs_user": line=`<div class="sub">Version <b>${esc(v)}</b> is ready: Android asks you to confirm the install.</div>`+(a.error?`<div class="sub">${esc(a.error)}</div>`:""); btn=`<button class="b pri" id="auInst">Install</button>`; break;
+    case "needs_permission": line=`<div class="sub">Version <b>${esc(v)}</b> is ready. To install updates, allow Gobana to install apps: Android asks once.</div>`; btn=`<button class="b pri" id="auAllow">Allow</button><button class="b" id="auInst">Install</button>`; break;
+    case "failed": line=`<div class="sub" style="color:var(--bad)">Failed: ${esc(a.error||"")}</div><div class="sub">You keep the version you have.</div>`; btn=`<button class="b pri" id="auInst">Try again</button>`; break;
+    default: line=`<div class="sub">Not checked yet</div>`;
+  }
+  const busy=a.status==="checking"||a.status==="downloading"||a.status==="installing";
+  let h=`<div class="sect">Updates</div><div class="card" id="upd"><div class="row srow"><div class="grow"><b>Gobana ${esc(a.installed?.version||"")}</b>${line}</div>
+    <div class="ctl"><button class="b" id="auChk"${busy?" disabled":""}>Check now</button></div></div>`;
+  if(newer&&o.notes&&o.notes.length&&a.status!=="up_to_date") h+=`<ul class="sub" style="margin:6px 0 0 18px;padding:0" data-noi18n>${o.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>`;
+  if(btn) h+=`<div class="actions">${btn}</div>`;
+  if(a.checked) h+=`<div class="sub" style="margin-top:6px">Last check: ${esc(appWhen(a.checked))}</div>`;
+  h+=`<div style="margin-top:12px"><div class="sub" style="margin-bottom:4px">Channel</div><div class="seg" role="radiogroup" aria-label="Update channel">${[["stable","Stable"],["testing","Testing"]].map(([c,l])=>
+      `<button data-auch="${c}" role="radio" aria-checked="${a.channel===c}" class="${a.channel===c?"on":""}"${busy?" disabled":""}>${l}</button>`).join("")}</div>
+    <div class="sub" style="margin-top:4px">${a.channel==="testing"?"Test builds, from the home network only.":"Releases from GitHub."}</div></div>
+    <div class="row srow" style="margin-top:10px"><div class="grow"><b>Update automatically</b><div class="sub">Downloads updates and installs them while Gobana is in the background, never during a game</div></div>
+    <div class="ctl"><button class="sw${a.auto?" on":""}" id="auAuto" role="switch" aria-checked="${!!a.auto}" aria-label="Update automatically"></button></div></div></div>`;
+  return h;
+}
+/* every submission: Sending… -> Done / Failed */
+async function appUpd(what,body,label,okMsg){
+  toast(tr(label)+"…","wait",0);
+  try{ const r=await (await fetch("/api/app-update/"+what,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})})).json();
+    if(!r.ok) throw new Error(r.error||"failed");
+    if(S.status?.update) S.status.update.app=r.app;
+    toast(typeof okMsg==="function"?okMsg(r.app):tr(okMsg),"ok"); updDot(); if(S.tab==="profile"&&!S.game) renderProfile(); return r.app; }
+  catch(x){ toast(trT("{0} failed: {1}",tr(label),tr(x.message)),"bad",7000); if(S.tab==="profile"&&!S.game) renderProfile(); return null; }
+}
+function bindAppUpdate(){
+  const chk=$("#auChk"), inst=$("#auInst"), allow=$("#auAllow"), auto=$("#auAuto");
+  if(chk) chk.onclick=()=>{ chk.disabled=true; appUpd("check",{},"Checking for updates",a=>a.status==="failed"?trT("Couldn't check: {0}",tr(a.error||"")):a.offer&&a.offer.versionCode>(a.installed?.code||0)?trT("Version {0} is available ✓",a.offer.version):tr("You're up to date ✓")); };
+  if(inst) inst.onclick=()=>{ inst.disabled=true; appUpd("install",{},"Starting the update",a=>a.status==="ready"&&a.waiting?trT("Waiting: {0}",tr(a.waiting)):tr("Update started ✓")); };
+  if(allow) allow.onclick=()=>appUpd("allow",{},"Opening Android's settings","Turn on Allow from this source, then come back ✓");
+  if(auto) auto.onclick=()=>{ const on=!auto.classList.contains("on"); auto.disabled=true;
+    appUpd("settings",{auto:on},on?"Turning on automatic updates":"Turning off automatic updates",on?"Automatic updates on ✓":"Automatic updates off ✓"); };
+  document.querySelectorAll("[data-auch]").forEach(b=>b.onclick=()=>{ const c=b.dataset.auch; if(b.classList.contains("on")) return;
+    appUpd("settings",{channel:c},c==="testing"?"Switching to the Testing channel":"Switching to the Stable channel",a=>a.status==="failed"?trT("Channel switched ✓ but couldn't check: {0}",tr(a.error||"")):tr("Channel switched ✓")); });
+}
+/* shown once: "Updated to X" with what's new, and "update ready: tap to install" (the core asks at most once a day) */
+function appUpdNotices(){
+  const a=S.status?.update?.app; if(!a||!window.GOBANA_APP_UPDATES) return;
+  const seen=what=>fetch("/api/app-update/seen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({what})}).catch(()=>{});
+  if(a.updated&&!$("#auDone")){
+    const notes=a.updated.notes&&a.updated.notes.length?`<div class="sub" style="margin-top:6px">What's new:</div><ul class="sub" style="margin:4px 0 0 18px;padding:0" data-noi18n>${a.updated.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>`:"";
+    const el=sheet("auDone","Updated",`<b>Updated to ${esc(a.updated.version)} ✓</b>${notes}<div class="actions"><button class="b pri" id="auDoneOk">OK</button></div>`);
+    el.querySelector("#auDoneOk").onclick=()=>el.remove();
+    a.updated=null; seen("updated");
+  }
+  if(a.banner&&!$("#auReady")&&(a.status==="needs_user"||a.status==="needs_permission")){
+    const perm=a.status==="needs_permission";
+    const el=sheet("auReady","Gobana update ready",`<b>Gobana update ready: tap to install</b><div class="sub" style="margin-top:6px">${perm?"First allow Gobana to install apps (Android asks once), then tap Install.":`Version ${esc(a.offer?.version||"")} is downloaded. Android asks you to confirm.`}</div>
+      <div class="actions">${perm?`<button class="b" id="auRAllow">Allow</button>`:""}<button class="b pri" id="auRInst">Install</button><button class="b" id="auRLater">Later</button></div>`);
+    el.querySelector("#auRInst").onclick=()=>{ el.remove(); appUpd("install",{},"Starting the update","Update started ✓"); };
+    const al=el.querySelector("#auRAllow"); if(al) al.onclick=()=>appUpd("allow",{},"Opening Android's settings","Turn on Allow from this source, then come back ✓");
+    el.querySelector("#auRLater").onclick=()=>el.remove();
+    a.banner=false; seen("banner");
+  }
+}
 function bindUpdate(){
+  bindAppUpdate();
   const chk=$("#uChk"), run=$("#uRun"), auto=$("#uAuto");
   if(chk) chk.onclick=async()=>{ chk.disabled=true; chk.textContent="Checking…"; toast("Checking for updates…","wait",0);
     try{ const r=await (await fetch("/api/update/check",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
@@ -951,10 +1072,10 @@ function bindUpdate(){
   };
 }
 function meExtras(){
-  return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
-      <button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div>
-      <div class="row" style="margin-top:12px"><div class="grow"><b>AI analysis</b><div class="sub">Where "Analyze with AI" sends a game: ${esc(aiLabel(aiPref()))}</div></div>
-      <button class="b" id="maich">Change</button></div>${lookCard()}${notifyRow()}</div>
+  return updateCard()+`<div class="sect">Settings</div><div class="card"><div class="row srow"><div class="grow"><b>Game sounds</b><div class="sub">Stone, capture, pass, start and end</div></div>
+      <div class="ctl"><button class="sw${SND.on?" on":""}" id="msnd" role="switch" aria-checked="${SND.on}" aria-label="Game sounds"></button></div></div>
+      <div class="row srow" style="margin-top:12px"><div class="grow"><b>AI analysis</b><div class="sub">Where "Analyze with AI" sends a game: ${esc(aiLabel(aiPref()))}</div></div>
+      <div class="ctl"><button class="b" id="maich">Change</button></div></div>${lookCard()}${notifyRow()}</div>
     ${profileCard()}${friendsCard()}<div class="sect">Another device</div>${copyCard()}
     `+reportCard();
 }
@@ -1361,7 +1482,13 @@ function renderPlay(){
       <label class="f">Your colour<select id="fi_color"><option value="automatic">Random</option><option value="black">Black</option><option value="white">White</option></select></label>
       <label class="f">Handicap<select id="fi_hc">${[0,2,3,4,5,6,7,8,9].map(n=>`<option value="${n}">${n?`${n} stones`:"None"}</option>`).join("")}</select></label></div>
       <div class="actions"><button class="b pri" id="finv">Send challenge</button></div></div>`;
-  else if(k==="littlegolem") top=`<div id="invites"></div><div class="card"><b>Invite a player on Little Golem</b><div class="sub" style="margin-bottom:8px">Turn-based: each move has days, not minutes. Little Golem counts the game itself after two passes, with every stone on the board counted as alive, so capture dead stones before you pass.</div>
+  // gobana-reports#20: three ways to a game without knowing anyone there — the Waiting Room first (on Little Golem's
+  // website: its own app has no API for it), then the ladders and championships, then inviting someone by name
+  else if(k==="littlegolem") top=`<div class="sub" style="margin:0 2px 8px">Three ways to start a game here: take or post an open offer in the Waiting Room, join a ladder or championship, or invite a player by name.</div>
+      <div class="card" id="lgwr"><b>Waiting Room</b><div class="sub" style="margin-bottom:8px">Open offers for rated games: accept one, or post your own (board size, colour) and the game starts when someone accepts it. The Waiting Room is on Little Golem's website; the games you start there show here on Home and play here like any other.</div>
+      <div class="actions"><a class="b pri" href="https://www.littlegolem.net/web/waiting-room" target="_blank" rel="noopener" style="text-decoration:none">Open the Waiting Room ↗</a></div></div>
+      <div class="card" id="lgtour"><b>Ladders and championships</b><div class="sub" id="lgtourb">Loading…</div></div>
+      <div id="invites"></div><div class="card"><b>Invite a player on Little Golem</b><div class="sub" style="margin-bottom:8px">Turn-based: each move has days, not minutes. Little Golem counts the game itself after two passes, with every stone on the board counted as alive, so capture dead stones before you pass.</div>
       <div class="grid2"><label class="f">Their Little Golem name<input id="lg_opp" autocomplete="off" autocapitalize="off"></label>
       <label class="f">Board<select id="lg_size">${[19,13,9].map(s=>`<option value="${s}">${s}×${s}</option>`).join("")}</select></label>
       <label class="f">Your colour<select id="lg_color"><option value="black">Black (you move first)</option><option value="white">White</option></select></label>
@@ -1398,6 +1525,7 @@ function renderPlay(){
       submit(v.opponent?`Inviting ${v.opponent}`:"Posting offer","create_seek",v,
         v.opponent?`Invitation sent ✓ — the game appears on Home once ${v.opponent} accepts`:"Offer posted ✓ — it's in the waiting room until someone joins")
         .then(()=>pullSeeks(false)).catch(()=>{}).finally(()=>{ btn.disabled=false; }); }; }
+  if($("#lgtourb")) loadLgTournaments(false);
   if($("#lginv")) $("#lginv").onclick=()=>{ const opp=$("#lg_opp").value.trim(); if(!opp){ toast("Enter their Little Golem name","bad",4000); return; }
       submit(`Inviting ${opp}`,"create_seek",{opponent:opp,size:+$("#lg_size").value,color:$("#lg_color").value,rated:$("#lg_rated").checked,message:$("#lg_msg").value.trim()},
         `Invitation sent ✓ — the game appears on Home once ${opp} accepts`).catch(()=>{}); };
@@ -1464,6 +1592,33 @@ function partsText(t){
   t=String(t||""); const all=tr(t); if(all!==t||I18N.lang==="en") return all;
   return listJoin(t.split(", ").map(p=>{ const v=tr(p); return v!==p?v:tTime(p); }));
 }
+/* Little Golem's Go ladders and championships on Play (gobana-reports#20): how many play, who leads, whether you're in.
+   A ladder can be joined or left here (the one call Little Golem's own app makes; it starts ladder games right away);
+   a championship's sign-up is on its website, like the Waiting Room. */
+const LG_STATE={"In progress":"in progress","Finished":"finished","Not started":"not started"};
+async function loadLgTournaments(fresh){
+  if(!$("#lgtourb")) return;
+  try{ drawLgTournaments(await call("lg_tournaments",{server:"littlegolem",fresh:!!fresh})); }
+  catch(e){ const el=$("#lgtourb"); if(el) el.innerHTML=`${esc(trT("Couldn't load Little Golem's ladders and championships: {0}",tr(e.message)))}<div class="actions"><a class="b" href="https://www.littlegolem.net/web/tournaments" target="_blank" rel="noopener" style="text-decoration:none">${esc(tr("Tournaments on Little Golem ↗"))}</a></div>`; }
+}
+function drawLgTournaments(d){
+  const el=$("#lgtourb"); if(!el||!d) return;
+  const out=(url,label)=>`<a class="b" href="${esc(url)}" target="_blank" rel="noopener" style="text-decoration:none">${esc(label)}</a>`;
+  const rows=(d.rows||[]).map(r=>{ const c=r.championship, l=r.ladder, sz=`${r.size}×${r.size}`;
+    const lad=l?`<div class="row srow"><div class="grow"><b>${esc(trT("{0} ladder",sz))}</b><div class="sub">${esc([l.players!=null?trT("{0} players",l.players):"",l.leader?trT("top: {0}",l.leader):""].filter(Boolean).join(" · "))}${l.registered?` · <b>${esc(tr("you're on it"))}</b>`:""}</div></div>
+      <div class="row" style="gap:6px">${d.signed_in?`<button class="b${l.registered?"":" pri"}" data-lglad="${r.size}" data-join="${l.registered?0:1}">${esc(tr(l.registered?"Leave":"Join"))}</button>`:""}${out(l.url,"↗")}</div></div>`:"";
+    const champ=c?`<div class="row srow"><div class="grow"><b>${esc(trT("{0} championship",sz))}</b><div class="sub">${esc([c.season?trT("season {0}",c.season):"",LG_STATE[c.state]?tr(LG_STATE[c.state]):"",c.players!=null?trT("{0} players",c.players):""].filter(Boolean).join(" · "))}${c.registered?` · <b>${esc(tr("you're signed up"))}</b>`:""}</div></div>
+      <div class="row" style="gap:6px">${out(c.url,"↗")}</div></div>`:"";
+    return lad+champ; }).join("");
+  el.innerHTML=`<div style="margin-bottom:6px">A ladder: Little Golem pairs you with players a little above you and starts the games when you join, a few at a time. A championship: leagues, with a new one for each board size about twice a year; you sign up for it on Little Golem's website.</div>${rows}
+    ${d.signed_in?"":`<div style="margin-top:6px">Save a Little Golem login (Me → Manage logins) to join a ladder from here.</div>`}
+    <div class="actions">${out(d.ladders_url,tr("Ladders on Little Golem ↗"))}${out(d.championships_url,tr("Championships on Little Golem ↗"))}</div>`;
+  el.querySelectorAll("[data-lglad]").forEach(b=>b.onclick=()=>{ const size=+b.dataset.lglad, join=b.dataset.join==="1", sz=`${size}×${size}`;
+    el.querySelectorAll("[data-lglad]").forEach(x=>x.disabled=true);
+    submit(join?trT("Joining the {0} ladder",sz):trT("Leaving the {0} ladder",sz),"lg_ladder",{server:"littlegolem",size,join},
+      join?trT("On the {0} ladder ✓ — Little Golem starts your ladder games; they show on Home",sz):trT("Off the {0} ladder ✓ — the ladder games you have still need finishing",sz))
+      .then(drawLgTournaments).catch(()=>{ el.querySelectorAll("[data-lglad]").forEach(x=>x.disabled=false); }); });
+}
 /* Invitations to you. Ones with an answer window (a Tygem request: 14 s; a Tygem host's game settings: 120 s) show at
    the top of Play whichever server is picked there, with a countdown, and go when it runs out; the others show on their
    server's Play view. */
@@ -1498,6 +1653,8 @@ setInterval(()=>{
   const boxed=(S.invites||[]).filter(i=>i._until||i.anywhere);     // (the cards' order in the top box)
   document.querySelectorAll("#tinvites [data-left]").forEach(el=>{ const i=boxed[+el.dataset.left]; if(i&&i._until) el.textContent=trT("{0} s left to answer",invLeft(i)); });
 },1000);
+/* while searching: Update search, shown once a setting is changed (wireAutomatch) */
+const amUpd=on=>on?`<button class="b pri" id="am_upd" hidden>Update search</button>`:"";
 function automatchHTML(k){
   const on=!!S.status?.servers?.[k]?.automatch;
   let saved={}; try{ saved=JSON.parse(localStorage.getItem("cg_am_"+k)||"{}"); }catch(e){}
@@ -1507,13 +1664,13 @@ function automatchHTML(k){
     <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">${[["blitz","Blitz"],["rapid","Rapid"],["live","Live"],["correspondence","Correspondence"]].map(([v,l])=>`<label class="sub"><input type="checkbox" class="am_sp" value="${v}" ${(saved.speeds||["rapid"]).includes(v)?"checked":""}> ${l}</label>`).join("")}</div>
     <div class="grid2" style="margin-top:6px"><label class="f">Opponent within<select id="am_rr">${[1,2,3,5,9].map(n=>`<option value="${n}"${n===(saved.rank_range??3)?" selected":""}>±${n} ranks</option>`).join("")}</select></label>
     <label class="f">Handicap<select id="am_hc"><option value="1">Allowed</option><option value="0"${saved.handicap===false?" selected":""}>Even games only</option></select></label></div>
-    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`;
+    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button>${amUpd(on)}</div></div>`;
   if(k==="igs"){ const cf=S.status?.servers?.igs?.seek_configs||[], min=s=>Math.round(s/60);
     return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
     <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near your rank. The game opens here when it starts; keep this page open.</div>
     <div class="grid2"><label class="f">Time<select id="am_cf">${cf.map(c=>`<option value="${c.id}"${c.id===saved.config?" selected":""}>${esc(c.stones>0?trT("{0} min + {1} stones / {2} min",min(c.main),c.stones,min(c.period)):trT("{0} min",min(c.main)))}</option>`).join("")}</select></label>
     <label class="f">Opponent within<select id="am_rr">${[1,2,5,9].map(n=>`<option value="${n}"${n===(saved.rank_range??2)?" selected":""}>±${n} ranks</option>`).join("")}</select></label></div>
-    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`; }
+    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button>${amUpd(on)}</div></div>`; }
   const rk=saved.rank||"20k";
   return `<div class="card" id="amcard"><b>Automatch</b> ${on?'<span class="pill ok">searching</span>':""}
     <div class="sub" style="margin-bottom:8px">${esc(LABEL[k])} pairs you with someone near the rank you give. The game opens here when it starts; keep this page open.</div>
@@ -1524,18 +1681,42 @@ function automatchHTML(k){
     <label class="sub"><input type="checkbox" id="am_rk" ${saved.ranked!==false?"checked":""}> Ranked OK</label>
     <label class="sub"><input type="checkbox" id="am_fr" ${saved.free!==false?"checked":""}> Free OK</label>
     <label class="sub"><input type="checkbox" id="am_bot" ${saved.robots?"checked":""}> Bots OK</label></div>
-    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button></div></div>`;
+    <div class="actions"><button class="b ${on?"danger":"pri"}" id="am_go">${on?"Stop searching":"Start automatch"}</button>${amUpd(on)}</div></div>`;
+}
+/** The automatch card's settings, as the server's automatch_start takes them. */
+function amVals(k){
+  const sp=[...document.querySelectorAll(".am_sp:checked")].map(x=>x.value);
+  return k==="igs" ? {config:+$("#am_cf").value,rank_range:+$("#am_rr").value} : k==="ogs" ? {sizes:[...document.querySelectorAll(".am_sz:checked")].map(x=>x.value),speeds:sp,rank_range:+$("#am_rr").value,handicap:$("#am_hc").value==="1"}
+    : {rank:$("#am_rank").value,max_handicap:+$("#am_hc").value,speeds:sp,ranked:$("#am_rk").checked,free:$("#am_fr").checked,robots:$("#am_bot").checked};
+}
+/** Has the person changed the settings of the search that's running? (gobana-reports#15) */
+function amChanged(k,now){
+  let ran=null; try{ ran=JSON.parse(localStorage.getItem("cg_am_"+k)||"null"); }catch(e){}
+  return !ran||JSON.stringify(now)!==JSON.stringify(ran);
 }
 function wireAutomatch(k){
-  const b=$("#am_go"); if(!b) return;
+  const b=$("#am_go"), card=$("#amcard"), upd=$("#am_upd"); if(!b) return;
+  const on=()=>!!S.status?.servers?.[k]?.automatch;
   b.onclick=()=>{
-    const on=!!S.status?.servers?.[k]?.automatch;
-    if(on) return submit("Stopping automatch","automatch_stop",{},"Automatch stopped ✓").catch(()=>{});
-    const sp=[...document.querySelectorAll(".am_sp:checked")].map(x=>x.value);
-    const o = k==="igs" ? {config:+$("#am_cf").value,rank_range:+$("#am_rr").value} : k==="ogs" ? {sizes:[...document.querySelectorAll(".am_sz:checked")].map(x=>x.value),speeds:sp,rank_range:+$("#am_rr").value,handicap:$("#am_hc").value==="1"}
-      : {rank:$("#am_rank").value,max_handicap:+$("#am_hc").value,speeds:sp,ranked:$("#am_rk").checked,free:$("#am_fr").checked,robots:$("#am_bot").checked};
+    if(on()) return submit("Stopping automatch","automatch_stop",{},"Automatch stopped ✓").catch(()=>{});
+    const o=amVals(k);
     try{ localStorage.setItem("cg_am_"+k,JSON.stringify(o)); }catch(e){}
     submit("Starting automatch","automatch_start",o,`Searching ✓ — the game opens here when ${LABEL[k]} finds someone`).catch(()=>{});
+  };
+  if(!upd||!card) return;
+  // searching, and a setting changed: Update search replaces the running search with one with the new settings
+  const check=()=>{ if(!upd.disabled) upd.hidden=!(on()&&amChanged(k,amVals(k))); };
+  card.addEventListener("change",check); check();
+  upd.onclick=async()=>{
+    const o=amVals(k), was=upd.textContent, old=localStorage.getItem("cg_am_"+k);
+    upd.disabled=true; upd.textContent=tr("Updating…");
+    // saved first: the server's "searching" message redraws this card before the answer comes
+    try{ localStorage.setItem("cg_am_"+k,JSON.stringify(o)); }catch(e){}
+    try{ await submit("Updating the search","automatch_start",o,`Search updated ✓ — the game opens here when ${LABEL[k]} finds someone`); }
+    // (submit said why.) Still searching the old way: the button stays, to try again. The old search ended: the card
+    // shows Start automatch with the new settings.
+    catch(e){ try{ if(on()&&old!=null) localStorage.setItem("cg_am_"+k,old); }catch(x){} }
+    upd.disabled=false; upd.textContent=was; check();
   };
 }
 async function pullSeeks(loud){
@@ -1662,11 +1843,30 @@ function renderBots(){
 const W={kind:"live",list:"live",size:"all",hide_bots:true,phase:"all",from:0,data:null,srv:null,st:null,counts:{},lastReal:null};
 try{ if(localStorage.getItem("cg_wkind")==="corr") W.kind=W.list="corr"; }catch(e){}
 const PHASE_SHORT={all:"All games",opening:"Opening",early:"Early middle",late:"Late middle",end:"Endgame",finished:"Finished"};
-/** A server's result text in translatable pieces ("7.5 points", "Resignation"). */
-/** A finished game's result for a toast: "Game over — ann wins · 3.5 points". */
+/** A finished game's result, in the same words on every server and in Study (gobana-reports#16): the colour that won
+ *  and its player, then how — "White (aoeui1) wins by resignation", "Black wins by 6.5 points" (a local game's
+ *  players are only Black and White), "Game over · Cancelled" with no winner. For your own game, mine: "won"/"lost".
+ *  winner: "black"/"white"/null; names: {black,white}; me: the colour you played, if you did. */
+function gameResult(winner,names,outcome,me){
+  const col=winner==="black"||winner==="white"?winner:null;
+  const nm=col?String(names&&names[col]||"").trim():"";
+  const plain=!nm||["Black","White","You"].includes(nm);       // a name that only says the colour (or "You", said above it)
+  const who=!col?"":col==="black"?(plain?tr("Black wins"):trT("Black ({0}) wins",pName(nm))):(plain?tr("White wins"):trT("White ({0}) wins",pName(nm)));
+  const ow=outcome?tr(outcomeWord(outcome)):"";
+  const line=col?who+(ow?" "+ow:""):tr("Game over")+(ow?" · "+capFirst(ow):"");
+  return {line, col, mine:me&&col?(me===col?"won":"lost"):""};
+}
+/** A finished game's result for a toast: "Game over — White (ann) wins by 3.5 points". */
 function resultText(g){
-  const w=g.winner?((g[g.winner]||{}).name||(g.winner==="black"?"Black":"White")):null, ow=g.outcome?tr(outcomeWord(g.outcome)):"";
-  return w ? trT("Game over — {0} wins",w)+(ow?" · "+ow:"") : trT("Game over")+(ow?" · "+capFirst(ow):"");
+  const r=gameResult(g.winner,{black:g.black?.name,white:g.white?.name},g.outcome,g.me);
+  return r.mine?`${tr(r.mine==="won"?"You won":"You lost")} — ${r.line}`:r.col?`${tr("Game over")} — ${r.line}`:r.line;
+}
+/** The result as a banner over the board: big, the winner's stone, and for your own game "You won"/"You lost" in
+ *  the win or loss colour. */
+function resultBanner(r){
+  const stone=r.col?`<span aria-hidden="true" class="rstone ${r.col}"></span>`:"";
+  return `<div class="rbanner ${r.mine||"seen"}" role="status" data-noi18n>${r.mine?`<div class="rbig">${esc(tr(r.mine==="won"?"You won":"You lost"))}</div><div class="rline">${stone}${esc(r.line)}</div>`
+    :`<div class="rbig">${stone}${esc(r.line)}</div>`}</div>`;
 }
 function outcomeWord(o){ o=String(o||"").trim();
   // SGF-style result codes (IGS): "B+Resign", "W+T", "B+12.5", "B+Forfeit"
@@ -1691,7 +1891,9 @@ function stageText(st){
     if(p==="finished"||p==="review") return trT(p==="finished"?"Finished":"Review");
     return p; }).join(" · ");
 }
-const PHASE_LABEL={all:"All games",opening:"Opening (under 20 moves)",early:"Early middle game (20–69 moves)",late:"Late middle game (70–119 moves)",end:"Endgame (120+ moves)",finished:"Finished"};
+/* the stages by how far a game has got for its board (on 19×19: under 40 moves, 40–99, 100–149, 150+; smaller boards
+   in proportion to their area: hub phaseCutoffs), so the labels describe the stage rather than quote numbers */
+const PHASE_LABEL={all:"All games",opening:"Opening: the first moves, corners and sides",early:"Early middle game: the first fights",late:"Late middle game: the big fights",end:"Endgame: closing the borders",finished:"Finished"};
 function renderWatch(){
   const el=$("#v-watch"), k=S.srv;
   if(W.srv!==k || !el.querySelector("#wl")){
@@ -1741,7 +1943,9 @@ async function loadWatch(fresh){
 function drawWatch(){
   const d=W.data; if(!d) return; const k=W.srv, all=k==="all", ph=W.phase!=="all";
   const n=all?d.total.toLocaleString():d.total, L=LABEL[k];
-  const head=all?`${n} live games across all live servers`:k==="ogs"&&!ph?(W.list==="live"?`${n} live games on ${L}`:`${n} correspondence games on ${L}`):`${n} games on ${L}`;
+  // Yike lists its recently finished broadcasts apart (d.recent): the count is of the live ones (gobana-reports#22)
+  const apart=!all&&Array.isArray(d.recent);
+  const head=all?`${n} live games across all live servers`:(k==="ogs"||apart)&&!ph?(W.list==="live"?`${n} live games on ${L}`:`${n} correspondence games on ${L}`):`${n} games on ${L}`;
   const order=k==="dgs"?["with a move in the last day","newest move first"]:k==="littlegolem"?["strongest players first","a move every few days"]:k==="fox"?["featured broadcasts first"]:["strongest players first"];
   $("#wcount").textContent=[head,ph?PHASE_LABEL[W.phase]:"",...order].filter(Boolean).join(" · ");
   const cs=d.counts||{};
@@ -1756,11 +1960,15 @@ function drawWatch(){
     $("#wsrvs").innerHTML=`${esc(tr("Room"))} <select id="wroom">${d.rooms.map(r=>`<option value="${esc(r.id)}"${r.current?" selected":""}>${esc(r.id)} ${esc(r.name||"")}${r.full?" ("+esc(tr("full"))+")":r.count!=null?` (${r.count})`:""}</option>`).join("")}</select>`;
     $("#wroom").onchange=e=>{W.room=e.target.value; W.from=0; loadWatch(true)};
   }
-  if(!d.games.length){ $("#wl").innerHTML=`<div class="empty">No games match.</div>`; $("#wmore").innerHTML=""; return; }
-  $("#wl").innerHTML=friendsFirst(d.games,k).map(g=>`<div class="card" data-w="${esc(g.id)}" data-ws="${esc(g.server||k)}">
+  const card=g=>`<div class="card" data-w="${esc(g.id)}" data-ws="${esc(g.server||k)}">
       <div class="row"><div class="grow"><span class="dot k"></span>${fstar(g.server||k,g.black.name)}<b>${esc(g.black.name)}</b> <span class="sub">${esc(rankShow(g.black.rank))}</span></div><div class="sub">${all?`<span class="pill">${esc(LABEL[g.server]||g.server)}</span> `:""}${esc(g.size)}</div></div>
       <div class="row"><div class="grow"><span class="dot w"></span>${fstar(g.server||k,g.white.name)}<b>${esc(g.white.name)}</b> <span class="sub">${esc(rankShow(g.white.rank))}</span></div><div class="sub">${g.finished?"Finished":g.moves!=null?`move ${esc(g.moves)}`:""}</div></div>
-      <div class="sub">${[...new Set([esc(stageText(g.stage)),g.ranked?"Ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean))].join(" · ")}</div></div>`).join("");
+      <div class="sub">${[...new Set([esc(stageText(g.stage)),g.ranked?"Ranked":"",g.handicap?("H"+g.handicap):"",g.bot?"bot game":""].filter(Boolean))].join(" · ")}</div></div>`;
+  // the recently finished ones, under their own heading below the live ones (not with a stage filter: "Finished" has them)
+  const recent=apart&&!ph&&d.recent.length?`<div class="sect" id="wrecent">${esc(trT("Recently finished on {0}",srvName(L)))}</div>`+d.recent.map(card).join(""):"";
+  if(!d.games.length){ $("#wl").innerHTML=(apart&&!ph?`<div class="empty">${esc(trT("No {0} pro games are live right now.",srvName(L)))}</div>`:`<div class="empty">No games match.</div>`)+recent; $("#wmore").innerHTML="";
+    $("#wl").querySelectorAll("[data-w]").forEach(c=>c.onclick=()=>openGame(c.dataset.ws,c.dataset.w)); return; }
+  $("#wl").innerHTML=friendsFirst(d.games,k).map(card).join("")+recent;
   $("#wl").querySelectorAll("[data-w]").forEach(c=>c.onclick=()=>openGame(c.dataset.ws,c.dataset.w));
   $("#wmore").innerHTML = d.games.length<d.total ? `<div class="actions"><button class="b" id="wm">Show more</button></div>` : "";
   if($("#wm")) $("#wm").onclick=e=>{ if(W.loadingMore) return; W.loadingMore=true; e.target.disabled=true; e.target.textContent="Loading…";
@@ -1782,14 +1990,14 @@ async function openGame(srv,id){
   document.querySelectorAll("main>section").forEach(s=>s.hidden=true);
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
   $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none"; document.body.classList.add("ingame");
-  $("#boardwrap").innerHTML=`<div class="empty">Loading game…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#ginfo").textContent=LABEL[srv]||"";
+  $("#boardwrap").innerHTML=`<div class="empty">Loading game…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#gresult").hidden=true; $("#ginfo").textContent=LABEL[srv]||"";
   clearPlayers();
   const req=S.game={server:srv,id,loading:true}; history.replaceState(null,"","#"+srv+"/"+id);
   // its server still connecting (the app just started, the network just came back): Gobana waits for it
   if(srvState(srv)[0]==="off") $("#boardwrap").innerHTML=`<div class="empty">${esc(trT("Connecting to {0}…",LABEL[srv]||srv))}</div>`;
   turnClear(srv,id);
   // no game to show: nothing of the last game opened stays on screen, and the view isn't "loading" any more
-  const failed=msg=>{ if(S.game!==req) return; req.loading=false; req.failed=String(msg||"failed"); clearPlayers(); $("#gactions").innerHTML=""; $("#gstatus").textContent=""; toast(trT("Couldn't open the game: {0}",tr(msg)),"bad",7000);
+  const failed=msg=>{ if(S.game!==req) return; req.loading=false; req.failed=String(msg||"failed"); clearPlayers(); $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#gresult").hidden=true; toast(trT("Couldn't open the game: {0}",tr(msg)),"bad",7000);
     $("#boardwrap").innerHTML=`<div class="empty">${esc(trT("Couldn't open this game: {0}",tr(msg)))}<br><br><button class="b" id="gretry">Try again</button> <button class="b" id="gback2">← Back</button></div>`;
     const b=$("#gretry"); if(b) b.onclick=()=>openGame(srv,id); const bk=$("#gback2"); if(bk) bk.onclick=()=>closeGame(false); };
   try{ const g=await call("open",{server:srv,game_id:id});
@@ -1803,7 +2011,7 @@ async function openArchived(srv,id,log){
   document.querySelectorAll("main>section").forEach(s=>s.hidden=true);
   $("#srvbar").hidden=true; $("#playseg").hidden=true;
   $("#game").hidden=false; $("#game").style.display="block"; $("#tabs").style.display="none"; document.body.classList.add("ingame");
-  $("#boardwrap").innerHTML=`<div class="empty">Loading game record…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#ginfo").textContent=LABEL[srv]||"";
+  $("#boardwrap").innerHTML=`<div class="empty">Loading game record…</div>`; $("#gactions").innerHTML=""; $("#gstatus").textContent=""; $("#gresult").hidden=true; $("#ginfo").textContent=LABEL[srv]||"";
   clearPlayers();
   const req=S.game={server:srv,id,loading:true,archived:true};
   // (log: the file the Completed row came from — two games can share an id when a server reuses its numbers)
@@ -1824,6 +2032,38 @@ function closeGame(silent){
   if(!silent) showTab(S.tab);
 }
 $("#back").onclick=()=>closeGame(false);
+/* ---------- the phone's back button (Android, gobana-reports#18) ----------
+   The app asks GobanaBack() on each press instead of leaving: the top-most card closes first, then a step back within
+   the screen (a game → where it was opened from, a problem → the collections, Joseki → one move, a Study tab → Reviews,
+   Completed → Active), then Home. Only on Home does it leave the app, and only on a second press within 2 s. */
+const BACK={at:0};
+function backStep(s){
+  if(s.dialog) return "dialog";
+  if(s.game) return "game";
+  if(s.tab==="review"){
+    if(s.study==="problems"&&s.puzzle) return "puzzle";
+    if(s.study==="joseki"&&s.joseki>0) return "joseki";
+    if(s.study&&s.study!=="reviews") return "study";
+  }
+  if(s.tab==="games"&&s.gtab==="done") return "gtab";
+  if(s.tab!=="games") return "home";
+  return s.now-s.lastBack<2000?"exit":"toast";
+}
+/** "exit" when the app should close; else it did the step ("handled"). */
+window.GobanaBack=function(){
+  const ds=[...document.querySelectorAll("body > [role=dialog]")];
+  const step=backStep({dialog:ds.length>0,game:!!S.game,tab:S.tab,study:RV.mode,puzzle:!!PZ.puz,joseki:JS.path.length,gtab:S.gtab,now:Date.now(),lastBack:BACK.at});
+  if(step!=="toast") BACK.at=0;                  // "again" means right after the toast, with nothing between
+  if(step==="dialog"){ const top=ds.reduce((a,b)=>(+getComputedStyle(b).zIndex||0)>=(+getComputedStyle(a).zIndex||0)?b:a); top.remove(); }
+  else if(step==="game") closeGame(false);
+  else if(step==="puzzle"){ PZ.puz=null; renderStudy(); }
+  else if(step==="joseki"){ JS.path.pop(); renderStudy(); }
+  else if(step==="study"){ RV.mode="reviews"; renderStudy(); }
+  else if(step==="gtab"){ S.gtab="active"; renderGames(); }
+  else if(step==="home") showTab("games");
+  else if(step==="toast"){ BACK.at=Date.now(); toast("Press back again to exit","wait",2000); }
+  return step==="exit"?"exit":"handled";
+};
 $("#grev").onclick=()=>{ const g=S.game; if(!ready(g)) return; openReviewFromGame(g); };
 $("#glog").onclick=()=>{ const g=S.game; if(ready(g)) connLog(g.server,g.id); };
 /** The game's Connection log: the frames Gobana sent (→) and got (←) for it, and what it was asked to do (•), from
@@ -1919,7 +2159,8 @@ async function openReport(){
   reportDialog(ctx,shot,shotErr);
 }
 function reportDialog(ctx,shot,shotErr){
-  const el=sheet("repdlg","Report a problem",`<div class="row" style="gap:8px"><b class="grow">Report a problem</b><button class="b" id="repx">Close</button></div>
+  const el=sheet("repdlg","Report a bug in Gobana",`<div class="row" style="gap:8px"><b class="grow"><span aria-hidden="true">🐞</span> Report a bug in Gobana</b><button class="b" id="repx">Close</button></div>
+    <div class="sub" style="margin:2px 0 4px">For something wrong with Gobana itself. It goes to Gobana's developers, not to the server or the other player.</div>
     <div class="sub" style="margin:2px 0 8px">With this screen: <span data-noi18n>${esc(ctx.page)}</span></div>
     <label for="repwhat"><b>What's wrong?</b></label>
     <textarea id="repwhat" rows="4" maxlength="4000" required placeholder="What happened? What did you expect?" style="width:100%;box-sizing:border-box;font:inherit;padding:8px;margin-top:4px;border-radius:8px;border:1px solid var(--line,#ccc);background:transparent;color:inherit"></textarea>
@@ -1928,7 +2169,7 @@ function reportDialog(ctx,shot,shotErr){
       :`<div class="sub" style="margin:8px 0"><span>No screenshot.</span>${shotErr?` <span data-noi18n>(${esc(shotErr)})</span>`:""}</div>`}
     <div class="sub">Also attached: this screen's log and the usual diagnostics (versions, which servers are connected), with names, emails, IP addresses and passwords removed.</div>
     <details id="repall" style="margin-top:6px"><summary style="cursor:pointer">See everything</summary><pre id="repbody" data-noi18n style="max-height:40vh;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:11px;padding:8px;border-radius:8px;border:1px solid var(--line,#ccc);margin:6px 0 0"></pre></details>
-    <div class="actions"><button class="b pri" id="repsend">Send report</button></div>
+    <div class="actions"><button class="b pri" id="repsend">Send bug report</button></div>
     <div id="represult" role="status" aria-live="polite" style="margin-top:6px"></div>`);
   const what=el.querySelector("#repwhat"), send=el.querySelector("#repsend"), res=el.querySelector("#represult"), all=el.querySelector("#repall"), pre=el.querySelector("#repbody");
   el.querySelector("#repx").onclick=()=>el.remove();
@@ -1937,7 +2178,7 @@ function reportDialog(ctx,shot,shotErr){
   if(thumb) thumb.onclick=()=>{ const f=sheet("repfull","Screenshot",`<div class="row"><b class="grow">Screenshot</b><button class="b" id="repfx">Close</button></div><img src="${shot}" alt="Screenshot of this screen" style="width:100%;margin-top:8px;border:1px solid var(--line);border-radius:6px">`);
     f.querySelector("#repfx").onclick=()=>f.remove(); };
   const shotOn=()=>!!(shot&&el.querySelector("#repshoton")?.checked);
-  const req=extra=>JSON.stringify({what:what.value,page:ctx.page,info:ctx.info,servers:ctx.servers,game_id:ctx.game_id,...extra});
+  const req=extra=>JSON.stringify({what:what.value,page:ctx.page,info:ctx.info,servers:ctx.servers,game_id:ctx.game_id,page_errors:PAGE_ERRS.slice(),...extra});
   let seq=0, timer=null;
   const showAll=async()=>{ if(!all.open) return; const n=++seq; pre.textContent=tr("Loading…");
     try{ const r=await (await fetch("/api/report/page",{method:"POST",headers:{"Content-Type":"application/json"},body:req({})})).json();
@@ -1950,16 +2191,16 @@ function reportDialog(ctx,shot,shotErr){
   const say=(state,html)=>{ res.dataset.state=state; res.className=state==="bad"?"bad":""; res.style.color=state==="bad"?"var(--bad)":state==="ok"?"var(--accent)":""; res.innerHTML=html; };
   send.onclick=async()=>{
     if(!what.value.trim()){ say("bad",esc(tr("Say what's wrong first."))); what.focus(); return; }
-    send.disabled=true; send.textContent=tr("Sending…"); what.readOnly=true; say("wait",esc(tr("Sending…"))); toast(tr("Sending the report…"),"wait",0);
+    send.disabled=true; send.textContent=tr("Sending…"); what.readOnly=true; say("wait",esc(tr("Sending…"))); toast(tr("Sending the bug report…"),"wait",0);
     try{
       const r=await (await fetch("/api/report/page",{method:"POST",headers:{"Content-Type":"application/json"},body:req({send:true,screenshot:shotOn()?shot:null})})).json();
       if(!r.ok) throw new Error(r.error||tr("the report service refused it"));
       const num=r.id!=null?"#"+r.id:"";
-      say("ok",esc(num?trT("Sent ✓ Report {0}. Thank you!",num):tr("Sent ✓ Thank you!"))+(r.note?`<div class="sub">${esc(tr("Note"))}: ${esc(tr(r.note))}</div>`:""));
-      send.textContent=tr("Sent ✓"); toast(num?trT("Report {0} sent ✓",num):tr("Report sent ✓"),"ok",5000);
+      say("ok",esc(num?trT("Sent ✓ Bug report {0}. Thank you!",num):tr("Sent ✓ Thank you!"))+(r.note?`<div class="sub">${esc(tr("Note"))}: ${esc(tr(r.note))}</div>`:""));
+      send.textContent=tr("Sent ✓"); toast(num?trT("Bug report {0} sent ✓",num):tr("Bug report sent ✓"),"ok",5000);
     }catch(x){
       say("bad",esc(trT("Failed: {0}",tr(x.message||String(x)))));
-      send.disabled=false; send.textContent=tr("Try again"); what.readOnly=false; toast(trT("Report not sent: {0}",tr(x.message||String(x))),"bad",9000);
+      send.disabled=false; send.textContent=tr("Try again"); what.readOnly=false; toast(trT("Bug report not sent: {0}",tr(x.message||String(x))),"bad",9000);
     }
   };
 }
@@ -2113,6 +2354,9 @@ async function playMove(x,y){
 function renderActions(){
   const g=S.game, a=$("#gactions"), stt=$("#gstatus");
   let h="";
+  // a finished game says so over the board, which colour and player won (gobana-reports#16)
+  const gr=$("#gresult"), res=g.phase==="finished"?gameResult(g.winner,{black:g.black?.name,white:g.white?.name},g.outcome,g.me):null;
+  if(gr){ gr.hidden=!res; gr.innerHTML=res?resultBanner(res):""; }
   if(g.phase==="play" && g.setup_handicap && g.me){
     const k=(S.hsel&&S.hsel.gid===g.id)?S.hsel.length:0;
     if(g.me==="black"){
@@ -2165,10 +2409,9 @@ function renderActions(){
         :g.me&&g.agree_by?`<div class="sub" id="agreeleft" data-by="${+g.agree_by}"></div>`:"");
     if(g.me){ h+=`<button class="b pri" id="a-acc" ${g.accepted?"disabled":""}>${g.accepted?"Accepted ✓":"Accept score"}</button>`+(g.server==="ogs"||g.server==="tygem"?`<button class="b" id="a-rej">${g.server==="tygem"?"Don't accept — keep playing":"Resume play"}</button>`:""); }
   } else if(g.phase==="finished"){
-    const w=g.winner? (g.winner==="black"?g.black.name:g.white.name):null;
-    // with no winner the result reads as its own sentence ("Game over. Cancelled"): translate first, then capitalise
-    const ow=g.outcome?(w?outcomeWord(g.outcome):capFirst(tr(outcomeWord(g.outcome)))):"";
-    stt.innerHTML=`<b>Game over.</b> ${w?`<span>${esc(w)} wins</span>`:""} ${ow?`<span>${esc(ow)}</span>`:""}`
+    // (with no winner the result reads as its own sentence: "Game over. Cancelled")
+    const tail=res.col?res.line:g.outcome?capFirst(tr(outcomeWord(g.outcome))):"";
+    stt.innerHTML=`<b>Game over.</b>${tail?` <span data-noi18n>${esc(tail)}</span>`:""}`
       +(g.finish_note&&!g.archived?`<div class="sub">${esc(tr(g.finish_note))}</div>`:"")   // (PlayOK: a Rematch's progress, an empty seat)
       +(!g.finish_note&&!g.archived?rematchLine(g):"");                                    // (the others: sending / sent / failed, and an answer)
     const rmAns=!g.archived&&rematchAnswer(g);
@@ -2288,25 +2531,62 @@ function influence(b,W,H){
   return v;
 }
 function estimateScore(b0,W,H,caps,komi,rules){
-  const b=b0.map(r=>r.slice()), dead=new Set(), seen=new Set();
-  // a group is dead when, taken off the board, its points belong to the other side and it can't make life where it is
+  const b=b0.map(r=>r.slice()), dead=new Set(), K=(x,y)=>x+","+y, on=(u,w)=>u>=0&&w>=0&&u<W&&w<H;
+  // groups as a player sees them: chains of one colour that share a liberty (C5, D4 and A4-B4 around C4 are one group)
+  const chainLen=new Map();   // stones in the chain at each point (set by groupsNow)
+  const groupsNow=()=>{ const ch=[], at=new Map(); chainLen.clear();
+    for(let y=0;y<H;y++) for(let x=0;x<W;x++){ if(!b[y][x]||at.has(K(x,y))) continue;
+      const g=group(b,x,y,W,H), libs=new Set(); for(const [a,d] of g.st) for(const [u,w] of nb(a,d,W,H)) if(!b[w][u]) libs.add(K(u,w));
+      g.st.forEach(([a,d])=>{ at.set(K(a,d),ch.length); chainLen.set(K(a,d),g.st.length); }); ch.push({c:b[y][x],st:g.st,libs}); }
+    const up=ch.map((_,i)=>i), top=i=>up[i]===i?i:(up[i]=top(up[i])), byLib=new Map();
+    ch.forEach((g,i)=>g.libs.forEach(l=>{ const k=l+"|"+g.c; if(byLib.has(k)) up[top(i)]=top(byLib.get(k)); else byLib.set(k,i); }));
+    const out=new Map(); ch.forEach((g,i)=>{ const r=top(i); if(!out.has(r)) out.set(r,{c:g.c,st:[],libs:new Set()}); const o=out.get(r); o.st.push(...g.st); g.libs.forEach(l=>o.libs.add(l)); });
+    return [...out.values()]; };
+  // real eyes: an empty point with only this colour around and not a false eye (the other colour on two of its
+  // diagonals, or on one at the edge: C4 and C1 in the report's corner), or a space walled in by this colour alone,
+  // the other side's small chains in it included (four empty points or more make two; over 40 it's open board)
+  const eyesOf=g=>{ const done=new Set(); let eyes=0;
+    for(const l of g.libs){ if(done.has(l)) continue; const [x,y]=l.split(",").map(Number), reg=[[x,y]], seen=new Set([l]); let ok=true;
+      for(let i=0;i<reg.length&&ok;i++) for(const [u,w] of nb(reg[i][0],reg[i][1],W,H)){ const k=K(u,w);
+        if(b[w][u]===g.c||seen.has(k)) continue;
+        if(b[w][u]&&chainLen.get(k)>5){ ok=false; break; }   // a real wall of theirs: not an eye space
+        seen.add(k); reg.push([u,w]); if(reg.length>40){ ok=false; break; } }
+      seen.forEach(k=>{ if(!b[+k.split(",")[1]][+k.split(",")[0]]) done.add(k); });
+      if(!ok) continue;
+      if(reg.length>1){ eyes+=reg.filter(([u,w])=>!b[w][u]).length>=4?2:1; continue; }
+      let opp=0, n=0; for(const [dx,dy] of [[-1,-1],[1,-1],[-1,1],[1,1]]) if(on(x+dx,y+dy)){ n++; if(b[y+dy][x+dx]===3-g.c) opp++; }
+      if(n===4?opp<2:opp<1) eyes++; }
+    return eyes; };
+  // a group is dead when it has no two eyes, has little room of its own, its points belong to the other side once it's
+  // taken off, and no friendly stone close by (not cut off by the other colour) stands in its own area. Groups of 15
+  // stones or more are taken as alive. Groups against a bigger enemy group are judged before the groups inside them:
+  // White's corner group dying is what keeps Black's A2/A3 inside it alive.
   for(let pass=0;pass<2;pass++){
-    const base=influence(b,W,H); seen.clear();
-    for(let y=0;y<H;y++) for(let x=0;x<W;x++){ const c=b[y][x]; if(!c||seen.has(x+","+y)) continue;
-      const g=group(b,x,y,W,H); g.st.forEach(([a,d])=>seen.add(a+","+d));
-      const sgn=c===1?1:-1;
-      if(g.libs>=6||g.st.length>14) continue;
-      // two real eyes (empty points whose every neighbour is this colour) = alive, wherever it is
-      const eyes=new Set(); for(const [a,d] of g.st) for(const [ex,ey] of nb(a,d,W,H)) if(!b[ey][ex]&&nb(ex,ey,W,H).every(([u,w])=>b[w][u]===c)) eyes.add(ex+","+ey);
-      if(eyes.size>=2) continue;
+    const base=influence(b,W,H), all=groupsNow(), of=new Map();
+    all.forEach(g=>g.st.forEach(([a,d])=>of.set(K(a,d),g)));
+    const wall=g=>{ let m=0; for(const [a,d] of g.st) for(const [u,w] of nb(a,d,W,H)) if(b[w][u]===3-g.c) m=Math.max(m,of.get(K(u,w)).st.length); return m; };
+    const order=all.filter(g=>g.st.length<15&&g.libs.size<=12).map(g=>[g,wall(g)]).sort((p,q)=>(q[1]-p[1])||(q[0].st.length-p[0].st.length)).map(p=>p[0]);
+    for(const g of order){
+      if(g.st.some(([a,d])=>b[d][a]!==g.c)) continue;   // (a group around it went this pass)
+      const c=g.c, sgn=c===1?1:-1, inG=new Set(g.st.map(([a,d])=>K(a,d)));
+      if(eyesOf(g)>=2) continue;
+      const room=new Set(); for(const [a,d] of g.st) for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++){ const u=a+dx,w=d+dy;
+        if(Math.abs(dx)+Math.abs(dy)<=2&&on(u,w)&&!b[w][u]&&Math.sign(base[w][u])===sgn) room.add(K(u,w)); }
+      if(!(g.libs.size<=3||g.st.length<=3||room.size<=6)) continue;
       const t=b.map(r=>r.slice()); g.st.forEach(([a,d])=>t[d][a]=0);
       const without=influence(t,W,H), theirs=g.st.filter(([a,d])=>Math.sign(without[d][a])===-sgn).length;
-      // and it's weak and alone: few liberties (or tiny), with no friendly stones close by that stand in their own area
-      const inG=new Set(g.st.map(([a,d])=>a+","+d)); let help=false;
-      for(const [a,d] of g.st) for(let dy=-2;dy<=2&&!help;dy++) for(let dx=-2;dx<=2&&!help;dx++){ const u=a+dx,w=d+dy;
-        if(Math.abs(dx)+Math.abs(dy)>2||u<0||w<0||u>=W||w>=H||inG.has(u+","+w)) continue;
-        if(b[w][u]===c&&Math.sign(without[w][u])===sgn) help=true; }
-      if(theirs>=g.st.length*0.8 && (g.libs<=3||g.st.length<=3) && !help){ g.st.forEach(([a,d])=>{ dead.add(a+","+d); b[d][a]=0; }); }
+      if(theirs<g.st.length*0.8) continue;
+      // help: a friendly stone standing in its own area at most two empty points away (not through their stones)
+      let help=false, edge=[...g.libs]; const near=new Set(g.libs);
+      for(let step=1;step<=2&&!help;step++){ const next=[];
+        for(const k of edge){ const [u,w]=k.split(",").map(Number);
+          for(const [p,q] of nb(u,w,W,H)){ const kk=K(p,q);
+            if(b[q][p]===c&&!inG.has(kk)&&Math.sign(without[q][p])===sgn){ help=true; break; }
+            if(!b[q][p]&&!near.has(kk)){ near.add(kk); next.push(kk); } }
+          if(help) break; }
+        edge=next; }
+      if(help) continue;
+      g.st.forEach(([a,d])=>{ dead.add(K(a,d)); b[d][a]=0; });
     } }
   const v=influence(b,W,H), own=v.map(r=>r.map(x=>x>0?1:x<0?-1:0));
   let terr={1:0,2:0}, stones={1:0,2:0}, deadOf={1:0,2:0};
@@ -2418,6 +2698,7 @@ function rvSync(rv,g){
     if(x>=0&&y>=0){ const pos=rvPos(rv,path); if(!pos.b[y]||pos.b[y][x]){ rv.src=Object.assign(rv.src||{},{live:false,moved_on:true}); return false; } }
     const node={m:[x,y],c,ch:[],mk:{},cm:"",main:true}; n.ch.push(node); path.push(n.ch.length-1); n=node; c=3-c; }
   rv.src=Object.assign(rv.src||{}, {n:gm.length, phase:g.phase, outcome:g.outcome||"", winner:g.winner||null, mine:!!g.me,
+    me:g.me==="black"||g.me==="white"?g.me:(rv.src?.me??null),              // your colour, for "You won" (#16)
     live:!rv.src?.archived && !rv.src?.moved_on && g.phase!=="finished"});
   return true;
 }
@@ -2576,15 +2857,15 @@ function setLook(k,v){ LOOK[k]=v; try{ localStorage.setItem("cg_look",JSON.strin
 applyLook();
 function lookCard(){
   let cur="auto"; try{ cur=localStorage.getItem("cg_lang")||"auto"; }catch(e){}
-  return `<div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><div class="grow"><b>Language</b><div class="sub">Automatic follows your phone or browser</div></div>
-    <select id="lklang" aria-label="Language" data-noi18n><option value="auto"${cur==="auto"?" selected":""}>Automatic · ${esc((LANGS.find(([k])=>k===langPick())||LANGS[0])[1])}</option>${LANGS.map(([k,l])=>`<option value="${k}"${cur===k?" selected":""}>${esc(l)}</option>`).join("")}</select></div>
-    <div class="row" style="margin-top:12px;flex-wrap:wrap;gap:8px"><div class="grow"><b>Board</b><div class="sub">How boards look everywhere</div></div>
-    <select id="lkboard" aria-label="Board colour">${Object.entries(BOARDS).map(([k,[l]])=>`<option value="${k}"${LOOK.board===k?" selected":""}>${l}</option>`).join("")}</select>
-    <select id="lkstones" aria-label="Stones"><option value="shell"${LOOK.stones!=="flat"?" selected":""}>Shell and slate</option><option value="flat"${LOOK.stones==="flat"?" selected":""}>Flat stones</option></select></div>
-    <div class="row" style="margin-top:12px"><div class="grow"><b>Coordinates</b><div class="sub">Letters and numbers round the board</div></div>
-    <button class="sw${LOOK.coords?" on":""}" id="lkcoords" role="switch" aria-checked="${LOOK.coords}" aria-label="Coordinates"></button></div>
-    <div class="row" style="margin-top:12px"><div class="grow"><b>Voice countdown</b><div class="sub">Says the last 10 seconds of your byo-yomi out loud</div></div>
-    <button class="sw${LOOK.voice?" on":""}" id="lkvoice" role="switch" aria-checked="${LOOK.voice}" aria-label="Voice countdown"></button></div>`;
+  return `<div class="row srow" style="margin-top:12px"><div class="grow"><b>Language</b><div class="sub">Automatic follows your phone or browser</div></div>
+    <div class="ctl"><select id="lklang" aria-label="Language" data-noi18n><option value="auto"${cur==="auto"?" selected":""}>Automatic · ${esc((LANGS.find(([k])=>k===langPick())||LANGS[0])[1])}</option>${LANGS.map(([k,l])=>`<option value="${k}"${cur===k?" selected":""}>${esc(l)}</option>`).join("")}</select></div></div>
+    <div class="row srow" style="margin-top:12px"><div class="grow"><b>Board</b><div class="sub">How boards look everywhere</div></div>
+    <div class="ctl"><select id="lkboard" aria-label="Board colour">${Object.entries(BOARDS).map(([k,[l]])=>`<option value="${k}"${LOOK.board===k?" selected":""}>${l}</option>`).join("")}</select>
+    <select id="lkstones" aria-label="Stones"><option value="shell"${LOOK.stones!=="flat"?" selected":""}>Shell and slate</option><option value="flat"${LOOK.stones==="flat"?" selected":""}>Flat stones</option></select></div></div>
+    <div class="row srow" style="margin-top:12px"><div class="grow"><b>Coordinates</b><div class="sub">Letters and numbers round the board</div></div>
+    <div class="ctl"><button class="sw${LOOK.coords?" on":""}" id="lkcoords" role="switch" aria-checked="${LOOK.coords}" aria-label="Coordinates"></button></div></div>
+    <div class="row srow" style="margin-top:12px"><div class="grow"><b>Voice countdown</b><div class="sub">Says the last 10 seconds of your byo-yomi out loud</div></div>
+    <div class="ctl"><button class="sw${LOOK.voice?" on":""}" id="lkvoice" role="switch" aria-checked="${LOOK.voice}" aria-label="Voice countdown"></button></div></div>`;
 }
 function bindLook(){
   const b=$("#lkboard"); if(!b) return;
@@ -2695,14 +2976,22 @@ function localMove(rv,m){
 }
 function localEnd(rv,resigned){
   const L=rv.local; L.over=true;
-  if(resigned){ L.result=`${resigned===1?"White":"Black"} wins by resignation`; }
-  else { const e=localScore(rv); L.result=`${e.lead>0?"Black":"White"} wins by ${Math.abs(e.lead).toFixed(1)} (counted here; tap stones to mark them dead or alive)`; }
+  L.result=localResultText(rv);
   rv.src=Object.assign(rv.src||{},{sgfRE:resigned?(resigned===1?"W+R":"B+R"):""});
   if(L.kind==="net"&&L.gid){ if(resigned&&L.me===resigned) netSend(rv,{t:"end",result:L.result,resigned}); if(resigned&&L.club) reportClubResult(rv,resigned===1?"white":"black");
     // both sides know the result now (a resignation is sent, two passes are on both boards): close the game's connection
     // once the last message is through. A club game keeps it until both results are signed (the core closes it then).
     if(!L.club){ const gid=L.gid; setTimeout(()=>call("lan_game_end",{gid}).catch(()=>{}),2000); } }
 }
+/** A finished game on this device in the words every game uses (#16): who resigned, or the count here. */
+function localResult(rv){
+  const L=rv.local; if(!L||!L.over) return null;
+  let winner, outcome;
+  if(L.resigned){ winner=L.resigned===1?"white":"black"; outcome="resignation"; }
+  else { const e=localScore(rv); winner=e.lead>0?"black":"white"; outcome=(e.lead>0?"B+":"W+")+Math.abs(e.lead).toFixed(1); }
+  return gameResult(winner,{black:rv.black.name,white:rv.white.name},outcome,L.kind==="two"?null:L.me===1?"black":"white");
+}
+function localResultText(rv){ const r=localResult(rv); return !r?"":r.mine?`${tr(r.mine==="won"?"You won":"You lost")} — ${r.line}`:r.line; }
 function localScore(rv){
   const pos=rvPos(rv), b=pos.b.map(r=>r.slice()), caps={...pos.caps}, L=rv.local;
   for(const k of L.dead||[]){ const [x,y]=k.split(",").map(Number); if(!b[y]?.[x]) continue; const col=b[y][x], g=group(b,x,y,rv.W,rv.H); g.st.forEach(([a,d])=>b[d][a]=0); caps[3-col]+=g.st.length; }
@@ -2750,10 +3039,11 @@ function botMove(rv,c){
 function renderLocalGame(el,chips,rv){
   const L=rv.local, pos=rvPos(rv), node=pos.node||rv.root, c=rvToPlay(rv,node);
   const est=L.over&&!L.resigned?localScore(rv):null;
-  const turn=L.over?esc(L.result):L.kind==="two"?`${c===1?"Black":"White"} to play`:c===L.me?`Your move (${c===1?"Black":"White"})`:L.kind==="bot"?"The bot is thinking…":`${esc((L.me===1?rv.white:rv.black).name)}'s move`;
+  const turn=L.over?"":L.kind==="two"?`${c===1?"Black":"White"} to play`:c===L.me?`Your move (${c===1?"Black":"White"})`:L.kind==="bot"?"The bot is thinking…":`${esc((L.me===1?rv.white:rv.black).name)}'s move`;
   el.innerHTML=chips+`<div class="card" style="padding:10px 12px"><b>${esc(pName(rv.black.name))} ${trT("(B)")} – ${esc(pName(rv.white.name))} ${trT("(W)")}</b>
       <div class="sub">${L.kind==="two"?"Two players, one device":L.kind==="bot"?"Practice bot":(L.club?"Club game on Wi-Fi":"Wi-Fi game")+(L.over&&!netLinked(rv)?"":netLinked(rv)?" · connected":" · reconnecting…")} · <span>komi ${esc(rv.komi)}</span> · <span>move ${pos.n}</span> · <span>captures B ${pos.caps[1]} W ${pos.caps[2]}</span></div>
-      <div style="margin-top:6px;font-weight:600">${turn}</div></div>
+      ${L.over?"":`<div style="margin-top:6px;font-weight:600">${turn}</div>`}</div>
+    ${L.over?resultBanner(localResult(rv))+(est?`<div class="sub" style="margin:-4px 2px 8px">Counted here: tap stones to mark them dead or alive.</div>`:""):""}
     <div id="rvboard">${rvBoardSvg(rv,pos,est)}</div>
     ${L.over&&L.club&&!L.reported?`<div class="card" style="padding:10px 12px;border-color:var(--accent)"><b>Who won?</b><div class="sub">For the club ladder: it counts once your opponent's app says the same.</div>
       <div class="actions"><button class="b${est&&est.lead>0?" pri":""}" data-lpres="black">Black won</button><button class="b${est&&est.lead<0?" pri":""}" data-lpres="white">White won</button></div></div>`:L.over&&L.reported?`<div class="sub" style="margin:6px 2px">Reported to the club: ${L.reported==="black"?"Black":"White"} won.</div>`:""}
@@ -2766,7 +3056,7 @@ function renderLocalGame(el,chips,rv){
     const x=Math.round((q.x-30)/30), y=Math.round((q.y-30)/30); if(x<0||y<0||x>=rv.W||y>=rv.H) return;
     if(L.over&&!L.resigned){ if(!pos.b[y][x]) return; const k=x+","+y, g=group(pos.b,x,y,rv.W,rv.H), keys=g.st.map(([a,d])=>a+","+d);
       L.dead=(L.dead||[]).some(d=>keys.includes(d))?L.dead.filter(d=>!keys.includes(d)):(L.dead||[]).concat(k);
-      const e=localScore(rv); L.result=`${e.lead>0?"Black":"White"} wins by ${Math.abs(e.lead).toFixed(1)} (counted here; tap stones to mark them dead or alive)`; rvSave(); return renderReview(); }
+      L.result=localResultText(rv); rvSave(); return renderReview(); }
     if(!mine()) return toast(!linked?"The other phone isn't connected":L.kind==="bot"?"Wait for the bot":"Wait for your friend's move","wait",1500);
     if(localMove(rv,[x,y])){ if(L.kind==="net") netSend(rv,{t:"move",m:[x,y],n:pos.n+1}); renderReview(); if(L.kind==="bot") setTimeout(()=>botTurn(rv),350); } };
   const by=id=>$("#"+id);
@@ -2810,19 +3100,54 @@ async function renderProblems(el,head){
   el.querySelectorAll("[data-pzc]").forEach(b=>b.onclick=()=>pzOpenCollection(+b.dataset.pzc));
   $("#pzdaily").onclick=()=>{ const pool=list.length?list:PZ.list, day=Math.floor(Date.now()/864e5), c=pool[day%pool.length]; pzOpenCollection(c.id,day); };
 }
+// Some OGS collections list each problem's answer as a puzzle of its own ("Exercise 029 - solution", "Problem Set 1 -
+// Question 3 (Answer)", "Answer001"). Those aren't problems: each goes with its problem (Show solution) when the names
+// pair up, else it's left out. Returns the problems' ids in order and {problem id: its solution's id}.
+// (no-i18n: name patterns, not text on screen)
+function pzSplit(rows){
+  const norm=s=>String(s||"").toLowerCase().replace(/[\s\-–—_:.,#()[\]]+/g," ").trim();
+  const num=s=>{ const m=/(\d+)\D*$/.exec(String(s||"")); return m?+m[1]:null; };
+  // (no-i18n: name patterns) "X - solution", "X (Answer)", "Solution", "Answer 3", "Solution to X"
+  const W="(?:solutions?|answers?|sol\\.?|soln)", RE={after:new RegExp(`^(.*?)[\\s\\-–—:,(\\[]+${W}[)\\]]?(?:\\s*\\(\\d+\\))?\\s*$`,"i"),
+    bare:new RegExp(`^${W}$`,"i"), num:new RegExp(`^${W}\\s*[-#.:]?\\s*(\\d+)$`,"i"), to:new RegExp(`^${W}\\s*(?:to|for|of|:|-|–|—)\\s*(.+)$`,"i")};
+  const solOf=name=>{   // the problem's name it answers ("" = the one before it), or null: not a solution
+    const n=String(name||"").trim();
+    let m=RE.after.exec(n);
+    if(m&&!/\b(no|without|any|one|only|the|other|multiple|two|several|many)$/i.test(m[1].trim())) return m[1];   // not "6. No solution"
+    if(RE.bare.test(n)) return "";
+    m=RE.num.exec(n); if(m) return "#"+(+m[1]);
+    m=RE.to.exec(n); if(m) return m[1];
+    return null;
+  };
+  const probs=[], sols=[];
+  for(const r of rows||[]){ if(r?.id==null) continue; const s=solOf(r.name); (s===null?probs:sols).push({id:r.id,name:r.name,of:s,at:probs.length}); }
+  const sol={};
+  for(const s of sols){
+    let p=null;
+    if(s.of==="") p=probs[s.at-1];
+    else if(s.of.startsWith("#")){   // "Answer 3": problem 3; of several, the nearest one listed before it
+      const k=+s.of.slice(1), hit=probs.map((x,j)=>[x,j]).filter(([x])=>num(x.name)===k);
+      p=hit.length===1?hit[0][0]:(hit.filter(([,j])=>j<s.at).pop()||[null])[0]; }
+    else{ const k=norm(s.of); p=probs.find(x=>norm(x.name)===k)||null; }
+    if(p&&sol[p.id]==null) sol[p.id]=s.id;
+  }
+  return {ids:probs.map(p=>p.id),sol};
+}
 async function pzOpenCollection(cid,seed){
   toast("Opening the collection…","wait",0);
-  try{ const d=await ogsGet(`/api/v1/puzzles/?collection=${cid}&page_size=100`); const ids=(d.results||[]).map(p=>p.id); if(!ids.length) throw new Error("it's empty");
-    PZ.coll={id:cid,ids,name:(PZ.list||[]).find(c=>c.id===cid)?.name||"Problems"};
+  try{ const rows=[]; for(let page=1;page<=5;page++){ const d=await ogsGet(`/api/v1/puzzles/?collection=${cid}&page_size=100${page>1?"&page="+page:""}`); rows.push(...(d.results||[])); if(!d.next) break; }
+    const {ids,sol}=pzSplit(rows); if(!ids.length) throw new Error("it's empty");
+    PZ.coll={id:cid,ids,sol,name:(PZ.list||[]).find(c=>c.id===cid)?.name||"Problems"};
     const s=pzStore(), next=seed!=null?ids[seed%ids.length]:(ids.find(i=>!(s.solved||{})[i])??ids[0]); await pzOpen(next); toast("","ok",1); }
   catch(e){ toast("Couldn't open it: "+(e.message||e),"bad",6000); }
 }
-async function pzOpen(id){
+async function pzOpen(id,of){   // of: the problem this is the solution of (Show solution)
   const d=await ogsGet(`/api/v1/puzzles/${id}`), p=d.puzzle||{};
   const W=+p.width||19, H=+p.height||19, pts=s=>{ const o=[]; for(let i=0;i+1<String(s||"").length;i+=2) o.push([s.charCodeAt(i)-97,s.charCodeAt(i+1)-97]); return o.filter(([x,y])=>x>=0&&y>=0&&x<W&&y<H); };
-  PZ.puz={id,name:d.name||p.name||"Problem",desc:p.puzzle_description||"",rank:d.rank,type:p.puzzle_type||"",first:p.initial_player==="white"?2:1};
+  const pc=d.collection&&typeof d.collection==="object"?{id:d.collection.id,name:d.collection.name}:null;   // for the source link
+  PZ.puz={id,of:of??null,name:d.name||p.name||"Problem",desc:p.puzzle_description||"",rank:d.rank,type:p.puzzle_type||"",first:p.initial_player==="white"?2:1,coll:pc};
   PZ.rv=newReview({W,H,initial:{black:pts(p.initial_state?.black),white:pts(p.initial_state?.white)},firstColor:PZ.puz.first});
-  PZ.tree=p.move_tree||{}; PZ.node=PZ.tree; PZ.state=""; PZ.msg="";
+  PZ.tree=p.move_tree||{}; PZ.node=PZ.tree; PZ.state=""; PZ.msg=""; PZ.hist=[]; PZ.seq=(PZ.seq||0)+1;
   pzApplyMarks();
   // show only the part of the board the problem is about
   let x0=W,y0=H,x1=-1,y1=-1; const take=(x,y)=>{ if(x<0||y<0) return; x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); };
@@ -2843,20 +3168,40 @@ function pzPlay(x,y){
   const br=(PZ.node.branches||[]).find(b=>b.x===x&&b.y===y), node=rvNode(PZ.rv), c=rvToPlay(PZ.rv,node);
   const add=(m,col)=>{ const n=rvNode(PZ.rv); n.ch.push({m,c:col,ch:[],mk:{},cm:""}); PZ.rv.path=PZ.rv.path.concat(n.ch.length-1); };
   if(rvPos(PZ.rv).b[y][x]) return;
+  (PZ.hist=PZ.hist||[]).push({path:PZ.rv.path.slice(),node:PZ.node,state:PZ.state,msg:PZ.msg});   // for Back a move
   add([x,y],c);
   if(!br||br.wrong_answer){ PZ.state="wrong"; PZ.msg=(br&&br.text)||"Not this one."; return renderStudy(); }
   PZ.node=br; pzApplyMarks();
   if(br.correct_answer){ return pzWin(br.text); }
   const reply=(br.branches||[])[0];
   if(!reply){ PZ.state="wrong"; PZ.msg=br.text||"That line ends here without solving it."; return renderStudy(); }
-  setTimeout(()=>{ add([reply.x,reply.y],3-c); PZ.node=reply; pzApplyMarks(); PZ.msg=reply.text||"";
+  const seq=PZ.seq;
+  setTimeout(()=>{ if(PZ.seq!==seq||!PZ.rv) return;   // taken back (or another problem opened) before the reply came
+    add([reply.x,reply.y],3-c); PZ.node=reply; pzApplyMarks(); PZ.msg=reply.text||"";
     if(reply.correct_answer) return pzWin(reply.text); if(reply.wrong_answer){ PZ.state="wrong"; PZ.msg=reply.text||"Not this one."; }
     renderStudy(); },350);
   PZ.msg=br.text||""; renderStudy();
 }
-function pzWin(text){ PZ.state="right"; PZ.msg=text||"Correct!"; const first=pzSolved(PZ.puz.id); renderStudy(); toast(first?`Solved ✓ · ${pzStreak()} day streak`:"Solved again ✓","ok",3000); }
+/** Back a move (gobana-reports#18): takes back your last move and the reply that came with it. */
+function pzUndo(){
+  const h=(PZ.hist||[]).pop(); if(!h) return false;
+  PZ.seq=(PZ.seq||0)+1;                                   // a reply still on its way doesn't come
+  const n=rvNode(PZ.rv,h.path); if(n) n.ch=[];
+  PZ.rv.path=h.path; PZ.node=h.node; PZ.state=h.state; PZ.msg=h.msg; pzApplyMarks();
+  return true;
+}
+function pzWin(text){ PZ.state="right"; PZ.msg=text||"Correct!"; if(PZ.puz.of!=null) return renderStudy();   // (a solution played through isn't a problem solved)
+  const first=pzSolved(PZ.puz.id); renderStudy(); toast(first?`Solved ✓ · ${pzStreak()} day streak`:"Solved again ✓","ok",3000); }
+/** Where the problem comes from, as links to it on its site (gobana-reports#19): the puzzle and its collection on OGS. */
+function pzSource(){
+  const a=(url,text)=>`<a href="${esc(url)}" target="_blank" rel="noopener" style="color:var(--accent)">${text}</a>`;
+  const id=PZ.puz.id, c=PZ.coll&&PZ.coll.ids.includes(PZ.puz.of??id)?PZ.coll:PZ.puz.coll;
+  return `<span>From OGS (online-go.com):</span> ${a(`https://online-go.com/puzzle/${encodeURIComponent(id)}`,`<span>${esc(trT("puzzle {0}",id))}</span>`)}`+
+    (c&&c.id!=null?` · ${a(`https://online-go.com/puzzle-collection/${encodeURIComponent(c.id)}`,`<span data-noi18n>${esc(c.name||"")}</span>`)}`:"");
+}
 function renderPuzzle(el,head){
-  const rv=PZ.rv, pos=rvPos(rv), cr=PZ.crop, ids=PZ.coll?.ids||[], i=ids.indexOf(PZ.puz.id), toPlay=rvToPlay(rv,pos.node||rv.root);
+  const rv=PZ.rv, pos=rvPos(rv), cr=PZ.crop, ids=PZ.coll?.ids||[], of=PZ.puz.of, i=ids.indexOf(of??PZ.puz.id), toPlay=rvToPlay(rv,pos.node||rv.root);
+  const solId=of==null?PZ.coll?.sol?.[PZ.puz.id]:null;
   let svg=rvBoardSvg(rv,pos,null).replace(/viewBox="[^"]*"/,`viewBox="${cr.x0*30} ${cr.y0*30} ${(cr.x1-cr.x0)*30+60} ${(cr.y1-cr.y0)*30+60}"`);
   el.innerHTML=head+`<div class="card" style="padding:10px 12px"><div class="row" style="justify-content:space-between;gap:8px"><div class="grow"><b>${esc(PZ.puz.name)}</b>
       <div class="sub">${esc(PZ.coll?.name||"")}${i>=0?` · ${i+1} of ${ids.length}`:""}${PZ.puz.rank!=null?" · "+esc(rankShow(pzRank(PZ.puz.rank))):""}${pzStore().solved?.[PZ.puz.id]?" · solved before ✓":""}</div></div>
@@ -2864,10 +3209,15 @@ function renderPuzzle(el,head){
       ${PZ.puz.desc&&!rv.path.length?`<div class="sub" style="margin-top:6px;white-space:pre-line;max-height:7.5em;overflow:auto">${esc(PZ.puz.desc.slice(0,800))}</div>`:""}</div>
     <div id="rvboard">${svg}</div>
     <div class="card" style="padding:10px 12px;border-color:${PZ.state==="right"?"var(--accent)":PZ.state==="wrong"?"var(--bad)":"var(--line)"}"><b>${PZ.state==="right"?"Correct ✓":PZ.state==="wrong"?"Not quite":`${toPlay===1?"Black":"White"} to play`}</b>${PZ.msg?`<div class="sub" style="white-space:pre-line">${esc(PZ.msg.slice(0,600))}</div>`:""}</div>
-    <div class="actions"><button class="b" id="pzprev"${i<=0?" disabled":""}>◀ Previous</button><button class="b" id="pzretryp">Try again</button><button class="b pri" id="pznext"${i<0||i>=ids.length-1?" disabled":""}>Next ▶</button><button class="b" id="rvpic">Picture</button></div>
-    <div class="sub">From OGS (online-go.com), puzzle ${esc(PZ.puz.id)}.</div>`;
+    <div class="actions" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr))"><button class="b" id="pzundo"${PZ.hist?.length?"":" disabled"}>↶ Back a move</button><button class="b" id="pzretryp">Try again</button></div>
+    <div class="actions" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:8px"><button class="b" id="pzprev"${i<=0?" disabled":""}>◀ Previous</button><button class="b pri" id="pznext"${i<0||i>=ids.length-1?" disabled":""}>Next ▶</button><button class="b" id="rvpic">Picture</button></div>
+    ${solId!=null?`<div class="actions"><button class="b" id="pzsol">Show solution</button></div>`:of!=null?`<div class="actions"><button class="b" id="pzback">Back to the problem</button></div>`:""}
+    <div class="sub">${pzSource()}</div>`;
   $("#pzlist").onclick=()=>{ PZ.puz=null; renderStudy(); };
-  $("#pzretryp").onclick=()=>pzOpen(PZ.puz.id);
+  $("#pzsol")?.addEventListener("click",()=>pzOpen(solId,PZ.puz.id).catch(e=>toast(e.message,"bad")));
+  $("#pzback")?.addEventListener("click",()=>pzOpen(of).catch(e=>toast(e.message,"bad")));
+  $("#pzretryp").onclick=()=>pzOpen(PZ.puz.id,of);
+  $("#pzundo").onclick=()=>{ if(pzUndo()) renderStudy(); };
   $("#pzprev").onclick=()=>{ if(i>0) pzOpen(ids[i-1]).catch(e=>toast(e.message,"bad")); };
   $("#pznext").onclick=()=>{ if(i>=0&&i<ids.length-1) pzOpen(ids[i+1]).catch(e=>toast(e.message,"bad")); };
   $("#rvpic").onclick=()=>saveBoardPicture($("#rsvg"),`problem-${PZ.puz.id}.png`,"save");
@@ -2897,7 +3247,8 @@ async function renderJoseki(el,head){
       <div class="sub" style="margin-top:6px">${Object.entries(J_COL).map(([k,v])=>`<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><span style="width:10px;height:10px;border-radius:50%;background:${v};display:inline-block"></span>${k[0]+k.slice(1).toLowerCase()}</span>`).join("")}</div></div>
     <div id="rvboard">${svg}</div>
     <div class="card" style="padding:10px 12px"><b>${JS.path.length?`Move ${JS.path.length} · ${esc((n.category||"").toLowerCase())}`:"Empty corner"}</b>${desc?`<div class="sub" style="white-space:pre-line;max-height:10em;overflow:auto">${esc(desc.slice(0,1500))}</div>`:""}
-      ${n.joseki_source?.description?`<div class="sub">Source: ${esc(n.joseki_source.description)}</div>`:""}</div>
+      ${n.joseki_source?.description?`<div class="sub">Source: ${esc(n.joseki_source.description)}</div>`:""}
+      <div class="sub"><span>From OGS (online-go.com):</span> <a href="https://online-go.com/joseki/${esc(encodeURIComponent(n.node_id??id))}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(trT("joseki position {0}",n.node_id??id))}</a></div></div>
     <div class="actions"><button class="b" id="jback"${JS.path.length?"":" disabled"}>◀ Back</button><button class="b" id="jreset">Start over</button>${passes.length?`<button class="b" data-jn="${esc(passes[0].node_id)}" data-jp="pass">Tenuki (play elsewhere)</button>`:""}<button class="b" id="jstudy">Open in Review</button></div>`;
   $("#jback").onclick=()=>{ JS.path.pop(); renderStudy(); };
   $("#jreset").onclick=()=>{ JS.path=[]; renderStudy(); };
@@ -2992,8 +3343,8 @@ function turnClear(k,gid){
   try{ if(s.n) s.n.close(); else if(window.GobanaNotifyCancel) window.GobanaNotifyCancel(s.id).catch(()=>{}); }catch(e){}
 }
 function notifyRow(){
-  return `<div class="row" style="margin-top:12px"><div class="grow"><b>"Your move" alerts</b><div class="sub">A notification when it's your turn in a game you don't have open${window.GobanaNotify?" (works while Gobana is open or keeping your games connected)":""}</div></div>
-    <button class="sw${LOOK.notify!==false?" on":""}" id="lknotify" role="switch" aria-checked="${LOOK.notify!==false}" aria-label="Your move alerts"></button></div>`;
+  return `<div class="row srow" style="margin-top:12px"><div class="grow"><b>"Your move" alerts</b><div class="sub">A notification when it's your turn in a game you don't have open${window.GobanaNotify?" (works while Gobana is open or keeping your games connected)":""}</div></div>
+    <div class="ctl"><button class="sw${LOOK.notify!==false?" on":""}" id="lknotify" role="switch" aria-checked="${LOOK.notify!==false}" aria-label="Your move alerts"></button></div></div>`;
 }
 function bindNotify(){
   const b=$("#lknotify"); if(!b) return;
@@ -3753,7 +4104,7 @@ async function playerInfo(k,name,id){
   el.querySelector("#pix").onclick=()=>el.remove();
   if(!INFO_SERVERS.has(k)) return;
   let d;
-  try{ d=await call("player_info",{server:k,name,id}); }
+  try{ d=await call("player_info",{server:k,name,player_id:id}); }
   catch(e){ if(!el.isConnected) return; el.querySelector(".sub[style*='margin:10px']").textContent=tr(e.message); return; }
   if(!el.isConnected) return;
   d=d||{};
@@ -3790,11 +4141,11 @@ async function playerInfo(k,name,id){
   el.querySelectorAll("[data-piopen]").forEach(b=>{ if(b.dataset.piopen) b.onclick=()=>{ el.remove(); openGame(k,b.dataset.piopen); }; });
   el.querySelector("#pich")?.addEventListener("click",()=>{ el.remove(); challengeDialog(k,name); });
   el.querySelector("#pipm")?.addEventListener("click",()=>{ el.remove(); pmDialog(k,name); });
-  el.querySelector("#pifriend")?.addEventListener("click",()=>submit(d.friend?"Removing friend":"Adding friend","player_friend",{server:k,name,id:d.id??id,on:!d.friend})
+  el.querySelector("#pifriend")?.addEventListener("click",()=>submit(d.friend?"Removing friend":"Adding friend","player_friend",{server:k,name,player_id:d.id??id,on:!d.friend})
     .then(()=>playerInfo(k,name,id)).catch(()=>{}));
-  el.querySelector("#pifan")?.addEventListener("click",()=>submit(d.fan?"Stop following":"Following","player_fan",{server:k,name,id:d.id??id,on:!d.fan})
+  el.querySelector("#pifan")?.addEventListener("click",()=>submit(d.fan?"Stop following":"Following","player_fan",{server:k,name,player_id:d.id??id,on:!d.fan})
     .then(()=>playerInfo(k,name,id)).catch(()=>{}));
-  el.querySelector("#piblock")?.addEventListener("click",()=>submit(d.blocked?"Unblocking":"Blocking","player_block",{server:k,name,id:d.id??id,on:!d.blocked})
+  el.querySelector("#piblock")?.addEventListener("click",()=>submit(d.blocked?"Unblocking":"Blocking","player_block",{server:k,name,player_id:d.id??id,on:!d.blocked})
     .then(()=>playerInfo(k,name,id)).catch(()=>{}));
 }
 
@@ -3806,7 +4157,7 @@ function sheet(id,label,html){
   el.innerHTML=`<div class="card" style="width:100%;max-width:520px;max-height:88vh;overflow:auto;margin:0 0 calc(env(safe-area-inset-bottom) + 8px);border-radius:14px 14px 0 0">${html}</div>`;
   el.addEventListener("click",e=>{ if(e.target===el) el.remove(); });
   if(typeof REPORT_ON!=="undefined"&&REPORT_ON&&!/^rep/.test(id)){             // testing: Report reaches this card too (the top bar is under it)
-    const r=document.createElement("button"); r.className="b noshot"; r.textContent=tr("Report"); r.title=tr("Report a problem with this screen");
+    const r=document.createElement("button"); r.className="b noshot"; r.innerHTML=`<span aria-hidden="true">🐞</span> ${esc(tr("Report a bug"))}`; r.title=tr("Report a bug in Gobana");
     r.style.cssText="position:absolute;top:calc(env(safe-area-inset-top) + 8px);right:calc(env(safe-area-inset-right) + 10px)";
     r.onclick=e=>{ e.stopPropagation(); openReport(); }; el.appendChild(r); }
   document.body.appendChild(el); return el;
@@ -3937,7 +4288,9 @@ function renderReviewInner(head){
   const rv=RV.cur==="__new"?null:(rvNow()||RV.list[RV.list.length-1]||null); if(rv) RV.cur=rv.id;
   const chips=(head||"")+`<div class="rvtabs">${RV.list.map(r=>`<span class="rvtab${r===rv?" on":""}"><button data-rv="${r.id}">${esc(rvTitle(r))}${r.src&&r.src.live?' <span class="sd ok"></span>':""}</button><button data-rvx="${r.id}" aria-label="Close ${esc(rvTitle(r))}">×</button></span>`).join("")}
     <button class="b" id="rvnew">+ New</button></div>`;
-  if(rv&&rv.local){ rvLiveSub(null); renderLocalGame(el,chips,rv); return; }
+  // a game on this device: its own board and buttons, and the tabs above it work as on any review (gobana-reports#17:
+  // they were never bound here, so tapping another tab, × or + New did nothing)
+  if(rv&&rv.local){ rvLiveSub(null); renderLocalGame(el,chips,rv); rvBind(null); return; }
   if(!rv){ rvLiveSub(null);
     el.innerHTML=chips+`<div class="card"><b>Review</b><div class="sub" style="margin:6px 0 10px">Study a game: try other moves (each becomes a variation), mark points, write notes and get a score estimate. Open any game and tap <b>Review</b>, or start here.</div>
       <div class="actions"><button class="b pri" id="rvopen">Open an SGF file</button>${[19,13,9].map(n=>`<button class="b" data-rvb="${n}">Empty ${n}×${n}</button>`).join("")}</div></div><input type="file" id="rvfile" accept=".sgf,application/x-go-sgf,text/plain" hidden>`;
@@ -3954,7 +4307,8 @@ function renderReviewInner(head){
   const pos=rvPos(rv), node=pos.node||rv.root, toPlay=node===rv.root?rv.firstColor:(node.c===2?1:2);
   const est=RV.est?estimateScore(pos.b,rv.W,rv.H,pos.caps,rv.komi,rv.rules):null;
   const src=rv.src||{}, mainLen=(()=>{ let n=rv.root,k=0; while(true){ const i=n.ch.findIndex(c=>c.main); if(i<0) return k; n=n.ch[i]; k++; } })();
-  const live=src.moved_on?`The game moved on to something else (a broadcast room's next game?), so this review stopped following it and keeps its own moves`:src.server?(src.live?`<b style="color:var(--accent)">Live</b> · the game is at move ${src.n??mainLen}`:src.phase==="finished"||src.archived?["Game over",src.winner?(src.winner==="black"?"Black won":"White won"):"",src.outcome?esc(outcomeWord(src.outcome)):"",`${src.n??mainLen} moves`].filter(Boolean).join(" · "):`${src.n??mainLen} moves`):
+  const live=src.moved_on?`The game moved on to something else (a broadcast room's next game?), so this review stopped following it and keeps its own moves`:src.server?(src.live?`<b style="color:var(--accent)">Live</b> · the game is at move ${src.n??mainLen}`:src.phase==="finished"||src.archived?(()=>{ const r=gameResult(src.winner,{black:rv.black.name,white:rv.white.name},src.outcome,src.me);   // the game's own words (#16)
+      return [r.mine?`<b style="color:var(--${r.mine==="won"?"accent":"bad"})">${esc(tr(r.mine==="won"?"You won":"You lost"))}</b>`:"",`<span data-noi18n>${esc(r.line)}</span>`,`${src.n??mainLen} moves`].filter(Boolean).join(" · "); })():`${src.n??mainLen} moves`):
     src.file?`From ${esc(src.file)}${src.sgfRE?" · result "+esc(src.sgfRE):""}`:"Your own board";
   const inMain=(()=>{ let n=rv.root; for(const i of rv.path){ n=n.ch[i]; if(!n||!n.main) return false; } return true; })();
   const kids=node.ch.length>1?`<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><span class="sub">Next:</span>${node.ch.map((c,i)=>`<button class="b" data-rvk="${i}" style="min-height:36px;padding:3px 10px">${String.fromCharCode(65+i)}${c.main?" · game":""}</button>`).join("")}</div>`:"";
@@ -4094,7 +4448,7 @@ function renderChat(){
   box.hidden=!on; if(!on) return;
   const log=$("#gchatlog"), atEnd=log.scrollTop+log.clientHeight>=log.scrollHeight-8;
   const lines=g.chat||[];
-  log.innerHTML=lines.length?lines.map(l=>`<div class="cl${l.mine?" mine":""}"><b>${esc(l.user||"")}</b> ${esc(l.text)}${l.pending?`<span class="st">${esc(tr(l.failed?"failed — not sent":l.queued?"goes with your next move":"sending…"))}</span>`:""}</div>`).join("")
+  log.innerHTML=lines.length?lines.map(l=>`<div class="cl${l.mine?" mine":""}"><b>${esc(l.user||"")}</b> ${esc(chatText(l))}${l.pending?`<span class="st">${esc(tr(l.failed?"failed — not sent":l.queued?"goes with your next move":"sending…"))}</span>`:""}</div>`).join("")
     // the log is left alone by the DOM layer (people's messages), so its own lines are translated here
     :`<div class="sub">${esc(tr((g.caps||{}).chat_send_only?`Messages you send go to this game's chat on ${LABEL[g.server]}; your opponent's replies show there, not here.`:g.me?"No messages yet. Say hello, or gg at the end.":"No messages yet."))}</div>`;
   if(atEnd) log.scrollTop=log.scrollHeight;

@@ -125,5 +125,7 @@ test("Yike: a game its list still calls live is checked against the game itself 
   ]);
   const y = new Yike(new Hub(f.platform));
   const r = await y.watchlist({});
-  assert.deepEqual(r.games.map((g: any) => [g.id, g.moves, g.finished]), [["5", 42, false], ["199696", 10, true]]);
+  assert.deepEqual(r.games.map((g: any) => [g.id, g.moves, g.finished]), [["5", 42, false]]);
+  assert.deepEqual(r.recent.map((g: any) => [g.id, g.moves, g.finished]), [["199696", 10, true]]);
+  assert.equal(r.total, 1);
 });

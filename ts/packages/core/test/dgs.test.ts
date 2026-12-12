@@ -330,7 +330,7 @@ test("DGS player card: user info and recent games in two requests; an unknown na
   assert.equal(qs1.length, 2);
   assert.equal(qs1[0].get("user"), "chris");
   assert.deepEqual([qs1[1].get("uid"), qs1[1].get("view")], ["11", "finished"]);
-  await d.act("player_info", { name: "x", id: 11 });
+  await d.act("player_info", { name: "x", player_id: 11 });
   assert.equal(quick()[2].get("uid"), "11");                        // an id when the page has one
   await assert.rejects(d.act("player_info", { name: "nobody" }), (e: any) => e.message === "There's no DGS player by that name");
   await assert.rejects(d.act("player_info", {}), /Which DGS player/);

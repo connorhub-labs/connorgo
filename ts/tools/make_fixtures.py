@@ -30,6 +30,17 @@ util = {
     "enc": [[a, server.enc(*a)] for a in enc_in],
     "challenge": [[m, server.challenge_body(m)] for m in chal_in],
 }
+# Watch phases: every boundary on square and non-square boards, and the ways a watch-list game gives its size
+phase_in = []
+for wh in [(9, 9), (13, 13), (19, 19), (7, 7), (11, 11), (15, 15), (21, 21), (9, 13), (25, 25)]:
+    c = server.phase_cutoffs(*wh)
+    for n in sorted({0, c["early"] - 1, c["early"], c["late"] - 1, c["late"], c["end"] - 1, c["end"], 400}):
+        phase_in.append({"size": "%dx%d" % wh, "moves": n})
+phase_in += [{"width": 9, "moves": 22}, {"width": 9, "height": 13, "moves": 22}, {"moves": 39}, {"moves": 40},
+             {"size": "", "moves": 150}, {"size": "13×13", "moves": 47}, {"moves": None}, {"finished": True, "moves": 3},
+             {"size": "9x9", "moves": "12"}]
+util["phase"] = [[g, server.phase_of(g)] for g in phase_in]
+util["cutoffs"] = [[wh, server.phase_cutoffs(*wh)] for wh in [[9, 9], [13, 13], [19, 19], [7, 7], [9, 13], [2, 2]]]
 (OUT / "util.json").write_text(json.dumps(util, indent=1))
 
 SGFS = [
@@ -769,6 +780,7 @@ async def play_run():
         s = tygem_play.PlaySession(PlayOwnerPy(log))
         s.me = play_person(name, geuk)
         s.ws = type("W", (), {"closed": False})()
+        s.time_every_second = False     # (real-time TIME packets would land anywhere in the recorded log)
 
         async def send(cmd, body=b"", s=s, name=name):
             log.append([name, cmd, body.hex()])
@@ -786,11 +798,28 @@ async def play_run():
     def pkt(cmd, body):
         return struct.pack(">HBB", 4 + len(body), 19, cmd) + body
 
+    server_dead = [(6, 6)]                              # the dead stones Tygem's server finds when asked to count
+
+    def count_rsp(board, dead, req):
+        """a PK_COUNTING_RSP body as Tygem's server sends it, for these dead stones (a dead stone counts once)"""
+        s = board.score(dead, 0, False)
+        out = bytearray(28 + 361)
+        out[0:2] = req[0:2]
+        out[4], out[5] = 2, board.n
+        struct.pack_into(">hhhh", out, 12, s["white_terr"], s["black_terr"], s["black_pris"], s["white_pris"])
+        out[24:28] = req[8:12]
+        for x, y in dead:
+            out[28 + 19 * x + y] = 3 if board.b[y][x] == 1 else 4
+        return bytes(out)
+
     async def route(frm, cmd, body):
         other = "bob" if frm == "alice" else "alice"
         if (frm, cmd) in held:
             return
-        if cmd == 54:                                   # CREATE_REQ -> CREATE_RSP room 77
+        if cmd == 246:                                  # COUNTING_REQ -> COUNTING_RSP (to the asker)
+            g = sides[frm].games[struct.unpack_from(">H", body)[0]]
+            await sides[frm].on_packet(247, pkt(247, count_rsp(g.board, server_dead, body)))
+        elif cmd == 54:                                  # CREATE_REQ -> CREATE_RSP room 77
             await sides[frm].on_packet(55, pkt(55, struct.pack(">HBBI", 77, 1, 0, 0xA1)))
         elif cmd == 56:                                 # JOIN_REQ -> JOIN_RSP (to the joiner) + GAME_WHO event (to the host)
             await sides[frm].on_packet(57, pkt(57, struct.pack(">HBB", 77, 1, 0) + bytes(29) + struct.pack(">I", 0xB2)))
@@ -847,8 +876,8 @@ async def play_run():
     await settle(0.2)
     log.append(["phase", ga.phase, gb.phase])
     step("count")
-    ga.toggle_dead(6, 6)
-    gb.toggle_dead(6, 6)
+    # Tygem's count came with the dead stone already marked on both sides
+    log.append(["marked", ga.removed_sorted(), gb.removed_sorted(), ga.score, gb.score])
     await ga.accept_score()
     await settle(0.1)
     held.add(("bob", 123)); held.add(("bob", 131))   # Bob's agreement doesn't reach Alice: only Bob reports
@@ -933,7 +962,8 @@ def gamelog_run():
     for p in sorted(pathlib.Path(d).glob("*.jsonl")):
         name = "actions" if p.name.startswith("actions-") else p.name.split("-", 1)[1]
         files[name] = [{k: v for k, v in json.loads(l).items() if k not in ("t", "iso")} for l in p.read_text().splitlines()]
-    hist = [{k: v for k, v in h.items() if k not in ("started", "ended", "t")} for h in g.history()]
+    # (log: the file name starts with today's date, so it isn't kept; gamelog.test.ts leaves it out too)
+    hist = [{k: v for k, v in h.items() if k not in ("started", "ended", "t", "log")} for h in g.history()]
     return {"script": GL_SCRIPT, "files": files, "history": sorted(hist, key=lambda h: str(h["id"])),
             "snap": g.snapshot("ogs", 11), "mine": sorted(f"{a}|{b}" for a, b in g.mine)}
 
@@ -954,6 +984,8 @@ REDACT_CASES = [
     "@chris please look, mail@ x, `@code`, @-not",
     "## ConnorGo diagnostics heading stays; Tester and tester and TESTER.x but testers",
     "unicode café@例え.jp naïve user=Zoë",
+    # a placeholder put in earlier isn't redacted again ("connected as <name> login>" in a Fox report)
+    "Fox connected as myname (uid 4242); KGS signed in as s3cretPW, user=myname login: tester watching as <user>",
 ]
 diag._saved_secrets = lambda: ["s3cretPW", "myname"]
 _home = pathlib.Path.home

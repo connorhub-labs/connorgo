@@ -4,7 +4,7 @@ import { Liveness } from "./live";
 import type { WebSocketConn } from "./platform";
 import { HttpSession, parseJson } from "./session";
 import { resultCode, toSnapshot } from "./sgf";
-import { challengeBody, decList, enc, errText, isObj, pyInt, rankStr, sleep, tcStr, withTimeout, type Json } from "./util";
+import { challengeBody, decList, enc, errText, isObj, playerIdArg, pyInt, rankStr, sleep, tcStr, withTimeout, type Json } from "./util";
 
 export const OGS_OAUTH = "https://online-go.com/oauth2/";
 
@@ -48,6 +48,36 @@ function ogsInviteSpeed(gm: Json, data: Json): string {
   if (tc?.speed) return String(tc.speed);
   const perMove = Number(tc?.time_per_move ?? gm?.time_per_move ?? data?.time_per_move ?? 0);
   return perMove >= 3600 ? "correspondence" : "live";
+}
+
+/** A game chat line's body as the page shows it. OGS sends (goban's GameChatLine): a string; {type:"translated", en,
+ *  fr, …} (bots' greetings: also seen without "type"), the page picks the language from `texts`; {type:"analysis",
+ *  name, from, moves} (a variation someone shared); {type:"review", review_id}. `text` is always a plain string (the
+ *  English or first translation, or a description); null for a body with nothing to show. */
+export function ogsChatBody(body: unknown): { text: string; texts?: Record<string, string>; kind?: string; vars?: string[] } | null {
+  if (body === null || body === undefined) return { text: "" };
+  if (typeof body !== "object") return { text: String(body) };
+  if (Array.isArray(body)) return null;
+  const b = body as Json;
+  if (b.type === "analysis") {
+    const name = typeof b.name === "string" ? b.name.trim() : "";
+    const from = Number.isFinite(Number(b.from)) && b.from !== null && b.from !== "" ? String(Number(b.from)) : "";
+    const n = typeof b.moves === "string" ? Math.floor(b.moves.length / 2) : 0;
+    // "Variation “name” from move 12 (5 moves)" — the page words it in the reader's language (kind + vars)
+    const text = `Variation${name ? ` “${name}”` : ""}${from ? ` from move ${from}` : ""}${n ? ` (${n} move${n === 1 ? "" : "s"})` : ""}`;
+    return { text, kind: "variation", vars: [name, from, n ? String(n) : ""] };
+  }
+  if (b.type === "review") {
+    const id = Number(b.review_id);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    const url = `https://online-go.com/review/${id}`, text = `Review: ${url}`;   // (the page words it: kind + vars)
+    return { text, kind: "review", vars: [url] };
+  }
+  const texts: Record<string, string> = {};
+  for (const [k, v] of Object.entries(b)) if (k !== "type" && typeof v === "string" && v.trim()) texts[k] = v;
+  const langs = Object.keys(texts);
+  if (!langs.length) return null;
+  return { text: texts.en ?? texts[langs[0]], texts };
 }
 
 /** Is this game row (a player's active or unfinished games) a live game, not correspondence? Rows carry the speed in
@@ -643,7 +673,9 @@ export class OGS implements Adapter {
         if (ch === "main" || (ch === "malkovich" && !this.meIn(gid)) || (ch === "malkovich" && mine)) {
           const x = this.ex(gid);
           if (line.chat_id && x.chat.some((l) => l.id === line.chat_id)) return;   // replayed on reconnect
-          const out = { id: line.chat_id ?? null, user: line.username ?? "", text: String(line.body ?? ""), mine,
+          const body = ogsChatBody(line.body);
+          if (!body) { this.hub.platform.log.info(`ogs: chat line ${gid} not shown (body ${JSON.stringify(line.body).slice(0, 200)})`); return; }
+          const out = { id: line.chat_id ?? null, user: line.username ?? "", ...body, mine,
                         t: (line.date ?? Date.now() / 1000) * 1000, channel: ch };
           // (a line without an id, replayed: the same player, text and time)
           if (!line.chat_id && line.date && x.chat.some((l) => l.user === out.user && l.text === out.text && l.t === out.t)) return;
@@ -900,7 +932,7 @@ export class OGS implements Adapter {
    *  left out. Editing and reporting happen on OGS's own player page (profile_url). */
   async playerInfo(m: Json): Promise<Json> {
     const name = String(m.name ?? "").trim();
-    let id = m.id !== undefined && m.id !== null && m.id !== "" ? pyInt(m.id, 0) : 0;
+    let id = playerIdArg(m) ?? 0;
     if (!id) {
       if (!name) throw new Error("Which player?");
       id = await this.playerId(name);
@@ -1140,7 +1172,7 @@ export class OGS implements Adapter {
         // the official client: POST me/friends {player_id} (a friend request) or {delete: true, player_id};
         // PUT players/{id}/block {block_chat, block_games}
         if (!this.user) throw new Error("Sign in to OGS first");
-        const id = m.id !== undefined && m.id !== null && m.id !== "" ? pyInt(m.id) : await this.playerId(String(m.name ?? "").trim());
+        const id = playerIdArg(m) ?? await this.playerId(String(m.name ?? "").trim());
         if (id === Number(this.user.id)) throw new Error("That's you");
         const on = Boolean(m.on);
         if (op === "player_friend") await this.rest("POST", "/api/v1/me/friends", on ? { player_id: id } : { delete: true, player_id: id });
@@ -1248,8 +1280,11 @@ export class OGS implements Adapter {
         const sizes = (Array.isArray(m.sizes) && m.sizes.length ? m.sizes : ["19x19"]).filter((x: Json) => ["9x9", "13x13", "19x19"].includes(x));
         const speeds = (Array.isArray(m.speeds) && m.speeds.length ? m.speeds : ["rapid"]).filter((x: Json) => ["blitz", "rapid", "live", "correspondence"].includes(x));
         if (!sizes.length || !speeds.length) throw new Error("Pick at least one board size and speed");
+        // a search already running is replaced (the page's Update search, gobana-reports#15): cancelled first
+        const was = !!this.automatch;
         if (this.automatch) await this.send("automatch/cancel", { uuid: this.automatch.uuid }).catch(() => {});
-        const uuid = `cg-${Date.now()}-${Array.from(globalThis.crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+        this.automatch = null;
+        const uuid =`cg-${Date.now()}-${Array.from(globalThis.crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
         const diff = Math.max(0, Math.min(9, pyInt(m.rank_range, 3)));
         const req = {
           uuid, size_speed_options: sizes.flatMap((size: string) => speeds.map((speed: string) => ({ size, speed, system: "byoyomi" }))),
@@ -1258,7 +1293,8 @@ export class OGS implements Adapter {
           time_control: { condition: "no-preference", value: { system: "byoyomi" } },
           handicap: { condition: m.handicap === false ? "required" : "no-preference", value: m.handicap === false ? "disabled" : "enabled" },
         };
-        await this.send("automatch/find_match", req);
+        try { await this.send("automatch/find_match", req); }
+        catch (e) { if (was) await this.hub.broadcast({ ev: "automatch", server: this.name, on: false }); throw e; }   // the old one is gone
         this.automatch = { uuid, sizes, speeds };
         await this.hub.broadcast({ ev: "automatch", server: this.name, on: true, prefs: this.automatch });
         return null;

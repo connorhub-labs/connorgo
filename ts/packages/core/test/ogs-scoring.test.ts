@@ -71,6 +71,52 @@ test("OGS chat: lines OGS sends again (the game reopened at its end, or a reconn
   assert.deepEqual(ogs.norm(9).chat.map((l: any) => [l.user, l.text]), [["web", "hi"], ["chris", "gg"]]);
 });
 
+test("OGS chat: a bot's greeting in several languages, a shared variation or review is text, never [object Object] (gobana-reports#12)", async () => {
+  const { ogs, gd, page } = ogsIn("play");
+  await ogs.onMessage(["game/9/gamedata", gd]);
+  const line = (id: string, body: unknown) =>
+    ["game/9/chat", { channel: "main", line: { chat_id: id, date: 1797021572, move_number: null, player_id: 58542, username: "Fuego", ui_class: "bot", body } }];
+  // the frames from the report (OGS game 93274536 against Fuego)
+  await ogs.onMessage(line("h", { en: "Hello, I am a bot. Good luck, have fun!", fr: "Bonjour, je suis un bot. Bonne chance !", de: "Hallo, ich bin ein Bot." }));
+  await ogs.onMessage(line("t", { type: "translated", en: "Thank you for the game!", fr: "Merci pour la partie!" }));
+  await ogs.onMessage(line("a", { type: "analysis", name: "Better: hane", from: 12, moves: "ddpppd" }));
+  await ogs.onMessage(line("b", { type: "analysis", from: 3, moves: "aa" }));
+  await ogs.onMessage(line("r", { type: "review", review_id: 4242 }));
+  await ogs.onMessage(line("x", { type: "mystery", n: 3 }));   // nothing to show: left out
+  await ogs.onMessage(line("y", [1, 2]));
+  await ogs.onMessage(line("z", 42));
+  const chat = ogs.norm(9).chat;
+  assert.deepEqual(chat.map((l: any) => l.text), ["Hello, I am a bot. Good luck, have fun!", "Thank you for the game!",
+    "Variation “Better: hane” from move 12 (3 moves)", "Variation from move 3 (1 move)", "Review: https://online-go.com/review/4242", "42"]);
+  assert.equal(chat[0].texts.fr, "Bonjour, je suis un bot. Bonne chance !");
+  assert.deepEqual(chat[1].texts, { en: "Thank you for the game!", fr: "Merci pour la partie!" });
+  assert.deepEqual([chat[2].kind, chat[2].vars], ["variation", ["Better: hane", "12", "3"]]);
+  for (const e of page.got) assert.ok(!JSON.stringify(e).includes("[object Object]"));
+  assert.ok(chat.every((l: any) => typeof l.text === "string"));
+
+  // the page shows it in the reader's language, else English, else the first one
+  const html = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "gobana", "static", "index.html"), "utf8");
+  const fn = /^function chatText\(l\)\{[\s\S]*?\n\}$/m.exec(html);
+  assert.ok(fn, "chatText is in the page");
+  const ctx: any = { I18N: { lang: "fr" }, tr: (s: string) => s, trT: (s: string, ...v: string[]) => s.replace(/\{(\d+)\}/g, (_: string, i: string) => v[+i] ?? "") };
+  vm.createContext(ctx);
+  vm.runInContext(fn[0] + "\nthis.chatText=chatText;", ctx);
+  assert.equal(ctx.chatText(chat[0]), "Bonjour, je suis un bot. Bonne chance !");
+  ctx.I18N.lang = "ja";
+  assert.equal(ctx.chatText(chat[0]), "Hello, I am a bot. Good luck, have fun!");
+  assert.equal(ctx.chatText({ texts: { fr: "Merci" } }), "Merci");
+  ctx.I18N.lang = "zh-Hans";
+  assert.equal(ctx.chatText({ texts: { en: "Thanks", "zh-cn": "谢谢" } }), "谢谢");
+  ctx.I18N.lang = "pt-BR";
+  assert.equal(ctx.chatText({ texts: { en: "Thanks", pt: "Obrigado" } }), "Obrigado");
+  assert.equal(ctx.chatText(chat[2]), "Variation “Better: hane” from move 12 (3 moves)");
+  assert.equal(ctx.chatText(chat[3]), "Variation from move 3 (1 move)");
+  assert.equal(ctx.chatText(chat[4]), "Review: https://online-go.com/review/4242");
+  assert.equal(ctx.chatText({ user: "x", text: "plain" }), "plain");
+  assert.equal(ctx.chatText({ user: "x", text: { en: "obj" } }), "");
+  assert.ok(/esc\(chatText\(l\)\)/.test(html) && /\$\{chatText\(m\.line\)\}/.test(html), "the chat box and the toast use it");
+});
+
 test("the page: a chat line it already shows isn't added again (same id, or same sender, text and time)", () => {
   const page = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "gobana", "static", "index.html"), "utf8");
   const m = /^const sameChatLine=.*$/m.exec(page);

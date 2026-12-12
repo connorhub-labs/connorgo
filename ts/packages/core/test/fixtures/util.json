@@ -400,5 +400,640 @@
     }
    }
   ]
+ ],
+ "phase": [
+  [
+   {
+    "size": "9x9",
+    "moves": 0
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "9x9",
+    "moves": 8
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "9x9",
+    "moves": 9
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "9x9",
+    "moves": 21
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "9x9",
+    "moves": 22
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "9x9",
+    "moves": 33
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "9x9",
+    "moves": 34
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "9x9",
+    "moves": 400
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "13x13",
+    "moves": 0
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "13x13",
+    "moves": 18
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "13x13",
+    "moves": 19
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "13x13",
+    "moves": 46
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "13x13",
+    "moves": 47
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "13x13",
+    "moves": 69
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "13x13",
+    "moves": 70
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "13x13",
+    "moves": 400
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "19x19",
+    "moves": 0
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "19x19",
+    "moves": 39
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "19x19",
+    "moves": 40
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "19x19",
+    "moves": 99
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "19x19",
+    "moves": 100
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "19x19",
+    "moves": 149
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "19x19",
+    "moves": 150
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "19x19",
+    "moves": 400
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "7x7",
+    "moves": 0
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "7x7",
+    "moves": 4
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "7x7",
+    "moves": 5
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "7x7",
+    "moves": 13
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "7x7",
+    "moves": 14
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "7x7",
+    "moves": 19
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "7x7",
+    "moves": 20
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "7x7",
+    "moves": 400
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "11x11",
+    "moves": 0
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "11x11",
+    "moves": 12
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "11x11",
+    "moves": 13
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "11x11",
+    "moves": 33
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "11x11",
+    "moves": 34
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "11x11",
+    "moves": 49
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "11x11",
+    "moves": 50
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "11x11",
+    "moves": 400
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "15x15",
+    "moves": 0
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "15x15",
+    "moves": 24
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "15x15",
+    "moves": 25
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "15x15",
+    "moves": 61
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "15x15",
+    "moves": 62
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "15x15",
+    "moves": 92
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "15x15",
+    "moves": 93
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "15x15",
+    "moves": 400
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "21x21",
+    "moves": 0
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "21x21",
+    "moves": 48
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "21x21",
+    "moves": 49
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "21x21",
+    "moves": 121
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "21x21",
+    "moves": 122
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "21x21",
+    "moves": 182
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "21x21",
+    "moves": 183
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "21x21",
+    "moves": 400
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "9x13",
+    "moves": 0
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "9x13",
+    "moves": 12
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "9x13",
+    "moves": 13
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "9x13",
+    "moves": 31
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "9x13",
+    "moves": 32
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "9x13",
+    "moves": 48
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "9x13",
+    "moves": 49
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "9x13",
+    "moves": 400
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "25x25",
+    "moves": 0
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "25x25",
+    "moves": 68
+   },
+   "opening"
+  ],
+  [
+   {
+    "size": "25x25",
+    "moves": 69
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "25x25",
+    "moves": 172
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "25x25",
+    "moves": 173
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "25x25",
+    "moves": 259
+   },
+   "late"
+  ],
+  [
+   {
+    "size": "25x25",
+    "moves": 260
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "25x25",
+    "moves": 400
+   },
+   "end"
+  ],
+  [
+   {
+    "width": 9,
+    "moves": 22
+   },
+   "late"
+  ],
+  [
+   {
+    "width": 9,
+    "height": 13,
+    "moves": 22
+   },
+   "early"
+  ],
+  [
+   {
+    "moves": 39
+   },
+   "opening"
+  ],
+  [
+   {
+    "moves": 40
+   },
+   "early"
+  ],
+  [
+   {
+    "size": "",
+    "moves": 150
+   },
+   "end"
+  ],
+  [
+   {
+    "size": "13\u00d713",
+    "moves": 47
+   },
+   "late"
+  ],
+  [
+   {
+    "moves": null
+   },
+   null
+  ],
+  [
+   {
+    "finished": true,
+    "moves": 3
+   },
+   "finished"
+  ],
+  [
+   {
+    "size": "9x9",
+    "moves": "12"
+   },
+   null
+  ]
+ ],
+ "cutoffs": [
+  [
+   [
+    9,
+    9
+   ],
+   {
+    "early": 9,
+    "late": 22,
+    "end": 34
+   }
+  ],
+  [
+   [
+    13,
+    13
+   ],
+   {
+    "early": 19,
+    "late": 47,
+    "end": 70
+   }
+  ],
+  [
+   [
+    19,
+    19
+   ],
+   {
+    "early": 40,
+    "late": 100,
+    "end": 150
+   }
+  ],
+  [
+   [
+    7,
+    7
+   ],
+   {
+    "early": 5,
+    "late": 14,
+    "end": 20
+   }
+  ],
+  [
+   [
+    9,
+    13
+   ],
+   {
+    "early": 13,
+    "late": 32,
+    "end": 49
+   }
+  ],
+  [
+   [
+    2,
+    2
+   ],
+   {
+    "early": 1,
+    "late": 1,
+    "end": 2
+   }
+  ]
  ]
 }

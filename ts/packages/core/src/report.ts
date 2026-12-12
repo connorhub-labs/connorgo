@@ -56,6 +56,10 @@ export function ipv6(s: string): "loopback" | "other" | null {
   return all.slice(0, 7).every((v) => v === 0) && all[7] === 1 ? "loopback" : "other";
 }
 
+/** A placeholder put in earlier: <saved login>, <user>, <email>, <secret> (as diag.py). */
+const HELD = "<[A-Za-z][A-Za-z ]{0,29}>";
+const held = (v: string) => new RegExp(`^${HELD}$`).test(v);
+
 /** Strip what a bug report must not contain: saved logins and tokens, passwords, home folder paths, emails, account
  *  names, IP addresses, and @mentions (which would ping people on GitHub). */
 export function redact(text: string, ctx: RedactContext): string {
@@ -70,8 +74,11 @@ export function redact(text: string, ctx: RedactContext): string {
   text = text.replace(new RegExp(`${B}(password|passwd|pwd|pass|secret|token|api[_-]?key)\\s*[:=]\\s*\\S+`, "giu"), "$1=<secret>");
   text = text.replace(new RegExp(`${B}(eyJ[\\p{L}\\p{N}_-]+\\.[\\p{L}\\p{N}_-]+\\.[\\p{L}\\p{N}_-]+|[A-Za-z0-9_\\-]{40,})${B}`, "gu"), "<token>");
   text = text.replace(/\(user [^)\n]{0,200}\)/gu, "(user <name>)");
-  text = text.replace(new RegExp(`${B}(signed in as|logged in as|connected as|watching as)\\s+[^\\s,;)]+`, "giu"), "$1 <name>");
-  text = text.replace(new RegExp(`${B}(username|user|login|uid)\\s*[:=]\\s*[^\\s,;)]+`, "giu"), "$1=<name>");
+  // a value that is already a placeholder ("connected as <saved login>") stays as it is
+  text = text.replace(new RegExp(`${B}(signed in as|logged in as|connected as|watching as)\\s+(${HELD}|[^\\s,;)]+)`, "giu"),
+                      (m, a: string, v: string) => (held(v) ? m : `${a} <name>`));
+  text = text.replace(new RegExp(`${B}(username|user|login|uid)\\s*[:=]\\s*(${HELD}|[^\\s,;)]+)`, "giu"),
+                      (m, a: string, v: string) => (held(v) ? m : `${a}=<name>`));
   text = text.replace(new RegExp(`${B}uid\\s+\\d+`, "giu"), "uid <n>");
   text = text.replace(new RegExp(`${B}\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}${B}`, "gu"),
                       (m) => (m.startsWith("127.") || m.startsWith("0.") ? m : "<ip>"));
@@ -328,7 +335,7 @@ const frameLine = (f: Json) =>
 
 /** The log for the page the person is on: a game's Connection log, then the app log lines about the page's servers
  *  (all of the app log for a page about no server, e.g. Me). */
-export async function pageLog(hub: Hub, servers: string[], gameId?: string | null): Promise<string> {
+export async function pageLog(hub: Hub, servers: string[], gameId?: string | null, pageErrors: string[] = []): Promise<string> {
   const out: string[] = [];
   if (servers[0] && gameId) {
     const { frames } = await hub.connectionLog(servers[0], gameId, 1000);
@@ -346,7 +353,16 @@ export async function pageLog(hub: Hub, servers: string[], gameId?: string | nul
   } else {
     out.push(`# App log (${lines.length} lines)`, ...(lines.length ? lines : ["(no log yet)"]));
   }
+  // the page's own uncaught errors and unhandled rejections (gobana-reports#17: dead buttons left no trace in the app
+  // log). Last, so a log cut to size (it keeps its end) still has them.
+  out.push("", `# Page errors (${pageErrors.length})`, ...(pageErrors.length ? pageErrors : ["(none)"]));
   return out.join("\n");
+}
+
+/** The page's list of its own errors: at most the last 20, one line each, at most 800 characters. */
+export function pageErrorsArg(v: Json): string[] {
+  return (Array.isArray(v) ? v : []).filter((x: Json) => typeof x === "string" && x.trim()).slice(-20)
+    .map((x: string) => x.replace(/[\r\n]+/g, " ").slice(0, 800));
 }
 
 /** The page's Report button: {what, page, info, servers, game_id, screenshot, send}. Without `send` it answers exactly
@@ -362,7 +378,7 @@ export async function reportPage(hub: Hub, data: Json) {
   const d: DiagInfo = (await hub.platform.diagnostics?.().catch(() => ({}))) ?? {};
   const rep = buildPageReport({
     what, page: String(data.page || ""), info: String(data.info || ""), diagnostics: await summary(hub),
-    log: await pageLog(hub, servers, gameId), screenshot: data.send ? data.screenshot : null,
+    log: await pageLog(hub, servers, gameId, pageErrorsArg(data.page_errors)), screenshot: data.send ? data.screenshot : null,
     version: hub.platform.version, ctx: { secrets: await savedSecrets(hub), home: d.home, user: d.user },
   });
   if (!data.send) return { status: 200, body: { ok: true, title: rep.title, body: rep.body, page: rep.page, log: rep.log } };

@@ -80,16 +80,19 @@ class Board:
         self.ko = taken[0] if len(taken) == 1 and len(g) == 1 and len(libs) == 1 else None
         return None
 
-    def score(self, dead, komi):
+    def score(self, dead, komi, dead_points=True):
         """Territory scoring (Tygem's default, Korean rules): territory + prisoners (+ komi for White).
-        dead: set of (x, y) stones marked dead. Returns dict with both totals."""
+        dead: set of (x, y) stones marked dead. dead_points: whether the points the dead stones stood on count as
+        territory; Tygem's own count of a game with a person counts a dead stone once (False). Returns both totals."""
         b = [row[:] for row in self.b]
         pris = dict(self.caps)
+        dead_at = set()
         for (x, y) in dead:
             c = b[y][x]
             if c:
                 pris[3 - c] += 1
                 b[y][x] = 0
+                dead_at.add((x, y))
         terr = {1: 0, 2: 0}
         seen = set()
         for y in range(self.n):
@@ -107,7 +110,7 @@ class Board:
                             region.add((nx, ny)); st.append((nx, ny))
                 seen |= region
                 if len(border) == 1:
-                    terr[border.pop()] += len(region)
+                    terr[border.pop()] += len(region) - (0 if dead_points else len(region & dead_at))
         return {"black": terr[1] + pris[1], "white": terr[2] + pris[2] + komi,
                 "black_terr": terr[1], "white_terr": terr[2], "black_pris": pris[1], "white_pris": pris[2]}
 
