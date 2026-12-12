@@ -2307,25 +2307,62 @@ function influence(b,W,H){
   return v;
 }
 function estimateScore(b0,W,H,caps,komi,rules){
-  const b=b0.map(r=>r.slice()), dead=new Set(), seen=new Set();
-  // a group is dead when, taken off the board, its points belong to the other side and it can't make life where it is
+  const b=b0.map(r=>r.slice()), dead=new Set(), K=(x,y)=>x+","+y, on=(u,w)=>u>=0&&w>=0&&u<W&&w<H;
+  // groups as a player sees them: chains of one colour that share a liberty (C5, D4 and A4-B4 around C4 are one group)
+  const chainLen=new Map();   // stones in the chain at each point (set by groupsNow)
+  const groupsNow=()=>{ const ch=[], at=new Map(); chainLen.clear();
+    for(let y=0;y<H;y++) for(let x=0;x<W;x++){ if(!b[y][x]||at.has(K(x,y))) continue;
+      const g=group(b,x,y,W,H), libs=new Set(); for(const [a,d] of g.st) for(const [u,w] of nb(a,d,W,H)) if(!b[w][u]) libs.add(K(u,w));
+      g.st.forEach(([a,d])=>{ at.set(K(a,d),ch.length); chainLen.set(K(a,d),g.st.length); }); ch.push({c:b[y][x],st:g.st,libs}); }
+    const up=ch.map((_,i)=>i), top=i=>up[i]===i?i:(up[i]=top(up[i])), byLib=new Map();
+    ch.forEach((g,i)=>g.libs.forEach(l=>{ const k=l+"|"+g.c; if(byLib.has(k)) up[top(i)]=top(byLib.get(k)); else byLib.set(k,i); }));
+    const out=new Map(); ch.forEach((g,i)=>{ const r=top(i); if(!out.has(r)) out.set(r,{c:g.c,st:[],libs:new Set()}); const o=out.get(r); o.st.push(...g.st); g.libs.forEach(l=>o.libs.add(l)); });
+    return [...out.values()]; };
+  // real eyes: an empty point with only this colour around and not a false eye (the other colour on two of its
+  // diagonals, or on one at the edge: C4 and C1 in the report's corner), or a space walled in by this colour alone,
+  // the other side's small chains in it included (four empty points or more make two; over 40 it's open board)
+  const eyesOf=g=>{ const done=new Set(); let eyes=0;
+    for(const l of g.libs){ if(done.has(l)) continue; const [x,y]=l.split(",").map(Number), reg=[[x,y]], seen=new Set([l]); let ok=true;
+      for(let i=0;i<reg.length&&ok;i++) for(const [u,w] of nb(reg[i][0],reg[i][1],W,H)){ const k=K(u,w);
+        if(b[w][u]===g.c||seen.has(k)) continue;
+        if(b[w][u]&&chainLen.get(k)>5){ ok=false; break; }   // a real wall of theirs: not an eye space
+        seen.add(k); reg.push([u,w]); if(reg.length>40){ ok=false; break; } }
+      seen.forEach(k=>{ if(!b[+k.split(",")[1]][+k.split(",")[0]]) done.add(k); });
+      if(!ok) continue;
+      if(reg.length>1){ eyes+=reg.filter(([u,w])=>!b[w][u]).length>=4?2:1; continue; }
+      let opp=0, n=0; for(const [dx,dy] of [[-1,-1],[1,-1],[-1,1],[1,1]]) if(on(x+dx,y+dy)){ n++; if(b[y+dy][x+dx]===3-g.c) opp++; }
+      if(n===4?opp<2:opp<1) eyes++; }
+    return eyes; };
+  // a group is dead when it has no two eyes, has little room of its own, its points belong to the other side once it's
+  // taken off, and no friendly stone close by (not cut off by the other colour) stands in its own area. Groups of 15
+  // stones or more are taken as alive. Groups against a bigger enemy group are judged before the groups inside them:
+  // White's corner group dying is what keeps Black's A2/A3 inside it alive.
   for(let pass=0;pass<2;pass++){
-    const base=influence(b,W,H); seen.clear();
-    for(let y=0;y<H;y++) for(let x=0;x<W;x++){ const c=b[y][x]; if(!c||seen.has(x+","+y)) continue;
-      const g=group(b,x,y,W,H); g.st.forEach(([a,d])=>seen.add(a+","+d));
-      const sgn=c===1?1:-1;
-      if(g.libs>=6||g.st.length>14) continue;
-      // two real eyes (empty points whose every neighbour is this colour) = alive, wherever it is
-      const eyes=new Set(); for(const [a,d] of g.st) for(const [ex,ey] of nb(a,d,W,H)) if(!b[ey][ex]&&nb(ex,ey,W,H).every(([u,w])=>b[w][u]===c)) eyes.add(ex+","+ey);
-      if(eyes.size>=2) continue;
+    const base=influence(b,W,H), all=groupsNow(), of=new Map();
+    all.forEach(g=>g.st.forEach(([a,d])=>of.set(K(a,d),g)));
+    const wall=g=>{ let m=0; for(const [a,d] of g.st) for(const [u,w] of nb(a,d,W,H)) if(b[w][u]===3-g.c) m=Math.max(m,of.get(K(u,w)).st.length); return m; };
+    const order=all.filter(g=>g.st.length<15&&g.libs.size<=12).map(g=>[g,wall(g)]).sort((p,q)=>(q[1]-p[1])||(q[0].st.length-p[0].st.length)).map(p=>p[0]);
+    for(const g of order){
+      if(g.st.some(([a,d])=>b[d][a]!==g.c)) continue;   // (a group around it went this pass)
+      const c=g.c, sgn=c===1?1:-1, inG=new Set(g.st.map(([a,d])=>K(a,d)));
+      if(eyesOf(g)>=2) continue;
+      const room=new Set(); for(const [a,d] of g.st) for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++){ const u=a+dx,w=d+dy;
+        if(Math.abs(dx)+Math.abs(dy)<=2&&on(u,w)&&!b[w][u]&&Math.sign(base[w][u])===sgn) room.add(K(u,w)); }
+      if(!(g.libs.size<=3||g.st.length<=3||room.size<=6)) continue;
       const t=b.map(r=>r.slice()); g.st.forEach(([a,d])=>t[d][a]=0);
       const without=influence(t,W,H), theirs=g.st.filter(([a,d])=>Math.sign(without[d][a])===-sgn).length;
-      // and it's weak and alone: few liberties (or tiny), with no friendly stones close by that stand in their own area
-      const inG=new Set(g.st.map(([a,d])=>a+","+d)); let help=false;
-      for(const [a,d] of g.st) for(let dy=-2;dy<=2&&!help;dy++) for(let dx=-2;dx<=2&&!help;dx++){ const u=a+dx,w=d+dy;
-        if(Math.abs(dx)+Math.abs(dy)>2||u<0||w<0||u>=W||w>=H||inG.has(u+","+w)) continue;
-        if(b[w][u]===c&&Math.sign(without[w][u])===sgn) help=true; }
-      if(theirs>=g.st.length*0.8 && (g.libs<=3||g.st.length<=3) && !help){ g.st.forEach(([a,d])=>{ dead.add(a+","+d); b[d][a]=0; }); }
+      if(theirs<g.st.length*0.8) continue;
+      // help: a friendly stone standing in its own area at most two empty points away (not through their stones)
+      let help=false, edge=[...g.libs]; const near=new Set(g.libs);
+      for(let step=1;step<=2&&!help;step++){ const next=[];
+        for(const k of edge){ const [u,w]=k.split(",").map(Number);
+          for(const [p,q] of nb(u,w,W,H)){ const kk=K(p,q);
+            if(b[q][p]===c&&!inG.has(kk)&&Math.sign(without[q][p])===sgn){ help=true; break; }
+            if(!b[q][p]&&!near.has(kk)){ near.add(kk); next.push(kk); } }
+          if(help) break; }
+        edge=next; }
+      if(help) continue;
+      g.st.forEach(([a,d])=>{ dead.add(K(a,d)); b[d][a]=0; });
     } }
   const v=influence(b,W,H), own=v.map(r=>r.map(x=>x>0?1:x<0?-1:0));
   let terr={1:0,2:0}, stones={1:0,2:0}, deadOf={1:0,2:0};
