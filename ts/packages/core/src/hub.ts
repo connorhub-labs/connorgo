@@ -160,6 +160,8 @@ const STABLE_IDS = new Set(["ogs", "dgs", "littlegolem", "fox", "playgo"]);
 export const ENDED_AWAY = "Ended while Gobana was closed";
 /** a live game on a server with lasting ids that the server can't tell us about is closed after this long (s) */
 const GIVE_UP_S = 6 * 3600;
+/** How long an open invitation is offered to pages that connect later (the server says when it's withdrawn sooner). */
+export const INVITE_KEEP_MS = 6 * 3600_000, INVITE_KEEP_CORR_MS = 7 * 24 * 3600_000;
 
 export class Hub {
   readonly clients = new Set<Client>();
@@ -175,6 +177,33 @@ export class Hub {
   accept: Set<string> | null = null;
   /** Live challenges declined while the person wasn't taking games there (newest first, kept short). */
   declined: Json[] = [];
+  /** Invitations to the person still open (gobana-reports#24/#25: Home lists them with Accept and Decline), so a page
+   *  that connects later (the app opened again) gets them too. Keyed "server|challenge_id"; an invitation with an
+   *  answer window (secs) goes when it's over, the others after INVITE_KEEP_MS (correspondence ones after a week). */
+  invites = new Map<string, { msg: Json; until: number }>();
+
+  private noteInvite(msg: Json): void {
+    if (msg?.ev === "invite") {
+      // a player's newest invitation replaces their older one (as the page does)
+      for (const [k, v] of this.invites) if (v.msg.server === msg.server && msg.from && v.msg.from === msg.from) this.invites.delete(k);
+      const now = Date.now();
+      const until = msg.secs ? now + Number(msg.secs) * 1000 : now + (msg.speed === "correspondence" ? INVITE_KEEP_CORR_MS : INVITE_KEEP_MS);
+      this.invites.set(`${msg.server}|${msg.challenge_id}`, { msg, until });
+      while (this.invites.size > 50) this.invites.delete(this.invites.keys().next().value as string);
+    } else if (msg?.ev === "invite_gone") this.dropInvite(msg.server, msg.challenge_id);
+  }
+
+  dropInvite(server: unknown, cid: unknown): void { this.invites.delete(`${server}|${cid}`); }
+
+  /** The open invitations as the page gets them on connecting: quiet (no toast or sound), with the seconds left. */
+  pendingInvites(now = Date.now()): Json[] {
+    const out: Json[] = [];
+    for (const [k, v] of this.invites) {
+      if (v.until <= now) { this.invites.delete(k); continue; }
+      out.push({ ...v.msg, silent: true, replay: true, ...(v.msg.secs ? { secs: Math.max(1, Math.round((v.until - now) / 1000)) } : {}) });
+    }
+    return out;
+  }
 
   /** Is the person taking games on this server right now? Signed in, Active, and the server is one they take games on.
    *  Signed in but not taking games = watching: invitations are declined (or refused by the server itself). */
@@ -332,6 +361,7 @@ export class Hub {
     // not taking games here: a live invitation is declined instead of shown (correspondence ones always show)
     if (msg?.ev === "invite" && msg.server && !this.available(msg.server) && msg.speed !== "correspondence"
         && !CORRESPONDENCE_ONLY.has(msg.server)) { void this.declineAway(msg); return; }
+    this.noteInvite(msg);
     try { this.gamelog.onBroadcast(msg); } catch (e) { this.platform.log.error("game log", e); }
     const data = JSON.stringify(msg);
     await Promise.all([...this.clients].map(async (c) => {
@@ -382,6 +412,7 @@ export class Hub {
       }
       await c.send(JSON.stringify({ ev: "games", server: a.name, games: a.overview }));
     }
+    for (const inv of this.pendingInvites()) if (this.adapters.has(inv.server)) await c.send(JSON.stringify(inv));
   }
 
   disconnect(c: Client): void {
@@ -470,6 +501,8 @@ export class Hub {
           this.viewers.get(key)!.add(c);
         } else {
           res = await a.act(op, req);
+          // answered here: the invitation isn't offered again to a page that connects later
+          if ((op === "accept_seek" || op === "decline_invite") && req.challenge_id != null) this.dropInvite(req.server, req.challenge_id);
           if (op === "open") {
             if (!this.viewers.has(key)) this.viewers.set(key, new Set());
             this.viewers.get(key)!.add(c);

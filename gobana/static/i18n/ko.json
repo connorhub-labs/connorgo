@@ -2720,5 +2720,11 @@
 "Waiting: {0}": "대기 중: {0}",
 "What's new:": "새로운 기능:",
 "you just played a move": "방금 수를 두었습니다",
-"You keep the version you have.": "현재 버전을 계속 사용합니다."
+"You keep the version you have.": "현재 버전을 계속 사용합니다.",
+"{0} offers a rematch": "{0}이(가) 재대국을 신청했어요",
+"Accepting…": "수락하는 중…",
+"Couldn't accept: {0}": "수락하지 못했어요: {0}",
+"Couldn't decline: {0}": "거절하지 못했어요: {0}",
+"Declining…": "거절하는 중…",
+"Offers to you": "내게 온 대국 제안"
 }

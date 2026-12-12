@@ -2720,5 +2720,11 @@
 "Waiting: {0}": "Đang chờ: {0}",
 "What's new:": "Có gì mới:",
 "you just played a move": "bạn vừa đi một nước",
-"You keep the version you have.": "Bạn vẫn giữ phiên bản hiện tại."
+"You keep the version you have.": "Bạn vẫn giữ phiên bản hiện tại.",
+"{0} offers a rematch": "{0} mời tái đấu",
+"Accepting…": "Đang nhận…",
+"Couldn't accept: {0}": "Không nhận được: {0}",
+"Couldn't decline: {0}": "Không từ chối được: {0}",
+"Declining…": "Đang từ chối…",
+"Offers to you": "Lời mời gửi bạn"
 }

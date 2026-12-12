@@ -2720,5 +2720,11 @@
 "Waiting: {0}": "Oczekuje: {0}",
 "What's new:": "Co nowego:",
 "you just played a move": "właśnie zagrano ruch",
-"You keep the version you have.": "Zostaje twoja obecna wersja."
+"You keep the version you have.": "Zostaje twoja obecna wersja.",
+"{0} offers a rematch": "{0} proponuje rewanż",
+"Accepting…": "Przyjmowanie…",
+"Couldn't accept: {0}": "Nie udało się przyjąć: {0}",
+"Couldn't decline: {0}": "Nie udało się odrzucić: {0}",
+"Declining…": "Odrzucanie…",
+"Offers to you": "Propozycje dla ciebie"
 }

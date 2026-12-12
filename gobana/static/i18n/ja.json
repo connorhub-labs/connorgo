@@ -2720,5 +2720,11 @@
 "Waiting: {0}": "待機中: {0}",
 "What's new:": "新機能:",
 "you just played a move": "いま着手しました",
-"You keep the version you have.": "現在のバージョンのまま使えます。"
+"You keep the version you have.": "現在のバージョンのまま使えます。",
+"{0} offers a rematch": "{0} が再対局を申し込んでいます",
+"Accepting…": "受けています…",
+"Couldn't accept: {0}": "受けられませんでした: {0}",
+"Couldn't decline: {0}": "断れませんでした: {0}",
+"Declining…": "断っています…",
+"Offers to you": "あなたへの申し込み・招待"
 }

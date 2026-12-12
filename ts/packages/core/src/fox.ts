@@ -1013,7 +1013,7 @@ export class Fox implements Adapter {
       const cid = "rematch:" + gid;
       this.invites.set(cid, { rematch: gid, until: now() + 60 });
       await this.hub.broadcast({ ev: "invite", server: this.name, from: opp.by || "Your opponent", challenge_id: cid, direct: true,
-                                 text: `Rematch: ${g.size}×${g.size}, same settings` });
+                                 rematch_of: gid, text: `Rematch: ${g.size}×${g.size}, same settings` });
     } else if (msgId === 507 || msgId === 508) {   // 507: the answer to our yes/no; 508: the opponent's answer to ours
       if (msgId === 508 && !pn(d, 1)) { await this.hub.broadcast({ ev: "notice", server: this.name, text: "Your opponent declined the rematch" }); return; }
       if (msgId === 507 && pn(d, 1) !== 0) { await this.hub.broadcast({ ev: "gameerror", server: this.name, game_id: gid, error: foxErr("start the rematch", pn(d, 1)) }); return; }
@@ -1022,6 +1022,7 @@ export class Fox implements Adapter {
       if (svr) await this.send(105, svr[0], new Uint8Array(), svr[1]);
     } else if (msgId === 512) {
       this.invites.delete("rematch:" + gid);
+      await this.hub.broadcast({ ev: "invite_gone", server: this.name, challenge_id: "rematch:" + gid });
       await this.hub.broadcast({ ev: "notice", server: this.name, text: "The rematch request was withdrawn" });
     }
   }
