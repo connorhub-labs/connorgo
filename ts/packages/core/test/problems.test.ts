@@ -1,0 +1,51 @@
+/** Study → Problems (OGS puzzle collections): answers listed as puzzles of their own aren't problems (gobana-reports#13). */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import vm from "node:vm";
+
+const page = readFileSync(join(__dirname, "..", "..", "..", "..", "..", "gobana", "static", "index.html"), "utf8");
+function pzSplit(): (rows: { id: number; name: string }[]) => { ids: number[]; sol: Record<number, number> } {
+  const m = /^function pzSplit\(rows\)\{[\s\S]*?\n\}$/m.exec(page);
+  assert.ok(m, "pzSplit is in the page");
+  const ctx: any = {};
+  vm.createContext(ctx);
+  vm.runInContext(m[0] + "\nthis.f=pzSplit;", ctx);
+  return (rows) => JSON.parse(JSON.stringify(ctx.f(rows)));
+}
+
+test("OGS 'Exercises for Beginners' (collection 242): each '… - solution' goes with its exercise, the count is exercises only", () => {
+  const split = pzSplit();
+  // as OGS lists it (ids from the collection; 2793 is "Exercise 029 - solution" from the report)
+  const rows = [{ id: 2625, name: "Exercise 001" }, { id: 2626, name: "Exercise 001 - solution" }, { id: 2627, name: "Exercise 002" },
+    { id: 2628, name: "Exercise 002 - solution" }, { id: 2643, name: "Exercise 010" }, { id: 2647, name: "Exercise 010 - solution" },
+    { id: 2792, name: "Exercise 029" }, { id: 2793, name: "Exercise 029 - solution" }];
+  assert.deepEqual(split(rows), { ids: [2625, 2627, 2643, 2792], sol: { 2625: 2626, 2627: 2628, 2643: 2647, 2792: 2793 } });
+});
+
+test("the other ways collections name answers, and names that only look like one", () => {
+  const split = pzSplit();
+  const r = split([
+    { id: 1, name: "Problem Set 1 - Question 1" }, { id: 2, name: "Problem Set 1 - Question 1 (Answer)" },
+    { id: 3, name: "Question001" }, { id: 4, name: "Question002" }, { id: 5, name: "Answer001" }, { id: 6, name: "Answer 2" },
+    { id: 7, name: "4-4, 6-3, Ogeima" }, { id: 8, name: "4-4, 6-3, Ogeima answer" }, { id: 9, name: "4-4, 6-3, Ogeima answer (1)" },
+    { id: 10, name: "Cut here" }, { id: 11, name: "Solution" },
+    { id: 12, name: "Ladder" }, { id: 13, name: "Solution to Ladder" }, { id: 14, name: "Snapback: SOLUTIONS" },
+    // real problems that only look like answers
+    { id: 20, name: "6. No solution" }, { id: 21, name: "only one answer" }, { id: 22, name: "Answer cap with knight's move" },
+    { id: 23, name: "Lesson 7 - answering the low approach" }, { id: 24, name: "Exception to \"Answer cap with knight's move\"" },
+    // an answer with no problem to go with: left out
+    { id: 30, name: "Exercise 999 - solution" },
+  ]);
+  assert.deepEqual(r.ids, [1, 3, 4, 7, 10, 12, 20, 21, 22, 23, 24]);
+  assert.deepEqual(r.sol, { 1: 2, 3: 5, 4: 6, 7: 8, 10: 11, 12: 13 });
+});
+
+test("the problem screen: N of M and Previous/Next go over problems; Show solution, and back", () => {
+  assert.ok(page.includes("const {ids,sol}=pzSplit(rows);"), "the collection is split when opened");
+  assert.ok(/for\(let page=1;page<=5;page\+\+\)/.test(page), "collections over 100 entries are read to the end (242 has 107)");
+  assert.ok(page.includes("i=ids.indexOf(of??PZ.puz.id)"), "a solution shows its problem's place");
+  assert.ok(page.includes('id="pzsol">Show solution</button>') && page.includes('id="pzback">Back to the problem</button>'));
+  assert.ok(page.includes("if(PZ.puz.of!=null) return renderStudy();"), "playing through a solution doesn't count as solving");
+});

@@ -2585,5 +2585,7 @@
 "Variation": "Варіант",
 "Variation “{0}”": "Варіант «{0}»",
 "Variation “{0}” from move {1}": "Варіант «{0}» з ходу {1}",
-"Variation from move {0}": "Варіант з ходу {0}"
+"Variation from move {0}": "Варіант з ходу {0}",
+"Back to the problem": "Назад до задачі",
+"Show solution": "Показати розв’язок"
 }

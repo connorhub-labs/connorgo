@@ -2829,17 +2829,51 @@ async function renderProblems(el,head){
   el.querySelectorAll("[data-pzc]").forEach(b=>b.onclick=()=>pzOpenCollection(+b.dataset.pzc));
   $("#pzdaily").onclick=()=>{ const pool=list.length?list:PZ.list, day=Math.floor(Date.now()/864e5), c=pool[day%pool.length]; pzOpenCollection(c.id,day); };
 }
+// Some OGS collections list each problem's answer as a puzzle of its own ("Exercise 029 - solution", "Problem Set 1 -
+// Question 3 (Answer)", "Answer001"). Those aren't problems: each goes with its problem (Show solution) when the names
+// pair up, else it's left out. Returns the problems' ids in order and {problem id: its solution's id}.
+// (no-i18n: name patterns, not text on screen)
+function pzSplit(rows){
+  const norm=s=>String(s||"").toLowerCase().replace(/[\s\-–—_:.,#()[\]]+/g," ").trim();
+  const num=s=>{ const m=/(\d+)\D*$/.exec(String(s||"")); return m?+m[1]:null; };
+  // (no-i18n: name patterns) "X - solution", "X (Answer)", "Solution", "Answer 3", "Solution to X"
+  const W="(?:solutions?|answers?|sol\\.?|soln)", RE={after:new RegExp(`^(.*?)[\\s\\-–—:,(\\[]+${W}[)\\]]?(?:\\s*\\(\\d+\\))?\\s*$`,"i"),
+    bare:new RegExp(`^${W}$`,"i"), num:new RegExp(`^${W}\\s*[-#.:]?\\s*(\\d+)$`,"i"), to:new RegExp(`^${W}\\s*(?:to|for|of|:|-|–|—)\\s*(.+)$`,"i")};
+  const solOf=name=>{   // the problem's name it answers ("" = the one before it), or null: not a solution
+    const n=String(name||"").trim();
+    let m=RE.after.exec(n);
+    if(m&&!/\b(no|without|any|one|only|the|other|multiple|two|several|many)$/i.test(m[1].trim())) return m[1];   // not "6. No solution"
+    if(RE.bare.test(n)) return "";
+    m=RE.num.exec(n); if(m) return "#"+(+m[1]);
+    m=RE.to.exec(n); if(m) return m[1];
+    return null;
+  };
+  const probs=[], sols=[];
+  for(const r of rows||[]){ if(r?.id==null) continue; const s=solOf(r.name); (s===null?probs:sols).push({id:r.id,name:r.name,of:s,at:probs.length}); }
+  const sol={};
+  for(const s of sols){
+    let p=null;
+    if(s.of==="") p=probs[s.at-1];
+    else if(s.of.startsWith("#")){   // "Answer 3": problem 3; of several, the nearest one listed before it
+      const k=+s.of.slice(1), hit=probs.map((x,j)=>[x,j]).filter(([x])=>num(x.name)===k);
+      p=hit.length===1?hit[0][0]:(hit.filter(([,j])=>j<s.at).pop()||[null])[0]; }
+    else{ const k=norm(s.of); p=probs.find(x=>norm(x.name)===k)||null; }
+    if(p&&sol[p.id]==null) sol[p.id]=s.id;
+  }
+  return {ids:probs.map(p=>p.id),sol};
+}
 async function pzOpenCollection(cid,seed){
   toast("Opening the collection…","wait",0);
-  try{ const d=await ogsGet(`/api/v1/puzzles/?collection=${cid}&page_size=100`); const ids=(d.results||[]).map(p=>p.id); if(!ids.length) throw new Error("it's empty");
-    PZ.coll={id:cid,ids,name:(PZ.list||[]).find(c=>c.id===cid)?.name||"Problems"};
+  try{ const rows=[]; for(let page=1;page<=5;page++){ const d=await ogsGet(`/api/v1/puzzles/?collection=${cid}&page_size=100${page>1?"&page="+page:""}`); rows.push(...(d.results||[])); if(!d.next) break; }
+    const {ids,sol}=pzSplit(rows); if(!ids.length) throw new Error("it's empty");
+    PZ.coll={id:cid,ids,sol,name:(PZ.list||[]).find(c=>c.id===cid)?.name||"Problems"};
     const s=pzStore(), next=seed!=null?ids[seed%ids.length]:(ids.find(i=>!(s.solved||{})[i])??ids[0]); await pzOpen(next); toast("","ok",1); }
   catch(e){ toast("Couldn't open it: "+(e.message||e),"bad",6000); }
 }
-async function pzOpen(id){
+async function pzOpen(id,of){   // of: the problem this is the solution of (Show solution)
   const d=await ogsGet(`/api/v1/puzzles/${id}`), p=d.puzzle||{};
   const W=+p.width||19, H=+p.height||19, pts=s=>{ const o=[]; for(let i=0;i+1<String(s||"").length;i+=2) o.push([s.charCodeAt(i)-97,s.charCodeAt(i+1)-97]); return o.filter(([x,y])=>x>=0&&y>=0&&x<W&&y<H); };
-  PZ.puz={id,name:d.name||p.name||"Problem",desc:p.puzzle_description||"",rank:d.rank,type:p.puzzle_type||"",first:p.initial_player==="white"?2:1};
+  PZ.puz={id,of:of??null,name:d.name||p.name||"Problem",desc:p.puzzle_description||"",rank:d.rank,type:p.puzzle_type||"",first:p.initial_player==="white"?2:1};
   PZ.rv=newReview({W,H,initial:{black:pts(p.initial_state?.black),white:pts(p.initial_state?.white)},firstColor:PZ.puz.first});
   PZ.tree=p.move_tree||{}; PZ.node=PZ.tree; PZ.state=""; PZ.msg="";
   pzApplyMarks();
@@ -2873,9 +2907,11 @@ function pzPlay(x,y){
     renderStudy(); },350);
   PZ.msg=br.text||""; renderStudy();
 }
-function pzWin(text){ PZ.state="right"; PZ.msg=text||"Correct!"; const first=pzSolved(PZ.puz.id); renderStudy(); toast(first?`Solved ✓ · ${pzStreak()} day streak`:"Solved again ✓","ok",3000); }
+function pzWin(text){ PZ.state="right"; PZ.msg=text||"Correct!"; if(PZ.puz.of!=null) return renderStudy();   // (a solution played through isn't a problem solved)
+  const first=pzSolved(PZ.puz.id); renderStudy(); toast(first?`Solved ✓ · ${pzStreak()} day streak`:"Solved again ✓","ok",3000); }
 function renderPuzzle(el,head){
-  const rv=PZ.rv, pos=rvPos(rv), cr=PZ.crop, ids=PZ.coll?.ids||[], i=ids.indexOf(PZ.puz.id), toPlay=rvToPlay(rv,pos.node||rv.root);
+  const rv=PZ.rv, pos=rvPos(rv), cr=PZ.crop, ids=PZ.coll?.ids||[], of=PZ.puz.of, i=ids.indexOf(of??PZ.puz.id), toPlay=rvToPlay(rv,pos.node||rv.root);
+  const solId=of==null?PZ.coll?.sol?.[PZ.puz.id]:null;
   let svg=rvBoardSvg(rv,pos,null).replace(/viewBox="[^"]*"/,`viewBox="${cr.x0*30} ${cr.y0*30} ${(cr.x1-cr.x0)*30+60} ${(cr.y1-cr.y0)*30+60}"`);
   el.innerHTML=head+`<div class="card" style="padding:10px 12px"><div class="row" style="justify-content:space-between;gap:8px"><div class="grow"><b>${esc(PZ.puz.name)}</b>
       <div class="sub">${esc(PZ.coll?.name||"")}${i>=0?` · ${i+1} of ${ids.length}`:""}${PZ.puz.rank!=null?" · "+esc(rankShow(pzRank(PZ.puz.rank))):""}${pzStore().solved?.[PZ.puz.id]?" · solved before ✓":""}</div></div>
@@ -2884,9 +2920,12 @@ function renderPuzzle(el,head){
     <div id="rvboard">${svg}</div>
     <div class="card" style="padding:10px 12px;border-color:${PZ.state==="right"?"var(--accent)":PZ.state==="wrong"?"var(--bad)":"var(--line)"}"><b>${PZ.state==="right"?"Correct ✓":PZ.state==="wrong"?"Not quite":`${toPlay===1?"Black":"White"} to play`}</b>${PZ.msg?`<div class="sub" style="white-space:pre-line">${esc(PZ.msg.slice(0,600))}</div>`:""}</div>
     <div class="actions"><button class="b" id="pzprev"${i<=0?" disabled":""}>◀ Previous</button><button class="b" id="pzretryp">Try again</button><button class="b pri" id="pznext"${i<0||i>=ids.length-1?" disabled":""}>Next ▶</button><button class="b" id="rvpic">Picture</button></div>
+    ${solId!=null?`<div class="actions"><button class="b" id="pzsol">Show solution</button></div>`:of!=null?`<div class="actions"><button class="b" id="pzback">Back to the problem</button></div>`:""}
     <div class="sub">From OGS (online-go.com), puzzle ${esc(PZ.puz.id)}.</div>`;
   $("#pzlist").onclick=()=>{ PZ.puz=null; renderStudy(); };
-  $("#pzretryp").onclick=()=>pzOpen(PZ.puz.id);
+  $("#pzsol")?.addEventListener("click",()=>pzOpen(solId,PZ.puz.id).catch(e=>toast(e.message,"bad")));
+  $("#pzback")?.addEventListener("click",()=>pzOpen(of).catch(e=>toast(e.message,"bad")));
+  $("#pzretryp").onclick=()=>pzOpen(PZ.puz.id,of);
   $("#pzprev").onclick=()=>{ if(i>0) pzOpen(ids[i-1]).catch(e=>toast(e.message,"bad")); };
   $("#pznext").onclick=()=>{ if(i>=0&&i<ids.length-1) pzOpen(ids[i+1]).catch(e=>toast(e.message,"bad")); };
   $("#rvpic").onclick=()=>saveBoardPicture($("#rsvg"),`problem-${PZ.puz.id}.png`,"save");

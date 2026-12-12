@@ -2585,5 +2585,7 @@
 "Variation": "변화도",
 "Variation “{0}”": "변화도 “{0}”",
 "Variation “{0}” from move {1}": "변화도 “{0}” ({1}수부터)",
-"Variation from move {0}": "변화도 ({0}수부터)"
+"Variation from move {0}": "변화도 ({0}수부터)",
+"Back to the problem": "문제로 돌아가기",
+"Show solution": "정답 보기"
 }

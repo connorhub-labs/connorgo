@@ -2585,5 +2585,7 @@
 "Variation": "変化図",
 "Variation “{0}”": "変化図「{0}」",
 "Variation “{0}” from move {1}": "変化図「{0}」（{1}手目から）",
-"Variation from move {0}": "変化図（{0}手目から）"
+"Variation from move {0}": "変化図（{0}手目から）",
+"Back to the problem": "問題に戻る",
+"Show solution": "正解を見る"
 }

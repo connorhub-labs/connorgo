@@ -2585,5 +2585,7 @@
 "Variation": "Variante",
 "Variation “{0}”": "Variante «{0}»",
 "Variation “{0}” from move {1}": "Variante «{0}» desde la jugada {1}",
-"Variation from move {0}": "Variante desde la jugada {0}"
+"Variation from move {0}": "Variante desde la jugada {0}",
+"Back to the problem": "Volver al problema",
+"Show solution": "Ver la solución"
 }

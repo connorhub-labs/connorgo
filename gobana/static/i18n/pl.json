@@ -2585,5 +2585,7 @@
 "Variation": "Wariant",
 "Variation “{0}”": "Wariant „{0}”",
 "Variation “{0}” from move {1}": "Wariant „{0}” od ruchu {1}",
-"Variation from move {0}": "Wariant od ruchu {0}"
+"Variation from move {0}": "Wariant od ruchu {0}",
+"Back to the problem": "Wróć do zadania",
+"Show solution": "Pokaż rozwiązanie"
 }

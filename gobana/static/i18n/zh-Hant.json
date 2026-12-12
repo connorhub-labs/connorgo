@@ -2585,5 +2585,7 @@
 "Variation": "變化圖",
 "Variation “{0}”": "變化圖「{0}」",
 "Variation “{0}” from move {1}": "變化圖「{0}」（從第{1}手起）",
-"Variation from move {0}": "變化圖（從第{0}手起）"
+"Variation from move {0}": "變化圖（從第{0}手起）",
+"Back to the problem": "返回題目",
+"Show solution": "查看答案"
 }

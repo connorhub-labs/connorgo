@@ -2585,5 +2585,7 @@
 "Variation": "ทางแปร",
 "Variation “{0}”": "ทางแปร “{0}”",
 "Variation “{0}” from move {1}": "ทางแปร “{0}” จากตาที่ {1}",
-"Variation from move {0}": "ทางแปรจากตาที่ {0}"
+"Variation from move {0}": "ทางแปรจากตาที่ {0}",
+"Back to the problem": "กลับไปที่โจทย์",
+"Show solution": "ดูเฉลย"
 }
