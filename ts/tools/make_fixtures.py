@@ -955,6 +955,8 @@ REDACT_CASES = [
     "@chris please look, mail@ x, `@code`, @-not",
     "## ConnorGo diagnostics heading stays; Tester and tester and TESTER.x but testers",
     "unicode café@例え.jp naïve user=Zoë",
+    # a placeholder put in earlier isn't redacted again ("connected as <name> login>" in a Fox report)
+    "Fox connected as myname (uid 4242); KGS signed in as s3cretPW, user=myname login: tester watching as <user>",
 ]
 diag._saved_secrets = lambda: ["s3cretPW", "myname"]
 _home = pathlib.Path.home

@@ -39,6 +39,10 @@
 [
 "unicode café@例え.jp naïve user=Zoë",
 "unicode <email> naïve user=<name>"
+],
+[
+"Fox connected as myname (uid 4242); KGS signed in as s3cretPW, user=myname login: tester watching as <user>",
+"Fox connected as <saved login> (uid <n>); KGS signed in as <saved login>, user=<saved login> login: <user> watching as <user>"
 ]
 ],
 "build": [

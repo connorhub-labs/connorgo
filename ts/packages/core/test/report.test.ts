@@ -16,6 +16,13 @@ test("redaction matches Python", () => {
   assert.equal(ipv6("2001:db8::1"), "other");
 });
 
+test("redaction leaves placeholders it put in alone (gobana-reports: 'Fox connected as <name> login>')", () => {
+  assert.equal(redact("Fox connected as myname (uid 4242)", ctx), "Fox connected as <saved login> (uid <n>)");
+  assert.equal(redact("user=myname, login: s3cretPW", ctx), "user=<saved login>, login: <saved login>");
+  assert.equal(redact("signed in as tester; connected as bob", ctx), "signed in as <user>; connected as <name>");
+  assert.equal(redact("connected as <bob", ctx), "connected as <name>");
+});
+
 test("reports are built and trimmed like Python's", () => {
   const diags = ["## ConnorGo diagnostics\n\nx", "## ConnorGo diagnostics\n\n- a", "### x\n" + "日本語のログ行です。\n".repeat(3000)];
   fx.build.forEach(([what, want]: [string, [string, string]], i: number) => {

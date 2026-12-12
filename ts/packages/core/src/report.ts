@@ -56,6 +56,10 @@ export function ipv6(s: string): "loopback" | "other" | null {
   return all.slice(0, 7).every((v) => v === 0) && all[7] === 1 ? "loopback" : "other";
 }
 
+/** A placeholder put in earlier: <saved login>, <user>, <email>, <secret> (as diag.py). */
+const HELD = "<[A-Za-z][A-Za-z ]{0,29}>";
+const held = (v: string) => new RegExp(`^${HELD}$`).test(v);
+
 /** Strip what a bug report must not contain: saved logins and tokens, passwords, home folder paths, emails, account
  *  names, IP addresses, and @mentions (which would ping people on GitHub). */
 export function redact(text: string, ctx: RedactContext): string {
@@ -70,8 +74,11 @@ export function redact(text: string, ctx: RedactContext): string {
   text = text.replace(new RegExp(`${B}(password|passwd|pwd|pass|secret|token|api[_-]?key)\\s*[:=]\\s*\\S+`, "giu"), "$1=<secret>");
   text = text.replace(new RegExp(`${B}(eyJ[\\p{L}\\p{N}_-]+\\.[\\p{L}\\p{N}_-]+\\.[\\p{L}\\p{N}_-]+|[A-Za-z0-9_\\-]{40,})${B}`, "gu"), "<token>");
   text = text.replace(/\(user [^)\n]{0,200}\)/gu, "(user <name>)");
-  text = text.replace(new RegExp(`${B}(signed in as|logged in as|connected as|watching as)\\s+[^\\s,;)]+`, "giu"), "$1 <name>");
-  text = text.replace(new RegExp(`${B}(username|user|login|uid)\\s*[:=]\\s*[^\\s,;)]+`, "giu"), "$1=<name>");
+  // a value that is already a placeholder ("connected as <saved login>") stays as it is
+  text = text.replace(new RegExp(`${B}(signed in as|logged in as|connected as|watching as)\\s+(${HELD}|[^\\s,;)]+)`, "giu"),
+                      (m, a: string, v: string) => (held(v) ? m : `${a} <name>`));
+  text = text.replace(new RegExp(`${B}(username|user|login|uid)\\s*[:=]\\s*(${HELD}|[^\\s,;)]+)`, "giu"),
+                      (m, a: string, v: string) => (held(v) ? m : `${a}=<name>`));
   text = text.replace(new RegExp(`${B}uid\\s+\\d+`, "giu"), "uid <n>");
   text = text.replace(new RegExp(`${B}\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}${B}`, "gu"),
                       (m) => (m.startsWith("127.") || m.startsWith("0.") ? m : "<ip>"));
