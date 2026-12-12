@@ -30,6 +30,14 @@
  * HTML (<article data-message-id data-incoming> with the author's link and the text; author 2 is Little Golem itself,
  * which posts the count: "white won by 0.5 points"), and POST /web/invitations id=<id>&action=cancel withdraws an
  * invitation (the website checks Origin).
+ * The Waiting Room ("Daily offers" on /web/lobby?tab=daily) is the website's JSON API, with the same cookie (recorded
+ * 2026-12-11 with a test account):
+ *   GET  /web/api/daily/lobby      -> {player, rows: [offer]}                       (see lgLobby)
+ *   POST /web/api/daily/register   {game, variant, register: true, games, ratingRange, rated} -> 204   post an offer
+ *   POST /web/api/daily/register   {game, variant, register: false, offerId}                  -> 204   withdraw ours
+ *        (409 "Reload the lobby and cancel the specific offer." when it can't tell which)
+ *   POST /web/api/daily/accept     {game, variant, offerId}                                   -> {id: <game>}
+ *   401 = the cookie lapsed; 404 = the service is off. Daily offers have no time setting of their own.
  */
 import type { Adapter, Hub } from "./hub";
 import { HttpSession, parseJson } from "./session";
@@ -133,8 +141,39 @@ export function lgTournaments(d: Json, signedIn: boolean): Json {
       } : null,
     };
   });
-  return { signed_in: signedIn, rows, waiting_room_url: `${LG_WEB}/web/waiting-room`,
+  return { signed_in: signedIn, rows, waiting_room_url: LG_LOBBY_URL,
            championships_url: `${LG_WEB}/web/tournaments`, ladders_url: `${LG_WEB}/web/tournaments?tab=ladder` };
+}
+
+/** The Waiting Room on Little Golem's website: the "Daily offers" table of its lobby (/web/waiting-room is gone). */
+export const LG_LOBBY_URL = `${LG_WEB}/web/lobby?tab=daily`;
+/** What the website's New offer dialog offers for a daily game: how many games, and the rating difference (10000 = no limit). */
+export const LG_OFFER_GAMES = [1, 2, 5, 10, 20, 50];
+export const LG_OFFER_RANGES = [10000, 100, 200, 400];
+
+/**
+ * The website's daily lobby (GET /web/api/daily/lobby, with the website cookie) -> the open Go offers Gobana can play.
+ *   {player: <our plid>, rows: [{offerId, game "go19", variant, id (the offering player's plid), name, rating, rated,
+ *    ratingRange (on some rows; 10000 = no limit), randomSetup, boardSetup, canAccept}]}   (recorded 2026-12-11)
+ * Rows for other games, Go's other variants (toroidal, 37×37, …) and table games (seats) are left out. Ours first, then
+ * the ones we can accept, each by board size (19, 13, 9) and the site's order.
+ */
+export function lgLobby(d: Json): Json {
+  const me = isObj(d) ? Number(d.player) : NaN;
+  const rows = isObj(d) && Array.isArray(d.rows) ? d.rows : [];
+  const offers = rows.filter((r: Json) => isObj(r) && r.game === "go19" && LG_VARIANTS[r.variant] && !r.seats && Number.isInteger(Number(r.offerId)))
+    .map((r: Json) => {
+      const range = Number(r.ratingRange);
+      return {
+        offer_id: Number(r.offerId), size: LG_VARIANTS[r.variant], name: String(r.name ?? "") || `#${r.id}`, plid: Number(r.id),
+        rating: Number.isFinite(Number(r.rating)) && r.rating !== null ? Math.round(Number(r.rating)) : null,
+        rated: r.rated !== false, rating_range: range >= 100 && range < 10000 ? range : null,
+        mine: Number(r.id) === me, can_accept: r.canAccept === true && Number(r.id) !== me,
+      };
+    });
+  const rank = (o: Json) => (o.mine ? 0 : o.can_accept ? 1 : 2);
+  offers.sort((a: Json, b: Json) => rank(a) - rank(b) || b.size - a.size);   // (a stable sort: the site's order otherwise)
+  return { offers, url: LG_LOBBY_URL, games: LG_OFFER_GAMES, ranges: LG_OFFER_RANGES };
 }
 
 /** "white won by 0.5 points" -> {winner: "white", margin: "0.5 points"} */
@@ -337,6 +376,64 @@ export class LittleGolem implements Adapter {
       this.webOk = false;                                 // the cookie lapsed: sign in again
     }
     throw new Error("Little Golem's website didn't answer");
+  }
+
+  /** A call to the website's JSON API (/web/api/…, what its lobby page uses) with the website cookie; signs the website
+   *  in again once if the cookie lapsed (401). 204 -> null. */
+  private async webApi(path: string, body?: Json): Promise<Json> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await this.webLogin();
+      const r = await this.web.request(body === undefined ? "GET" : "POST", `${LG_WEB}/web/api/${path}`, body === undefined ? {} : { json: body });
+      if (r.status === 401 && attempt === 0) { this.webOk = false; continue; }
+      if (r.status === 404) throw new Error("Little Golem's Waiting Room isn't available right now — try on its website");
+      // the website's own message for an offer it can't tell apart: read the lobby again and name the offer
+      if (r.status === 409 && /reload the lobby/i.test(r.text)) throw new Error("Little Golem's Waiting Room changed — refresh it and try again");
+      if (r.status < 200 || r.status >= 300) throw new Error(`Little Golem answered ${r.status}`);
+      return r.status === 204 || !r.text.trim() ? null : parseJson(r.text) as Json;
+    }
+    throw new Error("Little Golem's website didn't sign in");
+  }
+
+  /** The Waiting Room's open Go offers (lgLobby). Needs a login: the lobby is only for signed-in players. */
+  async lobby(): Promise<Json> {
+    if (!this.token && !(await this.login())) throw new Error(this.error || "Save a Little Golem login first (Me → Manage logins)");
+    return lgLobby(await this.webApi("daily/lobby"));
+  }
+
+  /** Post, accept or withdraw a Waiting Room offer the way the website's lobby does, then read the lobby again: a call
+   *  the site answered but didn't act on is a failure. */
+  private async lobbyAct(op: string, m: Json): Promise<Json> {
+    if (op === "lg_offer") {
+      const size = Number(m.size), variant = SIZE_VARIANT[size];
+      if (!variant) throw new Error("Little Golem's Go boards here are 9×9, 13×13 and 19×19");
+      const games = LG_OFFER_GAMES.includes(Number(m.games)) ? Number(m.games) : 1;
+      const range = LG_OFFER_RANGES.includes(Number(m.rating_range)) ? Number(m.rating_range) : 10000;
+      const before = (await this.lobby()).offers.filter((o: Json) => o.mine && o.size === size).length;
+      await this.webApi("daily/register", { game: "go19", variant, register: true, games, ratingRange: range, rated: m.rated !== false });
+      const after = await this.lobby();
+      if (after.offers.filter((o: Json) => o.mine && o.size === size).length <= before)
+        throw new Error("Little Golem didn't post the offer — try on its website");
+      return after;
+    }
+    const id = Number(m.offer_id);
+    const o = (await this.lobby()).offers.find((x: Json) => x.offer_id === id);
+    if (!o) throw new Error("That offer is gone from the Waiting Room");
+    const variant = SIZE_VARIANT[o.size];
+    if (op === "lg_withdraw") {
+      if (!o.mine) throw new Error("That offer isn't yours");
+      await this.webApi("daily/register", { game: "go19", variant, register: false, offerId: id });
+      const after = await this.lobby();
+      if (after.offers.some((x: Json) => x.offer_id === id)) throw new Error("Little Golem didn't withdraw the offer — try on its website");
+      return after;
+    }
+    // lg_accept: the website answers {id: <the new game>}
+    if (o.mine || !o.can_accept) throw new Error("Little Golem doesn't let you accept that offer");
+    const r = await this.webApi("daily/accept", { game: "go19", variant, offerId: id });
+    const gid = isObj(r) && Number.isInteger(Number(r.id)) && Number(r.id) > 0 ? Number(r.id) : null;
+    const after = await this.lobby();
+    if (!gid && after.offers.some((x: Json) => x.offer_id === id)) throw new Error("Little Golem didn't start the game — try on its website");
+    await this.refresh().catch(() => {});                 // the new game, on Home
+    return { ...after, game_id: gid ? String(gid) : null };
   }
 
   /** The game chat (and Little Golem's count line); new lines go to the page. */
@@ -636,6 +733,8 @@ export class LittleGolem implements Adapter {
   async act(op: string, m: Json): Promise<Json> {
     switch (op) {
       case "lg_tournaments": return await this.tournaments(m.fresh === true);
+      case "lg_lobby": return await this.lobby();
+      case "lg_offer": case "lg_accept": case "lg_withdraw": return await this.lobbyAct(op, m);
       case "lg_ladder": {
         // join or leave a Go ladder: the one call Little Golem's own app makes (POST /trn/register); joining starts
         // ladder games right away
