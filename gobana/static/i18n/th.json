@@ -2599,5 +2599,7 @@
 "Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "แจ้งบั๊กของ Gobana: ส่งภาพหน้าจอนี้ สิ่งที่คุณเขียน และบันทึกของหน้าจอไปยังผู้พัฒนา Gobana",
 "Send bug report": "ส่งรายงานบั๊ก",
 "Sending the bug report…": "กำลังส่งรายงานบั๊ก…",
-"Sent ✓ Bug report {0}. Thank you!": "ส่งแล้ว ✓ รายงานบั๊ก {0} ขอบคุณ!"
+"Sent ✓ Bug report {0}. Thank you!": "ส่งแล้ว ✓ รายงานบั๊ก {0} ขอบคุณ!",
+"↶ Back a move": "↶ ย้อนหนึ่งตา",
+"Press back again to exit": "กดย้อนกลับอีกครั้งเพื่อออก"
 }

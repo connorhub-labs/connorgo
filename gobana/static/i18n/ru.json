@@ -2599,5 +2599,7 @@
 "Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "Сообщить об ошибке в Gobana: разработчики Gobana получат снимок этого экрана, твой текст и его журнал",
 "Send bug report": "Отправить отчёт об ошибке",
 "Sending the bug report…": "Отправляем отчёт об ошибке…",
-"Sent ✓ Bug report {0}. Thank you!": "Отправлено ✓ Отчёт об ошибке {0}. Спасибо!"
+"Sent ✓ Bug report {0}. Thank you!": "Отправлено ✓ Отчёт об ошибке {0}. Спасибо!",
+"↶ Back a move": "↶ Ход назад",
+"Press back again to exit": "Нажмите «Назад» ещё раз, чтобы выйти"
 }

@@ -2599,5 +2599,7 @@
 "Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "Báo lỗi Gobana: gửi ảnh chụp màn hình này, nội dung bạn viết và nhật ký của màn hình cho nhà phát triển Gobana",
 "Send bug report": "Gửi báo lỗi",
 "Sending the bug report…": "Đang gửi báo lỗi…",
-"Sent ✓ Bug report {0}. Thank you!": "Đã gửi ✓ Báo lỗi {0}. Cảm ơn bạn!"
+"Sent ✓ Bug report {0}. Thank you!": "Đã gửi ✓ Báo lỗi {0}. Cảm ơn bạn!",
+"↶ Back a move": "↶ Lùi một nước",
+"Press back again to exit": "Nhấn quay lại lần nữa để thoát"
 }

@@ -1865,6 +1865,38 @@ function closeGame(silent){
   if(!silent) showTab(S.tab);
 }
 $("#back").onclick=()=>closeGame(false);
+/* ---------- the phone's back button (Android, gobana-reports#18) ----------
+   The app asks GobanaBack() on each press instead of leaving: the top-most card closes first, then a step back within
+   the screen (a game → where it was opened from, a problem → the collections, Joseki → one move, a Study tab → Reviews,
+   Completed → Active), then Home. Only on Home does it leave the app, and only on a second press within 2 s. */
+const BACK={at:0};
+function backStep(s){
+  if(s.dialog) return "dialog";
+  if(s.game) return "game";
+  if(s.tab==="review"){
+    if(s.study==="problems"&&s.puzzle) return "puzzle";
+    if(s.study==="joseki"&&s.joseki>0) return "joseki";
+    if(s.study&&s.study!=="reviews") return "study";
+  }
+  if(s.tab==="games"&&s.gtab==="done") return "gtab";
+  if(s.tab!=="games") return "home";
+  return s.now-s.lastBack<2000?"exit":"toast";
+}
+/** "exit" when the app should close; else it did the step ("handled"). */
+window.GobanaBack=function(){
+  const ds=[...document.querySelectorAll("body > [role=dialog]")];
+  const step=backStep({dialog:ds.length>0,game:!!S.game,tab:S.tab,study:RV.mode,puzzle:!!PZ.puz,joseki:JS.path.length,gtab:S.gtab,now:Date.now(),lastBack:BACK.at});
+  if(step!=="toast") BACK.at=0;                  // "again" means right after the toast, with nothing between
+  if(step==="dialog"){ const top=ds.reduce((a,b)=>(+getComputedStyle(b).zIndex||0)>=(+getComputedStyle(a).zIndex||0)?b:a); top.remove(); }
+  else if(step==="game") closeGame(false);
+  else if(step==="puzzle"){ PZ.puz=null; renderStudy(); }
+  else if(step==="joseki"){ JS.path.pop(); renderStudy(); }
+  else if(step==="study"){ RV.mode="reviews"; renderStudy(); }
+  else if(step==="gtab"){ S.gtab="active"; renderGames(); }
+  else if(step==="home") showTab("games");
+  else if(step==="toast"){ BACK.at=Date.now(); toast("Press back again to exit","wait",2000); }
+  return step==="exit"?"exit":"handled";
+};
 $("#grev").onclick=()=>{ const g=S.game; if(!ready(g)) return; openReviewFromGame(g); };
 $("#glog").onclick=()=>{ const g=S.game; if(ready(g)) connLog(g.server,g.id); };
 /** The game's Connection log: the frames Gobana sent (→) and got (←) for it, and what it was asked to do (•), from
@@ -2935,7 +2967,7 @@ async function pzOpen(id,of){   // of: the problem this is the solution of (Show
   const W=+p.width||19, H=+p.height||19, pts=s=>{ const o=[]; for(let i=0;i+1<String(s||"").length;i+=2) o.push([s.charCodeAt(i)-97,s.charCodeAt(i+1)-97]); return o.filter(([x,y])=>x>=0&&y>=0&&x<W&&y<H); };
   PZ.puz={id,of:of??null,name:d.name||p.name||"Problem",desc:p.puzzle_description||"",rank:d.rank,type:p.puzzle_type||"",first:p.initial_player==="white"?2:1};
   PZ.rv=newReview({W,H,initial:{black:pts(p.initial_state?.black),white:pts(p.initial_state?.white)},firstColor:PZ.puz.first});
-  PZ.tree=p.move_tree||{}; PZ.node=PZ.tree; PZ.state=""; PZ.msg="";
+  PZ.tree=p.move_tree||{}; PZ.node=PZ.tree; PZ.state=""; PZ.msg=""; PZ.hist=[]; PZ.seq=(PZ.seq||0)+1;
   pzApplyMarks();
   // show only the part of the board the problem is about
   let x0=W,y0=H,x1=-1,y1=-1; const take=(x,y)=>{ if(x<0||y<0) return; x0=Math.min(x0,x); y0=Math.min(y0,y); x1=Math.max(x1,x); y1=Math.max(y1,y); };
@@ -2956,16 +2988,27 @@ function pzPlay(x,y){
   const br=(PZ.node.branches||[]).find(b=>b.x===x&&b.y===y), node=rvNode(PZ.rv), c=rvToPlay(PZ.rv,node);
   const add=(m,col)=>{ const n=rvNode(PZ.rv); n.ch.push({m,c:col,ch:[],mk:{},cm:""}); PZ.rv.path=PZ.rv.path.concat(n.ch.length-1); };
   if(rvPos(PZ.rv).b[y][x]) return;
+  (PZ.hist=PZ.hist||[]).push({path:PZ.rv.path.slice(),node:PZ.node,state:PZ.state,msg:PZ.msg});   // for Back a move
   add([x,y],c);
   if(!br||br.wrong_answer){ PZ.state="wrong"; PZ.msg=(br&&br.text)||"Not this one."; return renderStudy(); }
   PZ.node=br; pzApplyMarks();
   if(br.correct_answer){ return pzWin(br.text); }
   const reply=(br.branches||[])[0];
   if(!reply){ PZ.state="wrong"; PZ.msg=br.text||"That line ends here without solving it."; return renderStudy(); }
-  setTimeout(()=>{ add([reply.x,reply.y],3-c); PZ.node=reply; pzApplyMarks(); PZ.msg=reply.text||"";
+  const seq=PZ.seq;
+  setTimeout(()=>{ if(PZ.seq!==seq||!PZ.rv) return;   // taken back (or another problem opened) before the reply came
+    add([reply.x,reply.y],3-c); PZ.node=reply; pzApplyMarks(); PZ.msg=reply.text||"";
     if(reply.correct_answer) return pzWin(reply.text); if(reply.wrong_answer){ PZ.state="wrong"; PZ.msg=reply.text||"Not this one."; }
     renderStudy(); },350);
   PZ.msg=br.text||""; renderStudy();
+}
+/** Back a move (gobana-reports#18): takes back your last move and the reply that came with it. */
+function pzUndo(){
+  const h=(PZ.hist||[]).pop(); if(!h) return false;
+  PZ.seq=(PZ.seq||0)+1;                                   // a reply still on its way doesn't come
+  const n=rvNode(PZ.rv,h.path); if(n) n.ch=[];
+  PZ.rv.path=h.path; PZ.node=h.node; PZ.state=h.state; PZ.msg=h.msg; pzApplyMarks();
+  return true;
 }
 function pzWin(text){ PZ.state="right"; PZ.msg=text||"Correct!"; if(PZ.puz.of!=null) return renderStudy();   // (a solution played through isn't a problem solved)
   const first=pzSolved(PZ.puz.id); renderStudy(); toast(first?`Solved ✓ · ${pzStreak()} day streak`:"Solved again ✓","ok",3000); }
@@ -2979,13 +3022,15 @@ function renderPuzzle(el,head){
       ${PZ.puz.desc&&!rv.path.length?`<div class="sub" style="margin-top:6px;white-space:pre-line;max-height:7.5em;overflow:auto">${esc(PZ.puz.desc.slice(0,800))}</div>`:""}</div>
     <div id="rvboard">${svg}</div>
     <div class="card" style="padding:10px 12px;border-color:${PZ.state==="right"?"var(--accent)":PZ.state==="wrong"?"var(--bad)":"var(--line)"}"><b>${PZ.state==="right"?"Correct ✓":PZ.state==="wrong"?"Not quite":`${toPlay===1?"Black":"White"} to play`}</b>${PZ.msg?`<div class="sub" style="white-space:pre-line">${esc(PZ.msg.slice(0,600))}</div>`:""}</div>
-    <div class="actions"><button class="b" id="pzprev"${i<=0?" disabled":""}>◀ Previous</button><button class="b" id="pzretryp">Try again</button><button class="b pri" id="pznext"${i<0||i>=ids.length-1?" disabled":""}>Next ▶</button><button class="b" id="rvpic">Picture</button></div>
+    <div class="actions" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr))"><button class="b" id="pzundo"${PZ.hist?.length?"":" disabled"}>↶ Back a move</button><button class="b" id="pzretryp">Try again</button></div>
+    <div class="actions" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:8px"><button class="b" id="pzprev"${i<=0?" disabled":""}>◀ Previous</button><button class="b pri" id="pznext"${i<0||i>=ids.length-1?" disabled":""}>Next ▶</button><button class="b" id="rvpic">Picture</button></div>
     ${solId!=null?`<div class="actions"><button class="b" id="pzsol">Show solution</button></div>`:of!=null?`<div class="actions"><button class="b" id="pzback">Back to the problem</button></div>`:""}
     <div class="sub">From OGS (online-go.com), puzzle ${esc(PZ.puz.id)}.</div>`;
   $("#pzlist").onclick=()=>{ PZ.puz=null; renderStudy(); };
   $("#pzsol")?.addEventListener("click",()=>pzOpen(solId,PZ.puz.id).catch(e=>toast(e.message,"bad")));
   $("#pzback")?.addEventListener("click",()=>pzOpen(of).catch(e=>toast(e.message,"bad")));
   $("#pzretryp").onclick=()=>pzOpen(PZ.puz.id,of);
+  $("#pzundo").onclick=()=>{ if(pzUndo()) renderStudy(); };
   $("#pzprev").onclick=()=>{ if(i>0) pzOpen(ids[i-1]).catch(e=>toast(e.message,"bad")); };
   $("#pznext").onclick=()=>{ if(i>=0&&i<ids.length-1) pzOpen(ids[i+1]).catch(e=>toast(e.message,"bad")); };
   $("#rvpic").onclick=()=>saveBoardPicture($("#rsvg"),`problem-${PZ.puz.id}.png`,"save");

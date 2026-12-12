@@ -2599,5 +2599,7 @@
 "Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "回報 Gobana 的錯誤：把這個畫面的截圖、你寫的內容和它的紀錄送給 Gobana 的開發者",
 "Send bug report": "送出錯誤回報",
 "Sending the bug report…": "正在送出錯誤回報…",
-"Sent ✓ Bug report {0}. Thank you!": "已送出 ✓ 錯誤回報 {0}。謝謝！"
+"Sent ✓ Bug report {0}. Thank you!": "已送出 ✓ 錯誤回報 {0}。謝謝！",
+"↶ Back a move": "↶ 退一步",
+"Press back again to exit": "再按一次返回鍵退出"
 }

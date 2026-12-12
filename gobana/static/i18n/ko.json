@@ -2599,5 +2599,7 @@
 "Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "Gobana 버그 신고: 이 화면의 스크린샷, 작성한 내용, 화면의 로그를 Gobana 개발자에게 보냅니다",
 "Send bug report": "버그 신고 보내기",
 "Sending the bug report…": "버그 신고 보내는 중…",
-"Sent ✓ Bug report {0}. Thank you!": "전송됨 ✓ 버그 신고 {0}. 감사합니다!"
+"Sent ✓ Bug report {0}. Thank you!": "전송됨 ✓ 버그 신고 {0}. 감사합니다!",
+"↶ Back a move": "↶ 한 수 무르기",
+"Press back again to exit": "한 번 더 누르면 종료됩니다"
 }

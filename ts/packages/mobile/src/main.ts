@@ -62,6 +62,14 @@ App.addListener("appUrlOpen", async ({ url }) => {
   if (r.location) location.hash = r.location.replace(/^\/#/, "");
 });
 
+// Android's back button (or back gesture): the page goes back a step (closes a card, leaves a game, goes Home); only
+// when it says so (a second press on Home) does the app close (gobana-reports#18: it used to leave at once)
+App.addListener("backButton", () => {
+  let r = "exit";
+  try { const back = (window as any).GobanaBack; if (typeof back === "function") r = back(); } catch { /* leave as before */ }
+  if (r === "exit") void App.exitApp();
+});
+
 // back on screen, or the network came back: servers that are offline reconnect now instead of at their next retry
 async function reconnectOffline() {
   const hub = await hubReady;

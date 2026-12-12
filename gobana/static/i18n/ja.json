@@ -2599,5 +2599,7 @@
 "Report a bug in Gobana: sends a screenshot of this screen, what you write and its log to Gobana's developers": "Gobana のバグを報告：この画面のスクリーンショット、書いた内容、画面のログを Gobana の開発者に送ります",
 "Send bug report": "バグ報告を送信",
 "Sending the bug report…": "バグ報告を送信中…",
-"Sent ✓ Bug report {0}. Thank you!": "送信しました ✓ バグ報告 {0}。ありがとうございます！"
+"Sent ✓ Bug report {0}. Thank you!": "送信しました ✓ バグ報告 {0}。ありがとうございます！",
+"↶ Back a move": "↶ 一手戻す",
+"Press back again to exit": "もう一度戻るを押すと終了します"
 }
