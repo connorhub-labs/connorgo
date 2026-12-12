@@ -265,28 +265,28 @@ export class AppUpdater {
 
   /** What the newest build on the channel is. */
   async latest(channel: Channel): Promise<Offer> {
-    const get = async (url: string, what: string) => {
+    const get = async (url: string) => {
       const r = await this.d.http.request({ method: "GET", url, timeoutMs: 20000,
         headers: { "User-Agent": this.d.userAgent || "Gobana", Accept: url.includes("api.github.com") ? "application/vnd.github+json" : "*/*" } });
-      if (r.status !== 200) throw new Error(`${what}: HTTP ${r.status}`);
+      if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
       return r.text;
     };
     if (channel === "testing") {
       let text: string;
-      try { text = await get(`${TESTING_URL}?t=${Math.floor(this.now() / 1000)}`, "latest.json"); }
+      try { text = await get(`${TESTING_URL}?t=${Math.floor(this.now() / 1000)}`); }
       catch (e) { this.d.log.info(`testing channel: ${errText(e)}`); throw new Error(APP_TEXT.testingUnreachable); }
       let j: Json;
       try { j = JSON.parse(text); } catch { throw new Error("the update list isn't readable"); }
       return parseManifest(j, "testing");
     }
     let list: Json;
-    try { list = JSON.parse(await get(RELEASES_API, "GitHub")); } catch (e) { throw new Error(`couldn't reach GitHub (${errText(e).slice(0, 60)})`); }
+    try { list = JSON.parse(await get(RELEASES_API)); } catch (e) { throw new Error(`couldn't reach GitHub (${errText(e).slice(0, 60)})`); }
     const rel = pickRelease(list);
     if (!rel) throw new Error(APP_TEXT.noRelease);
     let info: Json = {};
-    if (rel.assets[APK_INFO_NAME]) { try { info = JSON.parse(await get(rel.assets[APK_INFO_NAME], APK_INFO_NAME)); } catch { info = {}; } }
+    if (rel.assets[APK_INFO_NAME]) { try { info = JSON.parse(await get(rel.assets[APK_INFO_NAME])); } catch { info = {}; } }
     let sha = isSha(info?.sha256) ? String(info.sha256).toLowerCase() : null;
-    if (!sha && rel.assets.SHA256SUMS) { try { sha = shaFromSums(await get(rel.assets.SHA256SUMS, "SHA256SUMS"), APK_NAME); } catch { sha = null; } }
+    if (!sha && rel.assets.SHA256SUMS) { try { sha = shaFromSums(await get(rel.assets.SHA256SUMS), APK_NAME); } catch { sha = null; } }
     if (!sha) throw new Error("the release has no checksum for the app");
     const version = typeof info?.version === "string" && info.version ? info.version : rel.tag.replace(/^v/, "");
     const code = isCode(info?.versionCode) ? info.versionCode : codeFromVersion(version);

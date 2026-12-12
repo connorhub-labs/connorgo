@@ -348,6 +348,7 @@ const listJoin=a=>a.join(/^(ja|zh)/.test(I18N.lang)?"、":", ");
 const srvList=labels=>listJoin(labels.map(srvName));
 /** A catalog piece with values put in, for text the page builds already translated (keys are found by the extractor). */
 function trT(key,...vals){ const v=I18N.lang==="en"?undefined:(I18N.keys.get(key)??trExact(key)); return (v??key).replace(/\{(\d+)\}/g,(_,i)=>vals[+i]??""); }
+window.GobanaTr=trT;                                   // the app's own notifications (written natively) in the same language
 /* Times: units and the byo-yomi word per language, and the shapes servers write ("F: 29d 19h (+ 1d)", "3d +1d",
    "10m + 5x30s", "5 min byo-yomi"). Numbers and units are put together here, so clock and time-setting text never shows
    English units. A main time plus an increment per move is said plainly ("30d, +1d per move"), never "Fischer".
@@ -699,7 +700,7 @@ function onEvent(m){
         const got=v.mailbox.filter(x=>x&&typeof x.from==="string"&&typeof x.id==="string");
         got.forEach(x=>{ try{ onPm({...x,ev:"pm",server:k}); }catch(e){ console.error(e); } }); mailboxDone(k,got.map(x=>x.id)); }
       if(S.tab==="watch"&&!S.game&&W.srv&&W.srv!=="all"&&W.srv===S.srv&&srvState(W.srv)[0]!==W.st){ W.srv=null; renderWatch(); }
-      renderStatus(); updDot(); renderOffline();
+      renderStatus(); updDot(); renderOffline(); appUpdNotices();
       // the open game's server dropped (or came back): say so in the game view at once, not "Waiting for opponent…"
       if(S.game&&!S.game.archived&&S.game.server&&ready(S.game)&&S.game.phase!=="finished"){ const off=srvState(S.game.server)[0]==="off";
         if(off!==!!S.gameOff){ const was=!!S.gameOff; S.gameOff=off;
@@ -947,12 +948,13 @@ function serverCard(c){
 }
 function updDot(){
   const b=document.querySelector('nav button[data-t="profile"]'); if(!b) return;
-  const on=!!(S.status&&S.status.update&&S.status.update.available), d=b.querySelector(".udot");
+  const a=S.status?.update?.app, on=!!(S.status&&S.status.update&&(a?APP_DOT.has(a.status):S.status.update.available)), d=b.querySelector(".udot");
   if(on&&!d){ const x=document.createElement("span"); x.className="udot"; x.setAttribute("aria-label","update available"); b.appendChild(x); }
   if(!on&&d) d.remove();
 }
 function updateCard(){
   const u=S.status?.update; if(!u) return "";
+  if(u.app&&window.GOBANA_APP_UPDATES) return appCard(u.app);
   let h=`<div class="sect">Updates</div><div class="card" id="upd"><div class="row srow"><div class="grow"><b>Gobana ${esc(u.current)}</b>`;
   if(u.available){
     h+=`<div class="sub">Version <b>${esc(u.latest)}</b> is available.</div></div></div>`;
@@ -968,7 +970,78 @@ function updateCard(){
     <div class="ctl"><button class="sw${S.updChecks!==false?" on":""}" id="uAuto" role="switch" aria-checked="${S.updChecks!==false}" aria-label="Check for updates"></button></div></div></div>`;
   return h;
 }
+/* ---------- Android: the app updates itself (core appupdate.ts; the bridge answers /api/app-update/...) ---------- */
+const APP_DOT=new Set(["available","ready","needs_user","needs_permission"]);
+const appWhen=t=>t?new Date(t*1000).toLocaleString([],{dateStyle:"short",timeStyle:"short"}):"";
+function appCard(a){
+  const o=a.offer, v=o?o.version:"", newer=!!o&&o.versionCode>(a.installed?.code||0);
+  let line="", btn="";
+  switch(a.status){
+    case "checking": line=`<div class="sub">Checking for updates…</div>`; break;
+    case "up_to_date": line=`<div class="sub">Up to date</div>`; break;
+    case "available": line=`<div class="sub">Version <b>${esc(v)}</b> is available.</div>`; btn=`<button class="b pri" id="auInst">Download and install</button>`; break;
+    case "downloading": line=`<div class="sub">Downloading ${esc(v)}: ${a.progress??0}%</div><div style="height:4px;background:var(--line);border-radius:2px;margin-top:6px"><div style="height:4px;width:${Math.max(0,Math.min(100,a.progress??0))}%;background:var(--accent);border-radius:2px"></div></div>`; break;
+    case "ready": line=`<div class="sub">Version <b>${esc(v)}</b> is ready to install.</div>`+(a.waiting?`<div class="sub">Waiting: ${esc(a.waiting)}</div>`:""); btn=`<button class="b pri" id="auInst">Install now</button>`; break;
+    case "installing": line=`<div class="sub">Installing ${esc(v)}… Gobana closes for a moment.</div>`; break;
+    case "needs_user": line=`<div class="sub">Version <b>${esc(v)}</b> is ready: Android asks you to confirm the install.</div>`+(a.error?`<div class="sub">${esc(a.error)}</div>`:""); btn=`<button class="b pri" id="auInst">Install</button>`; break;
+    case "needs_permission": line=`<div class="sub">Version <b>${esc(v)}</b> is ready. To install updates, allow Gobana to install apps: Android asks once.</div>`; btn=`<button class="b pri" id="auAllow">Allow</button><button class="b" id="auInst">Install</button>`; break;
+    case "failed": line=`<div class="sub" style="color:var(--bad)">Failed: ${esc(a.error||"")}</div><div class="sub">You keep the version you have.</div>`; btn=`<button class="b pri" id="auInst">Try again</button>`; break;
+    default: line=`<div class="sub">Not checked yet</div>`;
+  }
+  const busy=a.status==="checking"||a.status==="downloading"||a.status==="installing";
+  let h=`<div class="sect">Updates</div><div class="card" id="upd"><div class="row srow"><div class="grow"><b>Gobana ${esc(a.installed?.version||"")}</b>${line}</div>
+    <div class="ctl"><button class="b" id="auChk"${busy?" disabled":""}>Check now</button></div></div>`;
+  if(newer&&o.notes&&o.notes.length&&a.status!=="up_to_date") h+=`<ul class="sub" style="margin:6px 0 0 18px;padding:0" data-noi18n>${o.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>`;
+  if(btn) h+=`<div class="actions">${btn}</div>`;
+  if(a.checked) h+=`<div class="sub" style="margin-top:6px">Last check: ${esc(appWhen(a.checked))}</div>`;
+  h+=`<div style="margin-top:12px"><div class="sub" style="margin-bottom:4px">Channel</div><div class="seg" role="radiogroup" aria-label="Update channel">${[["stable","Stable"],["testing","Testing"]].map(([c,l])=>
+      `<button data-auch="${c}" role="radio" aria-checked="${a.channel===c}" class="${a.channel===c?"on":""}"${busy?" disabled":""}>${l}</button>`).join("")}</div>
+    <div class="sub" style="margin-top:4px">${a.channel==="testing"?"Test builds, from the home network only.":"Releases from GitHub."}</div></div>
+    <div class="row srow" style="margin-top:10px"><div class="grow"><b>Update automatically</b><div class="sub">Downloads updates and installs them while Gobana is in the background, never during a game</div></div>
+    <div class="ctl"><button class="sw${a.auto?" on":""}" id="auAuto" role="switch" aria-checked="${!!a.auto}" aria-label="Update automatically"></button></div></div></div>`;
+  return h;
+}
+/* every submission: Sending… -> Done / Failed */
+async function appUpd(what,body,label,okMsg){
+  toast(tr(label)+"…","wait",0);
+  try{ const r=await (await fetch("/api/app-update/"+what,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})})).json();
+    if(!r.ok) throw new Error(r.error||"failed");
+    if(S.status?.update) S.status.update.app=r.app;
+    toast(typeof okMsg==="function"?okMsg(r.app):tr(okMsg),"ok"); updDot(); if(S.tab==="profile"&&!S.game) renderProfile(); return r.app; }
+  catch(x){ toast(trT("{0} failed: {1}",tr(label),tr(x.message)),"bad",7000); if(S.tab==="profile"&&!S.game) renderProfile(); return null; }
+}
+function bindAppUpdate(){
+  const chk=$("#auChk"), inst=$("#auInst"), allow=$("#auAllow"), auto=$("#auAuto");
+  if(chk) chk.onclick=()=>{ chk.disabled=true; appUpd("check",{},"Checking for updates",a=>a.status==="failed"?trT("Couldn't check: {0}",tr(a.error||"")):a.offer&&a.offer.versionCode>(a.installed?.code||0)?trT("Version {0} is available ✓",a.offer.version):tr("You're up to date ✓")); };
+  if(inst) inst.onclick=()=>{ inst.disabled=true; appUpd("install",{},"Starting the update",a=>a.status==="ready"&&a.waiting?trT("Waiting: {0}",tr(a.waiting)):tr("Update started ✓")); };
+  if(allow) allow.onclick=()=>appUpd("allow",{},"Opening Android's settings","Turn on Allow from this source, then come back ✓");
+  if(auto) auto.onclick=()=>{ const on=!auto.classList.contains("on"); auto.disabled=true;
+    appUpd("settings",{auto:on},on?"Turning on automatic updates":"Turning off automatic updates",on?"Automatic updates on ✓":"Automatic updates off ✓"); };
+  document.querySelectorAll("[data-auch]").forEach(b=>b.onclick=()=>{ const c=b.dataset.auch; if(b.classList.contains("on")) return;
+    appUpd("settings",{channel:c},c==="testing"?"Switching to the Testing channel":"Switching to the Stable channel",a=>a.status==="failed"?trT("Channel switched ✓ but couldn't check: {0}",tr(a.error||"")):tr("Channel switched ✓")); });
+}
+/* shown once: "Updated to X" with what's new, and "update ready: tap to install" (the core asks at most once a day) */
+function appUpdNotices(){
+  const a=S.status?.update?.app; if(!a||!window.GOBANA_APP_UPDATES) return;
+  const seen=what=>fetch("/api/app-update/seen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({what})}).catch(()=>{});
+  if(a.updated&&!$("#auDone")){
+    const notes=a.updated.notes&&a.updated.notes.length?`<div class="sub" style="margin-top:6px">What's new:</div><ul class="sub" style="margin:4px 0 0 18px;padding:0" data-noi18n>${a.updated.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>`:"";
+    const el=sheet("auDone","Updated",`<b>Updated to ${esc(a.updated.version)} ✓</b>${notes}<div class="actions"><button class="b pri" id="auDoneOk">OK</button></div>`);
+    el.querySelector("#auDoneOk").onclick=()=>el.remove();
+    a.updated=null; seen("updated");
+  }
+  if(a.banner&&!$("#auReady")&&(a.status==="needs_user"||a.status==="needs_permission")){
+    const perm=a.status==="needs_permission";
+    const el=sheet("auReady","Gobana update ready",`<b>Gobana update ready: tap to install</b><div class="sub" style="margin-top:6px">${perm?"First allow Gobana to install apps (Android asks once), then tap Install.":`Version ${esc(a.offer?.version||"")} is downloaded. Android asks you to confirm.`}</div>
+      <div class="actions">${perm?`<button class="b" id="auRAllow">Allow</button>`:""}<button class="b pri" id="auRInst">Install</button><button class="b" id="auRLater">Later</button></div>`);
+    el.querySelector("#auRInst").onclick=()=>{ el.remove(); appUpd("install",{},"Starting the update","Update started ✓"); };
+    const al=el.querySelector("#auRAllow"); if(al) al.onclick=()=>appUpd("allow",{},"Opening Android's settings","Turn on Allow from this source, then come back ✓");
+    el.querySelector("#auRLater").onclick=()=>el.remove();
+    a.banner=false; seen("banner");
+  }
+}
 function bindUpdate(){
+  bindAppUpdate();
   const chk=$("#uChk"), run=$("#uRun"), auto=$("#uAuto");
   if(chk) chk.onclick=async()=>{ chk.disabled=true; chk.textContent="Checking…"; toast("Checking for updates…","wait",0);
     try{ const r=await (await fetch("/api/update/check",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).json();
