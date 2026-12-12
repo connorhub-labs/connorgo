@@ -25,9 +25,67 @@ def _result_code(winner, outcome):
     return _sgf.result_code(winner, outcome)
 
 log = logging.getLogger("goclient.tygem")
-WATCH_URL = "ws://150.109.82.29:12420"     # Championship / live room server (Tencent set)
+# Tygem's room servers by the web client's server number (SERVER[n] in config.js): 7 Championship (live), 3 Global
+# (sign-in, playing, profile), 1 Premium. Reached through Tencent Cloud's accelerator names; their own addresses
+# (150.109.82.29, 101.33.79.65, 43.131.232.62) stopped taking connections in Dec 2026 (gobana-reports#26). As tygem.ts.
+SERVERS = {7: "ga-ntc4g2qy-intl.tencentcloudga014.cn", 3: "ga-ph1bmfwk-intl.tencentcloudga024.cn",
+           1: "ga-4ijrhheu-intl.tencentcloudga010.cn"}
+SERVER_PORT = 12420
+CONFIG_URL = "http://web.tygem.com/app/config.js"
+LIVE, GLOBAL, PREMIUM = 7, 3, 1
+
+
+def room_url(n):
+    return f"ws://{SERVERS[n]}:{SERVER_PORT}"
+
+
+def servers_from_config(text):
+    """config.js's room servers: n -> its accelerator name (or address). Read as text, never run (as tygem.ts)."""
+    import json as _json
+    out = {}
+    for line in str(text).splitlines():
+        m = re.match(r"^\s*SERVER\[(\d+)\]\s*=\s*(\{.*\})\s*;?", line)
+        if not m:
+            continue
+        try:
+            o = _json.loads(m.group(2))
+        except ValueError:
+            continue
+        host = str(o.get("domain") or o.get("ip") or "").strip() if isinstance(o, dict) else ""
+        if re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,98}[A-Za-z0-9])?", host) and "." in host:
+            out[int(m.group(1))] = host
+    return out
+
+
+_config_read_at = 0.0
+
+
+async def refresh_servers():
+    """A room server didn't answer: read config.js again (at most every 30 minutes); True when a name changed."""
+    global _config_read_at
+    if time.time() - _config_read_at < 30 * 60:
+        return False
+    _config_read_at = time.time()
+    try:
+        async with aiohttp.ClientSession() as s:
+            async with s.get(CONFIG_URL, timeout=aiohttp.ClientTimeout(total=15)) as r:
+                if r.status != 200:
+                    return False
+                got = servers_from_config(await r.text())
+    except Exception as e:
+        log.info("Tygem config.js: %r", e)
+        return False
+    changed = False
+    for n in (LIVE, GLOBAL, PREMIUM):
+        if got.get(n) and got[n] != SERVERS[n]:
+            log.info("Tygem server %s: %s -> %s (from config.js)", n, SERVERS[n], got[n])
+            SERVERS[n] = got[n]
+            changed = True
+    return changed
+
+
 # More room servers with games to watch (same protocol, guest login); ids "g<room>" / "p<room>"
-EXTRA_WATCH = (("g", "ws://101.33.79.65:12420", "Global"), ("p", "ws://43.131.232.62:12420", "Premium"))
+EXTRA_WATCH = (("g", GLOBAL, "Global"), ("p", PREMIUM, "Premium"))
 ORIGIN = {"Origin": "http://localhost"}
 VER = 19
 PK = {"PING": 77, "PONG": 78, "LOGIN_REQ": 165, "LOGIN_RSP": 152, "SINFO": 88, "GAMES_REQ": 17, "GAMES_RSP": 18,
@@ -46,7 +104,6 @@ def tygem_prediction(g):
         return False
     c = str(g.get("comment") or "").strip()
     return g.get("status") == 1 or bool(re.fullmatch(r"\d{1,2}/\d{1,2}( \(\d+\))?", c)) or "[PBT]" in c
-GLOBAL_URL = "ws://101.33.79.65:12420"     # Global room server: account sessions (profile)
 # GAME_DONE_IND result codes (Nnn.WINCODE_*): winner and how
 RESULTS = {0: ("black", ""), 1: ("white", ""), 2: (None, "draw"), 3: ("black", "resignation"), 4: ("white", "resignation"),
            5: ("black", "disconnection"), 6: ("white", "disconnection"), 7: ("black", "time"), 8: ("white", "time"),
@@ -271,9 +328,13 @@ class Tygem:
         self.acct_ok = None       # None = not checked yet, True / False after an account login
         self.acct_error = None
         self.play = tygem_play.PlaySession(self)  # account session for games against people
-        self.url, self.tag, self.room_label = WATCH_URL, "", "Championship"
+        self.server, self.tag, self.room_label = LIVE, "", "Championship"
         self._acc = None                          # games list being assembled (it comes in several packets)
         self.lobbies = {}                         # tag -> TygemLobby (the other room servers, for watching)
+
+    @property
+    def url(self):
+        return room_url(self.server)
 
     def gid(self, room):
         return f"{self.tag}{room}" if self.tag else room
@@ -296,8 +357,8 @@ class Tygem:
     async def start(self):
         self.kick = asyncio.Event()
         asyncio.create_task(self.run())
-        for tag, url, label in (EXTRA_WATCH if not self.tag else ()):
-            lob = TygemLobby(self.hub, self.read_cred, tag, url, label)
+        for tag, server, label in (EXTRA_WATCH if not self.tag else ()):
+            lob = TygemLobby(self.hub, self.read_cred, tag, server, label)
             self.lobbies[tag] = lob
             await lob.start()
 
@@ -315,10 +376,12 @@ class Tygem:
         backoff = 5
         while True:
             self.kick.clear()
+            up_at = 0
             try:
                 async with aiohttp.ClientSession() as s:
                     async with s.ws_connect(self.url, headers=ORIGIN, heartbeat=None, max_msg_size=8 << 20) as ws:
                         self.ws, self.key, self.buf = ws, 0, b""
+                        up_at = time.time()
                         await self.send(PK["LOGIN_REQ"], login_body("+", ""))   # guest: see status()
                         refresher = asyncio.create_task(self.refresh_loop())
                         try:
@@ -329,9 +392,13 @@ class Tygem:
                         finally:
                             refresher.cancel()
             except Exception as e:
-                log.warning("Tygem connection: %r", e)
+                log.warning("Tygem connection (%s): %r", self.url, e)
                 self.error = f"connection: {e!r}"[:200]
+                if await refresh_servers():         # the server moved: Tygem's own config says where to
+                    backoff = 1
             self.connected, self.ws = False, None
+            if up_at and time.time() - up_at > 60:   # it was up a while: a drop, not a server that's gone
+                backoff = 5
             for g in self.games.values():           # the new connection hasn't joined these rooms
                 if isinstance(g, dict):
                     g["loaded"] = False
@@ -556,7 +623,7 @@ class Tygem:
             raise RuntimeError("no Tygem login saved")
         key = 0
         async with aiohttp.ClientSession() as s:
-            async with s.ws_connect(GLOBAL_URL, headers=ORIGIN, heartbeat=None, timeout=10) as ws:
+            async with s.ws_connect(room_url(GLOBAL), headers=ORIGIN, heartbeat=None, timeout=10) as ws:
                 async def send(cmd, body=b""):
                     pkt = struct.pack(">HBB", 4 + len(body), VER, cmd) + body
                     await ws.send_bytes(add_crc(pkt, key))
@@ -939,7 +1006,7 @@ class Tygem:
 class TygemLobby(Tygem):
     """Another Tygem room server, only for watching its games (guest session, no playing)."""
 
-    def __init__(self, hub, read_cred, tag, url, label):
+    def __init__(self, hub, read_cred, tag, server, label):
         super().__init__(hub, read_cred)
         self.play = None
-        self.url, self.tag, self.room_label = url, tag, label
+        self.server, self.tag, self.room_label = server, tag, label

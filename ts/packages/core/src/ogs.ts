@@ -597,8 +597,11 @@ export class OGS implements Adapter {
         this.invites.set(cid, data);
         const u = data.user || {}, gm = data.game || data;
         const size = gm.width ? `${gm.width}x${gm.height}` : "";
+        // (OGS's Rematch is a challenge like any other; the game it came from, when OGS says: the page shows it as a
+        // rematch offer on that game's screen — gobana-reports#23)
+        const rem = pyInt(gm.rematch_of ?? data.rematch_of, 0);
         await this.hub.broadcast({ ev: "invite", server: this.name, from: u.username ?? data.username ?? "someone",
-                                   challenge_id: cid, direct: true, speed: ogsInviteSpeed(gm, data),
+                                   challenge_id: cid, direct: true, speed: ogsInviteSpeed(gm, data), ...(rem ? { rematch_of: rem } : {}),
                                    text: [size && `${size} game`, gm.ranked ? "ranked" : "free", gm.handicap > 0 ? `${gm.handicap} stones` : ""]
                                      .filter(Boolean).join(", ") });
       }
@@ -1270,9 +1273,13 @@ export class OGS implements Adapter {
       case "decline_invite": {
         const cid = need("challenge_id");
         const inv = this.invites.get(cid);
+        // a challenge already gone (withdrawn, lapsed, answered elsewhere) is declined as far as anyone can tell; any
+        // other failure is said, so the page shows the decline failed instead of "Declined ✓" (gobana-reports#24)
+        try { await this.rest("DELETE", `/api/v1/me/challenges/${cid}`); }
+        catch (e) { if (!/does not exist|404|not found/i.test(errText(e))) throw e; }
         this.invites.delete(cid);
-        await this.rest("DELETE", `/api/v1/me/challenges/${cid}`).catch(() => null);
         this.deleteNotification(inv?.id);
+        await this.hub.broadcast({ ev: "invite_gone", server: this.name, challenge_id: cid });
         return null;
       }
       case "automatch_start": {

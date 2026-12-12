@@ -2720,5 +2720,11 @@
 "Waiting: {0}": "Čeká se: {0}",
 "What's new:": "Co je nového:",
 "you just played a move": "právě jsi odehrál(a) tah",
-"You keep the version you have.": "Zůstane ti současná verze."
+"You keep the version you have.": "Zůstane ti současná verze.",
+"{0} offers a rematch": "{0} nabízí odvetu",
+"Accepting…": "Přijímám…",
+"Couldn't accept: {0}": "Nepodařilo se přijmout: {0}",
+"Couldn't decline: {0}": "Nepodařilo se odmítnout: {0}",
+"Declining…": "Odmítám…",
+"Offers to you": "Nabídky pro tebe"
 }

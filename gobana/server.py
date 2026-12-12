@@ -44,7 +44,8 @@ CORRESPONDENCE_ONLY = {"dgs", "littlegolem"}
 # servers whose game ids stay that game's own (the server can say what became of one); the others reuse them
 STABLE_IDS = {"ogs", "dgs", "littlegolem", "fox", "playgo"}
 ENDED_AWAY = "Ended while Gobana was closed"
-GIVE_UP_S = 6 * 3600       # a live game on such a server that it can't tell about is closed after this long
+INVITE_KEEP_S, INVITE_KEEP_CORR_S = 6 * 3600, 7 * 24 * 3600   # an open invitation offered to pages connecting later
+GIVE_UP_S = 6 * 3600      # a live game on such a server that it can't tell about is closed after this long
 
 # Every server: what kind of Go it has, whether Gobana can play and watch there, and (settings "server_modes") what
 # the person chose: play, watch or hidden. Same rules as ts/packages/core/src/servers.ts.
@@ -120,6 +121,7 @@ class Hub:
         self.clients = set()
         self.adapters = {}
         self.viewers = {}       # (server, game id) -> browser sockets that have it open
+        self.invites = {}       # "server|challenge_id" -> (invite message, until): open invitations to the person
         self.gamelog = gamelog.GameLog()
         self.update = {"current": VERSION, "latest": None, "available": False, "notes": [], "checked": None,
                        "error": None, "can_update": False, "why_not": ""}
@@ -182,7 +184,37 @@ class Hub:
                     log.warning("settling %s: %r", k, e)
             await asyncio.sleep(60)
 
+    def note_invite(self, msg):
+        """Invitations to the person still open, so a page that connects later gets them too (as hub.ts invites)."""
+        if not isinstance(msg, dict):
+            return
+        if msg.get("ev") == "invite":
+            for k in [k for k, v in self.invites.items() if v[0].get("server") == msg.get("server") and msg.get("from") and v[0].get("from") == msg.get("from")]:
+                del self.invites[k]
+            now = time.time()
+            keep = INVITE_KEEP_CORR_S if msg.get("speed") == "correspondence" else INVITE_KEEP_S
+            self.invites[f"{msg.get('server')}|{msg.get('challenge_id')}"] = (msg, now + float(msg["secs"]) if msg.get("secs") else now + keep)
+            while len(self.invites) > 50:
+                del self.invites[next(iter(self.invites))]
+        elif msg.get("ev") == "invite_gone":
+            self.drop_invite(msg.get("server"), msg.get("challenge_id"))
+
+    def drop_invite(self, server, cid):
+        self.invites.pop(f"{server}|{cid}", None)
+
+    def pending_invites(self, now=None):
+        """The open invitations as a page gets them on connecting: quiet, with the seconds left."""
+        now = time.time() if now is None else now
+        out = []
+        for k, (msg, until) in list(self.invites.items()):
+            if until <= now:
+                del self.invites[k]
+                continue
+            out.append(dict(msg, silent=True, replay=True, **({"secs": max(1, round(until - now))} if msg.get("secs") else {})))
+        return out
+
     async def broadcast(self, msg):
+        self.note_invite(msg)
         try:
             self.gamelog.on_broadcast(msg)
         except Exception:
@@ -971,6 +1003,9 @@ async def ws_handler(request):
             await ws.send_str(json.dumps(a.seeks_msg()))
             await ws.send_str(json.dumps(a.bots_msg()))
         await ws.send_str(json.dumps({"ev": "games", "server": a.name, "games": a.overview}))
+    for inv in hub.pending_invites():
+        if inv.get("server") in hub.adapters:
+            await ws.send_str(json.dumps(inv))
     try:
         async for m in ws:
             if m.type != aiohttp.WSMsgType.TEXT:
@@ -1242,6 +1277,9 @@ async def handle_req(hub, ws, req):
                     res = await a.act(op, req)
             else:
                 res = await a.act(op, req)
+                # answered here: the invitation isn't offered again to a page that connects later
+                if op in ("accept_seek", "decline_invite") and req.get("challenge_id") is not None:
+                    hub.drop_invite(req.get("server"), req.get("challenge_id"))
                 if op == "open":
                     hub.viewers.setdefault(key, set()).add(ws)
         out = {"re": rid, "ok": True, "data": res}

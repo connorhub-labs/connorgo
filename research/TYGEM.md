@@ -3,6 +3,26 @@
 Notes on what the official Tygem clients send, for `ts/packages/core/src/tygem_play.ts` (and `gobana/tygem_play.py`).
 No Tygem client code is kept in this repo; references below name its functions only.
 
+## 2026-12-11: room servers by name (gobana-reports#26)
+
+Between 4 and 11 Dec 2026 Tygem's room servers stopped taking connections at their own addresses (150.109.82.29
+Championship, 101.33.79.65 Global, 43.131.232.62 Premium, and game servers such as 43.155.210.181: every port times out;
+a traceroute dies inside Tencent's network). No notice on tygem.com mentions it. The web client
+(http://web.tygem.com/) reads its server list from http://web.tygem.com/app/config.js (`SERVER[n] = {idx, ip, opt, pIP,
+ip2, pIP2, domain}`, Last-Modified 2026-10-27), and its `GetServer(idx, bDomain)` dials the `domain` when there is
+one: Tencent Cloud Global Accelerator names that do answer on 12420:
+
+| n | Server | Name |
+|---|---|---|
+| 7 | Championship (live) | ga-ntc4g2qy-intl.tencentcloudga014.cn |
+| 3 | Global | ga-ph1bmfwk-intl.tencentcloudga024.cn |
+| 1 | Premium | ga-4ijrhheu-intl.tencentcloudga010.cn |
+
+Gobana now dials these names (tygem.ts SERVERS; tygem.py), and if one doesn't answer it reads config.js again, as
+text (at most every 30 minutes). WORKINGINFO entries have a domain flag and domain[64]; with the flag set Gobana dials
+the domain instead of the address. Checked 2026-12-11 with a guest sign-in through all three names (lists of 13, 50
+and 50 games); an account sign-in and a game through a working server's name weren't tried here.
+
 ## Capture 2026-12-04: official Android app during a game against Gobana
 
 Official Tygem Android app (`com.tyo.lite.tygem`), account aoeui1, Global server `101.33.79.65:12420` (WebSocket),

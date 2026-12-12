@@ -148,6 +148,13 @@ button.b{border-radius:12px;min-height:44px}
 .pl.me{background:#1f3a33}
 #pbtm{margin:8px 0 0}
 .actions.g2{display:grid;grid-template-columns:1fr 1fr}
+#goffer{position:fixed;left:8px;right:8px;bottom:calc(66px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;z-index:58;padding:12px 40px 12px 14px;border:1px solid var(--accent);border-radius:14px;background:#1f262e;box-shadow:0 6px 22px #000a}
+#goffer[hidden]{display:none}
+body.ingame #goffer{bottom:calc(10px + env(safe-area-inset-bottom))}
+#goffer .x{position:absolute;top:4px;right:4px;width:34px;height:34px;border:0;background:none;color:inherit;font-size:22px;line-height:1;cursor:pointer;opacity:.75}
+#goffer .actions{margin-top:8px}
+.card.offer .actions{margin-top:8px}
+#goffer .sub.bad,.card.offer .sub.bad{color:#ffc9c9}
 .undo-ask{margin-top:10px;padding:10px 12px;border:1px solid var(--accent);border-radius:12px;background:rgba(127,208,189,.08)}
 details.more{margin-top:10px}details.more summary{cursor:pointer;color:var(--accent);margin-bottom:8px}details.more input[type=number],details.more input:not([type]){width:100%}
 #gchat{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
@@ -228,6 +235,7 @@ body.ingame #idlebar{display:none}
     <div id="gdraw"></div>
     <div id="gcount"></div>
     <div id="gemote"></div>
+    <div id="goffer" role="dialog" aria-live="polite" hidden></div>
     <div id="gchat" hidden><div id="gchatlog" aria-live="polite" data-noi18n></div>
       <form id="gchatform" autocomplete="off"><input id="gchatin" maxlength="1000" placeholder="Message your opponent" aria-label="Chat message"><button class="b" id="gchatsend">Send</button></form></div>
   </section>
@@ -723,7 +731,8 @@ function onEvent(m){
       } break;
     case "seeks": { const hadReq=(S.seeks.get(m.server)||[]).some(s=>s.request);
       S.seeks.set(m.server,m.seeks); if(S.tab==="play"&&!S.game&&S.srv===m.server) renderSeeks();
-      else if(S.tab==="games"&&!S.game&&S.gtab!=="done"&&(hadReq||(m.seeks||[]).some(s=>s.request))) renderGames(); } break;   // (a request on Home, or gone)
+      else if(S.tab==="games"&&!S.game&&S.gtab!=="done"&&(hadReq||(m.seeks||[]).some(s=>s.request))) renderGames();   // (a request on Home, or gone)
+      if(S.game&&(hadReq||(m.seeks||[]).some(s=>s.request))) renderOffer(); } break;                                       // (an IGS rematch is a request)
     case "bots": S.bots.set(m.server,m.bots); if(S.tab==="bots"&&!S.game&&S.srv===m.server) renderBots(); break;
     case "notice": toast(m.text,"wait",6000); break;
     case "game_continued": // the server restarted a game under a new number (IGS 'load'): the open view follows it
@@ -739,9 +748,16 @@ function onEvent(m){
     case "invite": // a player's newest invitation replaces their older one (that one was withdrawn or has lapsed)
       // (secs: answer within this many seconds — the card counts down and goes when it's over)
       if(m.secs) m._until=Date.now()+m.secs*1000;
+      if(S.offerDone.has(offerKey(m.server,m.challenge_id))) break;          // answered already (sent again on reconnecting)
+      { const known=(S.invites||[]).some(i=>i.server===m.server&&i.challenge_id===m.challenge_id);
       S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&(i.challenge_id===m.challenge_id||(m.from&&i.from===m.from)))).concat([m]);
-      play("start"); if(!m.silent) toast(`${m.from} invites you to a game on ${LABEL[m.server]} — see Play`,"wait",10000); renderInvites(); break;
-    case "invite_gone": S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&i.challenge_id===m.challenge_id)); renderInvites(); break;
+      renderInvites(); redrawHome(); renderOffer();
+      // (the opponent of the finished game on screen: it pops up there, so the toast says what it is, not "see Play")
+      const here=S.game&&offerForGame(S.game)?.key===offerKey(m.server,m.challenge_id);
+      if(!m.replay&&!known) play("start");                                // (replay: one still open when this page connected)
+      if(!m.silent&&!known){ toast(here?trT("{0} offers a rematch",m.from):`${m.from} invites you to a game on ${LABEL[m.server]} — see Play`,"wait",10000); } }
+      break;
+    case "invite_gone": S.invites=(S.invites||[]).filter(i=>!(i.server===m.server&&i.challenge_id===m.challenge_id)); renderInvites(); redrawHome(); renderOffer(); break;
     case "automatch": { const sv=Object.entries(S.status?.servers||{}).find(([k])=>k===m.server)?.[1]; if(sv) sv.automatch=m.on;
       if(S.tab==="play"&&S.srv===m.server&&!S.game&&$("#amcard")){ $("#amcard").outerHTML=automatchHTML(m.server); wireAutomatch(m.server); } } break;
     case "history_stale": markHistStale(); break;   // games that ended while Gobana was closed went to Completed
@@ -1317,9 +1333,9 @@ function renderGames(){
       <div class="sub">${esc(LABEL[g.server])}${g.size?" · "+esc(g.size):""} · <span>Adjourned</span>${g.moves!=null?` · ${esc(trT("move {0}",g.moves))}`:""}${g.started&&!isNaN(Date.parse(g.started))?` · ${esc(new Date(g.started).toLocaleString(I18N.lang==="en"?[]:I18N.lang,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))}`:""}</div></div>
       <button class="b pri" data-adj="${esc(g.timestamp)}" data-s="${g.server}">Resume</button></div>`;
   const mine=gs.filter(g=>g.my_turn), theirs=gs.filter(g=>!g.my_turn&&!g.adjourned);
-  // someone wants to play you (an IGS / Tygem request): on Home too, with a way straight to it
-  for(const [k,list] of S.seeks||[]) for(const s of list||[]) if(s.request&&!s.mine&&LABEL[k])
-    h+=`<div class="card row"><div class="grow"><b>${esc(trT("{0} wants to play you",s.user))}</b> <span class="pill">${esc(LABEL[k])}</span><div class="sub">${esc(s.size||"")}</div></div><button class="b pri" data-reqgo="${esc(k)}">Answer</button></div>`;
+  // game offers to you (invitations, rematch offers, IGS / Tygem requests): answered right here (gobana-reports#24/#25)
+  const offers=homeOffersHTML();
+  if(offers) h+=`<div class="sect">${esc(tr("Offers to you"))} · ${S.homeOffers.length}</div>`+offers;
   for(const k of Object.keys(S.status?.servers||{})) if(S.status.servers[k].elsewhere && LABEL[k] && CAT.get(k)?.mode!=="hidden") h+=awayCard(k);
   for(const k of Object.keys(S.status?.servers||{})) if(LABEL[k]) h+=quotaCard(k);
   if(!gs.length) h+=`<div class="empty">No active games yet.</div>`;
@@ -1337,7 +1353,7 @@ function renderGames(){
     const r=await Promise.allSettled(LOGINS.filter(([k])=>srvState(k)[0]==="ok"&&(modeOf(k)==="play"||S.games.get(k)?.length)).map(([k])=>call("games",{server:k})));
     const bad=r.filter(x=>x.status==="rejected"); bad.length?toast("Some servers didn't answer: "+bad.map(b=>b.reason.message).join("; "),"bad",6000):toast("Games refreshed ✓","ok"); };
   el.querySelectorAll("[data-g]").forEach(c=>c.onclick=()=>openGame(c.dataset.s, c.dataset.g));
-  el.querySelectorAll("[data-reqgo]").forEach(b=>b.onclick=()=>{ S.srv=b.dataset.reqgo; S.playMode="people"; showTab("play"); });
+  bindOffers(el,S.homeOffers||[],redrawHome);
   el.querySelectorAll("[data-adj]").forEach(b=>b.onclick=async()=>{ if(b.disabled) return; b.disabled=true; b.textContent="Resuming…";
     // the outcome, said: opened (waiting for the opponent, if they're not back), or why not — and a game the server
     // can't resume can be taken off Home
@@ -1646,10 +1662,99 @@ function inviteCards(box,list,k){
   box.querySelectorAll("[data-ign]").forEach(b=>b.onclick=()=>{ const i=list[+b.dataset.ign]; busy(b,true); i._busy=true;
     submit("Declining","decline_invite",{server:i.server||S.srv,challenge_id:i.challenge_id},"Declined ✓").catch(()=>{}).finally(()=>drop(i)); });
 }
+/* Game offers to you, wherever they're answered outside Play: Home's Active list (gobana-reports#24/#25) and the
+   rematch pop-up on a finished game's screen (#23). An offer is an invitation (S.invites: OGS / KGS / Fox / PlayGo /
+   DGS / Little Golem / PlayOK / Tygem) or a request in a server's player list (S.seeks: IGS, Tygem). Accept and
+   Decline say what's happening on the card itself (sending / done / failed) as well as in the toast, and an offer
+   that was answered isn't offered again. */
+const offerKey=(server,id)=>server+"|"+id;
+S.offerSt=new Map();                 // key -> {st:"acc"|"dec" (sending), "accd"|"decd" (done), "fail", err}
+S.offerHidden=new Set();             // rematch pop-ups closed with Not now (the offer stays on Home and Play)
+S.offerDone=new Set((()=>{ try{ return JSON.parse(localStorage.getItem("cg_offdone")||"[]"); }catch(e){ return []; } })());
+function offerAnswered(key){ S.offerDone.add(key); try{ localStorage.setItem("cg_offdone",JSON.stringify([...S.offerDone].slice(-60))); }catch(e){} }
+const isRematchOffer=i=>!!i&&(i.rematch_of!=null||/^rematch:/.test(String(i.challenge_id)));
+function offersToMe(){
+  const now=Date.now(), out=[], seen=new Set();
+  // (answered: gone, except for a moment while its card says Accepted ✓ / Declined ✓)
+  const gone=key=>(S.offerDone.has(key)&&!S.offerSt.has(key))||seen.has(key);
+  for(const i of S.invites||[]){
+    if(i._until&&i._until<=now) continue;
+    const key=offerKey(i.server,i.challenge_id); if(gone(key)) continue; seen.add(key);
+    out.push({key,server:i.server,id:i.challenge_id,from:i.from||"",inv:i,text:partsText(i.text||"")+(SPEED_WORD[i.speed]?" · "+tr(SPEED_WORD[i.speed]):"")});
+  }
+  for(const [k,list] of S.seeks||[]) for(const s of list||[]) if(s.request&&!s.mine&&LABEL[k]){
+    const key=offerKey(k,s.id); if(gone(key)) continue; seen.add(key);
+    out.push({key,server:k,id:s.id,from:s.user||"",seek:s,text:s.size||""});
+  }
+  return out;
+}
+function offerTitle(o){
+  return o.inv&&o.inv.kind==="settings"?trT("{0}'s game settings — accept to start the game",o.from)
+    : isRematchOffer(o.inv)||o.rematch?trT("{0} offers a rematch",o.from)
+    : o.seek?trT("{0} wants to play you",o.from):trT("{0} invites you to play",o.from);
+}
+/** one offer's card body: what it is, its terms, its countdown, Accept / Decline and where an answer stands */
+function offerHTML(o,n,showSrv){
+  const st=S.offerSt.get(o.key)||{}, busy=st.st==="acc"||st.st==="dec", done=st.st==="accd"||st.st==="decd";
+  const line=st.st==="acc"?tr("Accepting…"):st.st==="dec"?tr("Declining…"):st.st==="accd"?tr("Accepted ✓"):st.st==="decd"?tr("Declined ✓")
+    :st.st==="fail"?trT(st.verb==="dec"?"Couldn't decline: {0}":"Couldn't accept: {0}",tr(st.err||"")):"";
+  return `<b>${esc(offerTitle(o))}</b>${showSrv?` <span class="pill">${esc(LABEL[o.server]||o.server)}</span>`:""}${o.text?`<div class="sub">${esc(o.text)}</div>`:""}
+    ${o.inv&&o.inv._until?`<div class="sub"><b data-oleft="${esc(o.key)}">${esc(trT("{0} s left to answer",invLeft(o.inv)))}</b></div>`:""}
+    <div class="actions"><button class="b pri" data-oacc="${n}" ${busy||done?"disabled":""}>${st.st==="acc"?tr("Sending…"):"Accept"}</button><button class="b" data-odec="${n}" ${busy||done?"disabled":""}>${st.st==="dec"?tr("Sending…"):"Decline"}</button></div>
+    ${line?`<div class="sub ${st.st==="fail"?"bad":""}" role="status" style="margin-top:6px">${esc(line)}</div>`:""}`;
+}
+/** Accept or Decline one offer; redraw() puts the cards up again as the answer goes */
+async function answerOffer(o,yes,redraw){
+  const st=S.offerSt.get(o.key); if(st&&(st.st==="acc"||st.st==="dec")) return;
+  S.offerSt.set(o.key,{st:yes?"acc":"dec"}); redraw();
+  const cid=typeof o.id==="string"&&o.seek&&!isNaN(+o.id)?+o.id:o.id;
+  try{
+    let d;
+    if(yes) d=await submit("Accepting the invitation","accept_seek",o.inv?{server:o.server,challenge_id:o.id,room_id:o.inv.room_id,direct:!!o.inv.direct}:{server:o.server,challenge_id:cid},o.inv&&o.inv.accepted||"Game accepted ✓");
+    else d=await submit("Declining",o.inv?"decline_invite":"cancel_seek",{server:o.server,challenge_id:o.inv?o.id:cid},"Declined ✓");
+    S.offerSt.set(o.key,{st:yes?"accd":"decd"}); offerAnswered(o.key); redraw();
+    setTimeout(()=>{ S.offerSt.delete(o.key); S.invites=(S.invites||[]).filter(i=>offerKey(i.server,i.challenge_id)!==o.key); redraw(); renderInvites(); },2500);
+    if(yes&&d&&d.game_id) openGame(o.server,d.game_id);
+  }catch(e){
+    // an offer that's gone already (withdrawn, run out) goes; anything else can be tried again
+    if(/isn't open|does not exist|expired|no longer/i.test(e&&e.message||"")){ S.offerSt.delete(o.key); offerAnswered(o.key); S.invites=(S.invites||[]).filter(i=>offerKey(i.server,i.challenge_id)!==o.key); renderInvites(); }
+    else S.offerSt.set(o.key,{st:"fail",verb:yes?"acc":"dec",err:e&&e.message||""});
+    redraw();
+  }
+}
+function bindOffers(box,list,redraw){
+  box.querySelectorAll("[data-oacc]").forEach(b=>b.onclick=()=>answerOffer(list[+b.dataset.oacc],true,redraw));
+  box.querySelectorAll("[data-odec]").forEach(b=>b.onclick=()=>answerOffer(list[+b.dataset.odec],false,redraw));
+}
+/* A finished game's screen: the opponent's rematch offer (or any game offer from them) pops up over the board with
+   Accept and Decline (gobana-reports#23). Not now closes it; the offer stays on Home and Play. */
+function offerForGame(g){
+  if(!g||g.phase!=="finished"||!g.me) return null;
+  const opp=oppName(g).toLowerCase();
+  return offersToMe().find(o=>o.server===g.server&&(o.inv&&o.inv.rematch_of!=null&&String(o.inv.rematch_of)===String(g.id)||(opp&&o.from.toLowerCase()===opp)))||null;
+}
+function renderOffer(){
+  const el=$("#goffer"); if(!el) return;
+  const g=S.game, o=g&&!g.loading?offerForGame(g):null;
+  const st=o&&S.offerSt.get(o.key);
+  if(!o||(S.offerHidden.has(o.key)&&!st)){ el.hidden=true; el.innerHTML=""; return; }
+  o.rematch=true;                     // (from the opponent of the game on screen: that's a rematch)
+  el.hidden=false;
+  el.innerHTML=`<button class="x" id="goffx" aria-label="${esc(tr("Not now"))}" title="${esc(tr("Not now"))}">×</button>`+offerHTML(o,0,false);
+  bindOffers(el,[o],renderOffer);
+  $("#goffx").onclick=()=>{ S.offerHidden.add(o.key); renderOffer(); };
+}
+/** Home's Active tab: every offer to you, with Accept and Decline right there */
+function homeOffersHTML(){
+  const list=offersToMe(); S.homeOffers=list;
+  return list.map((o,n)=>`<div class="card offer" data-okey="${esc(o.key)}">${offerHTML(o,n,true)}</div>`).join("");
+}
+function redrawHome(){ if(S.tab==="games"&&!S.game&&S.gtab!=="done") renderGames(); }
 /* the countdown on time-limited invitation cards; an invitation whose time is up goes (the server answers it) */
 setInterval(()=>{
   const timed=(S.invites||[]).filter(i=>i._until); if(!timed.length) return;
-  if(timed.some(i=>i._until<=Date.now()&&!i._busy)){ renderInvites(); return; }
+  document.querySelectorAll("[data-oleft]").forEach(el=>{ const i=timed.find(x=>offerKey(x.server,x.challenge_id)===el.dataset.oleft); if(i) el.textContent=trT("{0} s left to answer",invLeft(i)); });
+  if(timed.some(i=>i._until<=Date.now()&&!i._busy)){ renderInvites(); redrawHome(); renderOffer(); return; }
   const boxed=(S.invites||[]).filter(i=>i._until||i.anywhere);     // (the cards' order in the top box)
   document.querySelectorAll("#tinvites [data-left]").forEach(el=>{ const i=boxed[+el.dataset.left]; if(i&&i._until) el.textContent=trT("{0} s left to answer",invLeft(i)); });
 },1000);
@@ -2449,7 +2554,7 @@ function renderActions(){
   on("a-cancel",async()=>{ if(await askConfirm("Cancel this game? It ends with no result (only possible near the start).","Cancel game","Keep playing")) gsubmit("Cancelling the game","cancel_game",{},"Game cancelled ✓").catch(()=>{}); });
   on("a-fc",async()=>{ if(await askConfirm(`Force a count? ${LABEL[g.server]} has judged the game decided: it ends now and the board is scored automatically.`)) gsubmit("Forcing a count","force_count",{},"Count forced ✓").catch(()=>{}); });
   on("a-time",()=>gsubmit("Giving your opponent 1 minute","add_time",{seconds:60},"Added 1 minute to your opponent's clock ✓").catch(()=>{}));
-  renderUndo(); renderDraw(); renderCount(); renderEmotes(); renderChat(); tickAgree();
+  renderUndo(); renderDraw(); renderCount(); renderEmotes(); renderChat(); tickAgree(); renderOffer();
 }
 /* Tygem's agree time: the Tygem app's box closes after 20 s (as a no), and Gobana does the same */
 function tickAgree(){ const e=document.getElementById("agreeleft"); if(!e) return;

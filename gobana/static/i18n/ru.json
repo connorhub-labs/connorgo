@@ -2720,5 +2720,11 @@
 "Waiting: {0}": "Ожидание: {0}",
 "What's new:": "Что нового:",
 "you just played a move": "ты только что сделал ход",
-"You keep the version you have.": "Останется текущая версия."
+"You keep the version you have.": "Останется текущая версия.",
+"{0} offers a rematch": "{0} предлагает реванш",
+"Accepting…": "Принимаю…",
+"Couldn't accept: {0}": "Не удалось принять: {0}",
+"Couldn't decline: {0}": "Не удалось отклонить: {0}",
+"Declining…": "Отклоняю…",
+"Offers to you": "Предложения вам"
 }

@@ -2720,5 +2720,11 @@
 "Waiting: {0}": "รอ: {0}",
 "What's new:": "มีอะไรใหม่:",
 "you just played a move": "คุณเพิ่งเล่นหมากไป",
-"You keep the version you have.": "คุณจะยังใช้เวอร์ชันเดิมต่อไป"
+"You keep the version you have.": "คุณจะยังใช้เวอร์ชันเดิมต่อไป",
+"{0} offers a rematch": "{0} ขอแข่งอีกครั้ง",
+"Accepting…": "กำลังตอบรับ…",
+"Couldn't accept: {0}": "ตอบรับไม่สำเร็จ: {0}",
+"Couldn't decline: {0}": "ปฏิเสธไม่สำเร็จ: {0}",
+"Declining…": "กำลังปฏิเสธ…",
+"Offers to you": "ข้อเสนอถึงคุณ"
 }

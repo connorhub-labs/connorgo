@@ -2720,5 +2720,11 @@
 "Waiting: {0}": "等待中:{0}",
 "What's new:": "新內容:",
 "you just played a move": "你剛下了一手棋",
-"You keep the version you have.": "將繼續使用目前的版本。"
+"You keep the version you have.": "將繼續使用目前的版本。",
+"{0} offers a rematch": "{0} 請求再戰",
+"Accepting…": "正在接受…",
+"Couldn't accept: {0}": "接受失敗：{0}",
+"Couldn't decline: {0}": "拒絕失敗：{0}",
+"Declining…": "正在拒絕…",
+"Offers to you": "給你的對局邀請"
 }
