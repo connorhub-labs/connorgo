@@ -3495,23 +3495,46 @@ function turnWatch(){
     const viewing=!document.hidden&&S.game&&S.game.server===k&&String(S.game.id)===id;
     if(!TURN.ready.has(k)||viewing) continue;
     // on screen with another game open: a chip that opens this one (round 31: only the page title said so)
-    if(!document.hidden&&S.game&&!S.game.archived) turnChip(k,g);
-    if(LOOK.notify!==false&&(document.hidden||g?.speed==="correspondence")) turnNotify(k,g); }
+    const chip=!document.hidden&&S.game&&!S.game.archived;
+    if(chip) turnChip(k,g);
+    // the opponent moved in a game that isn't the one on screen: a notification, live games too and with Gobana on
+    // screen (gobana-reports#31; it used to be correspondence games only, or with Gobana in the background)
+    if(LOOK.notify!==false) turnNotify(k,g,chip); }
   // no longer our move there (we played, here or elsewhere, or the game ended or left Home): its alert goes
   for(const key of TURN.shown.keys()) if(!now.has(key)){ const i=key.indexOf(":"); turnClear(key.slice(0,i),key.slice(i+1)); }
   TURN.seen=now; for(const k of S.games.keys()) if(S.gamesLoaded?.has(k)) TURN.ready.add(k);
+  turnAskOnce();
 }
 /* one alert per game (the same id each time), so it can be taken back */
 TURN.shown=new Map();
 function turnId(key){ let h=0; for(const ch of key) h=(h*31+ch.charCodeAt(0))|0; return 1000+Math.abs(h)%8000; }
-function turnNotify(k,g){
-  const opp=g?.opponent?.name||g?.opponent||"", title=`Your move on ${LABEL[k]||k}`, text=opp?`against ${typeof opp==="string"?opp:""}`:(g?.name||"");
+function turnNotify(k,g,chip){
+  const opp=g?.opponent?.name||g?.opponent||"", title=trT("Your move on {0}",LABEL[k]||k), text=opp?trT("against {0}",typeof opp==="string"?opp:""):(g?.name||"");
   const key=k+":"+(g?.id??""), id=turnId(key);
   try{
-    if(window.GobanaNotify){ window.GobanaNotify(id,title,text).catch(()=>{}); TURN.shown.set(key,{id}); return; }
+    // the app: Android's notification; a tap opens this game (GobanaOpenGame). Turned off in Android: say so once.
+    if(window.GobanaNotify){ window.GobanaNotify(id,title,text,g?k+"/"+g.id:undefined).then(()=>TURN.shown.set(key,{id}),e=>{
+        if(e&&e.code==="NO_PERMISSION"&&!TURN.toldOff&&!document.hidden){ TURN.toldOff=true; toast("Notifications are off for Gobana: allow them in Android's settings to hear when it's your move","wait",8000); } });
+      return; }
     if("Notification" in window&&Notification.permission==="granted"&&document.hidden){ const n=new Notification(title,{body:text,tag:key}); n.onclick=()=>{ window.focus(); if(g) openGame(k,g.id); n.close(); }; TURN.shown.set(key,{id,n}); return; }
-    if(!document.hidden) toast(`${title}${text?" "+text:""}`,"wait",5000);
+    if(!document.hidden&&!chip) toast(`${title}${text?" "+text:""}`,"wait",5000);
   }catch(e){}
+}
+/** A tapped "your move" notification (the app): open that game ("server/gameid") once the server is there */
+window.GobanaOpenGame=key=>{
+  const m=/^([a-z]+)\/(.+)$/i.exec(String(key||"")); if(!m) return;
+  const go=(n=0)=>{ if(S.status?.servers?.[m[1]]){ const g=(S.games.get(m[1])||[]).find(x=>String(x.id)===m[2]); openGame(m[1],g?g.id:m[2]); } else if(n<20) setTimeout(()=>go(n+1),500); };
+  go();
+};
+if(window.__cgOpen){ const k=window.__cgOpen; window.__cgOpen=null; setTimeout(()=>window.GobanaOpenGame(k),700); }
+/** The app, alerts on: ask Android once for permission to post them, when there's a game of yours to hear about */
+function turnAskOnce(){
+  if(TURN.asked||LOOK.notify===false||!window.GobanaNotifyPermission||document.hidden) return;
+  if(![...S.games.values()].some(gs=>(gs||[]).some(g=>g.phase!=="finished"))) return;
+  TURN.asked=true;
+  let done=false; try{ done=localStorage.getItem("cg_notask")==="1"; }catch(e){}
+  if(done) return;
+  window.GobanaNotifyPermission(true).then(()=>{ try{ localStorage.setItem("cg_notask","1"); }catch(e){} },()=>{});
 }
 /* "Your move on PlayOK vs X · Open": in the app, for a game other than the one on screen. One per game a minute;
    a live game's stays 15 s, a correspondence game's is quieter and shorter. Tapping it opens that game. */

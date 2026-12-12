@@ -357,14 +357,30 @@ public class ConnorNetPlugin extends Plugin {
 
     private static boolean isShare(Intent i) { return i != null && Intent.ACTION_SEND.equals(i.getAction()); }
 
+    // a "your move" notification that was tapped: the game to open
+    private static final String OPEN_EXTRA = "com.gobana.app.OPEN_GAME";
+    private String opening;
+
+    private void takeOpenExtra(Intent i) {
+        if (i == null || i.getStringExtra(OPEN_EXTRA) == null) return;
+        opening = i.getStringExtra(OPEN_EXTRA);
+        i.removeExtra(OPEN_EXTRA);              // (not again when the activity is re-created)
+    }
+
     @Override
     public void load() {
         if (getActivity() != null && isShare(getActivity().getIntent())) shared = getActivity().getIntent();
+        if (getActivity() != null) takeOpenExtra(getActivity().getIntent());
     }
 
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
+        if (intent != null && intent.getStringExtra(OPEN_EXTRA) != null) {
+            takeOpenExtra(intent);
+            notifyListeners("openGame", new JSObject(), true);
+            return;
+        }
         if (!isShare(intent)) return;
         shared = intent;
         notifyListeners("shared", new JSObject(), true);
@@ -554,7 +570,7 @@ public class ConnorNetPlugin extends Plugin {
         call.resolve();
     }
 
-    // ---------- "your move" notifications for correspondence games ----------
+    // ---------- "your move" notifications: the opponent moved in a game that isn't on screen ----------
     private static final String TURN_CHANNEL = "yourmove";
 
     @PluginMethod
@@ -570,14 +586,47 @@ public class ConnorNetPlugin extends Plugin {
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(TURN_CHANNEL) == null)
             nm.createNotificationChannel(new android.app.NotificationChannel(TURN_CHANNEL, "Your move", android.app.NotificationManager.IMPORTANCE_DEFAULT));
         Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
-        if (open != null) { open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP); }
         int id = call.getInt("id", 1);
+        if (open != null) {
+            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            // tapping it opens that game (gobana-reports#31): "server/gameid", handed to the page by takeOpen
+            String game = call.getString("open", null);
+            if (game != null && !game.isEmpty()) open.putExtra(OPEN_EXTRA, game);
+        }
         android.app.PendingIntent pi = android.app.PendingIntent.getActivity(c, id, open, android.app.PendingIntent.FLAG_IMMUTABLE | android.app.PendingIntent.FLAG_UPDATE_CURRENT);
         android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new android.app.Notification.Builder(c, TURN_CHANNEL) : new android.app.Notification.Builder(c);
         b.setSmallIcon(c.getApplicationInfo().icon).setContentTitle(call.getString("title", "Your move"))
                 .setContentText(call.getString("text", "")).setAutoCancel(true).setContentIntent(pi);
         nm.notify("turn", id, b.build());
         call.resolve();
+    }
+
+    /** Can Gobana post notifications? With ask: true and not yet allowed, Android's own question is shown (Android 13+;
+     *  it shows nothing if the person has already said no twice: then it's only in the app's settings). */
+    @PluginMethod
+    public void notifyPermission(PluginCall call) {
+        android.content.Context c = getContext();
+        boolean ok = Build.VERSION.SDK_INT < 33 || androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.POST_NOTIFICATIONS)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (ok) {
+            android.app.NotificationManager nm = (android.app.NotificationManager) c.getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+            ok = nm == null || nm.areNotificationsEnabled();
+        }
+        if (!ok && call.getBoolean("ask", false) && Build.VERSION.SDK_INT >= 33 && getActivity() != null)
+            androidx.core.app.ActivityCompat.requestPermissions(getActivity(), new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7301);
+        JSObject r = new JSObject();
+        r.put("granted", ok);
+        call.resolve(r);
+    }
+
+    /** The game a tapped "your move" notification is for ("server/gameid"), once; {} if none. An "openGame" event says
+     *  one was tapped while the app was running. */
+    @PluginMethod
+    public void takeOpen(PluginCall call) {
+        JSObject r = new JSObject();
+        if (opening != null) r.put("open", opening);
+        opening = null;
+        call.resolve(r);
     }
 
     /** Take back a "your move" notification (the game was opened, the move was made, or the game ended). */

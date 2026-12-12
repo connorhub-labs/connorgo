@@ -2758,5 +2758,6 @@
 "automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "l’appariement auto ne propose pas d’autre taille. Pour du 9×9 ou du 13×13, publie une partie ouverte plus haut.",
 "Board: 19×19 only": "Goban : 19×19 uniquement",
 "KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game": "L’appariement auto de KGS ne joue qu’en 19×19 : pour du 9×9 ou du 13×13, publie une partie ouverte",
-"Search for 19×19": "Chercher en 19×19"
+"Search for 19×19": "Chercher en 19×19",
+"Notifications are off for Gobana: allow them in Android's settings to hear when it's your move": "Les notifications de Gobana sont désactivées : autorise-les dans les réglages d’Android pour savoir quand c’est ton tour"
 }

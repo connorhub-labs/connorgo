@@ -2758,5 +2758,6 @@
 "automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "automatické párování nejde požádat o jinou velikost. Pro 9×9 nebo 13×13 zveřejni otevřenou partii výše.",
 "Board: 19×19 only": "Deska: jen 19×19",
 "KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game": "Automatické párování na KGS hraje jen 19×19: pro 9×9 nebo 13×13 zveřejni otevřenou partii",
-"Search for 19×19": "Hledat 19×19"
+"Search for 19×19": "Hledat 19×19",
+"Notifications are off for Gobana: allow them in Android's settings to hear when it's your move": "Oznámení aplikace Gobana jsou vypnutá: povol je v nastavení Androidu, ať víš, kdy jsi na tahu"
 }

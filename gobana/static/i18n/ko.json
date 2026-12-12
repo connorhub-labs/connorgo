@@ -2758,5 +2758,6 @@
 "automatch can't be asked for another size. For 9×9 or 13×13, post an open game above.": "자동 대국은 판 크기를 고를 수 없어요. 9×9나 13×13은 위에서 공개 대국을 올리세요.",
 "Board: 19×19 only": "판: 19×19만",
 "KGS automatch only plays 19×19: for 9×9 or 13×13, post an open game": "KGS 자동 대국은 19×19만 돼요. 9×9나 13×13은 공개 대국을 올리세요",
-"Search for 19×19": "19×19로 찾기"
+"Search for 19×19": "19×19로 찾기",
+"Notifications are off for Gobana: allow them in Android's settings to hear when it's your move": "Gobana 알림이 꺼져 있어요. 내 차례를 알려면 Android 설정에서 알림을 허용하세요"
 }

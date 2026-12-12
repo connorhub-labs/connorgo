@@ -489,8 +489,46 @@
    }
   ],
   [],
-  [],
-  [],
+  [
+   {
+    "ev": "games",
+    "server": "igs",
+    "games": [
+     {
+      "server": "igs",
+      "id": 15,
+      "size": "13x13",
+      "opponent": "bob",
+      "opponent_rank": "NR",
+      "color": "black",
+      "my_turn": false,
+      "phase": "play",
+      "speed": "live",
+      "moves": 0
+     }
+    ]
+   }
+  ],
+  [
+   {
+    "ev": "games",
+    "server": "igs",
+    "games": [
+     {
+      "server": "igs",
+      "id": 15,
+      "size": "13x13",
+      "opponent": "bob",
+      "opponent_rank": "NR",
+      "color": "black",
+      "my_turn": true,
+      "phase": "play",
+      "speed": "live",
+      "moves": 1
+     }
+    ]
+   }
+  ],
   [
    {
     "ev": "game",
@@ -562,6 +600,11 @@
      "url": "",
      "can_mark": true
     }
+   },
+   {
+    "ev": "games",
+    "server": "igs",
+    "games": []
    }
   ],
   [

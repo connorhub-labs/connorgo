@@ -309,6 +309,9 @@ class IGS:
                                               "x": xy[0] if xy else -1, "y": xy[1] if xy else -1})
                     await self.hub.broadcast({"ev": "clock", "server": self.name, "game_id": gid, "clock": self.clock(gid)})
                 self.refresh_overview()
+            elif new and gid in self.mine:
+                # my game, not open on the page: whose move it is still changes Home (and the "your move" notification)
+                self.refresh_overview()
             return
         m = re.match(r"^49 Game (\d+) (\S+) is removing @ (\S+)", line)
         if m:
